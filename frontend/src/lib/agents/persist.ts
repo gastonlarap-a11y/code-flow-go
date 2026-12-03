@@ -1,0 +1,99 @@
+import { isAgentLayout, type AgentLayout } from "./layout";
+
+/**
+ * What the agents view remembers between runs (AGT-013): which consoles there were, what each ran
+ * and where, and how they were laid out — never their output. On the next launch they come back
+ * **stopped**, each with a way to start it again; nothing is started on its own, because an agent
+ * that resumes unasked is spending the user's quota unasked. A renderer reload under a running app is
+ * different: Go still holds the sessions, and the consoles reattach to them.
+ */
+export interface AgentWorktreeRef {
+  /** The worktree's directory, where the session runs. */
+  path: string;
+  /** Its `agent/<name>` branch. */
+  branch: string;
+  /** The repository it belongs to — where it is merged back and removed from. */
+  repoPath: string;
+}
+
+export interface AgentSessionRecord {
+  /** Stable across runs; the Go session id is not. */
+  key: string;
+  title: string;
+  presetId: string;
+  command: string;
+  cwd: string;
+  projectId: string | null;
+  worktree: AgentWorktreeRef | null;
+  /**
+   * The Go session it ran in last, or null when stopped. Only a hint: it is kept on restore when Go
+   * still lists that session alive — the renderer reloaded under a running app — and dropped
+   * otherwise, since no session outlives the app.
+   */
+  sessionId: string | null;
+}
+
+export interface AgentsSnapshot {
+  layout: AgentLayout;
+  sessions: AgentSessionRecord[];
+}
+
+export const AGENTS_SETTING = "agents_layout";
+const VERSION = 1;
+
+export function serializeAgents(snapshot: AgentsSnapshot): string {
+  return JSON.stringify({ version: VERSION, layout: snapshot.layout, sessions: snapshot.sessions });
+}
+
+/** Reads a stored snapshot; anything malformed is dropped, never thrown. */
+export function parseAgents(raw: string | null | undefined): AgentsSnapshot {
+  const empty: AgentsSnapshot = { layout: "auto", sessions: [] };
+  if (!raw) return empty;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return empty;
+  }
+  if (typeof parsed !== "object" || parsed === null) return empty;
+  const record = parsed as Record<string, unknown>; // narrowed field by field below
+  if (record.version !== VERSION) return empty;
+
+  const sessions: AgentSessionRecord[] = [];
+  const keys = new Set<string>();
+  for (const entry of Array.isArray(record.sessions) ? record.sessions : []) {
+    const session = toSession(entry);
+    if (session && !keys.has(session.key)) {
+      keys.add(session.key);
+      sessions.push(session);
+    }
+  }
+  return { layout: isAgentLayout(record.layout) ? record.layout : "auto", sessions };
+}
+
+function toSession(entry: unknown): AgentSessionRecord | null {
+  if (typeof entry !== "object" || entry === null) return null;
+  const e = entry as Record<string, unknown>; // narrowed field by field below
+  if (typeof e.key !== "string" || e.key === "") return null;
+  if (typeof e.title !== "string" || typeof e.presetId !== "string") return null;
+  if (typeof e.command !== "string" || typeof e.cwd !== "string" || e.cwd === "") return null;
+  const projectId = typeof e.projectId === "string" ? e.projectId : null;
+  const sessionId = typeof e.sessionId === "string" && e.sessionId !== "" ? e.sessionId : null;
+  return {
+    key: e.key,
+    title: e.title,
+    presetId: e.presetId,
+    command: e.command,
+    cwd: e.cwd,
+    projectId,
+    worktree: toWorktree(e.worktree),
+    sessionId,
+  };
+}
+
+function toWorktree(value: unknown): AgentWorktreeRef | null {
+  if (typeof value !== "object" || value === null) return null;
+  const w = value as Record<string, unknown>; // narrowed field by field below
+  if (typeof w.path !== "string" || typeof w.branch !== "string" || typeof w.repoPath !== "string") return null;
+  return { path: w.path, branch: w.branch, repoPath: w.repoPath };
+}

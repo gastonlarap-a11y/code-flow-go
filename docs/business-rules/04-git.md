@@ -47,6 +47,9 @@ progress (see GIT-034).
 | `stage_paths` | Stages a list of paths in one call — a folder's files or a multi-selection — deletions included (GIT-040). New since the port. |
 | `unstage_paths` | Resets a list of paths in the index to HEAD's version (GIT-040). New since the port. |
 | `discard_paths` | Discard-all limited to a list of paths: same skips, same restore-from-index (GIT-041). New since the port. |
+| `worktree_add` | A worktree on a new `agent/<name>` branch under `{base}/worktrees` (GIT-050). New since the port. |
+| `worktree_list` | The repository's worktrees with ahead/behind and uncommitted counts (GIT-051). New since the port. |
+| `worktree_remove` | Removes a worktree, refusing uncommitted work without `force`; deletes only an `agent/` branch (GIT-052). New since the port. |
 | `commit` | Writes the index as a tree and commits it onto HEAD, signed per the GIT-028 precedence (explicit author → workspace identity → configured signature). |
 | `reset_to_commit` | Moves HEAD (and the current branch) to a commit with soft/mixed/hard semantics (GIT-002). |
 | `list_remotes` | Lists configured remotes and their URLs. |
@@ -609,6 +612,28 @@ The renderer always asks first, naming the number of files and, for a folder, it
 **Edge cases**: the path checks of GIT-040. The first failure deleting an untracked file stops the walk and names the path, as GIT-012 does.
 **Frontend dependency**: `frontend/src/lib/ipc/commands.ts` (`discardPaths`), the folder row's and the selection bar's Discard.
 **Test coverage**: `staging_test.go` — only the selection is touched (tracked restored, untracked and its emptied parent removed, files outside kept); staged and conflicted paths survive. `ChangesPanel.test.tsx` — a folder discard asks, and a "no" sends nothing.
+**Markers**: none
+
+### GIT-050 An agent gets a worktree of its own
+**Implementation**: `backend/git/worktree.go` (`AddWorktree`, `WorktreeDir`)
+**Behaviour**: New since the port, for the agents view (`22-agent-terminals.md`). `worktree_add` runs `git worktree add -b agent/<name> <dir> <base>` (`base` defaults to `HEAD`), with `<dir>` = `{base}/worktrees/<repo folder>-<first 8 hex of sha256(abs repo path)>/<name>`. Outside the repository on purpose: inside, the worktree would show in the repository's own status as an untracked directory and every search would walk it twice. Two agents in two worktrees edit the same files without touching each other or the user's checkout.
+**Inputs / outputs**: `repoPath, name, base?` → the new `Worktree`.
+**Edge cases**: `name` must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$` — it is both a directory and a branch name. A name already used, a repository without commits and an unknown base are refused with the reason.
+**Test coverage**: `worktree_test.go` — created under CodeFlow's directory with the repository's status untouched; the refusals.
+**Markers**: none
+
+### GIT-051 Listing worktrees with what each agent did
+**Implementation**: `backend/git/worktree.go` (`ListWorktrees`)
+**Behaviour**: `git worktree list --porcelain`, the repository's own checkout first (`main`). For each other worktree: `ahead`/`behind` against the main checkout's `HEAD` (`rev-list --left-right --count HEAD...<branch>`), and `changed`, its uncommitted paths including untracked ones. `managed` marks the ones under CodeFlow's directory; `prunable` the ones whose directory is gone.
+**Edge cases**: a count git cannot give is 0 rather than failing the list.
+**Test coverage**: `worktree_test.go` — two agent commits, one main commit and one draft file read back as ahead 2, behind 1, changed 1.
+**Markers**: none
+
+### GIT-052 Removing a worktree, and merging one back
+**Implementation**: `backend/git/worktree.go` (`RemoveWorktree`) · `merge_branch` (GIT-016)
+**Behaviour**: `worktree_remove` runs `git worktree remove [--force] <path>`, or `git worktree prune` when the directory is already gone. Without `force`, git refuses a worktree with uncommitted changes and the refusal is passed on: the agent's unsaved work survives a mistaken click. With `deleteBranch`, the branch goes too — `branch -D`, since throwing the agent's work away is the point — but **only an `agent/` branch**, whatever is asked. The main checkout is never removable.
+Merging back is the ordinary `merge_branch` with the agent's branch, run on the main checkout; a conflicted merge opens the conflict panel like any other.
+**Test coverage**: `worktree_test.go` — a clean removal with and without its branch, uncommitted work refused then forced, a hand-deleted directory pruned, the main checkout and a user branch left alone, a fast-forward merge of an agent branch.
 **Markers**: none
 
 ## Test coverage

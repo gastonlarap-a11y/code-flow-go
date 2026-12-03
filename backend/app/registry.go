@@ -362,7 +362,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 	// The nil check is not redundant with the one inside resolveAuthor: a nil *workspaces.Store in
 	// a non-nil interface is a typed nil, and calling through it would panic instead of falling
 	// back. The interface is left genuinely nil instead.
-	gitDeps := git.Deps{Emitter: deps.Emitter}
+	gitDeps := git.Deps{Emitter: deps.Emitter, WorktreeRoot: deps.Paths.Worktrees()}
 	if workspaceStore != nil {
 		gitDeps.Identity = workspaceStore
 	}

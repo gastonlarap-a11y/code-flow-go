@@ -248,6 +248,9 @@ type ModalProps = {
 | `GitGraph` | the commit history (Graph module) | `History`, which reads as "recently used" |
 | `Database` | a database connection | the schema designer → `TableProperties` (IV.7); the connections module had `Cable` |
 | `PanelLeft` | show/hide the context panel (it sits left of the view) | `PanelRight`, which pointed at the wrong side |
+| `Bot` | the Claude Code engine (`aiProviders.ts`) | not the agents view, which is many engines at once |
+| `LayoutPanelLeft` | the agents view: a list beside a grid of consoles (`22-agent-terminals.md`) | — |
+| `Link2` | mirror typing across linked consoles (agents view) | — |
 
 ### II.4 Panel chrome: resolving the schism
 

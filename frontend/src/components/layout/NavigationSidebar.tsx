@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { useUiStore } from "../../state/uiStore";
 import { useRepoStore } from "../../state/repoStore";
 import { usePrStore } from "../../state/prStore";
+import { attentionCount, useAgentsStore } from "../../state/agentsStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { NAV_GROUPS, availableInGroup, type NavGroup, type RegisteredModule } from "../../lib/modules";
@@ -130,7 +131,8 @@ export function NavigationSidebar() {
       .flat()
       .filter((pr) => pr.status === "open" || pr.status === "draft").length,
   );
-  const badges = navBadges({ uncommittedChanges: uncommitted, openPrs });
+  const agentsWaiting = useAgentsStore(attentionCount);
+  const badges = navBadges({ uncommittedChanges: uncommitted, openPrs, agentsWaiting });
 
   // A plain folder is a supported project (GIT-039), and the history views have nothing to show in
   // one, so they leave the list rather than sitting there disabled.

@@ -39,6 +39,7 @@ import { useFetchTimerStore } from "./state/fetchTimerStore";
 import { useUpdateStore, CHECK_INTERVAL_MS } from "./state/updateStore";
 import { useNavigationStore } from "./state/navigationStore";
 import { useTerminalStore } from "./state/terminalStore";
+import { useAgentsStore } from "./state/agentsStore";
 import { useShortcutsStore } from "./state/shortcutsStore";
 import { useDensityStore } from "./state/densityStore";
 import { useSidecarStore } from "./state/sidecarStore";
@@ -75,6 +76,8 @@ const ReviewsView = lazyRetry(() => import("./components/review/ReviewsView").th
 const DbConnectionsView = lazyRetry(() =>
   import("./components/dbconn/DbConnectionsView").then((m) => ({ default: m.DbConnectionsView })),
 );
+// xterm loads with the first console, inside the view; the view itself is a list and a grid.
+const AgentsView = lazyRetry(() => import("./components/agents/AgentsView").then((m) => ({ default: m.AgentsView })));
 const SettingsView = lazyRetry(() =>
   import("./components/settings/SettingsView").then((m) => ({ default: m.SettingsView })),
 );
@@ -102,6 +105,7 @@ const MODULE_VIEWS: Record<ModuleId, () => ReactElement> = {
   dbml: () => <DbmlView />,
   diagram: () => <DiagramView />,
   codemap: () => <CodemapView />,
+  agents: () => <AgentsView />,
   api: () => <ApiView />,
   dbconnections: () => <DbConnectionsView />,
 };
@@ -259,6 +263,16 @@ export default function App() {
     return () => {
       void unlisten.then((f) => f());
     };
+  }, []);
+
+  // The agents' states feed the rail's badge and the attention toasts whichever view is open, so the
+  // store subscribes at start-up rather than when the view first mounts (AGT-012). Outside the batch
+  // above for the sidecar's reason: a failure here costs the restored consoles, nothing else.
+  useEffect(() => {
+    useAgentsStore
+      .getState()
+      .init()
+      .catch(() => {});
   }, []);
 
   // Re-apply the chosen accent whenever the resolved theme or the accent selection changes,

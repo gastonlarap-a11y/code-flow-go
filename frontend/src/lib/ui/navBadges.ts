@@ -16,8 +16,12 @@ export function navBadges(input: {
   uncommittedChanges: number;
   /** Open and draft pull requests across the workspace's loaded projects. */
   openPrs: number;
+  /** Agent consoles that want the user: asked for attention, or finished their turn (AGT-012). */
+  agentsWaiting?: number;
 }): Partial<Record<ModuleId, number>> {
   const badges: Partial<Record<ModuleId, number>> = {};
+  const agentsWaiting = input.agentsWaiting ?? 0;
+  if (agentsWaiting > 0) badges.agents = agentsWaiting;
   if (input.uncommittedChanges > 0) badges.changes = input.uncommittedChanges;
   // On Home, not Graph: Home is the screen with the "open pull requests" card, so the number and
   // the list it counts are one click apart. A badge that leads somewhere else is a riddle.

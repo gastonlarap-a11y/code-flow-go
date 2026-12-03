@@ -6,7 +6,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
 )
 
-// Register adds the four terminal commands.
+// Register adds the terminal commands: the four ported ones and the four the agents view added.
 //
 // They take a registry rather than building one, because a terminal outlives the command that
 // opened it: the registry belongs to the application's lifetime, and its shutdown is what kills
@@ -48,6 +48,62 @@ func Register(r *bridge.Registry, registry *Registry) {
 			return nil, err
 		}
 		return nil, registry.Resize(id, cols, rows)
+	})
+
+	// New since the port (AGT-006): a session opened to run something, with the shell integration
+	// on request and the PTY sized from the start, so an agent's first screen is drawn at the
+	// pane's real width instead of reflowing.
+	r.Add("open_agent_terminal", func(ctx context.Context, p bridge.Params) (any, error) {
+		cwd, err := bridge.Arg[string](p, "cwd")
+		if err != nil {
+			return nil, err
+		}
+		command, err := bridge.ArgOr(p, "command", "")
+		if err != nil {
+			return nil, err
+		}
+		integration, err := bridge.ArgOr(p, "shell_integration", false)
+		if err != nil {
+			return nil, err
+		}
+		cols, err := bridge.ArgOr(p, "cols", 0)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := bridge.ArgOr(p, "rows", 0)
+		if err != nil {
+			return nil, err
+		}
+		return registry.OpenWith(ctx, Options{
+			Cwd: cwd, Command: command, ShellIntegration: integration, Cols: cols, Rows: rows, Agent: true,
+		})
+	})
+
+	// A pane saying it drew the batch starting at offset, or -1 when it unmounts (AGT-007).
+	r.Add("terminal_ack", func(_ context.Context, p bridge.Params) (any, error) {
+		id, err := bridge.Arg[string](p, "id")
+		if err != nil {
+			return nil, err
+		}
+		offset, err := bridge.Arg[int](p, "offset")
+		if err != nil {
+			return nil, err
+		}
+		return nil, registry.Ack(id, int64(offset))
+	})
+
+	// The retained output a pane is rebuilt from after being unmounted (AGT-002).
+	r.Add("terminal_snapshot", func(_ context.Context, p bridge.Params) (any, error) {
+		id, err := bridge.Arg[string](p, "id")
+		if err != nil {
+			return nil, err
+		}
+		return registry.Snapshot(id)
+	})
+
+	// Every running session, so a reloaded renderer can reconcile with what is still alive.
+	r.Add("list_terminals", func(context.Context, bridge.Params) (any, error) {
+		return registry.List(), nil
 	})
 
 	// Closing an id that is not there is a no-op, not an error.

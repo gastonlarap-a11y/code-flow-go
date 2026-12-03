@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { BUILTIN_PRESETS, parseUserPresets, presetIdFor, resumeCommandOf, serializeUserPresets } from "./presets";
+import { gridShape, visibleKeys } from "./layout";
+import { parseAgents, serializeAgents, type AgentSessionRecord } from "./persist";
+import { displayState, isValidWorktreeName, sinceLabel, worktreeNameFor } from "./status";
+import { blockHeight, unescapeCommand } from "./blocks";
+import type { TerminalStatus } from "../../types/domain";
+
+describe("presets", () => {
+  it("round-trips the user's presets and keeps the built-in ones out of storage", () => {
+    const mine = { id: "aider", label: "Aider", command: "aider --yes", resumeCommand: "aider --restore", worktree: true, builtin: false };
+    const stored = serializeUserPresets([...BUILTIN_PRESETS, mine]);
+    expect(parseUserPresets(stored)).toEqual([mine]);
+  });
+
+  it.each([
+    ["not JSON", "{"],
+    ["not an array", '{"id":"x"}'],
+    ["null", "null"],
+  ])("reads %s as no presets", (_, raw) => {
+    expect(parseUserPresets(raw)).toEqual([]);
+  });
+
+  it("drops malformed entries, multi-line commands and ids that shadow a built-in one", () => {
+    const raw = JSON.stringify([
+      { id: "ok", label: "OK", command: "ok" },
+      { id: "claude", label: "Mine", command: "x" },
+      { id: "Bad Id", label: "x", command: "x" },
+      { id: "two-lines", label: "x", command: "a\nb" },
+      { id: "nolabel", label: " ", command: "x" },
+      { id: "ok", label: "Duplicate", command: "y" },
+      "junk",
+    ]);
+    expect(parseUserPresets(raw).map((p) => p.id)).toEqual(["ok"]);
+  });
+
+  it("derives a unique id from a label", () => {
+    expect(presetIdFor("Código Rápido!", new Set())).toBe("codigo-rapido");
+    expect(presetIdFor("Claude", new Set(["claude", "claude-2"]))).toBe("claude-3");
+    expect(presetIdFor("!!!", new Set())).toBe("preset");
+  });
+
+  it("resumes with the preset's resume command, else its command, else what the session ran", () => {
+    expect(resumeCommandOf(BUILTIN_PRESETS[0], "x")).toBe("claude --continue");
+    expect(resumeCommandOf({ ...BUILTIN_PRESETS[0]!, resumeCommand: undefined } as never, "x")).toBe("claude");
+    expect(resumeCommandOf(undefined, "my-agent")).toBe("my-agent");
+  });
+
+  it("gives every built-in agent the resume flag its CLI documents (checked against each --help)", () => {
+    const resume = Object.fromEntries(BUILTIN_PRESETS.map((p) => [p.id, p.resumeCommand]));
+    expect(resume).toEqual({
+      claude: "claude --continue",
+      codex: "codex resume --last",
+      opencode: "opencode --continue",
+      gemini: "agy --continue",
+      shell: undefined,
+    });
+  });
+});
+
+describe("layout", () => {
+  it.each([
+    ["auto", 1, { cols: 1, rows: 1 }],
+    ["auto", 2, { cols: 2, rows: 1 }],
+    ["auto", 4, { cols: 2, rows: 2 }],
+    ["auto", 5, { cols: 3, rows: 2 }],
+    ["auto", 9, { cols: 3, rows: 3 }],
+    ["columns", 3, { cols: 3, rows: 1 }],
+    ["grid", 3, { cols: 2, rows: 2 }],
+    ["grid", 1, { cols: 1, rows: 1 }],
+    ["single", 6, { cols: 1, rows: 1 }],
+    ["auto", 0, { cols: 1, rows: 1 }],
+  ] as const)("%s with %i consoles is %o", (layout, count, shape) => {
+    expect(gridShape(layout, count)).toEqual(shape);
+  });
+
+  it("shows only the maximized console, or only the focused one in single", () => {
+    const order = ["a", "b", "c"];
+    expect(visibleKeys(order, "auto", "b", null)).toEqual(order);
+    expect(visibleKeys(order, "auto", "b", "c")).toEqual(["c"]);
+    expect(visibleKeys(order, "single", "b", null)).toEqual(["b"]);
+    expect(visibleKeys(order, "single", "gone", null)).toEqual(["a"]);
+    expect(visibleKeys([], "single", null, null)).toEqual([]);
+    expect(visibleKeys(order, "auto", null, "gone")).toEqual(order);
+  });
+});
+
+describe("persistence", () => {
+  const record: AgentSessionRecord = {
+    key: "agent-1",
+    title: "Claude · fix",
+    presetId: "claude",
+    command: "claude",
+    cwd: "/w/repo-wt",
+    projectId: "p1",
+    worktree: { path: "/w/repo-wt", branch: "agent/fix", repoPath: "/w/repo" },
+    sessionId: "go-1",
+  };
+
+  it("round-trips the layout and the consoles, with the last Go session as a hint", () => {
+    const raw = serializeAgents({ layout: "grid", sessions: [record] });
+    expect(parseAgents(raw)).toEqual({ layout: "grid", sessions: [record] });
+    // Written before the hint existed: reads as stopped.
+    const { sessionId: _dropped, ...old } = record;
+    expect(parseAgents(JSON.stringify({ version: 1, layout: "grid", sessions: [old] })).sessions[0]!.sessionId).toBeNull();
+  });
+
+  it("drops what it cannot read instead of failing", () => {
+    expect(parseAgents("{")).toEqual({ layout: "auto", sessions: [] });
+    expect(parseAgents(JSON.stringify({ version: 99, sessions: [record] })).sessions).toEqual([]);
+    const mixed = JSON.stringify({
+      version: 1,
+      layout: "nonsense",
+      sessions: [record, { ...record }, { key: "x" }, { ...record, key: "agent-2", worktree: { path: 1 } }],
+    });
+    const parsed = parseAgents(mixed);
+    expect(parsed.layout).toBe("auto");
+    expect(parsed.sessions.map((s) => s.key)).toEqual(["agent-1", "agent-2"]);
+    expect(parsed.sessions[1]!.worktree).toBeNull();
+  });
+});
+
+describe("status", () => {
+  const status = (state: TerminalStatus["state"]) => ({ state }) as TerminalStatus; // only the field read
+
+  it("is stopped without a session and running before the first report", () => {
+    expect(displayState(null, status("attention"))).toBe("stopped");
+    expect(displayState("id", undefined)).toBe("running");
+    expect(displayState("id", status("waiting_input"))).toBe("waiting_input");
+  });
+
+  it("says how long ago, compactly", () => {
+    const now = 100_000_000;
+    expect(sinceLabel(0, now)).toBe("");
+    expect(sinceLabel(now - 3_000, now)).toBe("3 s");
+    expect(sinceLabel(now - 4 * 60_000, now)).toBe("4 min");
+    expect(sinceLabel(now - 2 * 3_600_000, now)).toBe("2 h");
+  });
+
+  it("names worktrees validly", () => {
+    const name = worktreeNameFor("claude", new Date(2026, 11, 3, 9, 5, 7));
+    expect(name).toBe("claude-1203-090507");
+    expect(isValidWorktreeName(name)).toBe(true);
+    expect(isValidWorktreeName("../x")).toBe(false);
+    expect(isValidWorktreeName("-x")).toBe(false);
+  });
+});
+
+describe("blocks", () => {
+  it("unescapes the command line the shell integration sends", () => {
+    expect(unescapeCommand("echo a\\x3bb")).toBe("echo a;b");
+    expect(unescapeCommand("printf '\\\\n'")).toBe("printf '\\n'");
+    expect(unescapeCommand("one\\x0atwo")).toBe("one\ntwo");
+  });
+
+  it("spans a block's strip from its prompt to the line before its end mark", () => {
+    expect(blockHeight(10, 14)).toBe(4); // two-line prompt, command, one line of output
+    expect(blockHeight(10, 10)).toBe(1); // never zero rows
+  });
+});

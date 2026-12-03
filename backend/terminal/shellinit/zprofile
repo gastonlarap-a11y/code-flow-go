@@ -1,0 +1,8 @@
+# CodeFlow shell integration (AGT-005), zsh part 2 of 3: the user's .zprofile, for login shells.
+if [[ -f "$CODEFLOW_USER_ZDOTDIR/.zprofile" ]]; then
+  __codeflow_zdotdir=$ZDOTDIR
+  ZDOTDIR=$CODEFLOW_USER_ZDOTDIR
+  . "$CODEFLOW_USER_ZDOTDIR/.zprofile"
+  ZDOTDIR=$__codeflow_zdotdir
+  unset __codeflow_zdotdir
+fi

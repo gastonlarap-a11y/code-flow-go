@@ -1,5 +1,6 @@
 import {
   Code2,
+  LayoutPanelLeft,
   Database,
   FileDiff,
   GitGraph,
@@ -153,6 +154,9 @@ export const APP_MODULES = [
   // The code map reads the folder's code, not its history: a plain directory maps as well as a
   // repository does (18-code-map.md).
   { id: "codemap", icon: Network, labelKey: "nav.module.codemap", shortLabelKey: "nav.short.codemap", scope: "repo", group: "design" },
+  // `app`: its consoles span every project and workspace, and the point of the view is to see all of
+  // them at once (22-agent-terminals.md).
+  { id: "agents", icon: LayoutPanelLeft, labelKey: "nav.module.agents", shortLabelKey: "nav.short.agents", scope: "app", group: "tools" },
   { id: "api", icon: Send, labelKey: "nav.module.api", shortLabelKey: "nav.module.api", scope: "workspace", group: "tools" },
   // `app`, not `workspace`: a connection is a thing on this machine, read from whichever folder is
   // open (03-storage.md, `db_connections`), so it needs neither a project nor a workspace.

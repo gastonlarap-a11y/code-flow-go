@@ -23,6 +23,7 @@ export type ShortcutId =
   | "view.editor"
   | "view.api"
   | "view.dbml"
+  | "view.agents"
   | "view.next"
   | "view.prev"
   | "nav.back"
@@ -203,6 +204,13 @@ export const SHORTCUT_COMMANDS: ShortcutCommand[] = [
     labelKey: "shortcuts.cmdViewDbml",
     defaultChord: "Mod+5",
     run: () => useUiStore.getState().setActiveView("dbml"),
+  },
+  {
+    id: "view.agents",
+    group: "views",
+    labelKey: "shortcuts.cmdViewAgents",
+    defaultChord: "Mod+6",
+    run: () => useUiStore.getState().setActiveView("agents"),
   },
   {
     id: "view.next",

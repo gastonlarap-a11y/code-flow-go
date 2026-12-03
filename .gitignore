@@ -39,6 +39,11 @@ secrets.*
 secrets-*
 secrets_*
 
+# Diagrams exported into the checkout while using it on itself (an Archify class diagram,
+# `<repo>-class.archify.json`). Anchored to the root: an unanchored `codemap/` would also hide
+# `backend/codemap/`, the code map's own source.
+/codemap/
+
 # Per-developer configuration, never shared
 CLAUDE.local.md
 .claude/settings.local.json

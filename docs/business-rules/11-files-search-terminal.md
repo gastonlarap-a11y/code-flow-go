@@ -438,6 +438,13 @@ from a cloned PTY reader in a loop with a fixed **4096-byte** buffer:
 - `Err(_)` → loop `break`s (any read error, without distinguishing the error kind, ends the
   read loop the same as EOF).
 
+**Since the agents view (`22-agent-terminals.md`):** what the port emits is no longer one event per
+read. The emitter joins whatever reads are already queued — and, after a read that filled the whole
+buffer, waits up to 4 ms for the rest — into one `terminal:output` of at most 64 KiB (AGT-001), and
+the payload carries an additive `offset` (AGT-002). The decoding is unchanged: each read is still
+decoded on its own, before joining. The renderer cannot tell the difference except by counting
+events.
+
 After the loop exits by any of the three paths above, the thread emits `"terminal:exit"` with
 payload `{ id }` exactly once. This is the **only** way the frontend learns a shell process
 exited — there is no separate child-exit-code watch; exit detection is purely "the PTY reader
@@ -688,6 +695,22 @@ scope.
 **Frontend dependency**: `TerminalPane.tsx` (`resizeTerminal`).
 **Markers**: none. `AMBIGUOUS-FILE-b` was raised here and **resolved** during the merge pass —
 the argument order is correct end to end. See `90-ambiguities.md`.
+
+### FILE-019 The shell leads its own session, with the PTY as its controlling terminal
+**Implementation**: `backend/terminal/ctty_unix.go` (`becomeTerminalSession`), called from
+`OpenWith` before the PTY starts the shell.
+**Behaviour**: on macOS and Linux the shell is started with `setsid` and the PTY's slave end as its
+controlling terminal (`Setsid`, `Setctty`, `Ctty: 0`), the same as `portable-pty` did under 2.x.
+So a `resize_terminal` reaches the shell as SIGWINCH, and Ctrl+C reaches the running command as
+SIGINT.
+**Why it is stated**: the Go port lost it. `xpty`'s Unix `Start` is a bare `cmd.Start()`, so from
+3.0.0 to this change the shell had no controlling terminal. Measured: `$COLUMNS` kept the width the
+PTY opened with while `tput cols` read the new one, which wrapped every prompt; and Ctrl+C left a
+`sleep 30` running for its full 30 s. Restoring it is a fix of the port, not of 2.x behaviour.
+**Edge cases**: `Setsid` replaces `proc`'s `Setpgid` — a session leader already leads a group whose
+id is its pid, which is what the tree kill signals, and `setpgid` on a session leader fails.
+Windows is untouched: ConPTY carries resizes and Ctrl+C itself.
+**Tests**: `TestTheShellHasThePTYAsItsControllingTerminal` (both subtests fail without it).
 
 ## Test coverage
 

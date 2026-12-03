@@ -10,6 +10,9 @@ import type {
   ArchifyStatus,
   ArchifySuggestion,
   RequirementTool,
+  TerminalSnapshot,
+  TerminalStatus,
+  Worktree,
   AdoProject,
   AdoRepo,
   AutoLinkResult,
@@ -302,6 +305,19 @@ export const completeMerge = (repoPath: string, message: string) =>
 
 export const abortMerge = (repoPath: string) => invoke<void>("abort_merge", { repoPath });
 
+// ---------- git: worktrees for agents (GIT-050..052) ----------
+
+/** A worktree on a new `agent/<name>` branch, under CodeFlow's own directory. */
+export const worktreeAdd = (repoPath: string, name: string, base?: string) =>
+  invoke<Worktree>("worktree_add", { repoPath, name, base: base ?? "" });
+
+/** The repository's worktrees, its own checkout first. */
+export const worktreeList = (repoPath: string) => invoke<Worktree[]>("worktree_list", { repoPath });
+
+/** Refused for uncommitted work unless `force`; only an `agent/` branch is ever deleted. */
+export const worktreeRemove = (repoPath: string, path: string, opts: { force: boolean; deleteBranch: boolean }) =>
+  invoke<void>("worktree_remove", { repoPath, path, force: opts.force, deleteBranch: opts.deleteBranch });
+
 // ---------- terminal ----------
 
 export const openTerminal = (cwd: string) => invoke<string>("open_terminal", { cwd });
@@ -312,6 +328,33 @@ export const resizeTerminal = (id: string, cols: number, rows: number) =>
   invoke<void>("resize_terminal", { id, cols, rows });
 
 export const closeTerminal = (id: string) => invoke<void>("close_terminal", { id });
+
+export interface OpenAgentTerminalOptions {
+  cwd: string;
+  /** Typed into the shell as its first line; omitted for a plain shell. */
+  command?: string;
+  shellIntegration: boolean;
+  cols?: number;
+  rows?: number;
+}
+
+/** A session that runs a command, with the shell integration on request (AGT-006). */
+export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
+  invoke<string>("open_agent_terminal", {
+    cwd: opts.cwd,
+    command: opts.command ?? "",
+    shell_integration: opts.shellIntegration,
+    cols: opts.cols ?? 0,
+    rows: opts.rows ?? 0,
+  });
+
+/** What a session has printed, to rebuild a pane that was unmounted (AGT-002). */
+export const terminalSnapshot = (id: string) => invoke<TerminalSnapshot>("terminal_snapshot", { id });
+/** The pane drew the batch starting at `offset`; -1 when it unmounts (AGT-007, flow control). */
+export const terminalAck = (id: string, offset: number) => invoke<void>("terminal_ack", { id, offset });
+
+/** Every session still running in Go, oldest first. */
+export const listTerminals = () => invoke<TerminalStatus[]>("list_terminals");
 
 // ---------- git: remote (streamed) ----------
 

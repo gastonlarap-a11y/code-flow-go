@@ -1121,3 +1121,54 @@ export interface RepoMapUsageReport {
   /** Files that mention the name but, by their known imports, mean another declaration of it. */
   excluded: number;
 }
+
+/** What a terminal session is doing, as Go derives it from its output (AGT-004). */
+export type TerminalState = "running" | "waiting_input" | "idle" | "attention" | "exited";
+
+/** A session as `list_terminals` and the `terminal:state` event report it. */
+export interface TerminalStatus {
+  id: string;
+  state: TerminalState;
+  /** Set by the program with OSC 0/2; "" until one does. */
+  title: string;
+  /** The directory it opened in, then wherever OSC 7 says it went. */
+  cwd: string;
+  /** What it was opened to run; "" for a plain shell. */
+  command: string;
+  /** The last command's code, when the shell integration reported one. */
+  exit_code: number | null;
+  shell_integration: boolean;
+  /** Unix milliseconds. */
+  started_at: number;
+  /** Unix milliseconds; 0 before any output. */
+  last_output_at: number;
+}
+
+/** One `git worktree list` entry, as the agents view shows it (GIT-051). */
+export interface Worktree {
+  path: string;
+  /** Short name; "" when detached. */
+  branch: string;
+  head: string;
+  /** The repository's own checkout — always first, never removable. */
+  main: boolean;
+  /** Created by CodeFlow, under its own directory. */
+  managed: boolean;
+  /** Commits on the branch not on the main checkout's HEAD. */
+  ahead: number;
+  /** Commits on the main checkout's HEAD not on the branch. */
+  behind: number;
+  /** Uncommitted paths, untracked included. */
+  changed: number;
+  /** Its directory is gone. */
+  prunable: boolean;
+}
+
+/** A session's retained output and the stream offset it ends at (AGT-002). */
+export interface TerminalSnapshot {
+  data: string;
+  end: number;
+  /** The PTY's size, which the output was laid out for: replay at it, then fit (AGT-002). */
+  cols: number;
+  rows: number;
+}

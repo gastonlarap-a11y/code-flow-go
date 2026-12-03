@@ -1,7 +1,11 @@
 package terminal_test
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,28 +20,68 @@ import (
 // that was measured rather than assumed — that the read loop ends only when the PTY is closed.
 
 // collector accumulates what a session printed, safely across the emitter's goroutine.
+//
+// It reads each payload through JSON, as the renderer does: the wire shape is what is under test,
+// not whichever Go type happens to carry it.
 type collector struct {
 	mu     sync.Mutex
 	output strings.Builder
 	exited map[string]bool
+	states []terminal.Status
 }
 
 func newCollector() *collector { return &collector{exited: map[string]bool{}} }
 
 func (c *collector) Emit(name string, payload any) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		panic(err) // a payload that cannot be encoded never reaches the renderer either
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
-
-	fields, ok := payload.(map[string]string)
-	if !ok {
-		return
-	}
 	switch name {
 	case "terminal:output":
-		c.output.WriteString(fields["data"])
+		var event struct {
+			Data string `json:"data"`
+		}
+		_ = json.Unmarshal(encoded, &event) // shape asserted by the tests that read it
+		c.output.WriteString(event.Data)
 	case "terminal:exit":
-		c.exited[fields["id"]] = true
+		var event struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(encoded, &event)
+		c.exited[event.ID] = true
+	case "terminal:state":
+		var status terminal.Status
+		_ = json.Unmarshal(encoded, &status)
+		c.states = append(c.states, status)
 	}
+}
+
+// lastState is the most recent `terminal:state` for id.
+func (c *collector) lastState(id string) (terminal.Status, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, status := range slices.Backward(c.states) {
+		if status.ID == id {
+			return status, true
+		}
+	}
+	return terminal.Status{}, false
+}
+
+// sawState reports whether id ever reported state.
+func (c *collector) sawState(id string, state terminal.State) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, status := range c.states {
+		if status.ID == id && status.State == state {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *collector) text() string {
@@ -149,6 +193,35 @@ func TestResize(t *testing.T) {
 	}), "rows then columns, as stty prints them; got: %q", recorder.text())
 }
 
+// FILE-019: the PTY is the shell's controlling terminal, so the kernel's two signals reach it.
+// `stty size` above asks the PTY and passes either way; these ask the shell.
+func TestTheShellHasThePTYAsItsControllingTerminal(t *testing.T) {
+	t.Run("a resize reaches the shell", func(t *testing.T) {
+		// zsh keeps $COLUMNS from SIGWINCH alone, so it reads the old width when no signal came.
+		registry, recorder, id := openWith(t, "/bin/zsh", terminal.Options{Cols: 100, Rows: 30})
+		require.NoError(t, registry.Write(id, "echo ready-$((1+1))\n"))
+		require.True(t, waitFor(t, 10*time.Second, func() bool { return strings.Contains(recorder.text(), "ready-2") }))
+
+		require.NoError(t, registry.Resize(id, 77, 30))
+		require.NoError(t, registry.Write(id, "echo cols-$COLUMNS\n"))
+		require.True(t, waitFor(t, 10*time.Second, func() bool {
+			return strings.Contains(recorder.text(), "cols-77")
+		}), "the shell must see the new width; got: %q", recorder.text())
+	})
+
+	t.Run("Ctrl+C interrupts the running command", func(t *testing.T) {
+		registry, recorder, id := openWith(t, "/bin/sh", terminal.Options{})
+		require.NoError(t, registry.Write(id, "sleep 30\n"))
+		time.Sleep(300 * time.Millisecond)
+
+		require.NoError(t, registry.Write(id, "\x03"))
+		require.NoError(t, registry.Write(id, "echo after-$((2+3))\n"))
+		require.True(t, waitFor(t, 5*time.Second, func() bool {
+			return strings.Contains(recorder.text(), "after-5")
+		}), "Ctrl+C must end the sleep long before its 30 s; got: %q", recorder.text())
+	})
+}
+
 func TestCommandsOnAnUnknownSession(t *testing.T) {
 	registry := terminal.NewRegistry(nil)
 	const unknown = "00000000-0000-0000-0000-000000000000"
@@ -169,4 +242,197 @@ func TestTwoSessionsAreIndependent(t *testing.T) {
 	assert.True(t, recorder.hasExited(first))
 	assert.False(t, recorder.hasExited(second), "closing one must not touch the other")
 	assert.NoError(t, registry.Write(second, "echo still-here\n"))
+}
+
+// openWith starts a session under a given shell, with a home directory of its own so the
+// developer's rc files cannot change what the test sees.
+func openWith(t *testing.T, shell string, opts terminal.Options) (*terminal.Registry, *collector, string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Git Bash through ConPTY is verified on Windows separately; this suite needs a Unix PTY")
+	}
+	if _, err := os.Stat(shell); err != nil {
+		t.Skipf("%s is not installed here", shell)
+	}
+	t.Setenv("SHELL", shell)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ZDOTDIR", "")
+
+	recorder := newCollector()
+	registry := terminal.NewRegistry(recorder)
+	t.Cleanup(registry.CloseAll)
+
+	if opts.Cwd == "" {
+		opts.Cwd = t.TempDir()
+	}
+	id, err := registry.OpenWith(t.Context(), opts)
+	require.NoError(t, err)
+	return registry, recorder, id
+}
+
+// AGT-006: the command is typed as the shell's first line, so it runs with the shell's own setup.
+func TestASessionOpenedWithACommandRunsIt(t *testing.T) {
+	_, recorder, id := openWith(t, "/bin/sh", terminal.Options{Command: "echo agent-started-$((40+2))"})
+
+	require.True(t, waitFor(t, 10*time.Second, func() bool {
+		return strings.Contains(recorder.text(), "agent-started-42")
+	}), "got: %q", recorder.text())
+
+	// A command session is inside its command until something says otherwise, so going quiet
+	// reads as waiting for input — the state an agent's finished turn has to show.
+	require.True(t, waitFor(t, 10*time.Second, func() bool {
+		return recorder.sawState(id, terminal.StateWaitingInput)
+	}))
+}
+
+// AGT-006: with the integration, the command waits for the first prompt, so the line shows once —
+// typed earlier, the terminal driver echoes it and the shell's editor draws it again.
+func TestAnIntegratedSessionTypesItsCommandAtTheFirstPrompt(t *testing.T) {
+	for _, shell := range []string{"/bin/zsh", "/bin/bash"} {
+		t.Run(shell, func(t *testing.T) {
+			_, recorder, _ := openWith(t, shell, terminal.Options{ShellIntegration: true, Command: "echo started-$((6*7))"})
+
+			require.True(t, waitFor(t, 10*time.Second, func() bool {
+				return strings.Contains(recorder.text(), "started-42")
+			}), "got: %q", recorder.text())
+			// The integration's OSC 633;E carries the command line too, and is never drawn.
+			text := recorder.text()
+			visible := strings.Count(text, "echo started-") - strings.Count(text, "633;E;echo started-")
+			assert.Equal(t, 1, visible, "got: %q", text)
+		})
+	}
+}
+
+// AGT-004: a bell is the program asking for the user; typing into the session answers it.
+func TestABellAsksForAttentionUntilTheUserTypes(t *testing.T) {
+	registry, recorder, id := openWith(t, "/bin/sh", terminal.Options{})
+
+	require.NoError(t, registry.Write(id, "printf 'ring\\007\\n'\n"))
+	require.True(t, waitFor(t, 10*time.Second, func() bool {
+		status, ok := recorder.lastState(id)
+		return ok && status.State == terminal.StateAttention
+	}), "a bell must surface as attention")
+
+	require.NoError(t, registry.Write(id, "\n"))
+	require.True(t, waitFor(t, 10*time.Second, func() bool {
+		status, ok := recorder.lastState(id)
+		return ok && status.State != terminal.StateAttention
+	}), "typing into the session clears attention")
+}
+
+// AGT-005: with the integration loaded, each command reports its exit code and the directory
+// follows the shell.
+func TestTheShellIntegrationReportsExitCodesAndTheDirectory(t *testing.T) {
+	for _, shell := range []string{"/bin/zsh", "/bin/bash"} {
+		t.Run(shell, func(t *testing.T) {
+			registry, recorder, id := openWith(t, shell, terminal.Options{ShellIntegration: true})
+			target := t.TempDir()
+
+			require.NoError(t, registry.Write(id, "cd '"+target+"'; (exit 3)\n"))
+
+			require.True(t, waitFor(t, 10*time.Second, func() bool {
+				status, ok := recorder.lastState(id)
+				return ok && status.ExitCode != nil && *status.ExitCode == 3
+			}), "the integration must report the last command's exit code; output: %q", recorder.text())
+
+			status, _ := recorder.lastState(id)
+			assert.True(t, status.ShellIntegration)
+			// macOS hands out /var/… and reports /private/var/…; compare the resolved paths.
+			want, err := filepath.EvalSymlinks(target)
+			require.NoError(t, err)
+			got, err := filepath.EvalSymlinks(status.Cwd)
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+// AGT-002: a pane rebuilt from the snapshot sees what was printed before it existed.
+func TestTheSnapshotHoldsWhatWasPrinted(t *testing.T) {
+	registry, recorder, id := openWith(t, "/bin/sh", terminal.Options{})
+
+	require.NoError(t, registry.Write(id, "echo snapshot-marker\n"))
+	require.True(t, waitFor(t, 10*time.Second, func() bool {
+		return strings.Count(recorder.text(), "snapshot-marker") >= 2 // the echo of the line, then its output
+	}))
+
+	snapshot, err := registry.Snapshot(id)
+	require.NoError(t, err)
+	assert.Contains(t, snapshot.Data, "snapshot-marker")
+	// The shell may still be printing its prompt, so compare against the emitted stream once it
+	// has caught up with the snapshot: the snapshot is exactly the stream up to its end.
+	require.True(t, waitFor(t, 10*time.Second, func() bool { return int64(len(recorder.text())) >= snapshot.End }))
+	emitted := recorder.text()[:snapshot.End]
+	assert.Equal(t, emitted, snapshot.Data, "nothing has wrapped yet, so the snapshot is the whole stream")
+
+	// The size the output was laid out at travels with it: the opening one, then the last resize.
+	assert.Equal(t, [2]int{100, 30}, [2]int{snapshot.Cols, snapshot.Rows})
+	require.NoError(t, registry.Resize(id, 72, 20))
+	snapshot, err = registry.Snapshot(id)
+	require.NoError(t, err)
+	assert.Equal(t, [2]int{72, 20}, [2]int{snapshot.Cols, snapshot.Rows})
+
+	_, err = registry.Snapshot("00000000-0000-0000-0000-000000000000")
+	assert.EqualError(t, err, "no such terminal session")
+}
+
+func TestListReportsTheRunningSessions(t *testing.T) {
+	registry, _, first := openWith(t, "/bin/sh", terminal.Options{Command: "true"})
+	second, err := registry.Open(t.Context(), t.TempDir())
+	require.NoError(t, err)
+
+	listed := registry.List()
+	require.Len(t, listed, 2)
+	assert.Equal(t, first, listed[0].ID, "oldest first")
+	assert.Equal(t, "true", listed[0].Command)
+	assert.Equal(t, second, listed[1].ID)
+
+	registry.Close(first)
+	assert.Len(t, registry.List(), 1)
+}
+
+func TestAnAgentConsoleAdvertisesTrueColourAsItsOwnTerminal(t *testing.T) {
+	// What CodeFlow inherits when started from iTerm: the console must not pass it on.
+	t.Setenv("TERM_PROGRAM", "iTerm.app")
+	t.Setenv("COLORTERM", "")
+
+	registry, recorder, id := openWith(t, "/bin/sh", terminal.Options{Agent: true})
+	require.NoError(t, registry.Write(id, "echo env-$COLORTERM-$TERM_PROGRAM\n"))
+	assert.True(t, waitFor(t, 10*time.Second, func() bool {
+		return strings.Contains(recorder.text(), "env-truecolor-CodeFlow")
+	}), "got %q", recorder.text())
+
+	plain, plainRecorder, plainID := openWith(t, "/bin/sh", terminal.Options{})
+	require.NoError(t, plain.Write(plainID, "echo env-$TERM_PROGRAM\n"))
+	assert.True(t, waitFor(t, 10*time.Second, func() bool {
+		return strings.Contains(plainRecorder.text(), "env-iTerm.app")
+	}), "the dock terminal keeps the environment it was ported with")
+}
+
+func TestFlowControlHoldsAFloodToWhatThePaneHasDrawn(t *testing.T) {
+	registry, recorder, id := openWith(t, "/bin/sh", terminal.Options{})
+	const highWater, batch = 512 << 10, 64 << 10
+
+	// A pane appears and acknowledges nothing past the start: flow control is on.
+	require.NoError(t, registry.Ack(id, 0))
+	require.NoError(t, registry.Write(id, "head -c 4000000 /dev/zero | tr '\\0' x; echo; echo flood-$((1+1))\n"))
+
+	require.True(t, waitFor(t, 5*time.Second, func() bool { return len(recorder.text()) > highWater }))
+	time.Sleep(300 * time.Millisecond) // well inside ackStall: still paused
+	held := len(recorder.text())
+	assert.LessOrEqual(t, held, highWater+batch+4096, "stops one batch past the high-water mark at most")
+
+	// The pane keeps up: acknowledging what arrived lets the rest through.
+	require.True(t, waitFor(t, 20*time.Second, func() bool {
+		require.NoError(t, registry.Ack(id, int64(len(recorder.text()))))
+		return strings.Contains(recorder.text(), "flood-2")
+	}))
+
+	// The pane goes away without a word: after ackStall the session stops waiting for it.
+	require.NoError(t, registry.Write(id, "head -c 3000000 /dev/zero | tr '\\0' y; echo; echo again-$((2+2))\n"))
+	assert.True(t, waitFor(t, 10*time.Second, func() bool { return strings.Contains(recorder.text(), "again-4") }))
+
+	// And a pane that says it unmounts turns it off at once; an unknown id is the usual error.
+	require.NoError(t, registry.Ack(id, -1))
+	assert.EqualError(t, registry.Ack("00000000-0000-0000-0000-000000000000", 0), "no such terminal session")
 }

@@ -1,0 +1,224 @@
+# 22 — Agents: many terminals at once, for AI agents
+
+Working with AI agents means running several of them at the same time — one fixing tests, one
+writing a feature, one reviewing — each in its own terminal, each stopping now and then to ask for
+something. The question the person has is never "what is in terminal 4" but "which of them needs me
+now". The agents view answers it: a grid of terminals, each showing what it is doing, with the ones
+waiting for an answer brought forward.
+
+**This document is not a port.** CodeFlow 2.x had a terminal dock (`11-files-search-terminal.md`)
+and nothing more, so there is no C# original, no `BUG-*` to preserve and no `AMBIGUOUS-*` to
+resolve. Every rule below was decided here. The ported terminal commands keep their contract; what
+changed under them is stated in that document.
+
+**Go does the hot work; the renderer draws what is visible.** Every byte an agent prints passes
+through the session's emit loop once, where it is scanned, retained and batched. The renderer holds
+an xterm only for the panes on screen.
+
+## Scope
+
+- `backend/terminal/` — sessions, the output batching (`emit.go`), the retained output (`ring.go`),
+  the escape-sequence scanner (`scan.go`), the state each session is in (`state.go`) and the shell
+  integration (`shellinit.go`, `shellinit/`)
+- `backend/git/worktree.go` — a worktree per agent (`04-git.md`, GIT-050..052)
+- `frontend/src/components/agents/`, `frontend/src/lib/agents/`, `frontend/src/state/agentsStore.ts`
+  — the view, its rules (AGT-010..016)
+
+---
+
+### AGT-001 A burst of output is one event
+**Implementation**: `backend/terminal/emit.go` (`coalesce`)
+**Behaviour**: the emit loop joins every read already queued into one `terminal:output`, up to
+64 KiB. After a read that filled its 4 KiB buffer it also waits up to 4 ms for the rest, because a
+full read means the shell had more to say. A read that did not fill the buffer, with nothing queued
+behind it, goes out at once: a keystroke's echo is never delayed.
+**Why**: each event crosses the bridge, wakes the renderer and costs xterm a parse. An agent
+streaming a diff produces hundreds of reads a second; batched, that is a few dozen events.
+**Edge cases**: order is preserved, and so is back-pressure: the read loop still blocks when the
+queue is full. Each read is decoded on its own before joining, as before (AMBIGUOUS-FILE-c).
+**Measured** (2026-12-03, Chrome on the server build): four sessions each printing 28 MB at once
+finished in 2.3–3.0 s, with no long task, frames p50 8 ms / p99 10 ms, and `list_terminals` at
+15 ms. Every session shares one event stream, so a keystroke's echo in a quiet session waits behind
+whatever the others have queued. Measured the same day with five consoles, four of them printing
+28 MB, and an echo probed every 250 ms in the fifth (two runs each). Without flow control the echo
+took 695–861 ms at the median and up to 3.6 s, and the floods ended in 7.5 s. With AGT-007 it took
+55 ms (at most 70 ms), and the floods ended in 5.3–5.6 s. No long task in any run.
+
+### AGT-002 Go keeps each session's recent output
+**Implementation**: `backend/terminal/ring.go` · `terminal_snapshot`
+**Behaviour**: each session keeps its last 2 MiB of output in a fixed ring buffer (no allocation
+after creation). `terminal_snapshot(id)` returns it with `end`, the stream offset it stops at; every
+`terminal:output` carries `offset`, where its data starts. A pane rebuilt from a snapshot drops the
+events whose `offset` is below `end` — those are already in it. The snapshot also carries `cols`
+and `rows`, the PTY's size: the pane replays at that size and fits itself afterwards, so xterm
+reflows the lines instead of the replay breaking every full-width line at a narrower width (zsh's
+end-of-line mark showed as a stray `%` after each command before this).
+**Why**: a pane nobody is looking at does not need a live xterm. The renderer unmounts it and
+rebuilds it from the snapshot when it is shown again, so twenty sessions cost twenty buffers, not
+twenty terminals.
+**Edge cases**: once the ring has wrapped, the snapshot starts after the first newline — the oldest
+byte is mid-line, possibly mid-escape-sequence, and replaying half a colour code would paint the
+rest wrong. The offset is advanced before the event is emitted, so a snapshot taken in between
+already holds that batch, and its event is dropped, not doubled. An unknown id answers
+`no such terminal session`.
+
+### AGT-003 What the scanner recognises
+**Implementation**: `backend/terminal/scan.go`
+**Behaviour**: a byte-at-a-time state machine over the output. It recognises:
+
+| Sequence | Meaning |
+|---|---|
+| `BEL` outside any sequence | the program wants the user |
+| `OSC 9 ; text` (not `9;4;…`) · `OSC 777 ; notify ; …` | the program asks for a notification |
+| `OSC 0 ; title` · `OSC 2 ; title` | the session's title |
+| `OSC 7 ; file://host/path` | the shell's directory |
+| `OSC 133 ; A` · `; C` · `; D [; code]` | a prompt starts · a command starts · it ended, with its exit code |
+
+It only reads; the bytes reach xterm unchanged. Sequences split across reads are recognised. An OSC
+longer than 4 KiB is skipped, not buffered.
+**Why**: these are the conventions the programs agents run already use. `OSC 9;4` is ConEmu's
+progress report — a program working, the opposite of one asking for the user.
+**Performance**: about 1.9 GB/s on an Apple M5 Pro with colour-coded agent output, with one
+allocation per batch when it sets a title (`BenchmarkScanner`).
+
+### AGT-004 A session's state
+**Implementation**: `backend/terminal/state.go` · `terminal:state` · `list_terminals`
+**Behaviour**: each session is in one of five states, decided in this order:
+
+| State | When |
+|---|---|
+| `exited` | the shell is gone |
+| `attention` | a bell or notification arrived, and the user has not typed into the session since |
+| `running` | printed output arrived in the last 1.5 s |
+| `waiting_input` | quiet, inside a command — for an agent, its turn is over |
+| `idle` | quiet, at the shell's prompt |
+
+"Printed" means at least one character outside every escape sequence (text, a newline, a UTF-8
+glyph). Escape sequences alone — cursor-position queries, cursor moves, mode switches, titles — do
+not count, and do not move `last_output_at`: Claude Code waiting for input asks for the cursor
+position (`CSI ? 6 n`) five times a second, and counting those bytes kept it `running` forever
+(measured 2026-12-03). A spinner still counts, because it prints its glyphs.
+
+"Inside a command" comes from the shell integration's marks when there are any. Without them, a
+session opened to run a command counts as inside it, and a plain shell counts as at its prompt.
+`terminal:state` is emitted on a change of state, title, directory or exit code, never on output
+alone. `list_terminals` returns every running session, oldest first.
+**Why**: the grid exists to say which agent needs the person. One goroutine per session owns the
+state — output, the quiet timer and typing all arrive at it — so there is no polling and no lock
+around the state.
+
+### AGT-005 The shell integration
+**Implementation**: `backend/terminal/shellinit.go` · `backend/terminal/shellinit/`
+**Behaviour**: on request, zsh and bash are started with scripts that print the OSC 133 marks and
+OSC 7 around each prompt and command:
+
+- **zsh**: `ZDOTDIR` points at the scripts, which source the user's own `.zshenv`, `.zprofile` and
+  `.zshrc` with `ZDOTDIR` handed back, then restore it for good before adding the hooks.
+- **bash** (Git Bash on Windows too): `--init-file`, which sources the login chain when CodeFlow
+  would have started a login shell (`CODEFLOW_LOGIN`), `~/.bashrc` otherwise. bash 4.4+ marks the
+  command start with `PS0`; macOS's bash 3.2 has no `PS0`, so its blocks have an end and a code but
+  no start.
+- Any other shell runs untouched, and its state relies on timing alone.
+
+The scripts are written once per run to a temporary directory and removed at shutdown.
+**Why**: the marks are what make an exit code, a block and "back at the prompt" knowable. Sourcing
+the user's files is what keeps their prompt, aliases and PATH — a terminal that is not theirs is a
+worse tool than none.
+**Security**: the variables added name directories and a flag, never a credential (SEC-007 holds).
+
+### AGT-006 A session can be opened to run a command
+**Implementation**: `backend/terminal/registry.go` (`OpenWith`) · `open_agent_terminal`
+**Behaviour**: `open_agent_terminal { cwd, command?, shell_integration?, cols?, rows? }` opens a
+shell, sized from the start when `cols` and `rows` are given, and types `command` as its first
+line. With the shell integration it waits for the first prompt mark (OSC 133;A) and then for the
+output to stay quiet 100 ms — the mark comes from precmd, before the prompt is drawn and the line
+editor reads — or 5 s if no mark comes; without the integration, it types at once. `open_terminal` is unchanged.
+**Why**: typed rather than run directly, so the agent inherits everything the user's shell sets up
+(PATH above all, which is where `claude` and `codex` live), and the shell is still there when the
+agent exits. Waiting for the prompt is what keeps the line from showing twice: typed earlier, the
+terminal driver echoes it and the shell's line editor then draws it again.
+**Environment**: on top of `TERM=xterm-256color` an agent console sets `COLORTERM=truecolor` and
+`TERM_PROGRAM=CodeFlow`, appended after the inherited environment so they replace inherited values.
+Colour libraries (supports-color, termenv, crossterm) read `COLORTERM` to offer 24-bit colour; an
+app opened from the Dock has none to inherit, and without it agents drew in 256 colours. Started
+from iTerm, CodeFlow would pass on `TERM_PROGRAM=iTerm.app`, and a CLI would send iTerm's private
+sequences to xterm.js. The dock terminal (`open_terminal`) keeps the environment it was ported with.
+
+### AGT-007 Flow control
+**Implementation**: `backend/terminal/registry.go` (`emitLoop`, `Ack`) · `terminal_ack` ·
+`frontend/src/lib/agents/ack.ts`
+**Behaviour**: a pane acknowledges each `terminal:output` once xterm has parsed it —
+`terminal_ack { id, offset }` with the batch's *start* offset, one call in flight, the highest offset
+winning. The first acknowledgement (the snapshot's `end`, after the replay) turns flow control on for
+the session. While on, when what was emitted minus what was acknowledged passes 512 KiB the emit loop
+stops reading the PTY — the reader blocks, the kernel's buffer fills, the program waits — and resumes
+under 128 KiB. The quiet timer, typing and the deferred command are still served while paused.
+`offset: -1` (the pane unmounts) turns it off.
+**Why**: the approach xterm.js documents for a fast producer: `write` only buffers, so without a
+bound a flooding agent fills the WebView's event queue, and the echo of a keystroke in a quiet
+console waits behind it.
+**Edge cases**: a paused session that gets no acknowledgement for 1 s stops waiting — a reloaded
+renderer or a pane gone without its `-1` never freezes it — until a pane acknowledges again.
+Acknowledging the start rather than the end of a batch avoids converting between Go's UTF-8 byte
+offsets and JavaScript's UTF-16 lengths, at the cost of counting one batch (≤ 64 KiB) as still in
+flight. A session no pane acknowledges — the dock terminal, a console scrolled out of view — is
+never paused.
+
+---
+
+## The view
+
+### AGT-010 Presets
+**Implementation**: `frontend/src/lib/agents/presets.ts` · setting `agent_presets`
+**Behaviour**: five built-in presets — Claude Code (`claude`), Codex (`codex`), OpenCode
+(`opencode`), Gemini (`agy`) and Shell (no command) — plus the user's own, stored as JSON in the
+`agent_presets` setting. A preset names a command, whether it starts in a worktree of its own by
+default, and optionally a *resume* command (`claude --continue`, `codex resume --last`,
+`opencode --continue`, `agy --continue` — each checked against its CLI's `--help`) used when a restored console is started again (AGT-013). A user preset
+whose id collides with a built-in or an earlier one is dropped, and so is a malformed entry —
+never fatal.
+**Not done**: presets are not dimmed when their CLI is missing — nothing probes for it.
+
+### AGT-011 Layout
+**Implementation**: `frontend/src/lib/agents/layout.ts` · `AgentsView.tsx`
+**Behaviour**: `auto` (a near-square grid of every console), `single` (the focused one), `columns`
+(every console side by side, one row) and `grid` (two columns, as many rows as it takes). A maximized console overrides the layout until restored.
+Only the consoles the layout shows are mounted; the rest keep running in Go and are redrawn from
+its retained output (AGT-002) when shown again. The list on the left is every console, sorted by
+what needs the user first (attention, waiting, running, idle, stopped).
+
+### AGT-012 Attention
+**Implementation**: `frontend/src/state/agentsStore.ts` (`attentionCount`, `announceAttention`)
+**Behaviour**: a console in `attention` or `waiting_input` counts toward the rail's badge on
+*Agents* and the "Next waiting (n)" button, which cycles focus through them. The *transition* into
+`attention` — not its repetition — raises a toast, and only while the user is on another view.
+**Not done**: no OS notification; the toast and the badge are the whole signal.
+
+### AGT-013 Restoring the layout
+**Implementation**: `frontend/src/lib/agents/persist.ts` · setting `agents_layout` (version 1)
+**Behaviour**: the consoles (title, preset, command, cwd, project, worktree) and the layout are
+saved, debounced 300 ms after each change. On the next start they come back **stopped**: nothing
+is launched without the user. Starting one runs its preset's resume command when it has one,
+otherwise its command. Scrollback is not saved.
+
+### AGT-014 Typing
+**Implementation**: `frontend/src/state/agentsStore.ts` (`write`, `sendInOrder`)
+**Behaviour**: each console has at most one `write_terminal` in flight; what is typed meanwhile is
+joined and sent next. Consoles linked with *mirror typing* receive every keystroke typed into any
+of them.
+**Why**: separate asynchronous calls may arrive out of order — measured: `echo` typed quickly
+reached the shell as `ehco`.
+
+### AGT-015 Colours and font
+**Implementation**: `frontend/src/lib/agents/terminalTheme.ts` · `AgentTerminal.tsx`
+**Behaviour**: the terminal's palette is read from the app's `--cf-*` tokens, so it follows the
+theme. The font prefers an installed Nerd Font (`MesloLGS NF`, JetBrainsMono, Hack, FiraCode)
+before the system monospace, because prompt themes and agents print its glyphs. The WebGL renderer
+is used when available and dropped for the DOM one if its context is lost.
+
+### AGT-016 Blocks
+**Implementation**: `frontend/src/lib/agents/blocks.ts`
+**Behaviour**: with shell integration, each command is a block from OSC 133 C to D: a 2 px bar on
+the left edge, green for exit 0 and red otherwise. `Mod+↑/↓` jumps between blocks, `Mod+F`
+searches, a right-click copies the block's output.
+**Not done**: collapsing a block — xterm cannot hide lines of its buffer.

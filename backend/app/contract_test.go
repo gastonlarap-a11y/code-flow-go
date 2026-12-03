@@ -119,6 +119,20 @@ var newSincePort = []string{
 	"stage_paths",
 	"unstage_paths",
 	"discard_paths",
+
+	// The agents view (22-agent-terminals.md): a session opened to run a command with the shell
+	// integration, the retained output a pane is rebuilt from, and the list a reloaded renderer
+	// reconciles against, and the acknowledgements a pane's flow control runs on.
+	"open_agent_terminal",
+	"terminal_snapshot",
+	"list_terminals",
+	"terminal_ack",
+
+	// A git worktree per agent (04-git.md GIT-050..052). Merging one back is the ordinary
+	// merge_branch.
+	"worktree_add",
+	"worktree_list",
+	"worktree_remove",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

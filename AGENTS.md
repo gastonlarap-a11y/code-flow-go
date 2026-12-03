@@ -9,7 +9,8 @@ The port is finished and shipped (`v3.0.0` onward); `MIGRATION-GO.md` records ho
 plan to follow, and lists what it still owes (manual acceptance on both OSes, the half of the
 performance record a headless run cannot measure).
 Features written since — the diagram editor, the code map (`backend/codemap/`, `backend/repomap/`),
-Archify diagrams (`backend/archify/`), Settings → Requirements — have no C# original; each is
+Archify diagrams (`backend/archify/`), Settings → Requirements, the agents view (`backend/terminal/`,
+`frontend/src/components/agents/`) — have no C# original; each is
 specified in its own `docs/business-rules/` document.
 
 `docs/` is the authoritative specification (~11 000 lines) and outranks any assumption about
@@ -29,7 +30,7 @@ rather than ported adds its name to `newSincePort`.
 | `backend/archify/` | The user's Archify: finding, validating, rendering, the viewer middleware `main.go` mounts (`/archify-view/`, SEC-015), the class diagram and the AI's diagrams with their prompts in `prompts/` |
 | `backend/shared/` | `proc` (child processes), `safego` (goroutines), `sentinel` (error prefixes), `docwalk` (finding a folder's documents) |
 | `frontend/` | The React 19 renderer, copied from 2.x and grown since; reaches Go only through `src/lib/bridge/host.ts` |
-| `docs/business-rules/` | The specification: every command, the 14 events, the storage schema |
+| `docs/business-rules/` | The specification: every command, the 15 events, the storage schema |
 | `scripts/` | What the release page tells users to run: `install-macos.sh` installs without the quarantine flag that makes Gatekeeper refuse an unnotarized build |
 | `tools/parity/` | The differential oracle: drives the installed 2.7.x core and this one, compares |
 | `tools/inventory/` | The test audit: the 1 232 C# behaviours against this tree's, re-counted on each run |
