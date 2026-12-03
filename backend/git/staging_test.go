@@ -223,6 +223,64 @@ func TestDiscardPathsLeavesStagedAndConflictedPathsAlone(t *testing.T) {
 	})
 }
 
+// A file moved outside git and marked with `git add -N` is a working-tree rename. Discarding it
+// undoes the move — whichever side the request names, or all of it — and leaves no trace of the new
+// name in the index or on disk, nor the folder the move created.
+func TestDiscardUndoesAWorkingTreeRename(t *testing.T) {
+	cases := []struct {
+		name    string
+		discard func(t *testing.T, repo *testRepo) error
+	}{
+		{"by the old name", func(t *testing.T, repo *testRepo) error {
+			return git.DiscardPaths(ctx(t), repo.Path, []string{"src/a.go"})
+		}},
+		{"by the new name", func(t *testing.T, repo *testRepo) error {
+			return git.DiscardPaths(ctx(t), repo.Path, []string{"moved/b.go"})
+		}},
+		{"with both sides, as a row sends them", func(t *testing.T, repo *testRepo) error {
+			return git.DiscardPaths(ctx(t), repo.Path, []string{"src/a.go", "moved/b.go"})
+		}},
+		{"as part of discard all", func(t *testing.T, repo *testRepo) error {
+			return git.DiscardAllChanges(ctx(t), repo.Path)
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newTestRepo(t)
+			repo.write("src/a.go", "package src\n")
+			repo.commit("initial")
+			require.NoError(t, os.MkdirAll(filepath.Join(repo.Path, "moved"), 0o755))
+			require.NoError(t, os.Rename(filepath.Join(repo.Path, "src", "a.go"), filepath.Join(repo.Path, "moved", "b.go")))
+			repo.git("add", "-N", "moved/b.go")
+			require.Equal(t, []string{"src/a.go → moved/b.go"}, paths(statusOf(t, repo).Unstaged))
+
+			require.NoError(t, tc.discard(t, repo))
+
+			content, err := os.ReadFile(filepath.Join(repo.Path, "src", "a.go"))
+			require.NoError(t, err)
+			assert.Equal(t, "package src\n", string(content))
+			assert.NoDirExists(t, filepath.Join(repo.Path, "moved"))
+			status := statusOf(t, repo)
+			assert.Empty(t, status.Unstaged)
+			assert.Empty(t, status.Untracked)
+			assert.Empty(t, status.Staged)
+		})
+	}
+}
+
+// A staged rename lives in the index on purpose; discard leaves it, like any staged change.
+func TestDiscardLeavesAStagedRenameAlone(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.write("a.go", "package main\n")
+	repo.commit("initial")
+	repo.git("mv", "a.go", "b.go")
+
+	require.NoError(t, git.DiscardAllChanges(ctx(t), repo.Path))
+
+	assert.Equal(t, []string{"a.go → b.go"}, paths(statusOf(t, repo).Staged))
+	assert.FileExists(t, filepath.Join(repo.Path, "b.go"))
+}
+
 // Discard restores from the **index**, not from HEAD. A file staged and then modified again goes
 // back to the staged version — restoring from HEAD would destroy work the user deliberately kept.
 func TestDiscardRestoresFromTheIndexNotFromHead(t *testing.T) {
