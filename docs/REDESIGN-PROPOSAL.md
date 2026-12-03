@@ -39,7 +39,7 @@ La identidad nueva se apoya en cuatro decisiones que juntas hacen que la app no 
 ### 4.1 Command Header — una única barra superior (~48px)
 
 > **Revertido en parte después de 3.12.0** (`docs/UX-REDESIGN.md` IV.7): arriba queda solo el
-> buscador, con los controles de ventana (franja de 40px, `CommandHeader.tsx`); el contexto, el
+> buscador, con los controles de ventana (franja de 48px en macOS, donde la altura la fijan los semáforos, y 40px en Windows; `CommandHeader.tsx`); el contexto, el
 > historial y las acciones globales bajaron a una **barra de estado** a todo el ancho
 > (`StatusBar.tsx`). Lo que sigue describe el diseño de 2.0 tal como se propuso.
 

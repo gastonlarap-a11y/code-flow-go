@@ -652,7 +652,7 @@ lay theirs out (VS Code's 2026 modern UI, Zed's docks and status bar).
 
 - **The top strip holds search and nothing else.** The 48px Command Header had become three zones
   fighting for one band — context, the search box, a dozen actions — and search, the one control
-  you type into, was squeezed between them. `CommandHeader.tsx` is now a 40px strip with the
+  you type into, was squeezed between them. `CommandHeader.tsx` is now a strip — 48px on macOS, where the traffic lights fix the height, 40px on Windows — with the
   macOS traffic-light spacer, the command bar centred, and the Windows caption buttons; the empty
   space either side of the search box is what drags the window.
 - **A status bar is back** (`StatusBar.tsx`), full width under every column: back/forward and the
