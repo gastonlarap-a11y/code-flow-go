@@ -3,7 +3,7 @@ import { Download, FileCode } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
 import { Select } from "../common/Select";
-import { DbConnectionPanel } from "./DbConnectionPanel";
+import { DbConnectionPicker } from "./DbConnectionPicker";
 import { importSql, type SqlImportDialect } from "../../lib/dbml/importers/sql";
 import { importPrisma } from "../../lib/dbml/importers/prisma";
 import { emitDbml } from "../../lib/dbml/emitDbml";
@@ -11,6 +11,7 @@ import { connectionRefusal } from "../../lib/dbml/connectionError";
 import { dbmlIntrospectDatabase } from "../../lib/ipc/commands";
 import { apiPickFile, apiReadTextFile } from "../../lib/ipc/apiCommands";
 import { useDbmlStore } from "../../state/dbmlStore";
+import { useUiStore } from "../../state/uiStore";
 import { pushErrorToast } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import type { TranslationKey } from "../../lib/i18n/translations";
@@ -49,6 +50,13 @@ function convert(text: string, source: Exclude<Source, "database">): string {
 export function ImportDbmlModal({ rootPath, onClose }: { rootPath: string; onClose: () => void }) {
   const t = useT();
   const createDocument = useDbmlStore((s) => s.createDocument);
+  const setActiveView = useUiStore((s) => s.setActiveView);
+
+  /** Connections are managed under Tools; going there leaves this dialog, which holds nothing yet. */
+  const manageConnections = () => {
+    onClose();
+    setActiveView("dbconnections");
+  };
 
   const [source, setSource] = useState<Source>("postgres");
   const [text, setText] = useState("");
@@ -147,7 +155,7 @@ export function ImportDbmlModal({ rootPath, onClose }: { rootPath: string; onClo
               options={SOURCES.map((option) => ({ value: option.value, label: t(option.label) }))}
             />
           </label>
-          {/* A database has no file to open — its own panel owns everything that source needs. */}
+          {/* A database has no file to open — the connection picker below is all that source needs. */}
           {source !== "database" && (
             <Button variant="secondary" icon={FileCode} disabled={busy} onClick={() => void pick()}>
               {t("dbml.import.pickFile")}
@@ -156,7 +164,7 @@ export function ImportDbmlModal({ rootPath, onClose }: { rootPath: string; onClo
         </div>
 
         {source === "database" ? (
-          <DbConnectionPanel onReady={setConnectionId} disabled={busy} />
+          <DbConnectionPicker onReady={setConnectionId} onManage={manageConnections} disabled={busy} />
         ) : (
           <label className="flex flex-col gap-1.5">
             <span className="text-relaxed text-[var(--cf-text)]">{t("dbml.import.contents")}</span>

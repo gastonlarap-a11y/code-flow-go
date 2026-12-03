@@ -49,7 +49,7 @@ export function UpdateSection() {
   const openNotes = useUpdateStore((s) => s.openNotes);
 
   return (
-    <div className="mt-6 border-t border-[var(--cf-border)] pt-4">
+    <section>
       <h3 className="mb-1 text-title font-semibold">{t("settings.updatesTitle")}</h3>
       <p className="mb-3 text-relaxed text-[var(--cf-text-muted)]">
         {t("settings.updatesHint")} {t("update.autoHint")}
@@ -148,6 +148,6 @@ export function UpdateSection() {
           </span>
         </p>
       )}
-    </div>
+    </section>
   );
 }

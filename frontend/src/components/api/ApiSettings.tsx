@@ -12,7 +12,7 @@ import {
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
 import { IconButton } from "../common/IconButton";
-import { ApiModal, Field, Row } from "./ApiModal";
+import { Field, Row } from "./ApiModal";
 import { ensureApiStoreLoaded } from "../../state/apiStore";
 import { useApiCookieStore } from "../../state/apiCookieStore";
 import { useApiHistoryStore } from "../../state/apiHistoryStore";
@@ -92,20 +92,10 @@ function PathField({
   );
 }
 
-export function ApiSettingsModal({ onClose }: { onClose: () => void }) {
-  const t = useT();
-  return (
-    <ApiModal icon={Settings2} title={t("api.settings.title")} size="lg" onClose={onClose}>
-      <div className="min-h-0 flex-1 overflow-auto p-4">
-        <ApiSettingsBody />
-      </div>
-    </ApiModal>
-  );
-}
-
 /**
- * The settings themselves, without the modal around them, so the `api` section of the main
- * Settings window shows exactly the same controls instead of a second copy that drifts.
+ * The API client's settings: the `api` section of the Settings window, and nowhere else. The view
+ * toolbar's gear and the sidebar's menu open that section; there used to be a modal holding these
+ * same controls too, which was two doors to one room.
  */
 export function ApiSettingsBody() {
   const t = useT();

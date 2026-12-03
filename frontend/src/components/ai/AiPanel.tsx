@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import { GitPullRequest, MessageSquare, Plus, RotateCcw, ShieldCheck, Sparkles, X } from "lucide-react";
 import { targetKey, type PrTarget } from "../../lib/prTarget";
 import { useUiStore } from "../../state/uiStore";

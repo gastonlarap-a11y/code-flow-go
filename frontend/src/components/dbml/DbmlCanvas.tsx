@@ -1,5 +1,4 @@
 import {
-  forwardRef,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -9,6 +8,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type Ref,
 } from "react";
 import { KeyRound, MoreVertical, Pencil, StickyNote, Table2, TextSearch, Trash2, type LucideIcon } from "lucide-react";
 import type { DbmlSchemaModel, DbmlTableModel } from "../../lib/dbml/model";
@@ -54,6 +54,8 @@ interface DbmlCanvasProps {
   onPlace: (tableKey: string, point: Point) => void;
   /** Absent for a read-only diagram. */
   editing?: DbmlCanvasEditing | undefined;
+  /** The toolbar's handle on the canvas: fit and zoom. A plain prop since React 19. */
+  ref?: Ref<DbmlCanvasHandle>;
 }
 
 /** Arrow-key nudge, and with Shift held. */
@@ -133,10 +135,7 @@ interface CardAction extends MenuItemState {
  * it on every pointer move would let the push-down rule shove the other cards around under the
  * cursor, which reads as the diagram fighting the user.
  */
-export const DbmlCanvas = forwardRef<DbmlCanvasHandle, DbmlCanvasProps>(function DbmlCanvas(
-  { model, documentKey, positions, onPlace, editing },
-  ref,
-) {
+export function DbmlCanvas({ model, documentKey, positions, onPlace, editing, ref }: DbmlCanvasProps) {
   const t = useT();
   const interfaceLanguage = useLanguageStore((s) => s.language);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -740,7 +739,7 @@ export const DbmlCanvas = forwardRef<DbmlCanvasHandle, DbmlCanvasProps>(function
       )}
     </div>
   );
-});
+}
 
 /**
  * The card's title bar: the drag handle, the table's note, and the way into its menu.

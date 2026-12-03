@@ -1,7 +1,11 @@
 import { create } from "zustand";
 
 /**
- * Which of the API client's six modals is on screen.
+ * Which of the API client's five modals is on screen.
+ *
+ * Its settings are not one of them: they are the `api` section of Settings, opened with
+ * `openSettings("api")`. A modal of their own was the same controls behind a second door, and two
+ * places to change a setting is one too many to remember which one you used.
  *
  * They're opened from four places that can't see each other — the view toolbar, the sidebar's
  * overflow menu, the collection tree's context menu, and the command palette, which lives outside
@@ -16,7 +20,6 @@ export type ApiModal =
   | { kind: "environments" }
   | { kind: "import" }
   | { kind: "cookies" }
-  | { kind: "settings" }
   | { kind: "export"; collectionId: string }
   | { kind: "runner"; collectionId: string; folderId: string | null };
 

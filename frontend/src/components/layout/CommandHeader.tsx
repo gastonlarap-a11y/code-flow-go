@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Link2, MessageCircle, Settings, Sparkles, TerminalSquare, Zap } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Link2,
+  MessageCircle,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  TerminalSquare,
+  Zap,
+} from "lucide-react";
 import { usePlatform } from "../../lib/platform";
 import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";
@@ -29,10 +39,14 @@ import { goHistory } from "../../lib/shortcuts";
  * Window controls stay at the edges the OS puts them: a spacer on the left under macOS's traffic
  * lights, real caption buttons on the far right under Windows.
  */
+const MENU_ITEM =
+  "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-body text-[var(--cf-text)] hover:bg-overlay-hover disabled:opacity-40 disabled:hover:bg-transparent";
+
 function AiActionsMenu({ onClose }: { onClose: () => void }) {
   const t = useT();
   const openAiPanel = useUiStore((s) => s.openAiPanel);
   const openPrLinkModal = useUiStore((s) => s.openPrLinkModal);
+  const setActiveView = useUiStore((s) => s.setActiveView);
   const project = useWorkspaceStore((s) => s.activeProject());
   const selectedPr = usePrStore((s) => s.selectedPr);
   const reviewPr = usePrStore((s) => s.reviewPr);
@@ -44,6 +58,11 @@ function AiActionsMenu({ onClose }: { onClose: () => void }) {
 
   const reviewFromLink = () => {
     openPrLinkModal();
+    onClose();
+  };
+
+  const openReviews = () => {
+    setActiveView("review");
     onClose();
   };
 
@@ -62,10 +81,7 @@ function AiActionsMenu({ onClose }: { onClose: () => void }) {
     <>
       <div className="fixed inset-0 z-10" onClick={onClose} />
       <div className="absolute right-0 top-full z-20 mt-1 w-60 rounded-lg border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] p-1 shadow-[var(--cf-shadow)]">
-        <button
-          onClick={openChat}
-          className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-body text-[var(--cf-text)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
-        >
+        <button onClick={openChat} className={MENU_ITEM}>
           <MessageCircle size={14} aria-hidden />
           {t("titlebar.openChat")}
         </button>
@@ -73,11 +89,7 @@ function AiActionsMenu({ onClose }: { onClose: () => void }) {
             pointer events — so the tooltip anchors on the wrapper, not on the button. */}
         <Tooltip label={prSettled ? t("pr.stateLockedHint") : ""}>
           <span className="block">
-            <button
-              onClick={reviewCurrentPr}
-              disabled={!selectedPr || prSettled}
-              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-body text-[var(--cf-text)] hover:bg-black/[0.03] disabled:opacity-40 disabled:hover:bg-transparent dark:hover:bg-white/[0.04]"
-            >
+            <button onClick={reviewCurrentPr} disabled={!selectedPr || prSettled} className={MENU_ITEM}>
               <Sparkles size={14} aria-hidden />
               <span className="min-w-0 flex-1 truncate">
                 {selectedPr
@@ -89,12 +101,16 @@ function AiActionsMenu({ onClose }: { onClose: () => void }) {
         </Tooltip>
         {/* Works with no project open and no PR selected — that's the point: the link is the
             only input needed. */}
-        <button
-          onClick={reviewFromLink}
-          className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-body text-[var(--cf-text)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
-        >
+        <button onClick={reviewFromLink} className={MENU_ITEM}>
           <Link2 size={14} aria-hidden />
           {t("prLink.menuItem")}
+        </button>
+        {/* The history of what was reviewed lives in its own module now; this is the menu's way
+            there. Needs a git project, like the module itself. */}
+        <div className="my-1 border-t border-[var(--cf-border)]" />
+        <button onClick={openReviews} disabled={!project} className={MENU_ITEM}>
+          <ShieldCheck size={14} aria-hidden />
+          {t("review.open")}
         </button>
       </div>
     </>
@@ -156,7 +172,7 @@ export function CommandHeader() {
         <div className="relative">
           <button
             onClick={() => setShowAiMenu((v) => !v)}
-            className="cf-focusable flex h-7 items-center gap-1.5 rounded-control px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+            className="cf-focusable flex h-7 items-center gap-1.5 rounded-control px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-overlay-hover"
           >
             <Zap size={14} aria-hidden />
             {t("titlebar.aiActions")}

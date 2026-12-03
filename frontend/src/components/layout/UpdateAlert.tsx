@@ -1,4 +1,4 @@
-import { motion, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "motion/react";
 import { ArrowUp, Loader2, RotateCw, TriangleAlert } from "lucide-react";
 import { Button } from "../common/Button";
 import { ProgressBar } from "../common/ProgressBar";

@@ -234,9 +234,17 @@ Backend, for a given task:
 Binary and tools resolve alongside: `{provider}_binary_path` → `engine.default_binary()`, and
 `{provider}_allowed_tools` split on `,` with blanks dropped.
 
-**Markers**: `BUG-XLANG-a`
+**Markers**: ~~`BUG-XLANG-a`~~ closed in 3.11.
 
-> **BUG-XLANG-a** — The frontend cascade omits step 2. `loadRouting`
+**Since 3.11 the frontend has step 2.** `resolveTaskModel` (`frontend/src/lib/aiProviders.ts`) runs
+the three steps in the backend's order, `loadRouting` calls it, and the commit row of
+`TaskRouting.tsx` labels its empty choice with the model that runs ("Default: Haiku 5.5") instead of
+"Provider default". The id lives on both sides — `CommitMessageModel()` in `backend/ai/engine.go`,
+`COMMIT_MESSAGE_MODELS` in `aiProviders.ts` — and `TestCommitModelMatchesRenderer`
+(`backend/ai/routing_test.go`) reads the TypeScript and fails if they differ. The same change moved
+the Claude id from `claude-haiku-4-5-20251001` to `claude-haiku-5-5`, at the operator's request.
+
+> **BUG-XLANG-a** (as it stood in 2.x and until 3.10) — The frontend cascade omits step 2. `loadRouting`
 > (`src/state/aiProviderStore.ts:52-57`) resolves the model as
 > `{provider}_{task}_model` → `{provider}_model` → `""`, with no equivalent of the
 > `commit_message_model()` step. For the `commit` task with no per-task override, the backend
@@ -415,7 +423,7 @@ said no" and "the command blew up" read identically without it and lead to diffe
 **What the message must never contain is the connection string.** It holds the password, and several
 drivers put it in their own exception text; only the driver's sentence survives translation
 (`15-dbml.md`, `DBML-024`).
-**Frontend dependency**: `components/dbml/DbConnectionPanel.tsx`, `components/dbml/ImportDbmlModal.tsx`.
+**Frontend dependency**: `components/dbconn/DbConnectionsView.tsx`, `components/dbml/ImportDbmlModal.tsx`.
 **Markers**: `VERBATIM`. **New in the port** — there was no database introspection in 1.7.2.
 
 ---
@@ -690,4 +698,4 @@ either. That one was closed as an operator decision instead.
 
 | Local id | Kind | Summary |
 |---|---|---|
-| `BUG-XLANG-a` | BUG | The frontend's routing cascade omits the commit-model step, so the settings UI shows a different model than the one the `claude` provider actually runs for commit messages. |
+| ~~`BUG-XLANG-a`~~ | BUG — **closed in 3.11** | The frontend's routing cascade omitted the commit-model step, so the settings UI showed a different model than the one the `claude` provider actually runs for commit messages. |

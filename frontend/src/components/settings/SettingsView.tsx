@@ -1,21 +1,6 @@
 import { useEffect } from "react";
 import { useDialog } from "../../lib/useDialog";
-import {
-  Blocks,
-  Bot,
-  FolderGit2,
-  GitBranch,
-  Globe,
-  Keyboard,
-  PackageCheck,
-  PackagePlus,
-  Palette,
-  Plug,
-  ShieldCheck,
-  Workflow,
-  X,
-  Zap,
-} from "lucide-react";
+import { X, type LucideIcon } from "lucide-react";
 import { ThemeSettings } from "./ThemeSettings";
 import { ProjectsSettings } from "./ProjectsSettings";
 import { IntegrationsSettings } from "./IntegrationsSettings";
@@ -28,7 +13,8 @@ import { GitSettings } from "./GitSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
 import { RequirementsSettings } from "./RequirementsSettings";
-import { ApiSettingsBody } from "../api/ApiSettingsModal";
+import { UpdateSection } from "./UpdateSection";
+import { ApiSettingsBody } from "../api/ApiSettings";
 import { ActivePill } from "../common/ActivePill";
 import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";
@@ -37,6 +23,7 @@ import { useLayoutStore } from "../../state/layoutStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useUiStore, type SettingsSectionId } from "../../state/uiStore";
 import { useT } from "../../state/languageStore";
+import { sectionsInGroup } from "../../lib/settingsSections";
 import type { TranslationKey } from "../../lib/i18n/translations";
 
 const NAV_MIN = 160;
@@ -45,27 +32,9 @@ const NAV_MAX = 320;
 // Global settings apply across every workspace/project. Workspace settings — everything
 // Claude reads when reviewing a PR (context, instructions, skills, MCP servers) — apply
 // only to whichever workspace is currently active, per the user's explicit scoping model.
-const GLOBAL_SECTIONS: { id: SettingsSectionId; labelKey: TranslationKey; icon: typeof Palette }[] = [
-  { id: "general", labelKey: "settings.general", icon: Globe },
-  { id: "appearance", labelKey: "settings.appearance", icon: Palette },
-  { id: "keybindings", labelKey: "shortcuts.title", icon: Keyboard },
-  { id: "projects", labelKey: "settings.projects", icon: FolderGit2 },
-  { id: "git", labelKey: "settings.git", icon: GitBranch },
-  // Not `Plug` — that one is MCPs, three rows down, and two plugs in one nav list name nothing.
-  { id: "integrations", labelKey: "settings.integrationsSection", icon: Blocks },
-  { id: "claude", labelKey: "settings.aiSection", icon: Bot },
-  { id: "api", labelKey: "api.settings.title", icon: Zap },
-  // Last of the global ones: read once on a new machine, then rarely — but always there to send a
-  // person to from a feature that needs something installed.
-  { id: "requirements", labelKey: "requirements.section", icon: PackageCheck },
-];
-
-const WORKSPACE_SECTIONS: { id: SettingsSectionId; labelKey: TranslationKey; icon: typeof Palette }[] = [
-  { id: "review", labelKey: "settings.review", icon: ShieldCheck },
-  { id: "sdd", labelKey: "settings.sdd", icon: Workflow },
-  { id: "skills", labelKey: "settings.skills", icon: PackagePlus },
-  { id: "mcps", labelKey: "settings.mcps", icon: Plug },
-];
+// Both lists come from `lib/settingsSections.ts`, which the command bar reads too.
+const GLOBAL_SECTIONS = sectionsInGroup("global");
+const WORKSPACE_SECTIONS = sectionsInGroup("workspace");
 
 /**
  * One row of the settings nav, wearing the same selected treatment as the Graph/Changes/Editor
@@ -85,7 +54,7 @@ function SectionButton({
 }: {
   id: SettingsSectionId;
   labelKey: TranslationKey;
-  icon: typeof Palette;
+  icon: LucideIcon;
   active: boolean;
   onSelect: (id: SettingsSectionId) => void;
 }) {
@@ -103,7 +72,7 @@ function SectionButton({
       className={`cf-focusable relative mb-0.5 flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-body transition-colors ${
         active
           ? "text-[var(--cf-accent)]"
-          : "text-[var(--cf-text-muted)] hover:bg-black/[0.03] hover:text-[var(--cf-text)] dark:hover:bg-white/[0.04]"
+          : "text-[var(--cf-text-muted)] hover:bg-overlay-hover hover:text-[var(--cf-text)]"
       }`}
     >
       {active && <ActivePill layoutId="cf-settings-pill" />}
@@ -210,6 +179,7 @@ export function SettingsView() {
               {section === "claude" && <ClaudeSettings />}
               {section === "api" && <ApiSettingsBody />}
               {section === "requirements" && <RequirementsSettings />}
+              {section === "updates" && <UpdateSection />}
               {section === "review" && <ReviewSettings />}
               {section === "sdd" && <SddSettings />}
               {section === "skills" && <SkillsSettings />}

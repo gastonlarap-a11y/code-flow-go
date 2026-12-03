@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { getSetting, setSetting } from "../lib/ipc/commands";
-import { AI_PROVIDERS, DEFAULT_AI_PROVIDER } from "../lib/aiProviders";
+import { AI_PROVIDERS, DEFAULT_AI_PROVIDER, resolveTaskModel } from "../lib/aiProviders";
 import { AI_TASKS } from "../lib/aiTasks";
 
 const KEY = "ai_provider";
@@ -24,8 +24,9 @@ interface AiProviderState {
   model: string;
   /** Raw per-task provider overrides, keyed by task. Absent/blank = inherit `providerId`. */
   taskProviders: Record<string, string>;
-  /** Effective model id per task (its own override, else its provider's base model). Empty means
-   * the provider picks. Recomputed by `refresh`. */
+  /** Effective model id per task (its own override, else — for `commit` — the engine's fast model,
+   * else its provider's base model; `resolveTaskModel`). Empty means the provider picks.
+   * Recomputed by `refresh`. */
   taskModels: Record<string, string>;
   init: () => Promise<void>;
   /** Re-reads the routing table — call after Settings writes a provider/model so the chat chip and
@@ -53,7 +54,7 @@ async function loadRouting(defaultProvider: string) {
         read(taskModelKey(provider, key)),
         read(modelKey(provider)),
       ]);
-      taskModels[key] = override?.trim() || base?.trim() || "";
+      taskModels[key] = resolveTaskModel({ task: key, provider, override, base });
     }),
   );
   return { taskProviders, taskModels };

@@ -44,7 +44,7 @@ vars:
   MACOS_MIN: "26.0"
   # The linter CI runs — ci.yml's golangci-lint `version:`; bump both together. Installed into
   # .tools/ by `go:lint:tool` rather than taken from PATH (see there).
-  GOLANGCI_LINT_VERSION: v2.14.0
+  GOLANGCI_LINT_VERSION: v2.15.0
   GOLANGCI_LINT: '{{.ROOT_DIR}}/.tools/golangci-lint{{.EXE}}'
 
 env:
@@ -117,7 +117,7 @@ tasks:
     # dependencies to go.mod for a program the app never links. Same version as CI's
     # GOVULNCHECK_VERSION.
     cmds:
-      - go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+      - go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
   go:lint:tool:
     desc: Install CI's golangci-lint into .tools/, once per version and Go toolchain.

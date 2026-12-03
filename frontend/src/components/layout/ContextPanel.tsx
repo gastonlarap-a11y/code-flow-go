@@ -25,6 +25,8 @@ const MODULE_PANEL: Record<ModuleId, PanelId | null> = {
   home: null,
   graph: "repo",
   changes: "repo",
+  // The repo panel holds the pull-request list, which is where the PR to review is picked.
+  review: "repo",
   editor: "repo",
   // The schema designer carries its own document picker in its toolbar, and the column beside it
   // is where the diagram needs the width. The repo panel would answer a question it is not asking.
@@ -35,10 +37,12 @@ const MODULE_PANEL: Record<ModuleId, PanelId | null> = {
   // The code map carries its own search column, and its flows need the width the repo panel would
   // take.
   codemap: null,
-  // Nothing to show beside a module that does not exist yet. The real one will want a list of work
-  // items here, which is the whole reason the panel dispatches per module.
+  // The view carries its own list and detail; a second list beside it would be the same list twice.
   workitems: null,
   api: "api",
+  // Its list of connections is part of the view, and it follows no repository the repo panel could
+  // describe.
+  dbconnections: null,
 };
 
 /**

@@ -61,13 +61,25 @@ interface PrGroup {
  * Manager for the workspace's saved review memory (the `review_runs` table). Lists runs grouped by
  * PR, lets you open one to read its saved review, delete a run or a whole PR's history, purge the
  * whole workspace, or export runs to disk as .md/.json.
+ *
+ * Two homes. Settings → PR review → Memory shows the whole workspace. The Reviews module
+ * (`ReviewsView`) passes `projectId` and shows only that repository's runs — and drops the two
+ * workspace-wide actions, "export all" and "purge", which from a view that lists one repository would
+ * reach runs it is not showing. The filter is applied here rather than in a new command:
+ * `list_review_runs` already returns `project_id` on every row, and a workspace holds a handful of
+ * repositories, not thousands.
  */
-export function ReviewMemoriesSettings() {
+export function ReviewMemoriesSettings({ projectId }: { projectId?: string | undefined } = {}) {
   const t = useT();
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const pushToast = useToastStore((s) => s.pushToast);
 
-  const [runs, setRuns] = useState<ReviewRunSummary[] | null>(null);
+  const [allRuns, setRuns] = useState<ReviewRunSummary[] | null>(null);
+  const runs = useMemo(
+    () => (allRuns === null || projectId === undefined ? allRuns : allRuns.filter((r) => r.project_id === projectId)),
+    [allRuns, projectId],
+  );
+  const repositoryOnly = projectId !== undefined;
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ReviewRunDetail | null>(null);
 
@@ -155,7 +167,13 @@ export function ReviewMemoriesSettings() {
   };
 
   if (runs.length === 0) {
-    return <EmptyState icon={Database} title={t("settings.memoryEmpty")} subtitle={t("settings.memoryEmptyHint")} />;
+    return (
+      <EmptyState
+        icon={Database}
+        title={t(repositoryOnly ? "review.empty" : "settings.memoryEmpty")}
+        subtitle={t("settings.memoryEmptyHint")}
+      />
+    );
   }
 
   return (
@@ -165,18 +183,20 @@ export function ReviewMemoriesSettings() {
           floating icons rather than controls. */}
       <div className="flex items-start justify-between gap-3">
         <p className="min-w-0 text-body leading-relaxed text-[var(--cf-text-muted)]">
-          {t("settings.memoryHint", { n: runs.length })}
+          {t(repositoryOnly ? "review.historyHint" : "settings.memoryHint", { n: runs.length })}
         </p>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button variant="secondary" size="sm" icon={Download} onClick={() => void exportRuns()}>
-            {t("settings.memoryExportAll")}
-          </Button>
-          {/* Purging every saved review is this screen's destructive action, so it says so in
-              text rather than in a tooltip (§II.6 row 6). */}
-          <Button variant="danger" size="sm" icon={Trash2} onClick={() => void purge()}>
-            {t("settings.memoryPurge")}
-          </Button>
-        </div>
+        {!repositoryOnly && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button variant="secondary" size="sm" icon={Download} onClick={() => void exportRuns()}>
+              {t("settings.memoryExportAll")}
+            </Button>
+            {/* Purging every saved review is this screen's destructive action, so it says so in
+                text rather than in a tooltip (§II.6 row 6). */}
+            <Button variant="danger" size="sm" icon={Trash2} onClick={() => void purge()}>
+              {t("settings.memoryPurge")}
+            </Button>
+          </div>
+        )}
       </div>
 
       {groups.map((group) => (

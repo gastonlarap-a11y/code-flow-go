@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import { Plug, Plus, Trash2 } from "lucide-react";
+import { Cable, Plug, Plus, Trash2 } from "lucide-react";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
-import { IconButton } from "../common/IconButton";
+import { PanelHeader } from "../common/PanelHeader";
 import { Select } from "../common/Select";
+import { SkeletonRows } from "../common/Skeleton";
+import { EmptyState } from "../common/EmptyState";
+import { CARD } from "../common/panelChrome";
 import {
   dbmlDeleteConnection,
   dbmlListConnections,
@@ -12,19 +15,11 @@ import {
 } from "../../lib/ipc/commands";
 import { apiPickFile } from "../../lib/ipc/apiCommands";
 import { connectionRefusal } from "../../lib/dbml/connectionError";
+import { DRIVERS, whereOf } from "../../lib/dbml/drivers";
 import { confirmAction } from "../../state/confirmStore";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import { DBML_DRIVERS, type DbmlConnection, type DbmlDriver } from "../../types/domain";
-import type { TranslationKey } from "../../lib/i18n/translations";
-
-/** The label each driver is listed under, and whether it is a file rather than a server. */
-const DRIVERS: Record<DbmlDriver, { label: TranslationKey; defaultPort: number | null }> = {
-  postgres: { label: "dbml.db.postgres", defaultPort: 5432 },
-  sqlserver: { label: "dbml.db.sqlserver", defaultPort: 1433 },
-  mysql: { label: "dbml.db.mysql", defaultPort: 3306 },
-  sqlite: { label: "dbml.db.sqlite", defaultPort: null },
-};
 
 /** A connection being edited. Distinct from the saved shape by carrying a password. */
 interface Draft {
@@ -64,7 +59,7 @@ function draftOf(connection: DbmlConnection): Draft {
     username: connection.username ?? "",
     filePath: connection.file_path ?? "",
     useTls: connection.use_tls,
-    // Always blank: the sidecar cannot return it, and a placeholder that looks like a password
+    // Always blank: the backend cannot return it, and a placeholder that looks like a password
     // would invite somebody to "clear" it (DBML-024).
     password: "",
   };
@@ -74,28 +69,23 @@ const FIELD =
   "cf-focusable w-full rounded-control border border-[var(--cf-border)] bg-[var(--cf-bg)] px-2 py-1.5 text-body text-[var(--cf-text)] outline-none disabled:opacity-60";
 
 /**
- * Picking, defining and testing a database connection (DBML-023).
+ * Tools → DB connections: defining, testing and deleting the databases the schema designer can read
+ * a schema out of (DBML-023).
  *
- * Its own component because it is a form with a lifecycle, and the import dialog around it already
- * has one. It owns the list and the draft; what it tells its parent is only **which connection is
- * ready to read from**, which is the single thing the import needs.
+ * It used to be a panel inside the schema importer, which put a machine-wide list — a connection is
+ * scoped to neither a project nor a workspace (03-storage.md) — inside a dialog of one repository's
+ * schema module. Here it sits under Tools, beside the API client, with the other things that do not
+ * change when the selected repository does; the importer keeps only a picker that links back here.
  *
  * The password field is write-only in both directions: never populated, and sent blank means "leave
  * what is stored", so editing a port does not require retyping the secret.
  */
-export function DbConnectionPanel({
-  onReady,
-  disabled,
-}: {
-  /** The connection to read from, or null while none is chosen or saved. */
-  onReady: (connectionId: string | null) => void;
-  disabled: boolean;
-}) {
+export function DbConnectionsView() {
   const t = useT();
   const pushToast = useToastStore((s) => s.pushToast);
 
-  const [connections, setConnections] = useState<DbmlConnection[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  /** Null until the first list arrives — "loading" and "there are none" are different screens. */
+  const [connections, setConnections] = useState<DbmlConnection[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -107,31 +97,15 @@ export function DbConnectionPanel({
         // Opening straight into the form when there is nothing saved saves a click that has only
         // one possible outcome.
         if (saved.length === 0) setDraft(EMPTY);
-        else {
-          setSelected(saved[0]!.id);
-          onReady(saved[0]!.id);
-        }
       } catch (e) {
+        setConnections([]);
         pushErrorToast(String(e));
       }
     })();
-    // Once, on mount: `onReady` is a fresh closure on every render of the parent.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const choose = (id: string) => {
-    setSelected(id);
-    setDraft(null);
-    onReady(id);
-  };
-
-  const edit = () => {
-    const found = connections.find((c) => c.id === selected);
-    if (found) setDraft(draftOf(found));
-  };
-
   const save = async (): Promise<string | null> => {
-    if (draft === null) return selected;
+    if (draft === null) return null;
     setBusy(true);
     try {
       const port = draft.port.trim().length > 0 ? Number(draft.port) : null;
@@ -147,11 +121,9 @@ export function DbConnectionPanel({
         use_tls: draft.useTls,
         password: draft.password.length > 0 ? draft.password : null,
       });
-
       setConnections(await dbmlListConnections());
-      setSelected(saved.id);
-      setDraft(null);
-      onReady(saved.id);
+      // Stays open on what was saved, now with an id: the next save edits it rather than adding a twin.
+      setDraft(draftOf(saved));
       return saved.id;
     } catch (e) {
       pushErrorToast(String(e));
@@ -162,7 +134,7 @@ export function DbConnectionPanel({
   };
 
   const test = async () => {
-    // Saved first: the sidecar reads the password out of the credential store by connection id, so
+    // Saved first: the backend reads the password out of the credential store by connection id, so
     // there is nothing to test until the connection exists.
     const id = await save();
     if (id === null) return;
@@ -180,7 +152,7 @@ export function DbConnectionPanel({
   };
 
   const remove = async () => {
-    const found = connections.find((c) => c.id === selected);
+    const found = connections?.find((c) => c.id === draft?.id);
     if (!found) return;
     if (!(await confirmAction(t("dbml.db.deleteConfirm", { name: found.name }), true, t("dbml.db.delete")))) return;
 
@@ -189,9 +161,7 @@ export function DbConnectionPanel({
       await dbmlDeleteConnection(found.id);
       const left = await dbmlListConnections();
       setConnections(left);
-      setSelected(left[0]?.id ?? null);
-      onReady(left[0]?.id ?? null);
-      if (left.length === 0) setDraft(EMPTY);
+      setDraft(left.length === 0 ? EMPTY : null);
     } catch (e) {
       pushErrorToast(String(e));
     } finally {
@@ -199,49 +169,89 @@ export function DbConnectionPanel({
     }
   };
 
-  const locked = disabled || busy;
-
   return (
-    <div className="flex flex-col gap-3">
-      {connections.length > 0 && (
-        <div className="flex items-end gap-2">
-          <label className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <span className="text-relaxed text-[var(--cf-text)]">{t("dbml.db.connection")}</span>
-            <Select
-              value={selected ?? ""}
-              onChange={choose}
-              ariaLabel={t("dbml.db.connection")}
-              options={connections.map((c) => ({ value: c.id, label: `${c.name} · ${t(DRIVERS[c.driver].label)}` }))}
-            />
-          </label>
-          <Button variant="secondary" disabled={locked || selected === null} onClick={edit}>
-            {t("dbml.db.edit")}
+    <div className={`flex h-full flex-col overflow-hidden ${CARD}`}>
+      <PanelHeader
+        title="nav.module.dbconnections"
+        icon={Cable}
+        actions={
+          <Button variant="secondary" icon={Plus} disabled={busy} onClick={() => setDraft(EMPTY)}>
+            {t("dbml.db.add")}
           </Button>
-          <IconButton
-            label="dbml.db.delete"
-            icon={Trash2}
-            disabled={locked || selected === null}
-            onClick={() => void remove()}
-          />
-          <IconButton label="dbml.db.add" icon={Plus} disabled={locked} onClick={() => setDraft(EMPTY)} />
+        }
+      />
+
+      {connections === null ? (
+        <SkeletonRows count={6} />
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <aside aria-label={t("dbconn.list")} className="flex w-64 shrink-0 flex-col border-r border-[var(--cf-border)]">
+            <p className="px-3 pb-2 pt-3 text-badge text-[var(--cf-text-muted)]">{t("dbconn.scopeHint")}</p>
+            {connections.length === 0 ? (
+              <EmptyState icon={Cable} title={t("dbconn.empty")} subtitle={t("dbconn.emptyHint")} />
+            ) : (
+              <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
+                {connections.map((connection) => {
+                  const selected = draft?.id === connection.id;
+                  return (
+                    <li key={connection.id}>
+                      <button
+                        type="button"
+                        aria-current={selected ? "true" : undefined}
+                        disabled={busy}
+                        onClick={() => setDraft(draftOf(connection))}
+                        className={`cf-focusable flex w-full flex-col rounded-md px-2 py-1.5 text-left transition-colors disabled:opacity-60 ${
+                          selected
+                            ? "bg-[var(--cf-accent-soft)]"
+                            : "hover:bg-overlay-hover"
+                        }`}
+                      >
+                        <span className="truncate text-ui font-medium text-[var(--cf-text)]">{connection.name}</span>
+                        <span className="truncate text-badge text-[var(--cf-text-muted)]">
+                          {t(DRIVERS[connection.driver].label)} · {whereOf(connection)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </aside>
+
+          <section className="min-w-0 flex-1 overflow-y-auto p-4">
+            {draft === null ? (
+              <p className="text-body text-[var(--cf-text-muted)]">{t("dbconn.pick")}</p>
+            ) : (
+              <div className="flex max-w-2xl flex-col gap-3">
+                <DraftForm draft={draft} onChange={setDraft} disabled={busy} />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-badge text-[var(--cf-text-muted)]">{t("dbml.db.passwordHint")}</span>
+                  <div className="flex shrink-0 gap-2">
+                    {draft.id !== null && (
+                      <Button variant="secondary" icon={Trash2} disabled={busy} onClick={() => void remove()}>
+                        {t("dbml.db.delete")}
+                      </Button>
+                    )}
+                    {/* Discarding a new connection with nothing saved would leave an empty page with
+                        nothing to pick, so the button is offered only when there is a list to go back to. */}
+                    {connections.length > 0 && (
+                      <Button variant="secondary" disabled={busy} onClick={() => setDraft(null)}>
+                        {t("dbconn.discard")}
+                      </Button>
+                    )}
+                    <Button variant="secondary" icon={Plug} pending={busy} disabled={busy} onClick={() => void test()}>
+                      {t("dbml.db.test")}
+                    </Button>
+                    <Button variant="primary" disabled={busy} onClick={() => void save()}>
+                      {t("dbml.db.save")}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
         </div>
       )}
-
-      {draft !== null && <DraftForm draft={draft} onChange={setDraft} disabled={locked} />}
-
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-badge text-[var(--cf-text-muted)]">{t("dbml.db.passwordHint")}</span>
-        <div className="flex gap-2">
-          {draft !== null && (
-            <Button variant="secondary" disabled={locked} onClick={() => void save()}>
-              {t("dbml.db.save")}
-            </Button>
-          )}
-          <Button variant="secondary" icon={Plug} pending={busy} disabled={locked} onClick={() => void test()}>
-            {t("dbml.db.test")}
-          </Button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -282,6 +292,7 @@ function DraftForm({
           <Select
             value={draft.driver}
             onChange={(value) => {
+              // `options` below is built from `DBML_DRIVERS`, so every value it can hand back is one.
               const driver = value as DbmlDriver;
               const port = DRIVERS[driver].defaultPort;
               set({ driver, port: port === null ? "" : String(port) });

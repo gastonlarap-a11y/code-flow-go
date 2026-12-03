@@ -187,9 +187,13 @@ reports the model only when `modelUsage` has exactly one key — a run that fann
 several models has no single honest answer and reports `None`, so the caller falls back to the
 configured setting.
 
-`COMMIT_MESSAGE_MODEL` = `"claude-haiku-4-5-20251001"` (`src/CodeFlow.App/Ai/Engines/Claude.cs`) — commit-message
-generation always runs on Haiku regardless of the configured review model, because it is
-"a small, mechanical task that doesn't need a bigger model" (source comment).
+`COMMIT_MESSAGE_MODEL` = `"claude-haiku-4-5-20251001"` in 2.x (`src/CodeFlow.App/Ai/Engines/Claude.cs`);
+**`"claude-haiku-5-5"` since 3.11** (`backend/ai/engine.go`, `CommitMessageModel`). Commit-message
+generation runs on Haiku rather than the configured base model, because it is "a small, mechanical
+task that doesn't need a bigger model" (source comment). It is a default, not a lock: the
+`claude_commit_model` setting — the commit row of Settings → AI → task routing — wins over it
+(step 5 below), and since 3.11 that row names it ("Default: Haiku 5.5") instead of "Provider
+default" (XLANG-005, closing BUG-XLANG-a).
 
 ### Codex (`src/CodeFlow.App/Ai/Engines/Codex.cs`)
 

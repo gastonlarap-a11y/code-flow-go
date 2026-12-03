@@ -13,13 +13,14 @@
 - `renderer/src/lib/dbml/` — `parse.ts` (the `@dbml/core` boundary), `model.ts`, `identifiers.ts`,
   `editDbml.ts`, `cardEdit.ts`, `layout.ts`, `edges.ts`, `routing.ts`, `inflect.ts`,
   `relationPhrase.ts`, `viewport.ts`, `documentPath.ts`, `assist.ts`, `emitDbml.ts`,
-  `connectionError.ts`
+  `connectionError.ts`, `drivers.ts`
 - `renderer/src/lib/dbml/exporters/` — `sql.ts`, `prisma.ts`
 - `renderer/src/lib/dbml/importers/` — `sql.ts`, `prisma.ts`
 - `renderer/src/state/dbmlStore.ts`
 - `renderer/src/components/dbml/` — `DbmlView.tsx`, `DbmlCanvas.tsx`, `DbmlViewportControls.tsx`,
   `NewDbmlModal.tsx`, `ExportDbmlModal.tsx`, `ImportDbmlModal.tsx`, `DbmlAiModal.tsx`,
-  `DbConnectionPanel.tsx`
+  `DbConnectionPicker.tsx`
+- `renderer/src/components/dbconn/DbConnectionsView.tsx` — Tools → DB connections (`DBML-023`)
 - `renderer/src/components/editor/DbmlPreview.tsx` — the Editor's quick look, drawn by the same
   canvas
 
@@ -580,6 +581,14 @@ connection carries what is needed to reach one — driver, host, port, database,
 to the database a person pointed it at is a different and much more dangerous tool. Connections are
 scoped to neither a project nor a workspace: the same staging database is read from whichever folder
 happens to be open.
+
+**Where they are managed follows from that scope.** Defining, editing, testing and deleting a
+connection is its own module, **Tools → DB connections** (`dbconnections`, scope `app`), listed
+beside the API client with the other things that do not change when the selected repository does —
+and reachable with no workspace or project open. The schema importer only *chooses* one
+(`DbConnectionPicker`); its "Manage connections" button closes the dialog and opens that module, and
+with nothing saved it says so and offers the same button. (Until 3.10 the whole form lived inside
+the importer, which put a machine-wide list in a dialog of one repository's module.)
 **Inputs / outputs**: the five `dbml_*_connection` / `dbml_introspect_database` commands.
 **Edge cases**: an unrecognised driver is an **error**, unlike the AI engine catalogue which falls
 back to Claude — a schema read with the wrong engine is not a degraded answer, it is a wrong one.
@@ -587,7 +596,7 @@ Deleting removes the credential **before** the row: a row that outlives its secr
 password again, while a secret that outlives its row is one nothing will ever read or clean up.
 Saving writes the row **before** the credential, so a failed insert cannot file a secret under an id
 that does not exist.
-**Frontend dependency**: `components/dbml/DbConnectionPanel.tsx`.
+**Frontend dependency**: `components/dbconn/DbConnectionsView.tsx`, `components/dbml/DbConnectionPicker.tsx`.
 **Markers**: none.
 
 ---

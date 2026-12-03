@@ -162,7 +162,16 @@ export const PROVIDER_MODELS: Record<string, AiModelOption[]> = {
   // Claude Code has no "list models" command, so unlike the other providers this list can't be
   // populated live — it's maintained by hand. The "Custom" field is the escape hatch for anything
   // newer than the last release.
+  //
+  // The previous generation stays listed after the current one: a stored id that is not on this
+  // list reads as "Custom", and someone who picked Opus 5 should still see Opus 5. It also keeps
+  // `sameModelFamily` honest — with `claude-opus-5` alone, a run reporting `claude-opus-5-5` would
+  // be labelled Opus 5.
   claude: [
+    { id: "claude-opus-5-5", label: "Opus 5.5" },
+    { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
+    { id: "claude-haiku-5-5", label: "Haiku 5.5" },
+    { id: "claude-fable-5-2", label: "Fable 5.2" },
     { id: "claude-opus-5", label: "Opus 5" },
     { id: "claude-sonnet-5", label: "Sonnet 5" },
     { id: "claude-opus-4-8", label: "Opus 4.8" },
@@ -208,6 +217,36 @@ export const PROVIDER_MODELS: Record<string, AiModelOption[]> = {
     { id: "deepseek-coder-v2", label: "DeepSeek Coder V2" },
   ],
 };
+
+/**
+ * The model a provider drafts commit messages on when the commit row names none — the renderer's
+ * copy of each engine's `CommitMessageModel()` (`backend/ai/engine.go`). Only Claude names one; the
+ * others use their base model, because the right cheap model depends on what is installed or which
+ * endpoint is configured. `TestCommitModelMatchesRenderer` fails if the two copies drift.
+ */
+export const COMMIT_MESSAGE_MODELS: Readonly<Partial<Record<string, string>>> = {
+  claude: "claude-haiku-5-5",
+};
+
+/** The pieces of one task's model resolution, as the settings store reads them. */
+export interface TaskModelInputs {
+  task: string;
+  provider: string;
+  /** `{provider}_{task}_model`, or null when unset. */
+  override: string | null;
+  /** `{provider}_model`, or null when unset. */
+  base: string | null;
+}
+
+/**
+ * The model a task runs on — XLANG-005's cascade, in the backend's order (`routing.go`): the task's
+ * own model, then for `commit` only the engine's fast model, then the provider's base model. Empty
+ * means no `--model` is passed and the CLI picks. Blank counts as unset at every step.
+ */
+export function resolveTaskModel({ task, provider, override, base }: TaskModelInputs): string {
+  const fast = task === "commit" ? (COMMIT_MESSAGE_MODELS[provider] ?? "") : "";
+  return override?.trim() || fast || base?.trim() || "";
+}
 
 /** Display name for a provider id — its own label, its translated one, or the raw id for a
  * provider this build doesn't know (which is what a stored id from a newer version looks like). */

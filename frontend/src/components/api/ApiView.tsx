@@ -17,7 +17,6 @@ import { EnvironmentModal } from "./EnvironmentModal";
 import { ImportModal } from "./ImportModal";
 import { ExportModal } from "./ExportModal";
 import { RunnerModal } from "./RunnerModal";
-import { ApiSettingsModal } from "./ApiSettingsModal";
 import { CookieModal } from "./CookieModal";
 import { tabActions } from "./tabActions";
 import { CARD } from "../common/panelChrome";
@@ -241,6 +240,7 @@ export function ApiView() {
   const openTabs = useApiTabsStore((s) => s.openTabs);
   const activeTabId = useApiTabsStore((s) => s.activeTabId);
   const activeView = useUiStore((s) => s.activeView);
+  const openSettings = useUiStore((s) => s.openSettings);
   const modal = useApiModalStore((s) => s.modal);
   const openModal = useApiModalStore((s) => s.openApiModal);
   const closeModal = useApiModalStore((s) => s.closeApiModal);
@@ -342,7 +342,7 @@ export function ApiView() {
           <IconButton
             label="api.settings.title"
             icon={Settings}
-            onClick={() => openModal({ kind: "settings" })}
+            onClick={() => openSettings("api")}
           />
         </div>
 
@@ -365,7 +365,6 @@ export function ApiView() {
       {modal?.kind === "environments" && <EnvironmentModal onClose={closeModal} />}
       {modal?.kind === "import" && <ImportModal onClose={closeModal} />}
       {modal?.kind === "cookies" && <CookieModal onClose={closeModal} />}
-      {modal?.kind === "settings" && <ApiSettingsModal onClose={closeModal} />}
       {modal?.kind === "export" && (
         <ExportModal collectionId={modal.collectionId} onClose={closeModal} />
       )}

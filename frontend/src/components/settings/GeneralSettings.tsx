@@ -6,7 +6,6 @@ import type { Language } from "../../lib/i18n/translations";
 import { quitApp, resetAppData } from "../../lib/ipc/commands";
 import { confirmAction } from "../../state/confirmStore";
 import { usePlatform } from "../../lib/platform";
-import { UpdateSection } from "./UpdateSection";
 
 // Language names stay in their own language (endonyms) — "English"/"Español" don't change
 // depending on the currently selected UI language, same as any language picker.
@@ -37,7 +36,7 @@ export function GeneralSettings() {
             className={`cf-focusable relative flex-1 rounded-lg border px-3 py-2.5 text-relaxed font-medium ${
               language === opt.id
                 ? "border-transparent text-[var(--cf-accent)]"
-                : "border-[var(--cf-border)] text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                : "border-[var(--cf-border)] text-[var(--cf-text-muted)] hover:bg-overlay-hover"
             }`}
           >
             {language === opt.id && <ActivePill layoutId="cf-language-pill" inset="-inset-px" radius="rounded-lg" />}
@@ -46,8 +45,6 @@ export function GeneralSettings() {
         ))}
       </div>
       <p className="mt-2 text-body text-[var(--cf-text-muted)]">{t("settings.translationNote")}</p>
-
-      <UpdateSection />
 
       <div className="mt-6 border-t border-[var(--cf-border)] pt-4">
         <h3 className="mb-1 text-title font-semibold">{t("settings.appLifecycle")}</h3>
