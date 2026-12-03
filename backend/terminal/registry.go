@@ -1,9 +1,13 @@
 package terminal
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/charmbracelet/x/xpty"
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
@@ -13,11 +17,19 @@ import (
 )
 
 const (
-	// The PTY's initial size. The renderer resizes it as soon as the pane is measured, so these
-	// only govern the first moments — long enough for a shell's startup banner to wrap badly if
-	// they were wrong.
+	// The PTY's initial size when the caller gives none. The renderer resizes it as soon as the
+	// pane is measured, so these only govern the first moments — long enough for a shell's startup
+	// banner to wrap badly if they were wrong.
 	initialCols = 100
 	initialRows = 30
+
+	// commandFallback is how long a session's command waits for the integration's first prompt
+	// before it is typed anyway (AGT-006). Long enough for heavy rc files; a command that waits it
+	// out is one whose shell never marked a prompt, and it still runs.
+	commandFallback = 5 * time.Second
+	// commandSettle is how long the output after the first prompt mark must stay quiet before the
+	// command is typed: the prompt drawn and the line editor reading.
+	commandSettle = 100 * time.Millisecond
 
 	// readBufferBytes is one read from the PTY.
 	//
@@ -40,12 +52,50 @@ const (
 // errNoSession is what every command answers for an id that is not registered. VERBATIM.
 var errNoSession = errors.New("no such terminal session")
 
+// Options describe a session beyond its directory (AGT-006).
+type Options struct {
+	Cwd string
+	// Command is typed into the shell as its first line. Typed rather than exec'd: the program
+	// then inherits everything the user's shell sets up (PATH above all, which is where `claude`
+	// and `codex` live), and the shell is still there when it exits.
+	Command string
+	// ShellIntegration loads the scripts that mark prompts and commands (AGT-005).
+	ShellIntegration bool
+	// Cols and Rows size the PTY from the start; zero means the defaults.
+	Cols, Rows int
+	// Agent marks a session of the agents view, which advertises itself as a true-colour terminal
+	// of its own (AGT-006). The dock terminal keeps the environment it was ported with.
+	Agent bool
+}
+
+// agentEnvironment is what an agent console adds to the shell's environment (AGT-006).
+//
+// COLORTERM is what colour libraries (supports-color, termenv, crossterm) read to offer 24-bit
+// colour; without it TERM=xterm-256color caps them at 256, and an app opened from the Dock has
+// none to inherit. TERM_PROGRAM names this terminal rather than whichever one CodeFlow was started
+// from: inherited as iTerm.app, a CLI would send iTerm's private sequences to xterm.js. Appended
+// after the inherited environment, so they win — os/exec keeps the last of a duplicated name.
+var agentEnvironment = []string{"COLORTERM=truecolor", "TERM_PROGRAM=CodeFlow"}
+
+const (
+	// highWater and lowWater bound what a pane has been sent but not yet drawn (AGT-007). Above
+	// highWater the emit loop stops reading the PTY until the pane's acknowledgements bring it under
+	// lowWater; the gap keeps it from toggling on every batch.
+	highWater = 512 << 10
+	lowWater  = 128 << 10
+	// ackStall is how long a paused session waits for an acknowledgement before it stops waiting
+	// for them at all: a renderer that reloaded, or a pane unmounted without saying so, must not
+	// leave a session frozen.
+	ackStall = time.Second
+)
+
 // Registry owns the running terminal sessions.
 //
 // One registry for the application's lifetime rather than one per call: a terminal outlives the
 // command that opened it by definition, so nothing here may be governed by a call's context.
 type Registry struct {
-	emitter bridge.Emitter
+	emitter     bridge.Emitter
+	integration integrationDir
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -55,6 +105,21 @@ type session struct {
 	pty  xpty.Pty
 	cmd  *proc.Cmd
 	done chan struct{}
+	// typed is poked, without blocking, every time the user writes to the session; the emit loop
+	// reads it to clear an attention state.
+	typed chan struct{}
+
+	// mu guards what is read from outside the emit loop.
+	mu         sync.Mutex
+	scrollback *ring
+	status     Status
+	// cols and rows are the PTY's size, which is the width the retained output was laid out at.
+	cols, rows int
+	// flowControl is on while a pane acknowledges what it drew, and acked is the offset of the last
+	// batch it acknowledged (AGT-007). acks is poked, without blocking, on every acknowledgement.
+	flowControl bool
+	acked       int64
+	acks        chan struct{}
 }
 
 // NewRegistry builds the registry.
@@ -65,19 +130,43 @@ func NewRegistry(emitter bridge.Emitter) *Registry {
 	return &Registry{emitter: emitter, sessions: make(map[string]*session, 2)}
 }
 
-// Open starts a shell in cwd and returns the new session's id.
+// Open starts a plain shell in cwd and returns the new session's id — `open_terminal`, unchanged
+// since the port.
+func (r *Registry) Open(ctx context.Context, cwd string) (string, error) {
+	return r.OpenWith(ctx, Options{Cwd: cwd})
+}
+
+// OpenWith starts a session with options and returns its id.
 //
 // The session is registered **before** the reader starts, so the id the caller receives is always
 // one it can immediately write to, resize or close.
-func (r *Registry) Open(ctx context.Context, cwd string) (string, error) {
+func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 	shell, err := resolveShell(ctx)
 	if err != nil {
 		return "", err
 	}
 
-	pty, err := xpty.NewPty(initialCols, initialRows)
+	cols, rows := opts.Cols, opts.Rows
+	if cols <= 0 || rows <= 0 {
+		cols, rows = initialCols, initialRows
+	}
+	pty, err := xpty.NewPty(cols, rows)
 	if err != nil {
 		return "", err
+	}
+
+	// TERM is what makes the shell emit colour and the editor keys work at all. Not a credential,
+	// so proc's environment rule is untouched by adding it here.
+	env := []string{"TERM=xterm-256color"}
+	if opts.Agent {
+		env = append(env, agentEnvironment...)
+	}
+	integrated := false
+	if opts.ShellIntegration {
+		// A failure to write the scripts costs the blocks, not the terminal.
+		if dir, dirErr := r.integration.path(); dirErr == nil {
+			shell, env, integrated = withIntegration(shell, env, dir)
+		}
 	}
 
 	// Through proc, like every other child: its own process group, no console window on Windows,
@@ -87,10 +176,9 @@ func (r *Registry) Open(ctx context.Context, cwd string) (string, error) {
 	// while the context Wails hands a call is cancelled the moment that call returns. Passing it
 	// straight through would kill every terminal the instant it opened.
 	cmd := proc.Command(context.WithoutCancel(ctx), shell.Path, shell.Args...)
-	cmd.Dir = cwd
-	// TERM is what makes the shell emit colour and the editor keys work at all. Not a credential,
-	// so proc's environment rule is untouched by adding it here.
-	cmd.Env = append(cmd.Env, "TERM=xterm-256color")
+	cmd.Dir = opts.Cwd
+	cmd.Env = append(cmd.Env, env...)
+	becomeTerminalSession(cmd.Cmd)
 
 	// The PTY owns the spawn — attaching a pseudo-terminal is part of creating the process — so
 	// proc's own Start never runs and its Windows Job Object has to be attached afterwards.
@@ -101,14 +189,33 @@ func (r *Registry) Open(ctx context.Context, cwd string) (string, error) {
 	}
 	cmd.AdoptStarted()
 
+	// With the integration, the command waits for the first prompt (the emit loop types it); without
+	// it there is no telling when the shell is ready, so it goes now and the terminal driver holds
+	// it until the shell reads its first line. Typed that early the driver also echoes it, and the
+	// line shows twice — which is why the integrated path waits.
+	deferred := ""
+	if opts.Command != "" && integrated {
+		deferred = opts.Command
+	} else if opts.Command != "" {
+		if _, err := pty.Write([]byte(opts.Command + "\r")); err != nil {
+			_ = cmd.KillTree()
+			_ = pty.Close()
+			return "", err
+		}
+	}
+
 	id := uuid.NewString()
-	current := &session{pty: pty, cmd: cmd, done: make(chan struct{})}
+	states := newTracker(id, opts.Cwd, opts.Command, integrated, time.Now())
+	current := &session{
+		pty: pty, cmd: cmd, done: make(chan struct{}), typed: make(chan struct{}, 1), acks: make(chan struct{}, 1),
+		scrollback: newRing(scrollbackBytes), status: states.status, cols: cols, rows: rows,
+	}
 
 	r.mu.Lock()
 	r.sessions[id] = current
 	r.mu.Unlock()
 
-	output := make(chan string, outputBuffer)
+	output := make(chan chunk, outputBuffer)
 
 	// Three goroutines, and the order between them is the whole of FILE-015.
 	//
@@ -129,7 +236,7 @@ func (r *Registry) Open(ctx context.Context, cwd string) (string, error) {
 			n, err := pty.Read(buffer)
 			if n > 0 {
 				// Blocks when the consumer is behind, which is the back-pressure above.
-				output <- proc.DecodeLossyUTF8(buffer[:n])
+				output <- chunk{data: proc.DecodeLossyUTF8(buffer[:n]), full: n == len(buffer)}
 			}
 			if err != nil {
 				// EOF on Unix, "The handle is invalid." on Windows once the PTY is closed. Both
@@ -139,21 +246,150 @@ func (r *Registry) Open(ctx context.Context, cwd string) (string, error) {
 		}
 	})
 
-	safego.Go("terminal-emit", func() {
-		defer close(current.done)
-		for chunk := range output {
-			r.emitter.Emit("terminal:output", map[string]string{"id": id, "data": chunk})
-		}
-		// Only once the output has drained: an exit reported ahead of the last chunk would have
-		// the pane close over text the user never saw.
-		r.emitter.Emit("terminal:exit", map[string]string{"id": id})
-
-		r.mu.Lock()
-		delete(r.sessions, id)
-		r.mu.Unlock()
-	})
+	safego.Go("terminal-emit", func() { r.emitLoop(id, current, states, output, deferred) })
 
 	return id, nil
+}
+
+// emitLoop is the one goroutine that owns a session's tracker: output, the quiet timer and the
+// user's typing all arrive here, so the state needs no lock of its own (AGT-004).
+//
+// command, when not empty, is typed at the first prompt the integration marks — or after
+// commandFallback, should the user's rc files never let a prompt through.
+func (r *Registry) emitLoop(id string, current *session, states *tracker, output <-chan chunk, command string) {
+	defer close(current.done)
+
+	quiet := time.NewTimer(quietAfter)
+	quiet.Stop()
+	defer quiet.Stop()
+
+	var fallback <-chan time.Time
+	if command != "" {
+		timer := time.NewTimer(commandFallback)
+		defer timer.Stop()
+		fallback = timer.C
+	}
+	// The prompt mark comes from precmd, before the prompt is drawn and the line editor takes the
+	// terminal; typed at the mark, the driver still echoes the line. So the command waits for the
+	// output after the first mark to settle as well. Measured with Powerlevel10k: typed at the mark,
+	// the line showed twice.
+	settle := time.NewTimer(commandSettle)
+	settle.Stop()
+	defer settle.Stop()
+	typeCommand := func() {
+		if command == "" {
+			return
+		}
+		// A failed write means the PTY is closing; the exit that follows says so.
+		_, _ = current.pty.Write([]byte(command + "\r"))
+		command, fallback = "", nil
+		settle.Stop()
+	}
+
+	publish := func() {
+		current.mu.Lock()
+		current.status = states.status
+		current.mu.Unlock()
+		r.emitter.Emit("terminal:state", states.status)
+	}
+
+	// Flow control (AGT-007): while paused the output channel is not read, so the reader blocks,
+	// the kernel's PTY buffer fills and the program writing to it waits. Everything else — the
+	// quiet timer, typing, the command — keeps being served.
+	paused := false
+	stall := time.NewTimer(ackStall)
+	stall.Stop()
+	defer stall.Stop()
+	// inFlight reports what the pane has been sent and not yet acknowledged, or -1 when no pane is
+	// acknowledging.
+	inFlight := func() int64 {
+		current.mu.Lock()
+		defer current.mu.Unlock()
+		if !current.flowControl {
+			return -1
+		}
+		return current.scrollback.total - current.acked
+	}
+
+loop:
+	for {
+		incoming := output
+		if paused {
+			incoming = nil
+		}
+		select {
+		case first, open := <-incoming:
+			if !open {
+				break loop
+			}
+			data, closed := coalesce(first, output)
+
+			current.mu.Lock()
+			offset := current.scrollback.total
+			current.scrollback.write(data)
+			current.mu.Unlock()
+
+			// Offset first, then the event: a snapshot taken between the two already holds this
+			// batch, and the renderer drops an event whose offset is behind its snapshot's end.
+			r.emitter.Emit("terminal:output", outputEvent{ID: id, Data: data, Offset: offset})
+			statusChanged, printed := states.output(data, time.Now())
+			if statusChanged {
+				publish()
+			}
+			if command != "" && states.prompts > 0 {
+				settle.Reset(commandSettle)
+			}
+			if printed {
+				quiet.Reset(quietAfter)
+			}
+			if closed {
+				break loop
+			}
+			if inFlight() > highWater {
+				paused = true
+				stall.Reset(ackStall)
+			}
+		case <-current.acks:
+			if !paused {
+				continue
+			}
+			if pending := inFlight(); pending < lowWater {
+				paused = false
+				stall.Stop()
+			} else {
+				stall.Reset(ackStall) // progress: the pane is drawing, just behind
+			}
+		case <-stall.C:
+			// Nobody acknowledged for ackStall: the pane is gone or the renderer reloaded. Stop
+			// waiting for it until a pane acknowledges again.
+			current.mu.Lock()
+			current.flowControl = false
+			current.mu.Unlock()
+			paused = false
+		case <-quiet.C:
+			if states.silence() {
+				publish()
+			}
+		case <-fallback:
+			typeCommand()
+		case <-settle.C:
+			typeCommand()
+		case <-current.typed:
+			if states.input() {
+				publish()
+			}
+		}
+	}
+
+	// Only once the output has drained: an exit reported ahead of the last chunk would have the
+	// pane close over text the user never saw.
+	r.emitter.Emit("terminal:exit", map[string]string{"id": id})
+	states.exit()
+	publish()
+
+	r.mu.Lock()
+	delete(r.sessions, id)
+	r.mu.Unlock()
 }
 
 // Write sends input to a session.
@@ -162,8 +398,38 @@ func (r *Registry) Write(id, data string) error {
 	if !found {
 		return errNoSession
 	}
+	select {
+	case current.typed <- struct{}{}:
+	default: // one pending poke is as good as many
+	}
 	_, err := current.pty.Write([]byte(data))
 	return err
+}
+
+// Ack records that a pane has drawn the batch starting at offset, and turns flow control on for the
+// session; a negative offset turns it off, which is what a pane says when it unmounts (AGT-007).
+//
+// The pane acknowledges a batch's start offset, not its end: JavaScript measures the data in UTF-16
+// units and Go in UTF-8 bytes, and the start offset is the one both already agree on. What it
+// costs is at most one batch (maxBatchBytes) counted as still in flight.
+func (r *Registry) Ack(id string, offset int64) error {
+	current, found := r.lookup(id)
+	if !found {
+		return errNoSession
+	}
+	current.mu.Lock()
+	if offset < 0 {
+		current.flowControl = false
+	} else {
+		current.flowControl = true
+		current.acked = max(current.acked, offset)
+	}
+	current.mu.Unlock()
+	select {
+	case current.acks <- struct{}{}:
+	default: // one pending poke is as good as many
+	}
+	return nil
 }
 
 // Resize changes a session's PTY size (FILE-016).
@@ -176,7 +442,58 @@ func (r *Registry) Resize(id string, cols, rows int) error {
 	if !found {
 		return errNoSession
 	}
-	return current.pty.Resize(cols, rows)
+	if err := current.pty.Resize(cols, rows); err != nil {
+		return err
+	}
+	current.mu.Lock()
+	current.cols, current.rows = cols, rows
+	current.mu.Unlock()
+	return nil
+}
+
+// Snapshot is a session's retained output, the stream offset it ends at, and the size the PTY has
+// (AGT-002). A pane replays the output at that size and only then fits itself: the output was laid
+// out for it, and replayed at another width a shell's full-width lines wrap — zsh's end-of-line
+// mark among them — where a resize lets the terminal reflow them.
+type Snapshot struct {
+	Data string `json:"data"`
+	End  int64  `json:"end"`
+	Cols int    `json:"cols"`
+	Rows int    `json:"rows"`
+}
+
+// Snapshot returns what a session has printed, up to scrollbackBytes of it.
+func (r *Registry) Snapshot(id string) (Snapshot, error) {
+	current, found := r.lookup(id)
+	if !found {
+		return Snapshot{}, errNoSession
+	}
+	current.mu.Lock()
+	data, end := current.scrollback.snapshot()
+	cols, rows := current.cols, current.rows
+	current.mu.Unlock()
+	return Snapshot{Data: string(data), End: end, Cols: cols, Rows: rows}, nil
+}
+
+// List reports every running session, oldest first.
+func (r *Registry) List() []Status {
+	r.mu.Lock()
+	sessions := make([]*session, 0, len(r.sessions))
+	for _, current := range r.sessions {
+		sessions = append(sessions, current)
+	}
+	r.mu.Unlock()
+
+	out := make([]Status, 0, len(sessions))
+	for _, current := range sessions {
+		current.mu.Lock()
+		out = append(out, current.status)
+		current.mu.Unlock()
+	}
+	slices.SortFunc(out, func(a, b Status) int {
+		return cmp.Or(cmp.Compare(a.StartedAt, b.StartedAt), strings.Compare(a.ID, b.ID))
+	})
+	return out
 }
 
 // Close kills a session's shell and everything it spawned.
@@ -202,7 +519,7 @@ func (r *Registry) Close(id string) {
 	<-current.done
 }
 
-// CloseAll ends every session, for shutdown.
+// CloseAll ends every session, for shutdown, and removes the shell integration scripts.
 func (r *Registry) CloseAll() {
 	r.mu.Lock()
 	ids := make([]string, 0, len(r.sessions))
@@ -214,6 +531,7 @@ func (r *Registry) CloseAll() {
 	for _, id := range ids {
 		r.Close(id)
 	}
+	r.integration.remove()
 }
 
 func (r *Registry) lookup(id string) (*session, bool) {

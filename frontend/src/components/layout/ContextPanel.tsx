@@ -39,6 +39,8 @@ const MODULE_PANEL: Record<ModuleId, PanelId | null> = {
   codemap: null,
   // The view carries its own list and detail; a second list beside it would be the same list twice.
   workitems: null,
+  // Its session list is part of the view, beside the grid it controls.
+  agents: null,
   api: "api",
   // Its list of connections is part of the view, and it follows no repository the repo panel could
   // describe.

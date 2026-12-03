@@ -33,7 +33,7 @@ describe("module registry", () => {
     const ids = (group: (typeof NAV_GROUPS)[number]) => availableInGroup(group, true).map((m) => m.id);
     expect(ids("code")).toEqual(["graph", "changes", "review", "editor", "workitems"]);
     expect(ids("design")).toEqual(["dbml", "diagram", "codemap"]);
-    expect(ids("tools")).toEqual(["api", "dbconnections"]);
+    expect(ids("tools")).toEqual(["agents", "api", "dbconnections"]);
   });
 
   it("keeps the database connections reachable without a workspace or a project", () => {

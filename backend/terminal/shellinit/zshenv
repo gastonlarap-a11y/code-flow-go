@@ -1,0 +1,15 @@
+# CodeFlow shell integration (AGT-005), zsh part 1 of 3.
+#
+# CodeFlow starts zsh with ZDOTDIR pointing at this directory, so zsh reads these files instead of
+# the user's. Each one sources the user's own file with ZDOTDIR handed back while it runs, which is
+# what keeps every setup — oh-my-zsh, prezto, a ZDOTDIR moved to ~/.config/zsh — working as if
+# CodeFlow were not there.
+if [[ -f "$CODEFLOW_USER_ZDOTDIR/.zshenv" ]]; then
+  __codeflow_zdotdir=$ZDOTDIR
+  ZDOTDIR=$CODEFLOW_USER_ZDOTDIR
+  . "$CODEFLOW_USER_ZDOTDIR/.zshenv"
+  # The user's .zshenv is where a ZDOTDIR is usually moved; follow it for the files that come next.
+  CODEFLOW_USER_ZDOTDIR=$ZDOTDIR
+  ZDOTDIR=$__codeflow_zdotdir
+  unset __codeflow_zdotdir
+fi

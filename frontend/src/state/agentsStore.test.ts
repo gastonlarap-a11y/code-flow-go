@@ -1,0 +1,207 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { TerminalStatus } from "../types/domain";
+
+// The one module that reaches Go, and the event bridge; nothing here should reach either.
+vi.mock("../lib/ipc/commands", () => ({
+  closeTerminal: vi.fn(() => Promise.resolve()),
+  getSetting: vi.fn(() => Promise.resolve(null)),
+  setSetting: vi.fn(() => Promise.resolve()),
+  listTerminals: vi.fn(() => Promise.resolve([])),
+  openAgentTerminal: vi.fn(() => Promise.resolve("go-1")),
+  worktreeAdd: vi.fn(),
+  writeTerminal: vi.fn(() => Promise.resolve()),
+}));
+const handlers: { state?: (s: TerminalStatus) => void; exit?: (e: { id: string }) => void } = {};
+vi.mock("../lib/ipc/events", () => ({
+  onTerminalState: vi.fn((h: (s: TerminalStatus) => void) => {
+    handlers.state = h;
+    return Promise.resolve(() => {});
+  }),
+  onTerminalExit: vi.fn((h: (e: { id: string }) => void) => {
+    handlers.exit = h;
+    return Promise.resolve(() => {});
+  }),
+}));
+const toasts: string[] = [];
+vi.mock("./toastStore", () => ({ useToastStore: { getState: () => ({ pushToast: (m: string) => toasts.push(m) }) } }));
+
+const api = vi.mocked(await import("../lib/ipc/commands"));
+const { useAgentsStore, attentionCount } = await import("./agentsStore");
+const { useUiStore } = await import("./uiStore");
+const { BUILTIN_PRESETS } = await import("../lib/agents/presets");
+const { serializeAgents } = await import("../lib/agents/persist");
+
+const claude = BUILTIN_PRESETS.find((p) => p.id === "claude")!;
+const status = (id: string, state: TerminalStatus["state"]): TerminalStatus => ({
+  id,
+  state,
+  title: "",
+  cwd: "/w",
+  command: "claude",
+  exit_code: null,
+  shell_integration: true,
+  started_at: 1,
+  last_output_at: 2,
+});
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  toasts.length = 0;
+  useAgentsStore.setState({ sessions: [], statuses: {}, syncKeys: [], focusedKey: null, maximizedKey: null, userPresets: [] });
+  await useAgentsStore.getState().init();
+});
+
+describe("agentsStore", () => {
+  it("launches a preset in a new worktree and focuses it", async () => {
+    api.worktreeAdd.mockResolvedValueOnce({
+      path: "/data/worktrees/repo-ab/fix",
+      branch: "agent/fix",
+      head: "abc",
+      main: false,
+      managed: true,
+      ahead: 0,
+      behind: 0,
+      changed: 0,
+      prunable: false,
+    });
+
+    const key = await useAgentsStore
+      .getState()
+      .launch({ preset: claude, cwd: "/w/repo", projectId: "p1", worktree: { repoPath: "/w/repo", name: "fix" } });
+
+    expect(api.worktreeAdd).toHaveBeenCalledWith("/w/repo", "fix");
+    expect(api.openAgentTerminal).toHaveBeenCalledWith({ cwd: "/data/worktrees/repo-ab/fix", command: "claude", shellIntegration: true });
+    const session = useAgentsStore.getState().sessions[0]!;
+    expect(session).toMatchObject({ key, sessionId: "go-1", title: "Claude Code · fix", worktree: { branch: "agent/fix", repoPath: "/w/repo" } });
+    expect(useAgentsStore.getState().focusedKey).toBe(key);
+  });
+
+  it("restores the last run's consoles stopped, and resumes one with its preset's resume command", async () => {
+    api.getSetting.mockImplementation((key: string) =>
+      Promise.resolve(
+        key === "agents_layout"
+          ? serializeAgents({
+              layout: "grid",
+              // A session id from the last run that Go no longer has: restored stopped.
+              sessions: [{ key: "k1", title: "Claude", presetId: "claude", command: "claude", cwd: "/w", projectId: null, worktree: null, sessionId: "go-old" }],
+            })
+          : null,
+      ),
+    );
+    useAgentsStore.setState({ sessions: [] });
+    await useAgentsStore.getState().init();
+
+    expect(useAgentsStore.getState().layout).toBe("grid");
+    expect(useAgentsStore.getState().sessions[0]).toMatchObject({ key: "k1", sessionId: null });
+    expect(api.openAgentTerminal).not.toHaveBeenCalled();
+
+    await useAgentsStore.getState().start("k1");
+    expect(api.openAgentTerminal).toHaveBeenCalledWith({ cwd: "/w", command: "claude --continue", shellIntegration: true });
+    expect(useAgentsStore.getState().sessions[0]!.sessionId).toBe("go-1");
+    api.getSetting.mockImplementation(() => Promise.resolve(null));
+  });
+
+  it("reattaches to the sessions Go still runs after a renderer reload, and only to those", async () => {
+    const record = (key: string, sessionId: string) => ({
+      key, title: key, presetId: "shell", command: "", cwd: "/w", projectId: null, worktree: null, sessionId,
+    });
+    api.getSetting.mockImplementation((key: string) =>
+      Promise.resolve(
+        key === "agents_layout"
+          ? serializeAgents({ layout: "auto", sessions: [record("live", "go-live"), record("gone", "go-gone"), record("done", "go-done")] })
+          : null,
+      ),
+    );
+    api.listTerminals.mockResolvedValueOnce([status("go-live", "idle"), status("go-done", "exited")]);
+    useAgentsStore.setState({ sessions: [], statuses: {} });
+    await useAgentsStore.getState().init();
+
+    expect(useAgentsStore.getState().sessions.map((s) => [s.key, s.sessionId])).toEqual([
+      ["live", "go-live"],
+      ["gone", null],
+      ["done", null],
+    ]);
+    api.getSetting.mockImplementation(() => Promise.resolve(null));
+  });
+
+  it("shows a console launched while another is maximized", async () => {
+    const first = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
+    useAgentsStore.getState().toggleMaximized(first);
+    const second = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
+    expect(useAgentsStore.getState()).toMatchObject({ focusedKey: second, maximizedKey: second });
+  });
+
+  it("marks a console stopped when its shell exits", async () => {
+    await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
+    handlers.exit?.({ id: "go-1" });
+    expect(useAgentsStore.getState().sessions[0]!.sessionId).toBeNull();
+  });
+
+  it("mirrors typing to every synced console, and only to them", async () => {
+    api.openAgentTerminal.mockResolvedValueOnce("go-a").mockResolvedValueOnce("go-b").mockResolvedValueOnce("go-c");
+    const a = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
+    const b = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
+    await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
+
+    useAgentsStore.getState().write(a, "x");
+    expect(api.writeTerminal.mock.calls).toEqual([["go-a", "x"]]);
+
+    useAgentsStore.getState().toggleSync(a);
+    useAgentsStore.getState().toggleSync(b);
+    api.writeTerminal.mockClear();
+    useAgentsStore.getState().write(b, "y");
+    // Each console has its own queue, so only the set of calls is fixed, not their interleaving.
+    await vi.waitFor(() =>
+      expect([...api.writeTerminal.mock.calls].sort(([a], [b]) => a.localeCompare(b))).toEqual([
+        ["go-a", "y"],
+        ["go-b", "y"],
+      ]),
+    );
+  });
+
+  it("counts the consoles that want the user and announces attention only away from the view", async () => {
+    await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
+    useUiStore.setState({ activeView: "home" });
+
+    handlers.state?.(status("go-1", "running"));
+    expect(attentionCount(useAgentsStore.getState())).toBe(0);
+
+    handlers.state?.(status("go-1", "attention"));
+    expect(attentionCount(useAgentsStore.getState())).toBe(1);
+    expect(toasts).toHaveLength(1);
+
+    // A repeat of the same state is not a new request.
+    handlers.state?.(status("go-1", "attention"));
+    expect(toasts).toHaveLength(1);
+
+    useUiStore.setState({ activeView: "agents" });
+    handlers.state?.(status("go-1", "running"));
+    handlers.state?.(status("go-1", "attention"));
+    expect(toasts).toHaveLength(1);
+
+    handlers.state?.(status("go-1", "waiting_input"));
+    expect(attentionCount(useAgentsStore.getState())).toBe(1);
+  });
+
+  it("sends keystrokes in order, joining what is typed while a write is in flight", async () => {
+    const key = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
+    let release: () => void = () => {};
+    api.writeTerminal.mockClear();
+    api.writeTerminal.mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)));
+
+    for (const ch of "echo") useAgentsStore.getState().write(key, ch);
+    expect(api.writeTerminal.mock.calls).toEqual([["go-1", "e"]]);
+
+    release();
+    await vi.waitFor(() => expect(api.writeTerminal.mock.calls).toEqual([["go-1", "e"], ["go-1", "cho"]]));
+  });
+
+  it("removes a console: stops it, unfocuses it and drops it from sync", async () => {
+    const key = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
+    useAgentsStore.getState().toggleSync(key);
+    await useAgentsStore.getState().remove(key);
+
+    expect(api.closeTerminal).toHaveBeenCalledWith("go-1");
+    expect(useAgentsStore.getState()).toMatchObject({ sessions: [], syncKeys: [], focusedKey: null });
+  });
+});

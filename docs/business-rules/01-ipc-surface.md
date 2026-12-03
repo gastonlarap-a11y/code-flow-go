@@ -68,7 +68,7 @@ the C# core.
 
 ## Events
 
-Fourteen event names, 24 emit call sites, **20 distinct (name, producer) pairs**. Events
+Fifteen event names, 25 emit call sites, **21 distinct (name, producer) pairs**. Events
 are broadcast globally — `app.emit(...)`; there is no `emit_to` anywhere in the tree, so
 every window receives every event and filtering is the frontend's job (each payload
 carries the id it belongs to).
@@ -79,8 +79,9 @@ carries the id it belongs to).
 | `git:progress` | `src/CodeFlow.App/Git/GitNetwork.cs` (stdout) | `{ op, line }` | Each line of a streamed `git` network operation. |
 | `git:progress` | `src/CodeFlow.App/Git/GitNetwork.cs` (stderr) | `{ op, line }` | Same shape; `git` writes progress to stderr. |
 | `git:done` | `src/CodeFlow.App/Git/GitNetwork.cs` | `{ op, success, message }` | The streamed `git` process exited. `message` falls back to `git {op} exited with {status}` when both streams were empty. |
-| `terminal:output` | `src/CodeFlow.App/Terminal/TerminalRegistry.cs` | `{ id, data }` | PTY bytes read, decoded lossily as UTF-8. |
+| `terminal:output` | `src/CodeFlow.App/Terminal/TerminalRegistry.cs` | `{ id, data, offset }` | PTY bytes read, decoded lossily as UTF-8. Go joins a burst into one event of up to 64 KiB (AGT-001); `offset` is new since the port and additive (AGT-002). |
 | `terminal:exit` | `src/CodeFlow.App/Terminal/TerminalRegistry.cs` | `{ id }` | The PTY reader hit EOF. |
+| `terminal:state` | `backend/terminal/registry.go` | `TerminalStatus { id, state, title, cwd, command, exit_code, shell_integration, started_at, last_output_at }` | A session's state, title, directory or last exit code changed — on transitions only (AGT-004). Not from 2.x. |
 | `debug:paused` | not implemented (deferred) | `PausedEvent { reason, frames[] }` | DAP adapter reported a stop and the stack trace resolved. |
 | `debug:paused` | not implemented (deferred) | `PausedEvent { reason, frames[] }` | V8 Inspector `Debugger.paused`. |
 | `debug:resumed` | not implemented (deferred) | `()` | Execution continued. |
@@ -106,9 +107,9 @@ The two `api:*` names are the only ones referenced through constants
 (`EVENT_STREAM_MESSAGE` / `EVENT_STREAM_STATUS`, `src/CodeFlow.App/ApiClient/ApiModels.cs`) rather than string
 literals at the call site.
 
-Every one of the 14 names has exactly one `listen` wrapper in `frontend/src/lib/ipc/events.ts`.
+Every one of the 15 names has exactly one `listen` wrapper in `frontend/src/lib/ipc/events.ts`.
 
-**A fourteenth name is emitted and is not in that file.** `update:progress`
+**One more name is emitted and is not in that file.** `update:progress`
 (`{ downloaded, total, done }`, every 256 KiB plus a final `done`) is subscribed to inline by
 `frontend/src/lib/bridge/updater.ts`, beside the three updater commands and for the same reason they
 sit outside `commands.ts`: 1.7.2 put the updater there and the port left it where it was. It is
@@ -128,7 +129,7 @@ it is not where the code is.
 `Injected` lists the shell-supplied dependencies of the 2.x core; it was never part of the payload
 and in Go it is the feature package's `Deps` struct.
 
-### Where the 274 are registered
+### Where the 280 are registered
 
 Derived from the registry, not transcribed: every name below was found as a literal registration in
 exactly one non-test file under `backend/`, with zero ambiguity, and the total reconciles with
@@ -136,7 +137,7 @@ exactly one non-test file under `backend/`, with zero ambiguity, and the total r
 
 | Go file | Commands | Owning document |
 |---|---:|---|
-| `backend/git/commands.go` | 50 | `04-git.md` |
+| `backend/git/commands.go` | 53 | `04-git.md` |
 | `backend/apiclient/commands.go` | 29 | `08-api-client.md` |
 | `backend/workspaces/commands.go` | 27 | `09-workspace-scoped.md` |
 | `backend/providers/commands.go` | 18 | `06-providers.md`, `07-review-pipeline.md` |
@@ -153,7 +154,7 @@ exactly one non-test file under `backend/`, with zero ambiguity, and the total r
 | `backend/activity/commands.go` | 7 | `09-workspace-scoped.md` |
 | `backend/repomap/commands.go` | 6 | `19-repo-map.md` |
 | `backend/update/commands.go` | 4 | `02-bootstrap-platform.md` |
-| `backend/terminal/commands.go` | 4 | `11-files-search-terminal.md` |
+| `backend/terminal/commands.go` | 7 | `11-files-search-terminal.md`, `22-agent-terminals.md` |
 | `backend/apiclient/httpcommands.go` | 3 | `08-api-client.md` |
 | `backend/review/commands_run.go` | 2 | `07-review-pipeline.md` |
 | `backend/review/commands_publish.go` | 2 | `07-review-pipeline.md` |
@@ -161,11 +162,11 @@ exactly one non-test file under `backend/`, with zero ambiguity, and the total r
 | `backend/requirements/commands.go` | 1 | `21-requirements.md` |
 | `backend/platform/commands.go` | 1 | `02-bootstrap-platform.md` |
 | `backend/diagram/commands.go` | 1 | `16-diagrams.md` |
-| **registered** | **263** | |
+| **registered** | **269** | |
 | deferred — never registered, answer `unknown command` | 11 | `12-debugging.md`, `08-api-client.md` |
-| **called by the renderer** | **274** | |
+| **called by the renderer** | **280** | |
 
-Recounted from `bridge.Registry.Names()` after the folder-staging commands landed; the nine secret
+Recounted from `bridge.Registry.Names()` after the agent-terminal commands landed; the nine secret
 commands (`security`) and the five `default_*_template` (`ai`) are registered in a loop, so a grep
 for literal names misses them.
 
@@ -575,8 +576,19 @@ No database: it survives a failed storage stage.
 Real paths only: the renderer splits a rename's "old → new" into both sides first (GIT-040).
 `discard_paths` is discard-all limited to the list (GIT-041).
 
-### `backend/terminal/commands.go` — 4 commands → [11-files-search-terminal](11-files-search-terminal.md)
-<sub>2.x: `src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub>
+### `backend/git/commands.go` — a worktree per agent → [04-git](04-git.md), [22-agent-terminals](22-agent-terminals.md)
+<sub>2.x: none — added for the agents view.</sub>
+
+| Command | Caller parameters | Returns | Injected | TS wrapper |
+|---|---|---|---|---|
+| `worktree_add` | `repoPath: string, name: string, base?: string` | `Result&lt;Worktree, string&gt;` | — | `worktreeAdd` |
+| `worktree_list` | `repoPath: string` | `Result&lt;Worktree[], string&gt;` | — | `worktreeList` |
+| `worktree_remove` | `repoPath: string, path: string, force?: bool, deleteBranch?: bool` | `Result&lt;(), string&gt;` | — | `worktreeRemove` |
+
+Merging an agent's branch back is the ordinary `merge_branch`, conflicts included (GIT-052).
+
+### `backend/terminal/commands.go` — 7 commands → [11-files-search-terminal](11-files-search-terminal.md), [22-agent-terminals](22-agent-terminals.md)
+<sub>2.x: `src/CodeFlow.App/Terminal/TerminalCommands.cs` for the first four; the last three are new since the port.</sub>
 
 | Command | Caller parameters | Returns | Injected | TS wrapper |
 |---|---|---|---|---|
@@ -584,6 +596,10 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `write_terminal`<br><sub>`src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub> | `id: string`<br>`data: string` | `Result&lt;(), string&gt;` | State | `writeTerminal` |
 | `resize_terminal`<br><sub>`src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub> | `id: string`<br>`cols: ushort`<br>`rows: ushort` | `Result&lt;(), string&gt;` | State | `resizeTerminal` |
 | `close_terminal`<br><sub>`src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub> | `id: string` | `Result&lt;(), string&gt;` | State | `closeTerminal` |
+| `open_agent_terminal`<br><sub>not from 2.x (AGT-006)</sub> | `cwd: string`<br>`command?: string`<br>`shell_integration?: bool`<br>`cols?: int`<br>`rows?: int` | `Result&lt;string, string&gt;` | — | `openAgentTerminal` |
+| `terminal_snapshot`<br><sub>not from 2.x (AGT-002)</sub> | `id: string` | `Result&lt;{ data, end, cols, rows }, string&gt;` | — | `terminalSnapshot` |
+| `terminal_ack`<br><sub>not from 2.x (AGT-007)</sub> | `id: string, offset: number` | `Result&lt;(), string&gt;` | — | `terminalAck` |
+| `list_terminals`<br><sub>not from 2.x (AGT-004)</sub> | — | `Result&lt;TerminalStatus[], string&gt;` | — | `listTerminals` |
 
 ### deferred — 9 of the 11, never registered → [12-debugging](12-debugging.md)
 <sub>2.x had no implementation either. Ten rows: the nine the renderer calls, plus `debug_is_running`, which nothing calls and nothing registers (`DEAD`, DBG-037) and which is why the old heading said 10. The other two of the eleven are `api_grpc_call` and `api_grpc_describe`, tabulated with the API client below. `backend/app/contract_test.go` asserts all eleven stay unregistered: the renderer branches on the refusal, so registering one would be the change.</sub>

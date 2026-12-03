@@ -1,7 +1,7 @@
 import { listen } from "../bridge/host";
 // Re-exported so components can type an unsubscribe handle without reaching into lib/bridge.
 export type { UnlistenFn } from "../bridge/host";
-import type { CodemapProgressEvent, GitDoneEvent, GitProgressEvent } from "../../types/domain";
+import type { CodemapProgressEvent, GitDoneEvent, GitProgressEvent, TerminalStatus } from "../../types/domain";
 import type {
   StreamMessage as ApiStreamMessage,
   StreamStatusEvent as ApiStreamStatusEvent,
@@ -17,6 +17,9 @@ export const onGitDone = (handler: (event: GitDoneEvent) => void) =>
 export interface TerminalOutputEvent {
   id: string;
   data: string;
+  /** Where `data` starts in the session's whole output (AGT-002): an event behind a snapshot's
+   * `end` is already in that snapshot. */
+  offset: number;
 }
 
 export const onTerminalOutput = (handler: (event: TerminalOutputEvent) => void) =>
@@ -24,6 +27,10 @@ export const onTerminalOutput = (handler: (event: TerminalOutputEvent) => void) 
 
 export const onTerminalExit = (handler: (event: { id: string }) => void) =>
   listen<{ id: string }>("terminal:exit", (e) => handler(e.payload));
+
+/** A session's state changed — published on transitions only, never per chunk (AGT-004). */
+export const onTerminalState = (handler: (event: TerminalStatus) => void) =>
+  listen<TerminalStatus>("terminal:state", (e) => handler(e.payload));
 
 export const onRepoFsChanged = (handler: (event: { repo_path: string }) => void) =>
   listen<{ repo_path: string }>("repo:fs-changed", (e) => handler(e.payload));

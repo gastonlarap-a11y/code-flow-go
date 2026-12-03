@@ -26,6 +26,8 @@ type IdentityResolver interface {
 type Deps struct {
 	Emitter  bridge.Emitter
 	Identity IdentityResolver
+	// WorktreeRoot is where agent worktrees are created (GIT-050): {base}/worktrees.
+	WorktreeRoot string
 }
 
 // Register adds the git commands ported so far.
@@ -230,6 +232,41 @@ func Register(r *bridge.Registry, deps Deps) {
 		}
 		return MergeBranch(ctx, repo, branchName, name, email)
 	})
+	// ---- worktrees for agents (GIT-050..052) --------------------------------------------------
+	//
+	// Merging an agent's branch back is `merge_branch` above, conflicts and all: the conflict panel
+	// already knows how to finish one.
+
+	withRepo("worktree_add", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
+		name, err := bridge.Arg[string](p, "name")
+		if err != nil {
+			return nil, err
+		}
+		base, err := bridge.ArgOr(p, "base", "")
+		if err != nil {
+			return nil, err
+		}
+		return AddWorktree(ctx, repo, deps.WorktreeRoot, name, base)
+	})
+	withRepo("worktree_list", func(ctx context.Context, repo string, _ bridge.Params) (any, error) {
+		return ListWorktrees(ctx, repo, deps.WorktreeRoot)
+	})
+	withRepo("worktree_remove", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
+		path, err := bridge.Arg[string](p, "path")
+		if err != nil {
+			return nil, err
+		}
+		force, err := bridge.ArgOr(p, "force", false)
+		if err != nil {
+			return nil, err
+		}
+		deleteBranch, err := bridge.ArgOr(p, "deleteBranch", false)
+		if err != nil {
+			return nil, err
+		}
+		return nil, RemoveWorktree(ctx, repo, deps.WorktreeRoot, path, force, deleteBranch)
+	})
+
 	withRepo("list_conflicts", func(ctx context.Context, repo string, _ bridge.Params) (any, error) {
 		return ListConflicts(ctx, repo)
 	})

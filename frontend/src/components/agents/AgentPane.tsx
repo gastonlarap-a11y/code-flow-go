@@ -1,0 +1,140 @@
+import { Suspense, useState } from "react";
+import { GitBranch, GitMerge, Link2, Maximize2, Minimize2, Play, X } from "lucide-react";
+import { StopSquare } from "../../lib/ui/icons";
+import { lazyRetry } from "../../lib/lazyRetry";
+import { displayState, STATE_LOOK } from "../../lib/agents/status";
+import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
+import { useT } from "../../state/languageStore";
+import { confirmAction } from "../../state/confirmStore";
+import { pushErrorToast } from "../../state/toastStore";
+import { IconButton } from "../common/IconButton";
+import { Button } from "../common/Button";
+import { Tooltip } from "../common/Tooltip";
+import { StateDot } from "./StateDot";
+
+// xterm, its addons and their CSS load with the first console, not with the app.
+const AgentTerminal = lazyRetry(() => import("./AgentTerminal").then((m) => ({ default: m.AgentTerminal })));
+
+/** One console in the grid: its header and either the live terminal or a way to start it. */
+export function AgentPane({ session, onReviewWorktree }: { session: AgentSession; onReviewWorktree: (key: string) => void }) {
+  const t = useT();
+  const status = useAgentsStore((s) => (session.sessionId ? s.statuses[session.sessionId] : undefined));
+  const focused = useAgentsStore((s) => s.focusedKey === session.key);
+  const maximized = useAgentsStore((s) => s.maximizedKey === session.key);
+  const synced = useAgentsStore((s) => s.syncKeys.includes(session.key));
+  const { focus, toggleMaximized, toggleSync, start, stop, remove, rename } = useAgentsStore.getState();
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState(session.title);
+  const [starting, setStarting] = useState(false);
+
+  const state = displayState(session.sessionId, status);
+  const look = STATE_LOOK[state];
+
+  const run = async (action: () => Promise<void>) => {
+    try {
+      await action();
+    } catch (error) {
+      pushErrorToast(String(error));
+    }
+  };
+
+  const close = async () => {
+    if (session.sessionId && !(await confirmAction(t("agents.confirmClose", { title: session.title })))) return;
+    await run(() => remove(session.key));
+  };
+
+  return (
+    <section
+      aria-label={session.title}
+      onMouseDown={() => focus(session.key)}
+      className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-[var(--cf-surface)] ${
+        focused ? "border-[var(--cf-accent)]" : state === "attention" ? "border-[var(--cf-warning)]" : "border-[var(--cf-border)]"
+      }`}
+    >
+      <header className="flex h-8 shrink-0 items-center gap-1.5 border-b border-[var(--cf-border)] px-2">
+        <StateDot state={state} label={t(look.labelKey)} />
+        {renaming ? (
+          <input
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => {
+              setRenaming(false);
+              rename(session.key, draft);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+              else if (e.key === "Escape") {
+                setDraft(session.title);
+                setRenaming(false);
+              }
+            }}
+            aria-label={t("agents.rename")}
+            className="min-w-0 flex-1 rounded-sm border border-[var(--cf-accent)] bg-transparent px-1 text-ui text-[var(--cf-text)] outline-none"
+          />
+        ) : (
+          <Tooltip label={`${status?.title ? `${session.title} — ${status.title}` : session.title} · ${t("agents.rename")}`}>
+            <button
+              type="button"
+              onDoubleClick={() => {
+                setDraft(session.title);
+                setRenaming(true);
+              }}
+              className="min-w-0 flex-1 truncate text-left text-ui font-medium text-[var(--cf-text)]"
+            >
+              {session.title}
+              {status?.title && <span className="ml-2 font-normal text-[var(--cf-text-muted)]">{status.title}</span>}
+            </button>
+          </Tooltip>
+        )}
+        {session.worktree && (
+          <Tooltip label={session.worktree.path}>
+            <span className="flex max-w-40 shrink-0 items-center gap-1 truncate rounded px-1.5 text-badge text-[var(--cf-group-code)]">
+              <GitBranch size={11} aria-hidden />
+              <span className="truncate">{session.worktree.branch}</span>
+            </span>
+          </Tooltip>
+        )}
+        {session.worktree && (
+          <IconButton label="agents.reviewWorktree" icon={GitMerge} onClick={() => onReviewWorktree(session.key)} />
+        )}
+        <IconButton label={synced ? "agents.syncOff" : "agents.syncOn"} icon={Link2} active={synced} onClick={() => toggleSync(session.key)} />
+        <IconButton
+          label={maximized ? "agents.restore" : "agents.maximize"}
+          icon={maximized ? Minimize2 : Maximize2}
+          onClick={() => toggleMaximized(session.key)}
+        />
+        {session.sessionId ? (
+          <IconButton label="agents.stop" icon={StopSquare} onClick={() => void run(() => stop(session.key))} />
+        ) : (
+          <IconButton label="agents.start" icon={Play} onClick={() => void run(() => start(session.key))} />
+        )}
+        <IconButton label="agents.close" icon={X} onClick={() => void close()} />
+      </header>
+      <div className="relative min-h-0 flex-1">
+        {session.sessionId ? (
+          <Suspense fallback={null}>
+            <AgentTerminal agentKey={session.key} sessionId={session.sessionId} focused={focused} />
+          </Suspense>
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center">
+            <p className="text-ui text-[var(--cf-text-muted)]">
+              {t("agents.stoppedHint", { cwd: session.cwd })}
+            </p>
+            <Button
+              variant="primary"
+              icon={Play}
+              pending={starting}
+              onClick={() => {
+                setStarting(true);
+                void run(() => start(session.key)).finally(() => setStarting(false));
+              }}
+            >
+              {t("agents.start")}
+            </Button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

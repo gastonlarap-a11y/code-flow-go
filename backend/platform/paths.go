@@ -60,6 +60,10 @@ func (p Paths) Logs() string { return filepath.Join(p.base, "logs") }
 // Repos is the clone root (BOOT-004).
 func (p Paths) Repos() string { return filepath.Join(p.base, "repos") }
 
+// Worktrees holds the git worktrees the agents view creates, one directory per repository
+// (GIT-050). Created by whoever writes into it.
+func (p Paths) Worktrees() string { return filepath.Join(p.base, "worktrees") }
+
 // Database is the SQLite file, alongside its -wal and -shm siblings (BOOT-004).
 func (p Paths) Database() string { return filepath.Join(p.base, "codeflow.db") }
 

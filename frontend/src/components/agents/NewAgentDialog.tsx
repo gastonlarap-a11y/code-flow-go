@@ -1,0 +1,128 @@
+import { useState } from "react";
+import { LayoutPanelLeft, Play } from "lucide-react";
+import { Modal } from "../common/Modal";
+import { Button } from "../common/Button";
+import { Checkbox } from "../common/Checkbox";
+import { Select } from "../common/Select";
+import { allPresets, useAgentsStore } from "../../state/agentsStore";
+import { useWorkspaceStore } from "../../state/workspaceStore";
+import { useT } from "../../state/languageStore";
+import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
+import type { Project } from "../../types/domain";
+
+const FIELD =
+  "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
+
+/** What to run, where, and whether in a worktree of its own (AGT-010, GIT-050). */
+export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?: string | undefined; onClose: () => void }) {
+  const t = useT();
+  const userPresets = useAgentsStore((s) => s.userPresets);
+  const presets = allPresets(userPresets);
+  const activeProject = useWorkspaceStore((s) => s.activeProject());
+  const projects = useWorkspaceStore((s) =>
+    s.activeWorkspaceId ? (s.projectsByWorkspace[s.activeWorkspaceId] ?? []) : [],
+  );
+
+  const [presetId, setPresetId] = useState(initialPresetId ?? presets[0]?.id ?? "shell");
+  const preset = presets.find((p) => p.id === presetId) ?? presets[0];
+  const [projectId, setProjectId] = useState(activeProject?.id ?? projects[0]?.id ?? "");
+  const project: Project | undefined = projects.find((p) => p.id === projectId);
+  const [useWorktree, setUseWorktree] = useState(preset?.worktree ?? false);
+  const [name, setName] = useState(() => worktreeNameFor(preset?.id ?? "agent", new Date()));
+  const [title, setTitle] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const pickPreset = (id: string) => {
+    setPresetId(id);
+    const next = presets.find((p) => p.id === id);
+    setUseWorktree(next?.worktree ?? false);
+    setName(worktreeNameFor(id, new Date()));
+  };
+
+  const nameValid = !useWorktree || isValidWorktreeName(name);
+  const canLaunch = !!preset && !!project && nameValid && !pending;
+
+  const launch = async () => {
+    if (!preset || !project) return;
+    setPending(true);
+    setError(null);
+    try {
+      await useAgentsStore.getState().launch({
+        preset,
+        cwd: project.local_path,
+        projectId: project.id,
+        worktree: useWorktree ? { repoPath: project.local_path, name } : undefined,
+        title: title || undefined,
+      });
+      onClose();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="agents.newTitle"
+      icon={LayoutPanelLeft}
+      onClose={onClose}
+      dismissible={!pending}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={pending}>
+            {t("common.cancel")}
+          </Button>
+          <Button variant="primary" icon={Play} pending={pending} disabled={!canLaunch} onClick={() => void launch()}>
+            {t("agents.launch")}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+          {t("agents.preset")}
+          <Select
+            value={presetId}
+            onChange={pickPreset}
+            ariaLabel={t("agents.preset")}
+            options={presets.map((p) => ({ value: p.id, label: p.command ? `${p.label} — ${p.command}` : p.label }))}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+          {t("agents.project")}
+          <Select
+            value={projectId}
+            onChange={setProjectId}
+            ariaLabel={t("agents.project")}
+            placeholder={t("agents.noProject")}
+            options={projects.map((p) => ({ value: p.id, label: p.name }))}
+          />
+        </label>
+        <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
+          <Checkbox checked={useWorktree} onChange={setUseWorktree} />
+          {t("agents.useWorktree")}
+        </label>
+        {useWorktree && (
+          <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+            {t("agents.worktreeName")}
+            <input value={name} onChange={(e) => setName(e.target.value)} className={FIELD} aria-invalid={!nameValid} />
+            <span className={nameValid ? "text-badge" : "text-badge text-[var(--cf-danger)]"}>
+              {nameValid ? t("agents.worktreeHint", { branch: `agent/${name}` }) : t("agents.worktreeNameInvalid")}
+            </span>
+          </label>
+        )}
+        <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+          {t("agents.titleOptional")}
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={preset?.label} className={FIELD} />
+        </label>
+        {error && (
+          <p role="alert" className="text-ui text-[var(--cf-danger)]">
+            {error}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
