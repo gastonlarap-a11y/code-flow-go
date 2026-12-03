@@ -1,26 +1,27 @@
 ---
 name: new-command
-description: Port one backend command from CodeFlow 2.x to Go — handler, registration, the renderer's wrapper, the contract list, the spec row and the tests. Use whenever a command name moves from "not yet ported" to working, which is the repeating unit of this migration.
+description: Add one backend command to CodeFlow — handler, registration, the renderer's wrapper, the contract list, the spec row and the tests. Use whenever a feature needs a new command name, or a ported command's behaviour must be matched against its 2.x original.
 ---
 
-# Porting one command
+# Adding one command
 
-234 commands remain. This is the unit of work that repeats, so doing it the same way every time is
-what keeps the wire contract intact across all of them.
+The port is finished: `portedCommandCount` (246) is closed history. A command added now belongs to a
+feature this repository grew, so it has no C# original. Doing the steps the same way every time is
+what keeps the wire contract intact.
 
 ## Before writing anything
 
-1. **Find the command's owning document** in `docs/business-rules/` (the table in `MIGRATION-GO.md`
-   §0.4 maps C# folder → Go package → document). Read its rules.
-2. **Read the markers it touches** in `docs/business-rules/90-ambiguities.md` and `91-known-bugs.md`.
-   An `AMBIGUOUS-*` is not resolved here; a `BUG-*` is preserved on purpose. Getting this wrong is
-   the most expensive mistake available — it looks like an improvement.
+1. **Find the owning document** in `docs/business-rules/`. A new feature gets its own document
+   (the next free number); an existing feature's command goes in that feature's document. Read its rules.
+2. **Check the markers it touches** in `docs/business-rules/90-ambiguities.md` and `91-known-bugs.md`.
+   They govern *ported* behaviour only: an `AMBIGUOUS-*` is not resolved here and a `BUG-*` is
+   preserved on purpose. A command with no C# original is not bound by them.
 3. **Read the renderer's wrapper** in `frontend/src/lib/ipc/commands.ts` (or `apiCommands.ts`). It
    declares the exact parameter names and the exact result type. The renderer is authoritative for
-   both; the specification's prose is not always in step with it.
+   both; the specification's prose is not always in step with it. A new command: write the wrapper
+   first, so the contract test sees the call.
 4. **Look for test vectors**: `docs/business-rules/test-vectors/*.vectors.json`. If the command has
-   any, they are the test, and they are language-neutral — the Go test consumes them exactly as the
-   xUnit test did.
+   any, they are the test — language-neutral, consumed by the Go test exactly as the xUnit test did.
 
 ## The handler
 
@@ -54,17 +55,18 @@ The feature's `Register(r *bridge.Registry, deps Deps)` adds it. If the package 
 
 ## The contract list
 
-Delete the command's name from its phase block in `backend/app/contract_test.go` (`notYetPorted`).
-That test is the port's progress meter: it re-derives all 246 names from the renderer's source on
-every run and fails if a name is registered while still listed as pending.
+Add the command's name to `newSincePort` in `backend/app/contract_test.go`, with a comment naming the
+document that specifies it. That test re-derives every name the renderer calls and fails on drift in
+either direction (called but unregistered, registered but never called); `portedCommandCount` never moves.
 
 ## Tests
 
-- Port the named xUnit class from `docs/verbatim/test-inventory.md`; tick it there.
 - Table-driven, named subtests, `-race`.
 - Add a wire-shape golden for any new response type, and run it through
   `jsonwire.AssertNoNilSlices`.
 - If the command can produce a sentinel, assert it survives at position 0 through `Service.Invoke`.
+- Matching a 2.x behaviour (only when the command is a port): the xUnit class is listed in
+  `docs/verbatim/test-inventory.md`.
 
 ## The specification
 
@@ -74,4 +76,4 @@ differs from the C# one (the `git` CLI instead of libgit2, RE2 instead of .NET r
 
 ## Finish
 
-`task check`, and report the real result.
+`task check` (or `wails3 task check` where `task` is not installed), and report the real result.

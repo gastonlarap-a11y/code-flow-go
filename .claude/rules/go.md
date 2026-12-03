@@ -3,6 +3,8 @@ paths:
   - "backend/**/*.go"
   - "main.go"
 ---
+<!-- origin: written up front from this repository's code and the 2.x wire contract
+     review-by: 2027-03-02 — re-test with the rule removed; retire if not needed -->
 
 # Go conventions here
 

@@ -2,12 +2,15 @@
 paths:
   - "frontend/**"
 ---
+<!-- origin: 2026-12-02 — rewritten at /setup-project audit: the old text claimed the renderer was
+     copied verbatim and frozen, which stopped being true once features grew it.
+     review-by: 2027-03-02 — re-test with the rule removed; retire if not needed -->
 
 # The renderer
 
-77 566 lines across 381 files, copied verbatim from CodeFlow 2.x. **It is not being rewritten.**
-Change only what the host swap forces; every other file staying byte-identical is what keeps the UX
-contract (`docs/UX-REDESIGN.md`) and the 910 tests meaning what they meant.
+Copied from CodeFlow 2.x and grown since (diagram editor, code map, Archify views). **Existing
+screens are not being rewritten**: keep to the UX contract (`docs/UX-REDESIGN.md`) and the tests
+beside the code, and change a 2.x file only for a reason the change itself states.
 
 ## The one door to the backend
 
@@ -37,6 +40,10 @@ and need no fallback. What WKWebView still does *not* do:
 - Type-only imports use `import type`.
 - No floating promises: `await`, return, or `void` with a reason.
 - Named exports only.
+- Registries are declared once and read everywhere: views in `lib/modules.ts` (each with its nav
+  `group`), settings sections in `lib/settingsSections.ts`. Never a second hand-kept list.
+- A hover wash is `hover:bg-overlay-hover`; `scripts/ui-conventions.test.mjs` refuses new
+  `hover:bg-black/[…]` pairs and holds the backlog that may only shrink.
 - Tests live beside what they test, run with `vitest`. Logic tests are `.test.ts` in the `node`
   environment; a component test is `.test.tsx`, starts with `// @vitest-environment jsdom`, renders
   with `@testing-library/react`, and mocks only the module that reaches Go (see
