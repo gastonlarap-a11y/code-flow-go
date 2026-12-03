@@ -5,7 +5,8 @@ import { Checkbox } from "../common/Checkbox";
 import { IconButton } from "../common/IconButton";
 import { RowActions, type RowAction } from "../common/RowActions";
 import { Select } from "../common/Select";
-import { Tabs, tabPanelProps, type TabOption } from "../common/Tabs";
+import { Tabs, type TabOption } from "../common/Tabs";
+import { tabPanelProps } from "../common/tabIds";
 import { Tooltip } from "../common/Tooltip";
 import { ApiModal, Field } from "./ApiModal";
 import { RevealToggle } from "./RevealToggle";
@@ -125,13 +126,18 @@ export function EnvironmentModal({ onClose }: { onClose: () => void }) {
   );
 
   // Picks the initial selection, and recovers if the selected environment is deleted underneath us.
-  useEffect(() => {
-    if (selectedId !== null && environments.some((e) => e.id === selectedId)) return;
-    const fallback = ordered(environments).find((e) => e.is_global) ?? ordered(environments)[0];
+  // Done during render so the editor never draws a frame for an environment that is gone. The
+  // `fallback.id !== selectedId` guard is what stops it: with no environments at all the fallback
+  // is `null` too, and re-setting the rows on every render would never settle.
+  const selectionGone = selectedId === null || !environments.some((e) => e.id === selectedId);
+  const fallback = selectionGone
+    ? (ordered(environments).find((e) => e.is_global) ?? ordered(environments)[0] ?? null)
+    : null;
+  if (selectionGone && (fallback?.id ?? null) !== selectedId) {
     setSelectedId(fallback?.id ?? null);
     setRows(parseVariables(fallback?.variables));
     setRevealed(new Set());
-  }, [environments, selectedId]);
+  }
 
   const updateRow = (id: string, patch: Partial<ApiVariable>) =>
     commit(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
@@ -266,7 +272,7 @@ export function EnvironmentModal({ onClose }: { onClose: () => void }) {
                   className={`group flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-ui ${
                     active
                       ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]"
-                      : "text-[var(--cf-text)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                      : "text-[var(--cf-text)] hover:bg-overlay-hover"
                   }`}
                 >
                   <Globe size={12} className="shrink-0 opacity-70" />
@@ -333,7 +339,7 @@ export function EnvironmentModal({ onClose }: { onClose: () => void }) {
                   <Tooltip key={variable.name} label={t("api.snippet.copy")}>
                   <button
                     onClick={() => copyToken(variable.name)}
-                    className={`flex w-full items-center gap-3 px-2.5 py-1.5 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06] ${
+                    className={`flex w-full items-center gap-3 px-2.5 py-1.5 text-left hover:bg-overlay-hover ${
                       index === 0 ? "" : "border-t border-[var(--cf-border)]"
                     }`}
                   >

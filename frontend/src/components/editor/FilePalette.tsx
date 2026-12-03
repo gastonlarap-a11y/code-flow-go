@@ -77,9 +77,12 @@ export function FilePalette({
     return scored.slice(0, MAX_ROWS).map((s) => s.path);
   }, [files, query]);
 
-  useEffect(() => {
+  // A new query is a new list, so the highlight goes back to its best match — set where the query
+  // changes rather than in an effect, which would paint one frame with the old index first.
+  const changeQuery = (next: string) => {
+    setQuery(next);
     setActive(0);
-  }, [query]);
+  };
 
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
@@ -109,7 +112,7 @@ export function FilePalette({
     <PickerModal
       placeholder={t("editor.goToFilePlaceholder")}
       value={query}
-      onValueChange={setQuery}
+      onValueChange={changeQuery}
       onKeyDown={onKeyDown}
       size="lg"
       listRef={listRef}

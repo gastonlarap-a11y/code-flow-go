@@ -7,7 +7,7 @@ Electron/.NET tree it replaced — is deprecated.
 
 The port is finished and shipped (`v3.0.0` onward); `MIGRATION-GO.md` records how it was done, not a
 plan to follow, and lists what it still owes (manual acceptance on both OSes, the half of the
-performance record a headless run cannot measure, the C#-only `Implementation` lines of twelve docs).
+performance record a headless run cannot measure).
 Features written since — the diagram editor, the code map (`backend/codemap/`, `backend/repomap/`),
 Archify diagrams (`backend/archify/`), Settings → Requirements — have no C# original; each is
 specified in its own `docs/business-rules/` document.

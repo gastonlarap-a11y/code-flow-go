@@ -11,11 +11,11 @@ it to disk so both the developer and the AI read the same thing.
 - `src/CodeFlow.App/Providers/WorkItemLink.cs` — parsing a pasted work-item address
 - `src/CodeFlow.App/Providers/Azure/AzureWorkItem*.cs` — the Boards REST client, owned by
   `06-providers.md`
-- `renderer/src/types/domain.ts` — the wire types (`Ticket`, `TicketWithLinks`, `TicketLink`,
+- `frontend/src/types/domain.ts` — the wire types (`Ticket`, `TicketWithLinks`, `TicketLink`,
   `TicketSummary`, `TicketAccount`, `TicketCriteria`, `TicketSuggestion`, `TicketLinkRef`,
   `TicketReviewResult`)
 
-- `renderer/src/lib/parseTicketVerdict.ts` and `renderer/src/components/ai/TicketReviewSection.tsx`
+- `frontend/src/lib/parseTicketVerdict.ts` and `frontend/src/components/ai/TicketVerdictPanel.tsx`
 
 The three tables (`tickets`, `ticket_links`, `ticket_review_runs`) are owned by `03-storage.md`. The
 two verdict headers and the two refusal prefixes are `XLANG-016` and `XLANG-017` in
@@ -135,7 +135,10 @@ the organisation it was listed from addresses nothing.
 `settings.ticketAccountProject`, whose list comes from the existing `ado_list_projects` command.
 
 ### WI-023 One review panel, two axes
-**Implementation**: `review_changes` (`TicketCommands.ReviewAsync`), `AiTurn.AnalyzeChangesAsync`, `TicketReview.RunAsync`, `Ai/ReviewScope.cs`, `AnalyzeSection`, `aiPanelStore` · `backend/tickets/review.go` (`ReviewChanges`, `diffFor`), `backend/ai/changes.go` (`AnalyzeChanges`, `ReviewAgainstTicket`, `ScopeLine`)
+**Implementation**: `review_changes` (`TicketCommands.ReviewAsync`), `AiTurn.AnalyzeChangesAsync`,
+`TicketReview.RunAsync`, `AnalyzeSection`, `aiPanelStore` · `backend/tickets/review.go`
+(`ReviewChanges`, `diffFor`), `backend/ai/changes.go` (`AnalyzeChanges`, `ReviewAgainstTicket`,
+`ScopeLine`)
 **Behaviour**: a review of local changes is described by two independent choices — **which diff**
 (`scope`: the uncommitted tree, or everything the branch contributes over a base) and **whether the
 work item is judged too** (`withTicket`). Each combination keeps its own prompt, routing key and
@@ -203,9 +206,10 @@ premise is now named rather than assumed, which is the single change made to a s
 other rules each came out of a real failure.
 
 ### WI-022 A verdict reaches the board only because somebody pressed a button
-**Implementation**: `Tickets/TicketComment.cs` · `Providers/Azure/AzureWorkItemClient.AddCommentAsync` ·
-`backend/tickets/comment.go` (`Comment`, `ToHTML`) · `backend/providers/azureworkitems.go` (`AddComment`) ·
-`components/ai/TicketVerdictPanel.tsx` (`PublishVerdict`) · `state/ticketStore.ts` (`comment`)
+**Implementation**: `Providers/Azure/AzureWorkItemClient.AddCommentAsync` ·
+`backend/tickets/comment.go` (`Comment`, `ToHTML`) · `backend/providers/azureworkitems.go`
+(`AddComment`) · `components/ai/TicketVerdictPanel.tsx` (`PublishVerdict`) · `state/ticketStore.ts`
+(`comment`)
 **Behaviour**: `comment_ticket(ticketId, body)` posts `body` as a comment on the linked work item and
 answers with its URL. It is never called by a review finishing. A review is run many times while work
 is in progress, and a board that collects every one of those attempts is worse than a board with
@@ -400,7 +404,9 @@ markdown, so one bad row cannot take the history list down.
 **Frontend dependency**: `TicketReviewResult`, `list_ticket_reviews`.
 
 ### WI-014 The review reads the branch's whole contribution, against a base you chose
-**Implementation**: `TicketReview.RunAsync`, `Diff.BranchContribution`, `renderer/src/lib/branches.ts` · `backend/tickets/review.go` (`reviewAgainstTicket`), `backend/git/branchcontribution.go` (`BranchContribution`)
+**Implementation**: `TicketReview.RunAsync`, `Diff.BranchContribution`,
+`frontend/src/lib/branches.ts` · `backend/tickets/review.go` (`reviewAgainstTicket`),
+`backend/git/branchcontribution.go` (`BranchContribution`)
 **Behaviour**: the diff is the merge base of the chosen base branch against the current **working
 tree** — one comparison, so a file touched in a commit and again uncommitted appears once. The prompt
 says so, because "this change is already committed" is not a distinction the model can make from the

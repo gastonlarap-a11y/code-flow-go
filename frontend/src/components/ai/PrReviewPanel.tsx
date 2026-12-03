@@ -19,9 +19,15 @@ import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";
 import { renderMarkdown } from "../../lib/markdown";
 import { listCommentThreads, targetKey, targetProjectId, type PrTarget } from "../../lib/prTarget";
-import { parseAnalysis, buildFixpack, formatFindingAsComment, formatSummaryComment } from "../../lib/parseAnalysis";
+import {
+  parseAnalysis,
+  buildFixpack,
+  formatFindingAsComment,
+  formatSummaryComment,
+  SHORT_SUMMARY_MAX,
+} from "../../lib/parseAnalysis";
 import { Checkbox } from "../common/Checkbox";
-import { FindingCard, QualityGateBadges, ReviewAfterword, SeverityCountBadges, SHORT_SUMMARY_MAX } from "./FindingCard";
+import { FindingCard, QualityGateBadges, ReviewAfterword, SeverityCountBadges } from "./FindingCard";
 import { PrCommentCard, PrCommentsSkeleton } from "./PrCommentCard";
 import { useUiStore } from "../../state/uiStore";
 import { usePrStore } from "../../state/prStore";
@@ -98,11 +104,15 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
 
   // Human selection of which findings to post (default: all), plus whether to post the summary
   // thread. Reset whenever a new review result arrives.
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [postSummary, setPostSummary] = useState(true);
-  useEffect(() => {
+  // The reset happens during render, keyed on the review it was made for, so the checkboxes of a
+  // new review are never drawn with the previous review's selection first.
+  const [selectionFor, setSelectionFor] = useState(reviewText);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(findings.map((f) => f.id)));
+  if (selectionFor !== reviewText) {
+    setSelectionFor(reviewText);
     setSelectedIds(new Set(findings.map((f) => f.id)));
-  }, [reviewText]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
+  const [postSummary, setPostSummary] = useState(true);
   const toggleSelected = (id: string) =>
     setSelectedIds((prev) => {
       const next = new Set(prev);

@@ -36,14 +36,10 @@ import { Skeleton } from "../common/Skeleton";
 import { commandFor } from "../../lib/requirements";
 import { usePlatform } from "../../lib/platform";
 import { CommandLine } from "./CommandLine";
-import { Field, FIELD_INPUT } from "./Field";
-import {
-  CUSTOM_MODEL,
-  ModelField,
-  customModelPlaceholder,
-  modelOptionsFor,
-  parseModel,
-} from "./modelPicker";
+import { Field } from "./Field";
+import { FIELD_INPUT } from "./fieldStyles";
+import { ModelField } from "./modelPicker";
+import { CUSTOM_MODEL, customModelPlaceholder, modelOptionsFor, parseModel } from "./modelOptions";
 
 const providerKey = (providerId: string, suffix: string) => `${providerId}_${suffix}`;
 
@@ -510,7 +506,7 @@ function ProviderRow({ provider }: { provider: AiProviderOption }) {
                       {TOOL_OPTIONS.map((tool) => (
                         <label
                           key={tool.id}
-                          className="flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                          className="flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 hover:bg-overlay-hover"
                         >
                           <Checkbox
                             checked={tools.includes(tool.id)}
@@ -577,7 +573,7 @@ function ProviderRow({ provider }: { provider: AiProviderOption }) {
                         void saveTools([...tools, name]);
                         setCustomTool("");
                       }}
-                      className="rounded-md border border-[var(--cf-border)] px-2.5 text-body text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                      className="rounded-md border border-[var(--cf-border)] px-2.5 text-body text-[var(--cf-text-muted)] hover:bg-overlay-hover"
                     >
                       {t("settings.add")}
                     </button>

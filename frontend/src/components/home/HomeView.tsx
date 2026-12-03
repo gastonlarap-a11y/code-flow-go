@@ -40,7 +40,7 @@ function HubRow({
     <button
       type="button"
       onClick={onClick}
-      className="cf-focusable flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+      className="cf-focusable flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-overlay-hover"
     >
       {children}
     </button>

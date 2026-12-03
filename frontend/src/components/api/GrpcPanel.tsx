@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Editor, OVERFLOW_SAFE_OPTIONS } from "../../lib/monacoEditor";
 import {
   AlertTriangle,
@@ -24,10 +24,8 @@ import { LabeledField } from "./LabeledField";
 import { StopSquare } from "../../lib/ui/icons";
 import { useApiSettingsStore } from "../../state/apiSettingsStore";
 import { useApiCookieStore } from "../../state/apiCookieStore";
-import { getAuthChainForTab, getVariableContext } from "../../state/apiStore";
-import { useApiEnvironmentStore } from "../../state/apiEnvironmentStore";
+import { getAuthChainForTab, getVariableContext, useVariableContext } from "../../state/apiStore";
 import { useApiTabsStore } from "../../state/apiTabsStore";
-import { useApiTreeStore } from "../../state/apiTreeStore";
 import { useApiRuntimeStore } from "../../state/apiRuntimeStore";
 import { useThemeStore } from "../../state/themeStore";
 import { useT } from "../../state/languageStore";
@@ -88,9 +86,6 @@ export function GrpcPanel({ tabId }: { tabId: string }) {
   const monacoTheme = useThemeStore((s) => s.monacoTheme);
 
   const tab = useApiTabsStore((s) => s.openTabs.find((x) => x.id === tabId) ?? null);
-  const collections = useApiTreeStore((s) => s.collections);
-  const environments = useApiEnvironmentStore((s) => s.environments);
-  const activeEnvironmentId = useApiEnvironmentStore((s) => s.activeEnvironmentId);
   const updateDraft = useApiTabsStore((s) => s.updateDraft);
 
   const services = useApiRuntimeStore((s) => s.grpcServices[tabId]);
@@ -104,10 +99,7 @@ export function GrpcPanel({ tabId }: { tabId: string }) {
   const callIdRef = useRef<string | null>(null);
 
   const collectionId = tab?.collectionId ?? null;
-  const variableContext = useMemo(
-    () => getVariableContext(collectionId),
-    [collectionId, collections, environments, activeEnvironmentId],
-  );
+  const variableContext = useVariableContext(collectionId);
 
   const grpc = tab?.draft.grpc;
   const patch = (next: Partial<GrpcSettings>) => {

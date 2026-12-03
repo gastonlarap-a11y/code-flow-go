@@ -34,7 +34,7 @@ function VariableRow({ variable, depth }: { variable: DebugVariable; depth: numb
         onClick={() => variable.object_id && void expand(variable.object_id)}
         {...(expandable ? { "aria-expanded": Boolean(expanded) } : {})}
         style={{ paddingLeft: depth * 12 + 6 }}
-        className="cf-focusable flex w-full items-baseline gap-1.5 py-1 pr-2 text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+        className="cf-focusable flex w-full items-baseline gap-1.5 py-1 pr-2 text-left hover:bg-overlay-hover"
       >
         {expandable ? (
           expanded ? (
@@ -80,10 +80,13 @@ export function DebugPanel({
   const consoleLines = useDebugStore((s) => s.console);
   const error = useDebugStore((s) => s.error);
   const breakpoints = useDebugStore((s) => s.breakpoints);
-  const [program, setProgram] = useState("");
-  const [adapterId, setAdapterId] = useState("node");
+  // The active file is the default program, but only until the user types their own; and the file
+  // decides the language, so opening a .py and hitting play does not try Node.
+  const initialAdapter = suggestedProgram ? adapterForFile(suggestedProgram) : undefined;
+  const [program, setProgram] = useState(suggestedProgram ?? "");
+  const [adapterId, setAdapterId] = useState(initialAdapter?.id ?? "node");
   /** Overrides the preset's binary — for an adapter that isn't on PATH, or a custom one. */
-  const [adapterCommand, setAdapterCommand] = useState("");
+  const [adapterCommand, setAdapterCommand] = useState(initialAdapter?.command ?? "");
   const [expression, setExpression] = useState("");
   const consoleRef = useRef<HTMLDivElement>(null);
 
@@ -91,18 +94,19 @@ export function DebugPanel({
     useDebugStore.getState().init();
   }, []);
 
-  // The active file is the default program, but only until the user types their own.
+  // Followed during render, keyed on the suggestion, so switching files never draws the previous
+  // file as the program for a frame.
   const [touched, setTouched] = useState(false);
-  useEffect(() => {
-    if (touched || !suggestedProgram) return;
+  const [followed, setFollowed] = useState(suggestedProgram);
+  if (!touched && suggestedProgram && followed !== suggestedProgram) {
+    setFollowed(suggestedProgram);
     setProgram(suggestedProgram);
-    // The file decides the language: opening a .py and hitting play should not try Node.
     const matched = adapterForFile(suggestedProgram);
     if (matched) {
       setAdapterId(matched.id);
       setAdapterCommand(matched.command ?? "");
     }
-  }, [suggestedProgram, touched]);
+  }
 
   useEffect(() => {
     consoleRef.current?.scrollTo({ top: consoleRef.current.scrollHeight });
@@ -224,7 +228,7 @@ export function DebugPanel({
                   if (frame.file.includes("/") || frame.file.includes("\\")) onOpenFrame(frame.file, frame.line);
                 }}
                 className={`flex w-full items-baseline gap-1.5 px-2 py-0.5 text-left ${
-                  index === selectedFrame ? "bg-[var(--cf-accent-soft)]" : "hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                  index === selectedFrame ? "bg-[var(--cf-accent-soft)]" : "hover:bg-overlay-hover"
                 }`}
               >
                 <span className="shrink-0 font-mono text-badge text-[var(--cf-text)]">{frame.name}</span>

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, Loader2, MapPin, MessageCircle } from "lucide-react";
 import type { PrCommentThread } from "../../types/domain";
 import { Skeleton } from "../common/Skeleton";
-import { InlineMarkdown, ResolveWithAiButton, ResolvedChip, useResolveWithAi } from "./FindingCard";
+import { InlineMarkdown, ResolveWithAiButton, ResolvedChip } from "./FindingCard";
+import { useResolveWithAi } from "./useResolveWithAi";
 
 /** Shimmer placeholder shown while a PR's existing comment threads are being fetched, so the
  * user gets immediate "we're looking" feedback the moment they open a PR — it stays up for the
@@ -79,7 +80,7 @@ export function PrCommentCard({
       <button
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="cf-focusable flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
+        className="cf-focusable flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-overlay-hover"
         style={{ borderLeft: "3px solid var(--cf-text-muted)" }}
       >
         <MessageCircle size={14} className="mt-0.5 shrink-0 text-[var(--cf-text-muted)]" />

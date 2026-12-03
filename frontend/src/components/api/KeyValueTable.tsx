@@ -190,7 +190,7 @@ export function KeyValueTable({
             <div
               key={row.id}
               style={{ gridTemplateColumns: columns }}
-              className="grid items-center border-b border-[var(--cf-border)] px-1 last:border-b-0 hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
+              className="grid items-center border-b border-[var(--cf-border)] px-1 last:border-b-0 hover:bg-overlay-hover"
             >
               <span className="flex justify-center">
                 <Checkbox

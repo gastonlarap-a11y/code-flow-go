@@ -10,18 +10,18 @@
   `SqlServerIntrospector.cs`, `MySqlIntrospector.cs`, `SqliteIntrospector.cs`
 - `src/CodeFlow.App/Ai/Prompts/` — `DBML_EDIT_PROMPT.txt`, `DBML_REVIEW_PROMPT.txt`,
   `DBML_EXPLAIN_PROMPT.txt`
-- `renderer/src/lib/dbml/` — `parse.ts` (the `@dbml/core` boundary), `model.ts`, `identifiers.ts`,
+- `frontend/src/lib/dbml/` — `parse.ts` (the `@dbml/core` boundary), `model.ts`, `identifiers.ts`,
   `editDbml.ts`, `cardEdit.ts`, `layout.ts`, `edges.ts`, `routing.ts`, `inflect.ts`,
   `relationPhrase.ts`, `viewport.ts`, `documentPath.ts`, `assist.ts`, `emitDbml.ts`,
   `connectionError.ts`, `drivers.ts`
-- `renderer/src/lib/dbml/exporters/` — `sql.ts`, `prisma.ts`
-- `renderer/src/lib/dbml/importers/` — `sql.ts`, `prisma.ts`
-- `renderer/src/state/dbmlStore.ts`
-- `renderer/src/components/dbml/` — `DbmlView.tsx`, `DbmlCanvas.tsx`, `DbmlViewportControls.tsx`,
+- `frontend/src/lib/dbml/exporters/` — `sql.ts`, `prisma.ts`
+- `frontend/src/lib/dbml/importers/` — `sql.ts`, `prisma.ts`
+- `frontend/src/state/dbmlStore.ts`
+- `frontend/src/components/dbml/` — `DbmlView.tsx`, `DbmlCanvas.tsx`, `DbmlViewportControls.tsx`,
   `NewDbmlModal.tsx`, `ExportDbmlModal.tsx`, `ImportDbmlModal.tsx`, `DbmlAiModal.tsx`,
   `DbConnectionPicker.tsx`
-- `renderer/src/components/dbconn/DbConnectionsView.tsx` — Tools → DB connections (`DBML-023`)
-- `renderer/src/components/editor/DbmlPreview.tsx` — the Editor's quick look, drawn by the same
+- `frontend/src/components/dbconn/DbConnectionsView.tsx` — Tools → DB connections (`DBML-023`)
+- `frontend/src/components/editor/DbmlPreview.tsx` — the Editor's quick look, drawn by the same
   canvas
 
 A workbench for [DBML](https://dbml.dbdiagram.io) documents: the `.dbml` files of the open folder,
@@ -33,7 +33,7 @@ user's folder, so opening, saving and creating one are `read_file_text`, `write_
 rendering all live in the renderer, where `@dbml/core` is. What the sidecar owns is the one thing
 the renderer cannot do: walking a folder for documents.
 
-`renderer/src/components/editor/DbmlPreview.tsx` (the `.dbml` preview inside the Editor module)
+`frontend/src/components/editor/DbmlPreview.tsx` (the `.dbml` preview inside the Editor module)
 stays as the quick look at a document you already have open in the file tree, and **draws with this
 module's canvas** — see `DBML-018`.
 
@@ -55,7 +55,7 @@ table. One line each:
 
 ## The `@dbml/core` boundary
 
-`renderer/src/lib/dbml/parse.ts` is the only module that imports the parser. It is 15 MB minified
+`frontend/src/lib/dbml/parse.ts` is the only module that imports the parser. It is 15 MB minified
 — four times Monaco — so everything that reaches it sits behind a `lazy()`: `DbmlView` in
 `App.tsx`, and `DbmlPreview` in `EditorPane.tsx`. **The invariant is that it stays out of the eager
 `index` chunk**, and importing `parse.ts` from anything eager is what would undo it.
@@ -77,7 +77,7 @@ unpacks it into the positioned `message (line:column)` the editor shows. That un
 ## Rules
 
 ### DBML-001 A document is found by walking the folder, not by asking git
-**Implementation**: `src/CodeFlow.App/Dbml/DbmlDocuments.cs` · `backend/dbml/documents.go` (`ListDocuments`)
+**Implementation**: `backend/dbml/documents.go` (`ListDocuments`)
 **Behaviour**: `dbml_list_documents` walks `rootPath` for files ending in `.dbml`, compared
 case-insensitively, and returns them project-relative, sorted, with `/` separators on every
 platform. It prunes rather than filters: a directory in `PrunedDirectories` (`.git`, `node_modules`,
@@ -88,8 +88,8 @@ platform. It prunes rather than filters: a directory in `PrunedDirectories` (`.g
 skipped, not followed — depth alone bounds a loop, but a link pointing back up the tree would report
 the same file under two paths, and each is a distinct layout key. A directory that cannot be read is
 skipped rather than failing the listing. A missing `rootPath` throws `no such folder: {path}`.
-**Frontend dependency**: `renderer/src/lib/ipc/commands.ts` (`dbmlListDocuments`),
-`renderer/src/state/dbmlStore.ts`.
+**Frontend dependency**: `frontend/src/lib/ipc/commands.ts` (`dbmlListDocuments`),
+`frontend/src/state/dbmlStore.ts`.
 **Markers**: none. It does **not** reuse `Files/RepoWalk.cs`, which is the obvious thing to reach
 for: that one takes an open `LibGit2Sharp.Repository` because it prunes through
 `Repository.Ignore.IsPathIgnored`, and a schema designer has to work in a plain folder (`GIT-039`).
@@ -111,7 +111,7 @@ is a distinct layout key — so it is pinned by two tests rather than left to th
 ---
 
 ### DBML-002 The buffer is the source of truth while a document is open
-**Implementation**: `renderer/src/state/dbmlStore.ts` · `renderer/src/components/dbml/DbmlView.tsx`
+**Implementation**: `frontend/src/state/dbmlStore.ts` · `frontend/src/components/dbml/DbmlView.tsx`
 **Behaviour**: Opening a document reads it into `source` and marks it clean, and loads its stored positions in
 parallel (`DBML-005`); a layout that cannot be read still opens the document, auto-laid out, with the
 failure reported once. The diagram is parsed
@@ -131,7 +131,8 @@ reset when the selected project changes, because the module is repo-scoped.
 ---
 
 ### DBML-003 A new document's name is validated before anything is written
-**Implementation**: `renderer/src/lib/dbml/documentPath.ts` · `renderer/src/components/dbml/NewDbmlModal.tsx`
+**Implementation**: `frontend/src/lib/documentPath.ts` ·
+`frontend/src/components/dbml/NewDbmlModal.tsx`
 **Behaviour**: `normalizeDocumentPath` appends `.dbml` when it is missing (so "orders" and
 "orders.dbml" name one file), normalises `\` to `/`, collapses repeated and trailing separators, and
 refuses four things by discriminated reason rather than by message: `empty`, `absolute`, `escapes`
@@ -142,7 +143,7 @@ document starts with a one-table starter schema, not empty.
 **Edge cases**: a name that is only the extension (`.dbml`) is `empty`. A lone `/` is `absolute`,
 which is the more useful of the two things to report. A Windows drive letter (`C:/x`) is caught by
 the `:` in the invalid-character set.
-**Frontend dependency**: the reasons are keys into `renderer/src/lib/i18n/translations.ts`
+**Frontend dependency**: the reasons are keys into `frontend/src/lib/i18n/translations.ts`
 (`dbml.error.*`), both locales.
 **Markers**: none. The validation is duplicated with `PathGuards.ResolveNewPath` on purpose: the
 sidecar's refusal is correct but arrives as a raw error string, while this one arrives as a labelled
@@ -151,7 +152,8 @@ field under the input. The sidecar's guard stays the boundary; this one is the m
 ---
 
 ### DBML-004 The module is repo-scoped but needs no repository
-**Implementation**: `renderer/src/lib/modules.ts` · `renderer/src/components/layout/ContextPanel.tsx`
+**Implementation**: `frontend/src/lib/modules.ts` ·
+`frontend/src/components/layout/ContextPanel.tsx`
 **Behaviour**: `dbml` is registered with `scope: "repo"` — it follows the selected project and
 reloads when it changes — and deliberately **without** `requiresGit`, so it stays available in a
 plain folder (`GIT-039`). Its context panel is `null`: the document picker is in its own toolbar,
@@ -166,9 +168,7 @@ and the column beside it is where the diagram needs the width. Shortcut `Mod+5` 
 ---
 
 ### DBML-005 Positions persist per document, and outlive their tables
-**Implementation**: `backend/dbml/store.go` (`LoadLayout`, `SavePositions`, `ClearLayout`) ·
-`src/CodeFlow.App/Dbml/DbmlLayoutStore.cs` · `src/CodeFlow.App/Dbml/DbmlCommands.cs` ·
-`src/CodeFlow.App/Storage/Schema.cs` (`dbml_layouts`)
+**Implementation**: `backend/dbml/store.go` (`LoadLayout`, `SavePositions`, `ClearLayout`)
 **Behaviour**: Only positions a person set are stored, one row per `(project_id, rel_path,
 table_key)`; every other table is placed by the auto-layout (`DBML-007`) each render. A save is a
 **single multi-row `INSERT … ON CONFLICT`**, so it is atomic without a transaction: one that fails
@@ -186,20 +186,20 @@ own `FOREIGN KEY constraint failed`. **Rows are not pruned** for tables the docu
 declares: renaming a table and undoing the rename must not cost its position, and the layout ignores
 keys it has no table for. Moving a document within the project changes `rel_path` and so loses its
 layout; the auto-layout places it again.
-**Frontend dependency**: `renderer/src/lib/ipc/commands.ts` (`dbmlLoadLayout`, `dbmlSavePositions`,
-`dbmlClearLayout`), `renderer/src/types/domain.ts` (`DbmlTablePosition`).
+**Frontend dependency**: `frontend/src/lib/ipc/commands.ts` (`dbmlLoadLayout`, `dbmlSavePositions`,
+`dbmlClearLayout`), `frontend/src/types/domain.ts` (`DbmlTablePosition`).
 **Markers**: none. Owned table documented in `03-storage.md`.
 
 ---
 
 ### DBML-006 One parser, one model
-**Implementation**: `renderer/src/lib/dbml/parse.ts` · `renderer/src/lib/dbml/model.ts` ·
-`renderer/src/lib/dbml/identifiers.ts` · `renderer/src/lib/dbml/schema.ts`
+**Implementation**: `frontend/src/lib/dbml/parse.ts` · `frontend/src/lib/dbml/model.ts` ·
+`frontend/src/lib/dbml/identifiers.ts`
 **Behaviour**: `parseDbmlModel` turns DBML text into plain data: tables keyed `schema.table` in lower
 case (unqualified ones filed under `public`), columns with their written type (arguments included),
 `pk`, `notNull`, `unique`, `increment`, default and note, indexes, references whose two ends carry
-`relation` `1` or `*` plus `onDelete`/`onUpdate`, and enums. `schema.ts` is an adapter narrowing
-that model to the Editor preview's older shape — there is one walk of the parser's output, not two.
+`relation` `1` or `*` plus `onDelete`/`onUpdate`, and enums. The Editor preview reads that same
+model — there is one walk of the parser's output, not two.
 `identifiers.ts` holds the three rules that are *about* names rather than about parsing — the
 default schema, `tableKey`, and the quoting a name needs to be written back out — because
 `editDbml.ts` and `emitDbml.ts` both need them and neither can afford to import 15 MB of parser to
@@ -209,14 +209,14 @@ get them. `parse.ts` re-exports the first two, so its surface is unchanged.
 the positioned message from `formatParseError`, never a throw. A default written as an expression
 keeps its backticks, so it cannot pass for a string literal. `users` and `public.users` produce the
 same key, so a stored position does not depend on how a reference spelled the table.
-**Frontend dependency**: `components/editor/DbmlPreview.tsx` (through `schema.ts`),
+**Frontend dependency**: `components/editor/DbmlPreview.tsx`,
 `components/dbml/DbmlView.tsx`.
 **Markers**: none.
 
 ---
 
 ### DBML-007 The auto-layout separates, and never covers what a person placed
-**Implementation**: `renderer/src/lib/dbml/layout.ts`
+**Implementation**: `frontend/src/lib/dbml/layout.ts`
 **Behaviour**: A reduced Sugiyama. Tables split into connected components; a table's column is the
 length of its longest foreign-key chain, so a referenced table always sits left of the tables that
 point at it (`<` reverses the written direction; `-` and `<>` keep it). Each column is reordered by
@@ -236,8 +236,9 @@ document no longer declares places nothing. The same model always produces the s
 ---
 
 ### DBML-008 The canvas moves only what is being dragged, and keeps the last picture that parsed
-**Implementation**: `renderer/src/components/dbml/DbmlCanvas.tsx` · `renderer/src/lib/dbml/viewport.ts` ·
-`renderer/src/components/dbml/DbmlView.tsx` · `renderer/src/state/dbmlStore.ts` (`placeTable`, `arrangeAll`)
+**Implementation**: `frontend/src/components/dbml/DbmlCanvas.tsx` ·
+`frontend/src/lib/canvas/viewport.ts` · `frontend/src/components/dbml/DbmlView.tsx` ·
+`frontend/src/state/dbmlStore.ts` (`placeTable`, `arrangeAll`)
 **Behaviour**: Cards are drawn at the rectangles `computeLayout` returns, from the same geometry
 constants. A press on a card's header becomes a drag past `DRAG_THRESHOLD`; **during the drag only
 that card moves**, and the layout is recomputed once, on drop — recomputing on every move would let
@@ -264,7 +265,7 @@ exactly why editing through one is refused while the buffer does not.
 ---
 
 ### DBML-009 A relationship line attaches to the column it names
-**Implementation**: `renderer/src/lib/dbml/edges.ts` (`columnAnchorY`)
+**Implementation**: `frontend/src/lib/dbml/edges.ts` (`columnAnchorY`)
 **Behaviour**: A line meets a card at the vertical centre of the row of the column its reference names —
 `header + index × row + row / 2`. Reading which column references which is the point; a line to the
 middle of the card, which is what the Editor preview draws, cannot say it. `DBML-012` builds the line
@@ -272,13 +273,13 @@ from these anchors.
 **Inputs / outputs**: `(rect, table, column name)` → `y`.
 **Edge cases**: a column the card does not show anchors at the header. A composite reference anchors at
 its first column.
-**Frontend dependency**: `renderer/src/lib/dbml/routing.ts`.
+**Frontend dependency**: `frontend/src/lib/dbml/routing.ts`.
 **Markers**: none.
 
 ---
 
 ### DBML-010 Table names become nouns in the language they are written in
-**Implementation**: `renderer/src/lib/dbml/inflect.ts`
+**Implementation**: `frontend/src/lib/dbml/inflect.ts`
 **Behaviour**: `splitWords` reads snake, kebab, camel and Pascal case alike. Singular and plural follow
 Spanish or English rules plus short exception lists; Spanish gender comes from the ending plus
 exception lists. `nounFor` keeps a name that already reads as plural as its own plural (`animal_vacunas`
@@ -290,7 +291,7 @@ the names, since Spanish rules never turn `users` into "user".
 **Edge cases**: a Spanish `-e` singular after a consonant cluster takes only `-s` (`detalles`, `nombres`,
 `clientes`); `-iones` singularises with its accent (`canciones` → "canción"); a final-syllable stress
 mark falls away in the plural (`almacén` → "almacenes").
-**Frontend dependency**: `renderer/src/lib/dbml/relationPhrase.ts`, `DbmlCanvas.tsx`.
+**Frontend dependency**: `frontend/src/lib/dbml/relationPhrase.ts`, `DbmlCanvas.tsx`.
 **Markers**: none. Heuristic by design — table names are a narrow vocabulary, and a wrong guess costs an
 awkward word in a tooltip, never a wrong diagram. Some words take the rule's answer rather than the
 right one (`meses` → "mese", `sedes` → "sed").
@@ -298,7 +299,8 @@ right one (`meses` → "mese", `sedes` → "sed").
 ---
 
 ### DBML-011 Every relationship reads in both directions
-**Implementation**: `renderer/src/lib/dbml/relationPhrase.ts` · `renderer/src/lib/i18n/translations.ts` (`dbml.relation.*`)
+**Implementation**: `frontend/src/lib/dbml/relationPhrase.ts` ·
+`frontend/src/lib/i18n/translations.ts` (`dbml.relation.*`)
 **Behaviour**: One-to-many (`>` or `<`): "Cada {uno} puede tener muchos {muchos}" and "Cada {muchos}
 pertenece a un {uno}" — or "puede pertenecer a" when any foreign-key column is nullable and not a
 primary key. One-to-one (`-`): the side written first belongs to the other, which has at most one of it.
@@ -317,7 +319,7 @@ document yields nothing.
 ---
 
 ### DBML-012 Relationship lines are orthogonal and never run through the two cards they join
-**Implementation**: `renderer/src/lib/dbml/routing.ts`
+**Implementation**: `frontend/src/lib/dbml/routing.ts`
 **Behaviour**: A line leaves its card horizontally at the anchor, turns once into a vertical lane and
 enters the other card horizontally. When the cards are at least `2 × STUB` (48) apart horizontally the
 lane is in the gap and the ends are the facing sides; otherwise — overlapping horizontally, too close to
@@ -336,7 +338,7 @@ gap by hand. Cards are drawn above lines, so the line is hidden there rather tha
 ---
 
 ### DBML-013 A relationship explains itself on hover or focus, and is silent at rest
-**Implementation**: `renderer/src/components/dbml/DbmlCanvas.tsx`
+**Implementation**: `frontend/src/components/dbml/DbmlCanvas.tsx`
 **Behaviour**: Each line has an invisible 14 px hit stroke. With the pointer over it — or keyboard focus
 on it, since every line is in the tab order and labelled with its two sentences for screen readers — the
 line thickens, the others dim, the two tables it joins take the accent border, and a tooltip shows
@@ -355,7 +357,7 @@ state — see `DBML-029`.
 ---
 
 ### DBML-014 SQL export is delegated, and an empty result is a failure
-**Implementation**: `renderer/src/lib/dbml/exporters/sql.ts`
+**Implementation**: `frontend/src/lib/dbml/exporters/sql.ts`
 **Behaviour**: PostgreSQL and SQL Server come from `@dbml/core` itself: parse the buffer, hand the
 model to `ModelExporter.export`, return the SQL with a trailing newline. Invalid DBML raises the same
 positioned message the canvas shows, before any dialog opens.
@@ -370,7 +372,7 @@ successful export of nothing.
 ---
 
 ### DBML-015 The Prisma schema is written here, and never guesses silently
-**Implementation**: `renderer/src/lib/dbml/exporters/prisma.ts`
+**Implementation**: `frontend/src/lib/dbml/exporters/prisma.ts`
 **Behaviour**: Emitted from the canonical model for one of two providers (`postgresql`,
 `sqlserver`). Types map per provider (`varchar(n)` → `@db.VarChar(n)` or `@db.NVarChar(n)`, `text` →
 `@db.Text` or `@db.NVarChar(Max)`, `uuid` → `@db.Uuid` or `@db.UniqueIdentifier`, numeric precision
@@ -396,7 +398,7 @@ heuristics — an awkward plural in a schema is a field name, never a wrong rela
 ---
 
 ### DBML-016 The assistant is one command with three modes, and reaches for nothing
-**Implementation**: `src/CodeFlow.App/Dbml/DbmlAssistant.cs` · `src/CodeFlow.App/Ai/Prompts/DBML_*_PROMPT.txt` · `backend/dbml/assist.go` (`Assist`, `promptFor`)
+**Implementation**: `backend/dbml/assist.go` (`Assist`, `promptFor`)
 **Behaviour**: `dbml_assist` takes `mode`, the document's text, and an instruction. The mode selects
 one of three embedded system prompts and nothing else: `edit` is asked for the whole document
 rewritten, with no prose and no fence; `review` judges the design; `explain` describes it. The two
@@ -423,7 +425,8 @@ renderer/backend drift looks like from a log.
 ---
 
 ### DBML-017 A proposal is parsed before it is offered, and applied only to the buffer
-**Implementation**: `renderer/src/lib/dbml/assist.ts` · `renderer/src/components/dbml/DbmlAiModal.tsx`
+**Implementation**: `frontend/src/lib/dbml/assist.ts` ·
+`frontend/src/components/dbml/DbmlAiModal.tsx`
 **Behaviour**: **Nothing the model returns is trusted to be DBML.** An `edit` reply is run through
 the same parser the canvas uses (`DBML-006`) before the dialog offers it, so an engine that answers
 with an apology, a fragment or half a document produces a rejected proposal rather than a corrupted
@@ -449,7 +452,8 @@ as a danger chip. The rejected answer is shown verbatim under the error, so "it 
 ---
 
 ### DBML-018 One diagram, drawn in both places it appears
-**Implementation**: `renderer/src/components/editor/DbmlPreview.tsx` · `renderer/src/components/dbml/DbmlCanvas.tsx`
+**Implementation**: `frontend/src/components/editor/DbmlPreview.tsx` ·
+`frontend/src/components/dbml/DbmlCanvas.tsx`
 **Behaviour**: The Editor's `.dbml` preview and the schema module draw with the **same** canvas. There
 used to be two: `components/editor/DbmlDiagram.tsx` laid cards out in a `flex-wrap` and joined their
 *centres* with straight dashed lines, over a second adapter (`lib/dbml/schema.ts`) that narrowed the
@@ -485,7 +489,7 @@ picture for no reason a reader could connect to the line they were on.
 ---
 
 ### DBML-019 The document is parsed with `dbmlv2`, and the old grammar was a ceiling
-**Implementation**: `renderer/src/lib/dbml/parse.ts` (`GRAMMAR`)
+**Implementation**: `frontend/src/lib/dbml/parse.ts` (`GRAMMAR`)
 **Behaviour**: `@dbml/core` ships two grammars. `dbml` is the original PEG parser; `dbmlv2` is the
 compiler that replaced it, and it is a **superset** — everything the first accepts, plus the optional
 cardinality operators (`<?`, `?>`) that mean "zero or one" rather than "exactly one".
@@ -506,7 +510,7 @@ report failures as `CompilerError { diags }` carrying a `location.start`, which 
 ---
 
 ### DBML-020 SQL import is delegated, and SQLite is refused rather than approximated
-**Implementation**: `renderer/src/lib/dbml/importers/sql.ts`
+**Implementation**: `frontend/src/lib/dbml/importers/sql.ts`
 **Behaviour**: PostgreSQL, MySQL/MariaDB and SQL Server DDL become DBML through `@dbml/core` itself:
 parse the dialect, export as `dbml`. Nothing is hand-written — a DDL parser per dialect is exactly
 the code not worth owning.
@@ -523,7 +527,7 @@ version of that. A syntax error carries its `(line:column)` into *their* SQL.
 ---
 
 ### DBML-021 The Prisma importer is written here, and round-trips with the exporter
-**Implementation**: `renderer/src/lib/dbml/importers/prisma.ts`
+**Implementation**: `frontend/src/lib/dbml/importers/prisma.ts`
 **Behaviour**: `@dbml/core` has no Prisma grammar in either direction, so this is the mirror of
 `exporters/prisma.ts`: a brace scanner over `model` and `enum` blocks, the shape the rest of the repo
 uses for formats it owns. It reads `@@map`/`@map` (the real table and column names), `@@schema`,
@@ -553,7 +557,8 @@ matched an enum case-insensitively and then emitted the column under the key it 
 ---
 
 ### DBML-022 Importing creates a document, and never overwrites the open one
-**Implementation**: `renderer/src/components/dbml/ImportDbmlModal.tsx` · `renderer/src/state/dbmlStore.ts`
+**Implementation**: `frontend/src/components/dbml/ImportDbmlModal.tsx` ·
+`frontend/src/state/dbmlStore.ts`
 **Behaviour**: An import names a **new** `.dbml` file and opens it. "Import" and "replace what I am
 looking at" are different asks and only one of them is reversible; the document that was open stays
 exactly as it was. The content is converted **before** the file is named on disk, so a script that
@@ -572,7 +577,9 @@ button is never disabled.
 ---
 
 ### DBML-023 A connection is a thing on the machine, and reading is all it can do
-**Implementation**: `src/CodeFlow.App/Dbml/DbmlConnectionStore.cs` · `Dbml/Introspectors/` · `backend/dbml/store.go` (`UpsertConnection`, `DeleteConnection`), `backend/dbml/commands.go` (`SaveConnection`, `DeleteConnection` — the ordering)
+**Implementation**: `Dbml/Introspectors/` · `backend/dbml/store.go` (`UpsertConnection`,
+`DeleteConnection`), `backend/dbml/commands.go` (`SaveConnection`, `DeleteConnection` — the
+ordering)
 **Behaviour**: Four engines can be read: PostgreSQL, SQL Server, MySQL/MariaDB and SQLite. A saved
 connection carries what is needed to reach one — driver, host, port, database, username, TLS, and
 `file_path` for the engine that is a file rather than a server.
@@ -602,7 +609,8 @@ that does not exist.
 ---
 
 ### DBML-024 The password is the one thing that never crosses the boundary
-**Implementation**: `src/CodeFlow.App/Security/CredentialStore.cs` (`DbPasswordKey`) · `Dbml/DbmlCommands.cs` · `backend/security/credentials.go` (`DBPasswordKey`), `backend/app/registry.go` (`dbPasswords`), `backend/dbml/commands.go`
+**Implementation**: `backend/security/credentials.go` (`DBPasswordKey`), `backend/app/registry.go`
+(`dbPasswords`), `backend/dbml/commands.go`
 **Behaviour**: `db_connections` has **no password column**. The secret goes to the OS credential
 store under `db-password:{id}` and is read only inside the sidecar, to build a connection string that
 never leaves the process. `DbmlConnection` — the record that crosses IPC in both directions — has no
@@ -630,7 +638,8 @@ asked, in what order**, since neither ordering is observable from the result alo
 ---
 
 ### DBML-025 The sidecar reports a schema; the renderer writes the document
-**Implementation**: `src/CodeFlow.App/Dbml/DbmlSnapshotBuilder.cs` · `renderer/src/lib/dbml/emitDbml.ts` · `backend/dbml/snapshot.go` (`snapshotBuilder`)
+**Implementation**: `frontend/src/lib/dbml/emitDbml.ts` · `backend/dbml/snapshot.go`
+(`snapshotBuilder`)
 **Behaviour**: `dbml_introspect_database` answers with a **structured snapshot**, not DBML text, and
 `emitDbml` turns it into a document. So DBML emission lives in exactly one place — a pure function a
 node test can call — instead of once per engine in C#, where nothing could test it without a server
@@ -655,7 +664,8 @@ from a foreign key alone would be a guess the database did not make.
 ---
 
 ### DBML-026 Each engine's catalogue, and what it takes to read it correctly
-**Implementation**: `src/CodeFlow.App/Dbml/Introspectors/` · `backend/dbml/engines.go` (PostgreSQL, SQL Server, MySQL), `backend/dbml/sqlite.go`, `backend/dbml/introspect.go` (the dialling and the pooling rule)
+**Implementation**: `backend/dbml/engines.go` (PostgreSQL, SQL Server, MySQL),
+`backend/dbml/sqlite.go`, `backend/dbml/introspect.go` (the dialling and the pooling rule)
 **Behaviour**: Four query sets behind one interface. **PostgreSQL** reads columns from
 `information_schema` and everything else from `pg_catalog`, because that is the only place member
 *order* survives — a composite foreign key read through `constraint_column_usage` comes back with its
@@ -722,7 +732,7 @@ the socket and then goes quiet.
 ---
 
 ### DBML-027 An edit changes the document's text, never a re-emission of its model
-**Implementation**: `renderer/src/lib/dbml/editDbml.ts`
+**Implementation**: `frontend/src/lib/dbml/editDbml.ts`
 **Behaviour**: A brace scanner over the source records **where names are written** — each table's
 header, alias and columns, each column's type and settings, every relationship endpoint (written as
 its own `Ref` or inline on a column), and every `TableGroup` entry. The five operations are
@@ -766,10 +776,10 @@ re-parse rather than committed wrong.
 ---
 
 ### DBML-028 A card is the second way to edit the document, and every edit is parsed before it lands
-**Implementation**: `renderer/src/lib/dbml/cardEdit.ts` · `renderer/src/lib/dbml/useCardEditing.ts` ·
-`renderer/src/components/dbml/DbmlCanvas.tsx` (`DbmlCanvasEditing`) ·
-`renderer/src/components/dbml/DbmlView.tsx` · `renderer/src/components/editor/DbmlPreview.tsx` ·
-`renderer/src/components/editor/EditorPane.tsx` (`revealDbmlTable`)
+**Implementation**: `frontend/src/lib/dbml/cardEdit.ts` · `frontend/src/lib/dbml/useCardEditing.ts`
+· `frontend/src/components/dbml/DbmlCanvas.tsx` (`DbmlCanvasEditing`) ·
+`frontend/src/components/dbml/DbmlView.tsx` · `frontend/src/components/editor/DbmlPreview.tsx` ·
+`frontend/src/components/editor/EditorPane.tsx` (`revealDbmlTable`)
 **Behaviour**: The canvas takes an optional `editing` prop and is a picture without it. **Both
 places the diagram is drawn pass it** — the schema module and the Editor's `.dbml` preview
 (`DBML-018`) — through `useCardEditing`, which owns the rules while each host passes only what it
@@ -826,8 +836,8 @@ exactly that way and still shipped unreachable, because the *host* that users ac
 ---
 
 ### DBML-029 A note is read where it was written
-**Implementation**: `renderer/src/components/dbml/DbmlCanvas.tsx` ·
-`renderer/src/lib/dbml/viewport.ts` (`overlayAt`)
+**Implementation**: `frontend/src/components/dbml/DbmlCanvas.tsx` ·
+`frontend/src/lib/canvas/viewport.ts` (`overlayAt`)
 **Behaviour**: A table or column that carries a `note` shows a small mark beside its name, and
 pointing at the row — or at the header, for a table's note — shows the note in the same bubble a
 relationship uses. The mark is focusable and labelled with the note itself, for the reason every
@@ -855,25 +865,25 @@ and never a bubble off the bottom of the canvas.
 | `SqliteIntrospectorTests` (13) | `src/CodeFlow.App/Dbml/Introspectors/SqliteIntrospector.cs` | scenario — a real SQLite file and real `PRAGMA` calls; the file-lock case only bites on Windows |
 | `ServerIntrospectorTests` (4) | `Postgres`/`MySql`/`SqlServerIntrospector.cs` | integration — real servers, **skipped with the reason printed** unless `CODEFLOW_TEST_POSTGRES` / `_MYSQL` / `_SQLSERVER` are set; the class remarks carry the `docker run` lines. `_SQLSERVER=(localdb)\MSSQLLocalDB` runs it with Windows integrated authentication |
 | `MigrationTests` (table and index counts) | `src/CodeFlow.App/Storage/Schema.cs` | scenario |
-| `parse.test.ts` (8) | `renderer/src/lib/dbml/parse.ts` | boundary over `@dbml/core`, grammar included |
-| `identifiers.test.ts` (3) | `renderer/src/lib/dbml/identifiers.ts` | pure — the key and the quoting rule |
-| `editDbml.test.ts` (43) | `renderer/src/lib/dbml/editDbml.ts` | pure, and **every case that produces a document re-parses it** |
-| `cardEdit.test.ts` (15) | `renderer/src/lib/dbml/cardEdit.ts` | pure — the rules the canvas and the view obey |
-| `layout.test.ts` (14) | `renderer/src/lib/dbml/layout.ts` | pure — invariants, never pixels |
-| `edges.test.ts` (2) | `renderer/src/lib/dbml/edges.ts` | pure |
-| `routing.test.ts` (12) | `renderer/src/lib/dbml/routing.ts` | pure — shapes, lanes, markers |
-| `inflect.test.ts` (56) | `renderer/src/lib/dbml/inflect.ts` | pure — case tables in both languages |
-| `relationPhrase.test.ts` (8) | `renderer/src/lib/dbml/relationPhrase.ts` | pure — sentence choice and agreement |
-| `exporters/sql.test.ts` (5) | `renderer/src/lib/dbml/exporters/sql.ts` | boundary over `@dbml/core` |
-| `exporters/prisma.test.ts` (17) | `renderer/src/lib/dbml/exporters/prisma.ts` | pure — types, keys, both ends of every relation |
-| `importers/sql.test.ts` (8) | `renderer/src/lib/dbml/importers/sql.ts` | boundary — every case re-parses the output |
-| `importers/prisma.test.ts` (17) | `renderer/src/lib/dbml/importers/prisma.ts` | pure, plus the round trip against the exporter |
-| `emitDbml.test.ts` (12) | `renderer/src/lib/dbml/emitDbml.ts` | pure — every case re-parses the output |
-| `connectionError.test.ts` (4) | `renderer/src/lib/dbml/connectionError.ts` | pure — the sentinel |
-| `assist.test.ts` (9) | `renderer/src/lib/dbml/assist.ts` | pure — the four proposal states and the table delta |
-| `viewport.test.ts` (9) | `renderer/src/lib/dbml/viewport.ts` | pure — pan, zoom, fit, and where a floating panel goes |
-| `documentPath.test.ts` (12) | `renderer/src/lib/dbml/documentPath.ts` | pure |
-| `dbmlStore.test.ts` (18) | `renderer/src/state/dbmlStore.ts` | store, `lib/ipc/commands` mocked |
+| `parse.test.ts` (8) | `frontend/src/lib/dbml/parse.ts` | boundary over `@dbml/core`, grammar included |
+| `identifiers.test.ts` (3) | `frontend/src/lib/dbml/identifiers.ts` | pure — the key and the quoting rule |
+| `editDbml.test.ts` (43) | `frontend/src/lib/dbml/editDbml.ts` | pure, and **every case that produces a document re-parses it** |
+| `cardEdit.test.ts` (15) | `frontend/src/lib/dbml/cardEdit.ts` | pure — the rules the canvas and the view obey |
+| `layout.test.ts` (14) | `frontend/src/lib/dbml/layout.ts` | pure — invariants, never pixels |
+| `edges.test.ts` (2) | `frontend/src/lib/dbml/edges.ts` | pure |
+| `routing.test.ts` (12) | `frontend/src/lib/dbml/routing.ts` | pure — shapes, lanes, markers |
+| `inflect.test.ts` (56) | `frontend/src/lib/dbml/inflect.ts` | pure — case tables in both languages |
+| `relationPhrase.test.ts` (8) | `frontend/src/lib/dbml/relationPhrase.ts` | pure — sentence choice and agreement |
+| `exporters/sql.test.ts` (5) | `frontend/src/lib/dbml/exporters/sql.ts` | boundary over `@dbml/core` |
+| `exporters/prisma.test.ts` (17) | `frontend/src/lib/dbml/exporters/prisma.ts` | pure — types, keys, both ends of every relation |
+| `importers/sql.test.ts` (8) | `frontend/src/lib/dbml/importers/sql.ts` | boundary — every case re-parses the output |
+| `importers/prisma.test.ts` (17) | `frontend/src/lib/dbml/importers/prisma.ts` | pure, plus the round trip against the exporter |
+| `emitDbml.test.ts` (12) | `frontend/src/lib/dbml/emitDbml.ts` | pure — every case re-parses the output |
+| `connectionError.test.ts` (4) | `frontend/src/lib/dbml/connectionError.ts` | pure — the sentinel |
+| `assist.test.ts` (9) | `frontend/src/lib/dbml/assist.ts` | pure — the four proposal states and the table delta |
+| `viewport.test.ts` (9) | `frontend/src/lib/canvas/viewport.ts` | pure — pan, zoom, fit, and where a floating panel goes |
+| `documentPath.test.ts` (12) | `frontend/src/lib/documentPath.ts` | pure |
+| `dbmlStore.test.ts` (18) | `frontend/src/state/dbmlStore.ts` | store, `lib/ipc/commands` mocked |
 
 The view itself is not tested: the renderer's Vitest runs `environment: "node"` with no jsdom and no
 testing-library, so component behaviour is covered by extracting its logic — which is why

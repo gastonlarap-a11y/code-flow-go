@@ -122,9 +122,12 @@ function UsagePanel({ ref }: { ref: React.Ref<HTMLDivElement> }) {
   const t = useT();
   const snapshot = useUsageStore((s) => s.snapshot);
   const failed = useUsageStore((s) => s.failed);
-  const now = Date.now();
-
   if (snapshot === null) return null;
+
+  // Countdowns are measured from the moment the numbers were read, not from the render: the panel
+  // polls every `POLL_OPEN_MS` while open, so this is at most seconds old, and the same snapshot
+  // always draws the same text.
+  const now = Date.parse(snapshot.taken_at);
 
   const measurable = snapshot.providers.filter(hasSomethingToShow);
 

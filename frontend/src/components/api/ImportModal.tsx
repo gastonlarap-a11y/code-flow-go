@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useLatestRef } from "../../lib/ui/useLatestRef";
 import { getCurrentWebview } from "../../lib/bridge/webview";
 import type { UnlistenFn } from "../../lib/ipc/events";
 import {
@@ -120,8 +121,7 @@ export function ImportModal({ onClose }: { onClose: () => void }) {
     [t],
   );
 
-  const loadFileRef = useRef(loadFile);
-  loadFileRef.current = loadFile;
+  const loadFileRef = useLatestRef(loadFile);
 
   /**
    * File drops arrive on a native webview webview channel, not as DOM `drop` events — the native
@@ -144,14 +144,14 @@ export function ImportModal({ onClose }: { onClose: () => void }) {
         }
       })
       .then((fn) => {
-        if (disposed) void fn();
+        if (disposed) fn();
         else unlisten = fn;
       });
     return () => {
       disposed = true;
-      if (unlisten) void unlisten();
+      if (unlisten) unlisten();
     };
-  }, []);
+  }, [loadFileRef]);
 
   const pick = async () => {
     const path = await apiPickFile(FILE_EXTENSIONS).catch((e: unknown) => {

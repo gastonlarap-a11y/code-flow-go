@@ -41,9 +41,16 @@ and need no fallback. What WKWebView still does *not* do:
 - No floating promises: `await`, return, or `void` with a reason.
 - Named exports only.
 - Registries are declared once and read everywhere: views in `lib/modules.ts` (each with its nav
-  `group`), settings sections in `lib/settingsSections.ts`. Never a second hand-kept list.
-- A hover wash is `hover:bg-overlay-hover`; `scripts/ui-conventions.test.mjs` refuses new
-  `hover:bg-black/[…]` pairs and holds the backlog that may only shrink.
+  `group`), settings sections in `lib/settingsSections.ts`. Never a second hand-kept list. A new
+  control in a settings panel adds its label key to its section's `keywords`, or Settings' search
+  cannot find it.
+- A `.tsx` file exports only components; constants, helpers and hooks it shares go in a sibling
+  `.ts` (`modelOptions.ts`, `tabIds.ts`, `useResolveWithAi.ts`) — otherwise Vite cannot hot-swap it.
+- A handler bound once (window listeners, Monaco, a native channel) reads current props through
+  `useLatestRef` (`lib/ui/useLatestRef.ts`), never a ref assigned during render. A state reset on a
+  prop change happens during render, keyed on that prop (`DbmlCanvas`'s `indexFor`), not in an effect.
+- A hover wash is `hover:bg-overlay-hover`; `scripts/ui-conventions.test.mjs` refuses any
+  `hover:bg-black/[…]` / `dark:hover:bg-white/[…]` pair.
 - Tests live beside what they test, run with `vitest`. Logic tests are `.test.ts` in the `node`
   environment; a component test is `.test.tsx`, starts with `// @vitest-environment jsdom`, renders
   with `@testing-library/react`, and mocks only the module that reaches Go (see

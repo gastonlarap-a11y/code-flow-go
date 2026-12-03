@@ -605,7 +605,7 @@ backticks because the prompt bodies themselves contain literal triple-backtick f
 instructions to the model.
 
 ### `DEFAULT_COMMIT_TEMPLATE`
-**Implementation**: `src/CodeFlow.App/Ai/Prompts/DEFAULT_COMMIT_TEMPLATE.txt` · `VERBATIM`
+**Implementation**: `backend/ai/prompts/DEFAULT_COMMIT_TEMPLATE.txt` · `VERBATIM`
 
 `text
 Write the git commit message for the staged diff piped on stdin.
@@ -643,7 +643,7 @@ Respond with ONLY the commit message text — no quotes, no markdown, no explana
 `
 
 ### `DEFAULT_REVIEW_PROMPT`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` · `VERBATIM`
+**Implementation**: `backend/ai/operations.go` · `VERBATIM`
 
 Fallback body of `review_pull_request` when no per-workspace template is set; also returned
 verbatim by the `default_review_template` command.
@@ -692,7 +692,7 @@ Reglas:
 `
 
 ### `DEFAULT_PR_REVIEW_STANDARD`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` · `VERBATIM`
+**Implementation**: `backend/ai/operations.go` · `VERBATIM`
 
 Ported from the transversal review runbook this engine descends from (SonarQube-style taxonomy, A–E ratings,
 Quality Gate, six review lenses); seeded per-workspace and editable from Settings, project-agnostic
@@ -779,7 +779,7 @@ Reglas del formato:
 `
 
 ### `DEFAULT_ANALYZE_TEMPLATE`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` · `VERBATIM`
+**Implementation**: `backend/ai/operations.go` · `VERBATIM`
 
 `text
 Eres un revisor de código senior. Se te entrega por stdin el contexto del proyecto y el diff de cambios que TODAVÍA NO SE HAN COMMITEADO (working directory), justo antes de que el usuario los comitee.
@@ -831,14 +831,14 @@ Reglas:
 `
 
 ### `DEFAULT_CHAT_SYSTEM_PROMPT`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` · `VERBATIM` · private `const` (no `pub`, no command)
+**Implementation**: `backend/ai/operations.go` · `VERBATIM` · private `const` (no `pub`, no command)
 
 `text
 Eres el asistente de IA integrado en CodeFlow, un cliente Git de escritorio. Estás conversando con el usuario sobre el repositorio que tiene abierto — usa las herramientas disponibles (leer archivos, buscar código, revisar el estado de git, etc.) cuando haga falta para responder con precisión en lugar de adivinar. Responde en el mismo idioma en el que te escribe el usuario. Sé conciso y directo: esto es una conversación, no un reporte formal — no uses el formato de hallazgos estructurados que usarías en una revisión de PR a menos que el usuario lo pida explícitamente.
 `
 
 ### `FIX_FINDING_SYSTEM_PROMPT`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` · `VERBATIM` · private `const` (no `pub`, no command)
+**Implementation**: `backend/ai/operations.go` · `VERBATIM` · private `const` (no `pub`, no command)
 
 `text
 Eres un desarrollador senior aplicando una corrección de code review directamente en el repositorio abierto. Se te entrega por stdin el hallazgo específico a corregir: su ubicación (archivo y línea), por qué es un problema, y la sugerencia de solución.
@@ -852,7 +852,7 @@ Instrucciones:
 `
 
 ### `DEFAULT_PR_DESCRIPTION_TEMPLATE`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` · `VERBATIM`
+**Implementation**: `backend/ai/operations.go` · `VERBATIM`
 
 `text
 Eres un desarrollador experimentado redactando la descripción de un pull request. Se te entrega la rama origen, la rama destino y el diff por stdin.
@@ -879,7 +879,7 @@ Reglas:
 `
 
 ### `DEFAULT_RESOLVE_CONFLICT_TEMPLATE`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` · `VERBATIM`
+**Implementation**: `backend/ai/operations.go` · `VERBATIM`
 
 `text
 Eres un ingeniero de software resolviendo un conflicto de merge de git. Se te entregan por stdin tres versiones de un mismo archivo: BASE (el ancestro común), OURS (la rama actual) y THEIRS (la rama entrante).
@@ -895,7 +895,7 @@ Reglas ESTRICTAS de salida:
 `
 
 ### `DEFAULT_INLINE_EDIT_PROMPT`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` · `VERBATIM`
+**Implementation**: `backend/ai/operations.go` · `VERBATIM`
 
 `text
 Eres un programador editando un fragmento de código dentro de un archivo. Por stdin recibes el archivo completo como contexto, el fragmento seleccionado y la instrucción del usuario.
@@ -913,7 +913,7 @@ Reglas ESTRICTAS de salida:
 ## Rules
 
 ### AI-001 Provider id resolves to an engine, with a safe fallback
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/engine.go`, `backend/ai/routing.go`
 **Behaviour**: `engine_for(provider)` matches `"gemini"|"opencode"|"codex"|"ollama"/"local"|"openai"` to their engine; every other value, including empty or unrecognised strings, constructs `ClaudeEngine`. The `openai` arm reads the API key from the OS keyring (`CredentialStore.AiApiKey`("openai")`) right here and bakes it into the returned engine's `Transport`.
 **Inputs / outputs**: `provider: string` → `Box<dyn AiEngine>`.
 **Edge cases**: A corrupt/missing `ai_provider` setting, or a provider id from an app version that dropped support for it, both resolve to Claude rather than panicking or erroring.
@@ -921,7 +921,7 @@ Reglas ESTRICTAS de salida:
 **Markers**: none
 
 ### AI-002 AiInvocation is the one provider-neutral call shape
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/runner.go`
 **Behaviour**: Every operation builds one `AiInvocation`: `prompt` is the ask (goes on argv for most engines), `stdin_content` is the data payload (diff, PR context, finding, conflict sides). `AiInvocation.new` defaults every optional field off.
 **Inputs / outputs**: struct fields listed under "The engine abstraction" above.
 **Edge cases**: An engine whose CLI can't safely receive multi-line argv (opencode's `.cmd` shim, Codex's stdin-based contract) overrides `stdin_payload()` to fold everything into the stdin stream instead; every other engine still gets `inv.stdin_content` piped to it even when its CLI ignores stdin outright — harmless because of `run()`'s concurrent stdin-feed design.
@@ -929,7 +929,7 @@ Reglas ESTRICTAS de salida:
 **Markers**: none
 
 ### AI-003 Transport routes every top-level operation around the subprocess path
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`, `752-758`, `793-795`, `src/CodeFlow.App/Ai/Engines/Ollama.cs`, `src/CodeFlow.App/Ai/Engines/OpenAi.cs`
+**Implementation**: `backend/ai/engine_http.go`, `backend/ai/operations.go`
 **Behaviour**: `run()`, `list_models()`, and `engine_version()` all match on `engine.transport()` before touching binary resolution/PATH/stdio. `Ollama`/`OpenAiCompatible` hand off to `ollama`/`openai` functions directly; their `build_command`/`interpret` trait implementations exist only to satisfy the trait and are never called.
 **Inputs / outputs**: n/a (dispatch only).
 **Edge cases**: `probe()` also branches per-transport for the Settings availability badge — HTTP engines are probed by asking their endpoint for models/tags, subprocess engines by `find_on_path`.
@@ -937,7 +937,7 @@ Reglas ESTRICTAS de salida:
 **Markers**: none
 
 ### AI-004 Three engines override `stdin_payload`: Codex sends more, Gemini and opencode send nothing
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`, `src/CodeFlow.App/Ai/Engines/Codex.cs`, `src/CodeFlow.App/Ai/Engines/Gemini.cs`, `src/CodeFlow.App/Ai/Engines/OpenCode.cs`
+**Implementation**: `backend/ai/operations.go`, `backend/ai/engine_cli.go`
 **Behaviour**: The trait default returns `inv.stdin_content` verbatim, which is what Claude gets. `CodexEngine.stdin_payload` composes `system_prompt + "\n\n" + prompt + "\n\n----- INPUT -----\n\n" + stdin_content` — because `codex exec`'s one positional argument is a fixed pointer sentence and the real instructions must arrive on stdin. `Gemini` and `OpenCode` return the empty string: their CLIs never read stdin, and their brief (inline argv/`--add-dir` file, and `--file` respectively) already carries `stdin_content`.
 **Inputs / outputs**: `stdin_payload(&self, inv: &AiInvocation) -> string`.
 **Edge cases**: those two used to keep the default, so every run sent the payload twice — once in the brief and once into a pipe nobody drained, which therefore broke on every single run. Normalising that breakage is what let a real one go unreported on the engines that *do* read stdin; an empty payload is now the declaration AI-054 reads.
@@ -945,7 +945,7 @@ Reglas ESTRICTAS de salida:
 **Markers**: none
 
 ### AI-005 Binary search order: install dirs, then inherited PATH
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/discovery.go`
 **Behaviour**: `install_dirs()` (OS-specific fixed list) is prepended to the process's own `PATH` (`search_dirs()`), in that order, and used both to build the child's `PATH` (`apply_path`) and to resolve a bare binary name (`resolve_binary`/`find_on_path`).
 **Inputs / outputs**: none → `IReadOnlyList<PathBuf>`.
 **Edge cases**: A GUI app launched from Finder (macOS) or an app already running when a CLI was installed (Windows) would otherwise never see the CLI on its inherited `PATH`.
@@ -953,7 +953,7 @@ Reglas ESTRICTAS de salida:
 **Markers**: none
 
 ### AI-006 Windows resolves bare names to `.exe`/`.cmd`/`.bat`, exe preferred per directory
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/discovery.go`
 **Behaviour**: For each directory in `search_dirs()`, in order, try `<name>.exe`, then `<name>.cmd`, then `<name>.bat`; the first existing file wins. A name already containing a path separator or an extension is trusted as-is and skips resolution entirely.
 **Inputs / outputs**: `(binary: string, dirs: IReadOnlyList<PathBuf>) -> string`.
 **Edge cases**: A real `.exe` beats a `.cmd`/`.bat` shim **only within the same directory** — an earlier directory's shim still wins over a later directory's native exe. `Command` needs the resolved path (not the bare name) to route a `.cmd` through `cmd.exe` correctly on the sidecar ≥1.77.
@@ -961,7 +961,7 @@ Reglas ESTRICTAS de salida:
 **Markers**: none
 
 ### AI-007 Manual `binary_path` setting bypasses all discovery
-**Implementation**: `src/CodeFlow.App/Ai/AiCommands.cs`, `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/discovery.go`, `backend/ai/routing.go`
 **Behaviour**: A non-blank `{provider}_binary_path` setting is used exactly as stored — `resolve_binary`'s "already has a separator or extension" branch means an absolute/explicit path is never extension-resolved or directory-searched.
 **Inputs / outputs**: setting string → `AiConfig.binary`.
 **Edge cases**: A blank stored value counts as unset and falls back to `engine.default_binary()`.
@@ -969,7 +969,7 @@ Reglas ESTRICTAS de salida:
 **Markers**: none
 
 ### AI-008 `probe()` is the Settings availability check, per transport
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/models.go`
 **Behaviour**: `Ollama` → `fetch_tags`; `OpenAiCompatible` → (if key present) `fetch_models`, else `(false, "missing-api-key")`; `Subprocess` → `find_on_path`. Returns `(available: bool, detail: string)` where `detail` is the resolved path/endpoint on success or a short raw reason (never pre-translated) on failure.
 **Inputs / outputs**: `(engine, binary) -> (bool, string)`.
 **Edge cases**: none beyond the above.
@@ -977,7 +977,7 @@ Reglas ESTRICTAS de salida:
 **Markers**: none
 
 ### AI-009 `run()`: spawn, concurrent stdin feed, concurrent output pump, cancellation
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/runner.go`
 **Behaviour**: Stdin is written from a separate spawned task concurrently with waiting for the child, specifically so an engine that never reads stdin can't deadlock the pipe once its OS buffer fills. Stdout/stderr are pumped concurrently with the wait for the same deadlock-avoidance reason. `Task.WhenAny` races `child.wait()` against cancellation; on cancel, `AiRunRegistry` runs and the pump/writer tasks are awaited before returning `Err(CANCELLED_MARKER)`, so no task keeps emitting into an already-finished run.
 **Inputs / outputs**: `(engine, binary, inv) -> AiRun`.
 **Edge cases**: Both captured streams are ANSI-stripped before `engine.interpret` ever sees them.
@@ -1000,7 +1000,7 @@ reads, nothing arrives, the silence deadline (`AI-013`) fires and `kill_tree` cl
 **Markers**: `BUG-AI-c` (fixed).
 
 ### AI-011 `ai:output` is a formatted activity log, never the answer
-**Implementation**: `src/CodeFlow.App/Ai/AiRunRegistry.cs`, `src/CodeFlow.App/Ai/Engines/Claude.cs` (result_payload), `src/CodeFlow.App/Ai/Engines/OpenCode.cs` (parse_events)
+**Implementation**: `backend/ai/pump.go`, `backend/ai/runner.go`, `backend/ai/runregistry.go`
 **Behaviour**: Every line pumped from stdout/stderr while a process runs is emitted live as `ai:output`. The reply text is extracted only after the process exits, from the terminal event/whole buffer, inside each engine's `interpret()` — never assembled incrementally from the streamed lines.
 **Inputs / outputs**: n/a.
 **Edge cases**: For Claude, intermediate `ai:output` lines include `stream-json` tool-use events that are never the final answer even though they are valid JSON events; only the last `{"type":"result"}` line is.
@@ -1016,7 +1016,7 @@ reads, nothing arrives, the silence deadline (`AI-013`) fires and `kill_tree` cl
 **Markers**: none
 
 ### AI-013 Cancellation registry and `kill_tree`
-**Implementation**: `src/CodeFlow.App/Ai/AiRunRegistry.cs`, `170-184`
+**Implementation**: `backend/ai/runregistry.go`
 **Behaviour**: A global `HashMap<run_id, `Channel`<bool>>` is populated for the lifetime of a `scoped`/`scoped_with_trace` future, registered before the future runs (not at spawn) so an early cancel is still observed. `cancel(id)` returns `false` for an untracked/already-finished id. `kill_tree` uses `taskkill /PID <pid> /T /F` on Windows (killing only the immediate `.cmd` shim would leave the real model call running/billing in a node grandchild) and a plain `child.kill()` on Unix.
 **Inputs / outputs**: `cancel(string) -> bool`; `kill_tree(&mut Child)`.
 **Edge cases**: A run with no cancel channel (`None`, untracked) waits forever in `cancelled()`, correctly never winning a `select!`.
@@ -1056,7 +1056,7 @@ cause is removed by `--setting-sources user` (`AI-028`), on the same reasoning t
 any other reason.
 
 ### AI-014 QUOTA_MARKER / quota_signal / mark_quota
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/signals.go`
 **Behaviour**: `QUOTA_MARKER = "QUOTA_EXCEEDED::"`. `quota_signal(text)` lower-cases and substring-matches against an 11-phrase dictionary (`usage limit`, `rate limit`, `quota exceeded`, `resets at`, `try again in`, `limit reached`, `insufficient balance`, `insufficient credit`, `out of credit`, `payment required`, `billing`) shared by every engine's own `interpret()`. `mark_quota` applies the same detection to the two HTTP engines' results in `run()`, since they never reach a subprocess `interpret()`.
 **Inputs / outputs**: `string -> bool`; `AiRun -> AiRun`.
 **Edge cases**: A message already prefixed with `QUOTA_MARKER` is left as-is (not double-prefixed).
@@ -1069,7 +1069,7 @@ not fixed.
 **Markers**: `VERBATIM` (the marker string and the 11 dictionary phrases); `BUG-AI-b`
 
 ### AI-056 AUTH_MARKER / auth_signal
-**Implementation**: `src/CodeFlow.App/Ai/AuthSignals.cs`
+**Implementation**: `backend/ai/signals.go`
 **Behaviour**: `AUTH_MARKER = "AUTH_EXPIRED::"`. `auth_signal(text)` lower-cases and
 substring-matches a 7-phrase dictionary (`failed to authenticate`, `oauth session expired`,
 `session expired`, `not logged in`, `auth required`, `authentication failed`, `unauthorized`) shared
@@ -1095,7 +1095,7 @@ the provider the task is routed to (`lib/ui/authCommand.ts`).
 **Markers**: `VERBATIM` (the marker string and the 7 dictionary phrases); `XLANG-003`
 
 ### AI-015 Model listing precedence
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/models.go`
 **Behaviour**: HTTP engines list over their own API (bypassing everything below). For subprocess engines: `cached_models()` (a catalogue the CLI already wrote to disk) is checked before `list_models_args()` (spawning the CLI's own listing subcommand); an engine with neither returns an empty `Vec` with no process spawned.
 **Inputs / outputs**: `(engine, binary) -> IReadOnlyList, string>`.
 **Edge cases**: A non-zero exit from the listing subcommand surfaces `'{binary} {args}' failed: {stderr or "no output"}`.
@@ -1103,7 +1103,7 @@ the provider the task is routed to (`lib/ui/authCommand.ts`).
 **Markers**: none
 
 ### AI-016 `engine_version` probing and per-binary caching
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/version.go`
 **Behaviour**: Subprocess-only (`None` for HTTP transports). Runs `<binary> --version` once per distinct binary string for the life of the process, caching the `string?` result — including a failed probe, cached as `None`, so a missing/older binary isn't re-spawned on every chat turn. `parse_version` takes the first non-blank line, then the first whitespace-token that looks version-shaped (`v`-stripped, contains `.`, starts with a digit); falls back to the whole first line; caps the result at 40 chars; empty/whitespace-only output is `None`.
 **Inputs / outputs**: `(engine, binary) -> string?`.
 **Edge cases**: Checks stdout first, then stderr (not every CLI prints its banner on stdout).
@@ -1111,7 +1111,7 @@ the provider the task is routed to (`lib/ui/authCommand.ts`).
 **Markers**: none
 
 ### AI-017 `stamp_footer` is review/analyze-only
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`, `1106`, `1152`
+**Implementation**: `backend/ai/operations.go`
 **Behaviour**: Appends `\n\n---\n🤖 Análisis automatizado ({kind}) · {label} ({model}) · {timestamp}` (local time, `%Y-%m-%d %H:%M`) to the result of `review_pull_request` (`kind = "pr-review"`) and `analyze_changes` (`kind = "análisis pre-commit"`) only. The model shown prefers what the CLI actually reported (`run.model`) over the configured setting, falling back to `"modelo predeterminado"` when both are blank.
 **The stamp now says what the run cost**, appended after the timestamp:
 ` · {billed:N0} tokens ({cached:N0} desde caché)`, plus ` · equiv. API USD {cost:F4}` when the engine
@@ -1142,7 +1142,7 @@ ends, with no new IPC surface and no migration. A richer breakdown in the panel 
 **Markers**: none
 
 ### AI-018 `strip_code_fence` for the three results meant to be used verbatim
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`, `914`, `1026`
+**Implementation**: `backend/ai/operations.go`
 **Behaviour**: If the trimmed text starts with ` ` `, strips one outer fence (opening line through the matching closing ` ` `) and returns the inner body trimmed; otherwise returns the trimmed text unchanged. Applied to `resolve_conflict`'s, `inline_edit`'s and `generate_commit_message`'s results — all three become raw content (a file, an editor selection, a commit message) and some models wrap their answer in a fence despite being told not to. The commit message joined them when `DEFAULT_COMMIT_TEMPLATE` started allowing a bulleted body: a multi-line answer is what a model fences, and those backticks would have gone into the repository's history.
 **Inputs / outputs**: `string -> string`.
 **Edge cases**: Only one outer fence is stripped; a genuinely fenced code block *inside* the intended content would not survive round-tripping, but this is what the source does.
@@ -1150,7 +1150,7 @@ ends, with no new IPC surface and no migration. A richer breakdown in the panel 
 **Markers**: none
 
 ### AI-019 `generate_commit_message`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/operations.go`
 **Behaviour**: Errors immediately on an empty/whitespace-only diff. Truncates the diff to `MAX_DIFF_CHARS` (20,000 chars, by Unicode scalar count via `.chars().take()`). Uses the caller-resolved `model` and `prompt_template` (falling back to `DEFAULT_COMMIT_TEMPLATE` when blank) verbatim; returns the reply with any outer code fence stripped (`AI-018`) and no footer.
 **Inputs / outputs**: `(engine, binary, model, diff, template) -> string`; error `"No staged changes to summarize"`.
 **Edge cases**: none beyond truncation and the fence stripping. A workspace that already stored its own `commit_template` keeps it — `Settings` only falls back to the built-in when the row is blank — so a change to `DEFAULT_COMMIT_TEMPLATE` reaches new workspaces and nobody's edited copy.
@@ -1158,7 +1158,7 @@ ends, with no new IPC surface and no migration. A richer breakdown in the panel 
 **Markers**: none
 
 ### AI-020 `generate_pr_description`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/operations.go`
 **Behaviour**: Errors on an empty diff-between-branches (Spanish message). Truncates to `MAX_REVIEW_DIFF_CHARS` (120,000 chars). stdin payload is `"RAMA ORIGEN: {source}\nRAMA DESTINO: {target}\n\nDIFF:\n{diff}"`. Returns the raw `TITLE:`-prefixed reply — no footer; the command layer (`src/CodeFlow.App/Review/ReviewCommands.cs`) splits title/body.
 **Inputs / outputs**: `(engine, binary, model, source_branch, target_branch, diff, template) -> string`; error `"No hay diferencias entre las ramas para describir"`.
 **Edge cases**: none beyond truncation.
@@ -1166,7 +1166,7 @@ ends, with no new IPC surface and no migration. A richer breakdown in the panel 
 **Markers**: none
 
 ### AI-021 `resolve_conflict`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/operations.go`
 **Behaviour**: Each of base/ours/theirs is independently capped at `MAX_CONFLICT_SIDE_CHARS` (40,000 chars) — a side bigger than that is judged better merged by hand than fed whole to the model. stdin payload labels the three sections in Spanish. Returns `strip_code_fence(run.text)`; nothing is written to disk here.
 **Inputs / outputs**: `(engine, binary, model, file_path, base, ours, theirs, template) -> string`.
 **Edge cases**: No empty-input guard (unlike the diff-based operations) — an empty conflict side is sent through as-is.
@@ -1174,7 +1174,7 @@ ends, with no new IPC surface and no migration. A richer breakdown in the panel 
 **Markers**: none
 
 ### AI-022 `review_level_directive`: básico / completo / ultra
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` · `backend/ai/review.go` (`ReviewLevelDirective`, `ReviewTools`)
+**Implementation**: `backend/ai/review.go` (`ReviewLevelDirective`, `ReviewTools`)
 **Behaviour**: Appended to the end of the review prompt (after the base template, so it overrides any depth the standard implies). `"basico"`/`"básico"` → two lenses (correctness, security), `Blocker` at confidence ≥ 50 and `Crítico` at ≥ 75, `Mayor`/`Menor`/`Info` ignored, terse. Unknown/empty/anything else → `"completo"` → five lenses, confidence ≥ 60 (Blocker ≥ 50), all severities except Info. `"ultra"` → confidence ≥ 50, all six lenses including Info/nitpicks.
 **Inputs / outputs**: `(string level, bool explorable) -> &'static str` (a directive block).
 **Edge cases**: any unrecognised level string silently becomes `completo` — never an error.
@@ -1212,7 +1212,7 @@ re-syncing the built-in review prompts with the source review runbook (WF-PR-REV
 contract is `13-cross-language-contracts.md` `XLANG-001`.
 
 ### AI-023 `review_pull_request`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` · `backend/ai/review.go` (`Operations.Review`, `reviewPayload`)
+**Implementation**: `backend/ai/review.go` (`Operations.Review`, `reviewPayload`)
 **Behaviour**: Errors on an empty diff. stdin payload: `PR TITLE`, `PR DESCRIPTION` (`"(no description)"` when blank), optional `PROJECT REVIEW CONTEXT` (one `- {name}: {content}` line per enabled context), `DIFF:`, then — when there is a working tree to extract it from — the `CODE AROUND THE CHANGES` block (`GIT-033`). Prompt = (custom template or `DEFAULT_REVIEW_PROMPT`) + `\n\n` + the level directive for `(level, explorable)`.
 **Inputs / outputs**: `(runner, config, pr_title, pr_description, contexts, diff, code_context, cwd, template, level, explorable, mcp_config_path, run) -> AiRun`; error `"This pull request has no changes to review"`.
 **Edge cases**: none beyond the level fallback.
@@ -1227,7 +1227,7 @@ operation took, how much of the change reached the model, what the findings did 
 review — is known there and not here. See `REVIEW-038`.
 
 ### AI-024 `analyze_changes`
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` · `backend/ai/changes.go` (`AnalyzeChanges`)
+**Implementation**: `backend/ai/changes.go` (`AnalyzeChanges`)
 **Behaviour**: Errors on an empty diff (Spanish message). stdin payload: optional `PROJECT CONTEXT` block, the `SCOPE:` line (`WI-023`), then `DIFF:`. Prompt = custom template or `DEFAULT_ANALYZE_TEMPLATE`. Result is `stamp_footer`'d with `kind = "análisis pre-commit"`.
 **Inputs / outputs**: `(engine, binary, model, contexts, diff, allowed_tools, cwd, template, mcp_config_path) -> string`; error `"NOTHING_TO_ANALYZE: No hay cambios sin commitear para analizar"`.
 **Edge cases**: none beyond what `GIT-031` leaves out, which it names in the payload.
@@ -1260,7 +1260,7 @@ what it is given. Cutting it a second time by character count would silently und
 which is the defect this replaced.
 
 ### AI-025 `chat_with_repo`: context resend and forced edit approval
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/operations.go`
 **Behaviour**: `needs_context = session_id.is_none() || !engine.resumes_sessions()` — project context and the system prompt are sent only once per engine-side session for engines that resume server-side; an engine that can't (Ollama) gets them re-sent every turn. `-p`/`prompt` always carries just the user's message. `auto_approve_edits` is unconditionally `true` for chat — headless runs can never answer an interactive permission prompt, so file-editing tools are pre-approved for every chat turn regardless of any general "allow edits" setting.
 **Inputs / outputs**: `(engine, binary, model, contexts, message, session_id, allowed_tools, cwd, mcp_config_path) -> AiRun`.
 **Edge cases**: none beyond the resume/no-resume branch.
@@ -1268,7 +1268,7 @@ which is the defect this replaced.
 **Markers**: none
 
 ### AI-026 `apply_finding_fix`: fixed write-tool set, agentic guard
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/operations.go`
 **Behaviour**: Refuses immediately (Spanish message naming Claude/Gemini/opencode as alternatives) when `!engine.agentic()` — a defensive backstop since the UI already hides "fix with AI" for non-agentic providers (Ollama, OpenAI-compatible). Always uses `engine.fix_tools()` for `allowed_tools`, **ignoring** the user's general `{provider}_allowed_tools` setting entirely — clicking "fix" is itself the write-access opt-in. `auto_approve_edits` is always `true`.
 **Inputs / outputs**: `(engine, binary, model, finding_prompt, cwd) -> string`.
 **Edge cases**: none beyond the agentic guard.
@@ -1276,7 +1276,7 @@ which is the defect this replaced.
 **Markers**: none
 
 ### AI-027 `inline_edit`: empty-selection guard, capped context
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/operations.go`
 **Behaviour**: Errors immediately on an empty/whitespace-only selection (Spanish message). File content is capped at `MAX_DIFF_CHARS` for context. stdin payload labels `ARCHIVO`, `CONTENIDO DEL ARCHIVO (contexto)`, `FRAGMENTO SELECCIONADO`, `INSTRUCCIÓN`. System prompt is always `DEFAULT_INLINE_EDIT_PROMPT` (no override path). Result is `strip_code_fence`'d.
 **Inputs / outputs**: `(engine, binary, model, file_path, file_content, selection, instruction) -> string`; error `"No hay código seleccionado para editar"`.
 **Edge cases**: none beyond truncation.
@@ -1284,7 +1284,7 @@ which is the defect this replaced.
 **Markers**: none
 
 ### AI-028 Claude argv shape
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Claude.cs`
+**Implementation**: `backend/ai/engine_claude.go`
 **Behaviour**: `claude -p <prompt> [--append-system-prompt sp] [--model m] --output-format stream-json --verbose --setting-sources user [--tools t,… --allowedTools t1,t2,…] [--permission-mode acceptEdits] [--mcp-config path --strict-mcp-config] [--resume id]`, with `current_dir` set from `inv.cwd`. `stream-json --verbose` is unconditional — the only flag combination the CLI accepts alongside `-p` that streams events at all.
 
 `--setting-sources user` is unconditional too, and is the second half of `--strict-mcp-config`'s
@@ -1303,7 +1303,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-029 Claude `interpret_output`: stdout parsed before status, quota, model_used
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Claude.cs`
+**Implementation**: `backend/ai/engine_claude.go`
 **Behaviour**: Finds the last `{"type":"result",…}` line (falling back to whole-buffer parse). If a `result` text is present: quota-checked first; if the run failed or `is_error` is set, that text is the error; otherwise it's the (trimmed) reply, with `session_id` and — only when `modelUsage` has exactly one key — `model`. If no parseable result text exists at all: on failure, quota-check stderr then stdout, else report the exit status with whichever stream is non-empty (`"claude exited with an error ({status}): {detail}"`, `"sin salida en stdout ni stderr"` when both are empty); on success, the trimmed raw stdout is the reply.
 **Inputs / outputs**: `(success, status_label, stdout, stderr) -> AiRun`.
 **Edge cases**: A run that used more than one model reports `model: None`, not a guess.
@@ -1311,7 +1311,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-030 Codex argv, sandbox and approval flags
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Codex.cs`
+**Implementation**: `backend/ai/engine_cli.go`
 **Behaviour**: `codex exec [resume <id>] "<POINTER>" --skip-git-repo-check [--model m] --sandbox {workspace-write|read-only} -c approval_policy="never" [--cd dir]`, plus `current_dir`. `resume <id>` precedes the prompt (it is an `exec` subcommand). Sandbox is `workspace-write` iff `auto_approve_edits`, else `read-only`; `danger-full-access` is never used. `approval_policy` is forced to `"never"` via `-c` (not `--ask-for-approval`, which `codex exec` rejects on 0.145+).
 **Inputs / outputs**: `(binary, inv) -> Command`.
 **Edge cases**: `--cd` and `current_dir` are both set — the sandbox's workspace root and the process's actual cwd are tracked separately by Codex. Every invocation also passes `--skip-git-repo-check`, including resumed sessions, so a link-only PR review needs no Git checkout. Sandbox and approval restrictions remain unchanged.
@@ -1319,7 +1319,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-031 Codex session id: scraped from the stderr preamble
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Codex.cs`
+**Implementation**: `backend/ai/engine_claude.go`
 **Behaviour**: `session_id_from_preamble` matches a line whose trimmed, lower-cased form starts with `"session id:"` or `"session_id:"` (either spelling, any case) and returns the trimmed remainder, or `None` if that remainder is empty or no such line exists.
 **Inputs / outputs**: `string -> string?`.
 **Edge cases**: A preamble shape change silently costs continuity (fresh session next turn, context re-sent) rather than resuming an unrelated rollout — a deliberate choice, not a defect.
@@ -1327,7 +1327,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-032 Codex model catalogue via `models_cache.json`
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Codex.cs`
+**Implementation**: `backend/ai/models.go`
 **Behaviour**: `codex_home()` = `$CODEX_HOME` if set, else `~/.codex`. `read_models_cache` parses `{codex_home}/models_cache.json`, keeps entries with `visibility == "list"`, sorts ascending by `priority`. An empty or unreadable/unparsable result is `None` (not `Some(vec![])`), so the frontend's curated fallback applies. No subcommand is spawned.
 **Inputs / outputs**: `&Path -> IReadOnlyList<string>?`.
 **Edge cases**: none beyond the above.
@@ -1335,7 +1335,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-033 Codex `interpret_output`: stdout is the reply, stderr is progress
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Codex.cs`
+**Implementation**: `backend/ai/engine_cli.go`
 **Behaviour**: On failure, quota-check stderr then stdout, else `"codex exited with an error ({status}): {detail}"`. On success, the trimmed stdout is the reply (quota-checked too — a quota refusal can still exit 0); an empty stdout with non-empty stderr reports the stderr text as the error, empty-both reports `"codex produced no output"`.
 **Inputs / outputs**: `(success, status_label, stdout, stderr) -> AiRun`.
 **Edge cases**: stderr progress chatter on a clean exit is never mistaken for a failure.
@@ -1343,7 +1343,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-034 Gemini/agy brief composition and inline-vs-temp-file threshold
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Gemini.cs`, `146-156`
+**Implementation**: `backend/ai/engine_cli.go`
 **Behaviour**: Composes `system_prompt + "\n\n" + prompt + "\n\n----- INPUT -----\n\n" + stdin_content` (when stdin non-empty) exactly like Codex's stdin brief, but delivers it via `-p`. If the composed brief is ≤ `INLINE_LIMIT` (12,000 chars), it goes inline as the `-p` argument; otherwise it is written to `codeflow-agy-<uuid>/brief.txt`, that directory is added with `--add-dir`, and `-p` instead carries a short pointer telling agy to read the file.
 **Inputs / outputs**: `(binary, inv) -> Command`.
 **Edge cases**: A failed temp-file write degrades to an inline attempt rather than failing the call outright (`write_brief_file_if_large` returns `None` on any `System.IO` error, same as the "fits inline" case).
@@ -1351,7 +1351,7 @@ true of `--strict-mcp-config`.
 **Markers**: `BUG-AI-a` **closed** (the temp file/directory now has a lifecycle — see the Markers section)
 
 ### AI-035 Gemini/agy permission flag triggers
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Gemini.cs`
+**Implementation**: `backend/ai/engine_cli.go`
 **Behaviour**: `--dangerously-skip-permissions` is set when `auto_approve_edits` is true **or** the brief was delivered via the temp-file path (`needs_read_permission`) — agy has no granular tool-allowlist, so even a read-only large-prompt run needs this to read its own temp file headlessly.
 **Inputs / outputs**: n/a (flag presence).
 **Edge cases**: A small, read-only prompt needs neither condition and gets no permission flag at all.
@@ -1359,7 +1359,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-036 Gemini/agy session continuity: sentinel + global `--continue`
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Gemini.cs`, `121-126`, `160-193`
+**Implementation**: `backend/ai/engine_cli.go`
 **Behaviour**: `agy` cannot resume a specific conversation by id from `--print` mode. The engine always reports `Some(SESSION_SENTINEL)` (`"agy-last"`) as the session id on a successful run, and sends `--continue` (not a specific id) whenever `resume_session_id.is_some()`. `--continue` resumes agy's own idea of "the last run" globally, not scoped to any one conversation.
 **Inputs / outputs**: n/a.
 **Edge cases**: Two chats open on the same project can silently answer each other's context — a known, accepted limitation of the upstream CLI (tracked as `google-antigravity/antigravity-cli#7`), not something this port should paper over with a guess.
@@ -1367,7 +1367,7 @@ true of `--strict-mcp-config`.
 **Markers**: `DIVERGENCE-AI-b`
 
 ### AI-037 Gemini/agy `interpret_output`
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Gemini.cs`
+**Implementation**: `backend/ai/engine_cli.go`
 **Behaviour**: Same failure/quota/empty-output shape as Codex (stdout is the whole reply; stderr is status/banner noise on success). A successful, non-empty stdout always yields `session_id: Some(SESSION_SENTINEL)`.
 **Inputs / outputs**: `(success, status_label, stdout, stderr) -> AiRun`.
 **Edge cases**: none beyond AI-036.
@@ -1375,7 +1375,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-038 opencode brief-to-file, forced `--format json`, pointer-before-file ordering
-**Implementation**: `src/CodeFlow.App/Ai/Engines/OpenCode.cs`, `142-145`
+**Implementation**: `backend/ai/engine_cli.go`
 **Behaviour**: `opencode run "<pointer>" --format json [--model m] [--auto] [--dir cwd] [--session id] --file <path>`. The full brief (system + ask + `----- INPUT -----` + data) is written to a fresh `codeflow-opencode-<uuid>.txt` and attached via `--file`; the pointer positional **must** precede `--file`, a variadic flag that would otherwise consume it as another attachment path.
 **Inputs / outputs**: `(binary, inv) -> Command`.
 **Edge cases**: A failed temp-file write means the run proceeds with only the pointer message — a degraded, non-crashing outcome (temp writes "~never fail", per source comment).
@@ -1383,7 +1383,7 @@ true of `--strict-mcp-config`.
 **Markers**: `BUG-AI-a` **closed**.
 
 ### AI-039 opencode event parsing
-**Implementation**: `src/CodeFlow.App/Ai/Engines/OpenCode.cs`
+**Implementation**: `backend/ai/engine_cli.go`
 **Behaviour**: Every stdout line is `{type, timestamp, sessionID, ...data}`. `text` events contribute their trimmed `part.text`, joined with `\n` in arrival order, once each is non-empty. `error` events capture `"{name}: {message}"` (or just whichever of the two is present) from the **first** error event seen. `sessionID` is taken from the first event of *any* kind that carries a non-blank one — including an `error` event.
 **Inputs / outputs**: `string -> Parsed { text, session_id, error }?`; `None` when no line parses as an `Event` at all.
 **Edge cases**: A build that ignores `--format json` (or one whose stdout has no `{`-prefixed lines) returns `None`, and the caller falls back to treating all of stdout as plain text with no session id.
@@ -1391,7 +1391,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-040 opencode `interpret_output` and stale-session rewrite
-**Implementation**: `src/CodeFlow.App/Ai/Engines/OpenCode.cs`
+**Implementation**: `backend/ai/engine_cli.go`
 **Behaviour**: An `error` event, when present, wins over the exit status (opencode can emit one on an otherwise zero-exit run). Absent that, failure/quota/empty-output follow the shared shape. `stale_session_hint` rewrites any failure detail containing `"session not found"` (case-insensitive, anywhere in the string) into a fixed Spanish message telling the user to start a new conversation, on both the events-parsed and the raw-stdout failure paths.
 **Inputs / outputs**: `(success, status_label, stdout, stderr) -> AiRun`.
 **Edge cases**: A quota refusal that arrives as an `error` event (not just as an exit-status failure) still gets `QUOTA_MARKER`.
@@ -1399,7 +1399,7 @@ true of `--strict-mcp-config`.
 **Markers**: `VERBATIM` (the stale-session Spanish message)
 
 ### AI-041 opencode `fix_tools()` names are unverified and never actually used
-**Implementation**: `src/CodeFlow.App/Ai/Engines/OpenCode.cs`, module doc `src/CodeFlow.App/Ai/Engines/OpenCode.cs`
+**Implementation**: `backend/ai/engine_cli.go`, module doc
 **Behaviour**: Returns `["read","edit","write","bash","grep","glob"]`, assigned to `AiInvocation.allowed_tools` by `apply_finding_fix`, but `opencode run` has no tool-allowlist flag and `build_command` never reads `inv.allowed_tools` — write access for "fix with AI" on opencode comes entirely from `--auto`.
 **Inputs / outputs**: n/a (dead data, kept "for parity/documentation" per source comment).
 **Edge cases**: none — the values simply have no runtime effect today.
@@ -1407,7 +1407,7 @@ true of `--strict-mcp-config`.
 **Markers**: `AMBIGUOUS-AI-a`
 
 ### AI-042 OpenAI-compatible `complete()`: message composition and status-code error mapping
-**Implementation**: `src/CodeFlow.App/Ai/Engines/OpenAi.cs`
+**Implementation**: `backend/ai/engine_http.go`
 **Behaviour**: Fails fast (before any HTTP call) on a blank API key or blank model, both with actionable Spanish messages. Messages sent: optional `system`, then one `user` message = `prompt` + (`"\n\n" + stdin_content` when non-empty). `POST {base}/chat/completions` with `stream: false`. Status mapping: `401`/`403` → key rejected; `429` → `"Rate limit / quota exceeded: {detail}"` (the exact wording `quota_signal` matches); `404` → model doesn't exist at this endpoint; else raw status + `error_detail`.
 **Inputs / outputs**: `(base_url, api_key, inv) -> AiRun`.
 **Edge cases**: `session_id` is always `None` (no server-side session); `model` in the returned `AiRun` prefers the API's echoed `model` field over the requested one (an alias can resolve to a different id).
@@ -1415,7 +1415,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-043 OpenAI model discovery: chat-model filter, alphabetised, degrades to empty
-**Implementation**: `src/CodeFlow.App/Ai/Engines/OpenAi.cs`
+**Implementation**: `backend/ai/engine_http.go`
 **Behaviour**: `fetch_models` calls `GET {base}/models`, keeps ids failing none of 16 non-chat substrings (`is_chat_model`), sorts alphabetically. `list_models` returns an empty `Vec` (not an error) when the key is blank or the fetch itself fails.
 **Inputs / outputs**: `(base_url, api_key) -> IReadOnlyList, string>` (`fetch_models`, errors propagate — also the reachability probe); `(base_url, api_key) -> IReadOnlyList, string>` (`list_models`, never errors).
 **Edge cases**: An exclude-list (not an allow-list) means a brand-new chat model ships already visible in the picker.
@@ -1423,7 +1423,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-044 Ollama `complete()`: mandatory model, synthetic session id, 404 mapping
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Ollama.cs`
+**Implementation**: `backend/ai/engine_http.go`
 **Behaviour**: Rejects a blank model up front with an actionable Spanish message (Ollama has no "pick for me" default). Message composition mirrors AI-042. `404` → actionable "not pulled" message naming `ollama pull {model}`; any other non-2xx → raw `"Ollama devolvió {status}: {detail}"`; a connection failure suggests `ollama serve`. `session_id` reuses the caller's `resume_session_id` when present, else mints `ollama-<uuid>` — bookkeeping only, so turns group in the activity log; Ollama itself holds no conversation state.
 **Inputs / outputs**: `(base_url, inv) -> AiRun`.
 **Edge cases**: No quota concept at all (a local, unmetered server) — `quota_signal` is never called from this file, though `src/CodeFlow.App/Ai/AiOperations.cs`'s `mark_quota` still wraps the result uniformly (and will simply never match).
@@ -1431,7 +1431,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-045 Ollama model discovery: `/api/tags`, degrades to empty
-**Implementation**: `src/CodeFlow.App/Ai/Engines/Ollama.cs`
+**Implementation**: `backend/ai/engine_http.go`
 **Behaviour**: `fetch_tags` calls `GET {base}/api/tags`, returns model `name`s in whatever order the server reports (no client-side sort). `list_models` degrades to empty on any failure — the Settings status badge, not the picker, is what reports Ollama being unreachable.
 **Inputs / outputs**: `(base_url) -> IReadOnlyList, string>` (both functions).
 **Edge cases**: none beyond the above.
@@ -1439,7 +1439,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-046 `load_ai_config`: the full per-task resolution cascade
-**Implementation**: `src/CodeFlow.App/Ai/AiCommands.cs`
+**Implementation**: `backend/ai/commands.go`
 **Behaviour**: Provider = `ai_provider_{task}` (non-blank) else `ai_provider` (else `"claude"`). Binary = `{provider}_binary_path` (non-blank) else `engine.default_binary()`. Tools = `{provider}_allowed_tools`, comma-split, trimmed, empties dropped. Model = `{provider}_{task}_model` (non-blank) else, for `Commit` only, `engine.commit_message_model()` (if non-empty) else `{provider}_model` (the last being the universal final fallback for every other task and for Commit when the engine has no dedicated fast model).
 **Inputs / outputs**: `(conn, task: AiTask) -> AiConfig`.
 **Edge cases**: A blank stored setting is always treated as unset at every step (`nonblank` helper) — never as an explicit empty override.
@@ -1447,7 +1447,7 @@ true of `--strict-mcp-config`.
 **Markers**: none
 
 ### AI-047 `load_ai_config_for`: explicit provider+model bypass
-**Implementation**: `src/CodeFlow.App/Ai/AiCommands.cs`
+**Implementation**: `backend/ai/engine_claude.go`, `backend/ai/routing.go`
 **Behaviour**: Used when an SDD/Harness agent supplies its own `agent_provider`+`agent_model` for a turn (both non-blank). Skips the provider-routing and model-cascade steps of AI-046 entirely — model is taken as given — but binary and allowed-tools are still read from that provider's saved settings.
 **Inputs / outputs**: `(conn, provider: string, model: string, task: string) -> AiConfig`.
 **Edge cases**: Only triggers when *both* `agent_provider` and `agent_model` are present and non-blank; either alone falls through to the normal per-task `load_ai_config`.
@@ -1492,7 +1492,7 @@ once `--strict-mcp-config` was added. The empty state now sends both; a run that
 second bounded nothing — seventeen `Bash` calls in one measured review, with zero denials.
 
 ### AI-048 `shared_template`: new key with legacy fallback
-**Implementation**: `src/CodeFlow.App/Ai/AiCommands.cs`
+**Implementation**: `backend/ai/commands.go`
 **Behaviour**: Reads `key` first; if blank/unset, reads `legacy_key`; if that too is blank/unset, returns `""` (meaning "use the engine's built-in default"). Used for `commit_template`/`claude_commit_template`, `resolve_conflict_template`/`claude_resolve_conflict_template`, `analyze_template`/`claude_analyze_template`.
 **Inputs / outputs**: `(conn, key, legacy_key) -> string`.
 **Edge cases**: A pre-existing customization stored under the legacy key survives with no migration step.
@@ -1500,7 +1500,7 @@ second bounded nothing — seventeen `Bash` calls in one measured review, with z
 **Markers**: none
 
 ### AI-049 `session_for_provider`: cross-engine session invalidation
-**Implementation**: `src/CodeFlow.App/Ai/AiCommands.cs`
+**Implementation**: `backend/ai/chat.go`
 **Behaviour**: Given a candidate `session_id` and a `conversation_id`, looks up the *previous* turn's recorded provider for that conversation; if it differs from the provider about to run, the session id is dropped (`None`). No `conversation_id`, no session id, or a failed/absent lookup all keep the token as-is.
 **Inputs / outputs**: `(conn, project_id, conversation_id, session_id, provider) -> string?`.
 **Edge cases**: Guards only *cross*-provider reuse; two conversations on the *same* provider are already isolated by each engine resuming a specific id (agy's global `--continue` is the sole, documented exception — AI-036).
@@ -1508,7 +1508,7 @@ second bounded nothing — seventeen `Bash` calls in one measured review, with z
 **Markers**: none
 
 ### AI-050 `send_chat_message`: cancelled turns are never persisted
-**Implementation**: `src/CodeFlow.App/Ai/AiCommands.cs`
+**Implementation**: `backend/ai/chat.go`
 **Behaviour**: A run whose error starts with `CANCELLED_MARKER` is returned to the caller as an error but **not** written to the store — neither as a failed nor as a successful turn — because a stopped run "has no answer" and would otherwise leave a permanent artefact for something the user did on purpose. Every other outcome (success or genuine failure) is recorded, tagged with `provider`, `model` (`None` on failure), `engine_version`, and `response_time_ms` (timed around the engine call only, excluding surrounding DB reads/IPC).
 **Inputs / outputs**: n/a (persistence side effect).
 **Edge cases**: A missing `conversation_id` from the caller gets a throwaway `conv-<uuid>` minted server-side rather than being dropped; a failed *activity-log write* after a successful run still returns the reply to the user, stamped with the current time instead of the DB-recorded one.
@@ -1516,7 +1516,7 @@ second bounded nothing — seventeen `Bash` calls in one measured review, with z
 **Markers**: none
 
 ### AI-051 `analyze_working_changes`: job id doubles as run id, history persisted
-**Implementation**: `src/CodeFlow.App/Ai/AiCommands.cs` · `backend/tickets/review.go` (`analyze`, `fileJob`)
+**Implementation**: `backend/tickets/review.go` (`analyze`, `fileJob`)
 **Behaviour**: `job_id` is passed as the `AiRunRegistry` run id, so the pre-existing job-list row shows this run's live output and stop button with no separate id to plumb. On completion, unless cancelled, one job-history row is written (`"done"` + text, or `"error"` + message); a cancelled run writes nothing, mirroring AI-050's chat behaviour.
 **Inputs / outputs**: n/a (persistence side effect).
 **Edge cases**: An agent override (`agent_provider`+`agent_model`, both non-blank) uses `load_ai_config_for` (AI-047) instead of the normal `Analyze` task routing; the agent's own prompt, when present, is inserted as the first enabled context under the name `"Agent"`.
@@ -1524,7 +1524,7 @@ second bounded nothing — seventeen `Bash` calls in one measured review, with z
 **Markers**: none
 
 ### AI-052 Checkpoints around write-capable AI flows
-**Implementation**: `src/CodeFlow.App/Ai/AiCommands.cs`, `458-467`, `572-590`
+**Implementation**: `backend/ai/chat.go`, `backend/ai/commands.go`
 **Behaviour**: `resolve_finding_with_ai` and `send_chat_message` both snapshot the working tree (`Checkpoints`) before running, best-effort (a snapshot failure is logged to stderr and swallowed — it must never block the AI action itself, only costs the user the undo button). Afterward, a checkpoint whose run left the tree unchanged is removed (`remove_if_unchanged`) rather than kept as clutter.
 **Inputs / outputs**: n/a (side effect around the run).
 **Edge cases**: `resolve_finding_with_ai` runs the post-check unconditionally, including on failure/cancellation, specifically so a half-applied fix from a killed run is still undoable.
@@ -1532,7 +1532,7 @@ second bounded nothing — seventeen `Bash` calls in one measured review, with z
 **Markers**: none
 
 ### AI-053 The nine prompt constants are provider-neutral, mostly Spanish, two private
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs`
+**Implementation**: `backend/ai/routing.go`
 **Behaviour**: All nine are defined once in the provider-neutral `src/CodeFlow.App/Ai/AiOperations.cs` and sent identically regardless of the active engine — a customized commit/review/analyze/conflict template applies the same whichever CLI is behind it. Eight are Spanish; only `DEFAULT_COMMIT_TEMPLATE` is English. Seven are `pub const` with a `default_*_template` command exposing them; `DEFAULT_CHAT_SYSTEM_PROMPT` and `FIX_FINDING_SYSTEM_PROMPT` are private `const`s with no such command — they are only ever appended server-side.
 **Inputs / outputs**: n/a (constants).
 **Edge cases**: none.
@@ -1540,7 +1540,7 @@ second bounded nothing — seventeen `Bash` calls in one measured review, with z
 **Markers**: `VERBATIM` (all nine)
 
 ### AI-054 A broken stdin pipe never replaces the run, and never passes for a whole one
-**Implementation**: `src/CodeFlow.App/Ai/AiEngineRunner.cs` (`WriteStdin`, `SubprocessAsync`), `src/CodeFlow.App/Ai/AiRunRegistry.cs` (`RunAsync`, `ProcessOutcome`)
+**Implementation**: `backend/ai/engine_cli.go`, `backend/ai/runner.go`
 **Behaviour**: The stdin-feed task **cannot throw**. It swallows the `IOException` from the write *and* from `StreamWriter.Close()`, which flushes and therefore breaks a second time on the same pipe; it returns whether the whole payload got through, carried out as `ProcessOutcome.StdinDelivered`. `RunAsync` awaits that task after the process has already exited, so a throwing writer discarded a finished run — which is how `IOException: Pipe is broken.` came to replace both completed reviews and the CLI's own account of why it died at startup. `AiEngineRunner` then interprets the outcome **first** (the CLI's message is the reason a child that died at startup also broke the pipe), and only afterwards, when the engine declared a non-empty `stdin_payload` and delivery came back false, refuses the answer with `"{binary} stopped reading its input before all N characters had been handed over, so its answer covers an unknown part of the change"`.
 **Inputs / outputs**: `ProcessOutcome.StdinDelivered: bool`, defaulted `true` so an unredirected run and every scripted test outcome read as complete.
 **Edge cases**: a payload smaller than the OS pipe buffer (64 KiB) is reported delivered even if the child never read a byte — the kernel accepted it and there is nothing further to observe. Cancellation is unaffected: the writer's `OperationCanceledException` still propagates, and the guarded close cannot mask it. Engines whose CLI ignores stdin declare an empty payload, so the refusal never fires for them.
@@ -1548,7 +1548,7 @@ second bounded nothing — seventeen `Bash` calls in one measured review, with z
 **Markers**: none
 
 ### AI-055 A run that never reached the network is repeated once, unless it could have written something
-**Implementation**: `src/CodeFlow.App/Ai/AiEngineRunner.cs` (`SubprocessAsync`, `Repeatable`, `AttemptAsync`) · `src/CodeFlow.App/Platform/TransientNetwork.cs`
+**Implementation**: `backend/ai/runner.go`
 **Behaviour**: when a subprocess engine fails with a message `TransientNetwork.Matches` recognises — a name that would not resolve, a refused connection, an unreachable network — the whole attempt is made again, immediately and exactly once: the command is rebuilt, a new scratch brief is written, and a new process is spawned. Recognition is by **text**, which is unusual here and unavoidable: an AI CLI is a separate process whose entire account of itself is a line of English on stderr, so `agy` reporting `no such host` is not something anything can type against.
 **Inputs / outputs**: no wire change. A successful repeat is indistinguishable from a run that never failed; a second failure surfaces its own message, which is the same one the first would have shown.
 **Edge cases**: `AutoApproveEdits` **blocks the retry**, and that is the whole safety argument — this cannot know how far a write-capable run got before the network went, so repeating one that had already edited files would apply the change twice. A cancellation never reaches here (`OperationCanceledException` is caught a level up, in `RunAsync`), and a quota refusal is not in the table, so neither is ever repeated. The timeout is deliberately absent from the table too: it may mean the far side is still working.

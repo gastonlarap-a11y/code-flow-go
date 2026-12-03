@@ -211,7 +211,7 @@ export function AnchorsPanel({
                 aria-pressed={on}
                 className={`flex items-center gap-1 rounded px-1 py-0.5 text-badge font-medium tracking-wide ${
                   on ? "text-[var(--cf-text)]" : "text-[var(--cf-text-muted)] opacity-40"
-                } hover:bg-black/[0.05] dark:hover:bg-white/[0.08]`}
+                } hover:bg-overlay-hover`}
               >
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: tag.color }} />
                 {tag.id}
@@ -260,7 +260,7 @@ export function AnchorsPanel({
                 <button
                   key={`${anchor.path}:${anchor.line}:${anchor.column}`}
                   onClick={() => onOpenAnchor(anchor.path, anchor.line, anchor.column)}
-                  className={`flex w-full items-baseline gap-1.5 rounded px-2 py-0.5 text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04] ${
+                  className={`flex w-full items-baseline gap-1.5 rounded px-2 py-0.5 text-left hover:bg-overlay-hover ${
                     scope === "project" ? "pl-6" : ""
                   }`}
                 >

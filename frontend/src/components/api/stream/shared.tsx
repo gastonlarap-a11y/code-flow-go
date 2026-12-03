@@ -34,9 +34,6 @@ const STICK_TO_BOTTOM_PX = 24;
 
 const NO_MESSAGES: StreamMessage[] = [];
 
-export const INPUT =
-  "w-full rounded-md border border-[var(--cf-border)] bg-transparent px-2 py-1 text-ui outline-none focus:border-[var(--cf-accent)] disabled:opacity-50";
-
 // ---------------------------------------------------------------------------
 // Connection bar
 // ---------------------------------------------------------------------------
@@ -56,19 +53,6 @@ export function StatusDot({ status }: { status: "connecting" | "open" | "closed"
       style={{ backgroundColor: color }}
     />
   );
-}
-
-export function statusLabel(status: "connecting" | "open" | "closed" | "error", t: Translate): string {
-  switch (status) {
-    case "connecting":
-      return t("api.connecting");
-    case "open":
-      return t("api.connected");
-    case "error":
-      return t("api.ws.error");
-    case "closed":
-      return t("api.disconnected");
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -207,7 +191,7 @@ function MessageRow({ message, t }: { message: StreamMessage; t: Translate }) {
         : firstLine(rendered.text);
 
   return (
-    <div className="group flex items-start gap-2 rounded-md px-2 py-1 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
+    <div className="group flex items-start gap-2 rounded-md px-2 py-1 hover:bg-overlay-hover">
       <DirectionIcon direction={message.direction} t={t} />
       <span className="mt-px shrink-0 font-mono text-badge tabular-nums text-[var(--cf-text-muted)]">
         {formatTime(message.at)}
@@ -386,19 +370,4 @@ function formatTime(at: number): string {
   const date = new Date(at);
   const pad = (value: number, width = 2) => String(value).padStart(width, "0");
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
-}
-
-export function isJson(text: string): boolean {
-  if (text.trim() === "") return true;
-  try {
-    JSON.parse(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function toInt(value: string, fallback: number): number {
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }

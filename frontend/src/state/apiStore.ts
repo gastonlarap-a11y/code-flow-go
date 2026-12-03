@@ -8,6 +8,7 @@
  * helpers built on `lib/api/authChain.ts`.
  */
 
+import { useMemo } from "react";
 import { create } from "zustand";
 import { apiListCookies, apiListEnvironments, apiListHistory, apiLoadTree } from "../lib/ipc/apiCommands";
 import { getSetting } from "../lib/ipc/commands";
@@ -137,6 +138,22 @@ export function getVariableContext(collectionId: string | null): VariableContext
   const { environments, activeEnvironmentId } = useApiEnvironmentStore.getState();
   const { collections } = useApiTreeStore.getState();
   return buildVariableContext(environments, collections, activeEnvironmentId, collectionId);
+}
+
+/**
+ * The reactive reader of the same context: selects the three slices it is built from and rebuilds
+ * only when one of them changes. Six components each used to repeat this as a `useMemo` around
+ * `getVariableContext`, listing slices the memo never read — so the lint could not see why they
+ * were there, and a seventh copy could forget one.
+ */
+export function useVariableContext(collectionId: string | null): VariableContext {
+  const environments = useApiEnvironmentStore((s) => s.environments);
+  const activeEnvironmentId = useApiEnvironmentStore((s) => s.activeEnvironmentId);
+  const collections = useApiTreeStore((s) => s.collections);
+  return useMemo(
+    () => buildVariableContext(environments, collections, activeEnvironmentId, collectionId),
+    [environments, collections, activeEnvironmentId, collectionId],
+  );
 }
 
 export function getEffectiveAuthChain(requestId: string): (AuthConfig | null)[] {

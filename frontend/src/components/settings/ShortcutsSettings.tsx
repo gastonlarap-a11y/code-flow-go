@@ -111,7 +111,7 @@ export function ShortcutsSettings() {
           className={`cf-focusable flex h-7 min-w-[120px] items-center justify-center gap-1 rounded-md border px-2 ${
             recording
               ? "border-[var(--cf-accent)] bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]"
-              : "border-[var(--cf-border)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+              : "border-[var(--cf-border)] hover:bg-overlay-hover"
           }`}
         >
           {recording ? (

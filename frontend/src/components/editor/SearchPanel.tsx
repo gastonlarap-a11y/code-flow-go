@@ -285,7 +285,7 @@ export function SearchPanel({
                   <button
                     key={`${hit.path}:${hit.line_no}`}
                     onClick={() => onOpenHit(hit.path, hit.line_no)}
-                    className="flex w-full items-start gap-2 rounded px-2 py-0.5 pl-7 text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                    className="flex w-full items-start gap-2 rounded px-2 py-0.5 pl-7 text-left hover:bg-overlay-hover"
                   >
                     <span className="shrink-0 font-mono text-badge text-[var(--cf-text-muted)]">{hit.line_no}</span>
                     <span className="truncate font-mono text-badge text-[var(--cf-text-muted)]">

@@ -121,7 +121,7 @@ export function StashesSection() {
             <div
               key={s.index}
               onClick={() => setViewingStash(s)}
-              className="group flex h-7 cursor-pointer items-center gap-1 rounded-[var(--radius-control)] px-1.5 text-body hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+              className="group flex h-7 cursor-pointer items-center gap-1 rounded-[var(--radius-control)] px-1.5 text-body hover:bg-overlay-hover"
             >
               <span className="flex-1 truncate text-[var(--cf-text-muted)]">{s.message}</span>
               {/* Apply stays on the row: it is the one you reach for, and burying the common case
@@ -202,7 +202,7 @@ export function UnpushedCommitsSection() {
           <button
             key={c.id}
             onClick={() => setViewingCommit(c)}
-            className="cf-focusable flex h-7 w-full items-center gap-1.5 rounded-[var(--radius-control)] px-1.5 text-left text-body hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+            className="cf-focusable flex h-7 w-full items-center gap-1.5 rounded-[var(--radius-control)] px-1.5 text-left text-body hover:bg-overlay-hover"
           >
             <span className="min-w-0 flex-1 truncate text-[var(--cf-text-muted)]">{c.summary}</span>
             <span className="shrink-0 font-mono text-badge text-[var(--cf-text-muted)]">{c.short_id}</span>
@@ -362,7 +362,7 @@ export function RemoteUrlSection() {
         {remotes.map((r) => (
           <div
             key={r.name}
-            className="group flex h-7 items-center gap-1.5 rounded-[var(--radius-control)] px-1.5 text-body hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+            className="group flex h-7 items-center gap-1.5 rounded-[var(--radius-control)] px-1.5 text-body hover:bg-overlay-hover"
           >
             <span className="shrink-0 font-medium text-[var(--cf-text-muted)]">{r.name}</span>
             <span className="flex-1 truncate font-mono text-ui text-[var(--cf-text-muted)]">{r.url}</span>

@@ -18,7 +18,7 @@ function channel(value: number): number {
 /** `#rgb` or `#rrggbb` to its three channels. Throws on anything else — a typo'd token is a bug. */
 function parseHex(hex: string): [number, number, number] {
   const value = hex.trim().replace(/^#/, "");
-  const full = value.length === 3 ? [...value].map((c) => c + c).join("") : value;
+  const full = value.length === 3 ? value.replace(/./g, (c) => c + c) : value;
   if (!/^[0-9a-fA-F]{6}$/.test(full)) throw new Error(`not a hex colour: ${hex}`);
   return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)) as [number, number, number];
 }

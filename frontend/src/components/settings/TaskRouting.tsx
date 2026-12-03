@@ -9,7 +9,8 @@ import { useProviderStatusStore } from "../../state/providerStatusStore";
 import { useT } from "../../state/languageStore";
 import { Select } from "../common/Select";
 import { Skeleton } from "../common/Skeleton";
-import { CUSTOM_MODEL, ModelField, customModelPlaceholder, modelOptionsFor, parseModel } from "./modelPicker";
+import { ModelField } from "./modelPicker";
+import { CUSTOM_MODEL, customModelPlaceholder, modelOptionsFor, parseModel } from "./modelOptions";
 
 /**
  * Per-task provider + model routing: point commit messages at a local model, PR review at Opus,

@@ -100,7 +100,7 @@ export function ActivitySection({ projectId }: { projectId: string }) {
       <button
         onClick={() => setCollapsed((v) => !v)}
         aria-expanded={!collapsed}
-        className="cf-focusable flex w-full items-center gap-1.5 px-3 py-2 text-badge font-semibold uppercase tracking-wide text-[var(--cf-text-muted)] hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
+        className="cf-focusable flex w-full items-center gap-1.5 px-3 py-2 text-badge font-semibold uppercase tracking-wide text-[var(--cf-text-muted)] hover:bg-overlay-hover"
       >
         <History size={11} />
         {t("ai.history")}
@@ -124,7 +124,7 @@ export function ActivitySection({ projectId }: { projectId: string }) {
               <button
                 onClick={() => openEntry(entry)}
                 className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left ${
-                  isActive ? "bg-[var(--cf-accent-soft)]" : "hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                  isActive ? "bg-[var(--cf-accent-soft)]" : "hover:bg-overlay-hover"
                 }`}
               >
                 <Icon size={12} className={spinning ? "shrink-0 animate-spin" : "shrink-0"} style={{ color }} />

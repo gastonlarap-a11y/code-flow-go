@@ -832,7 +832,7 @@ link simultaneously if a caller invoked both.
 ## Rules
 
 ### STORE-001 Single mutex-guarded connection, panic-on-bootstrap-failure
-**Implementation**: `src/CodeFlow.App/Storage/Database.cs`
+**Implementation**: `backend/storage/storage.go`
 **Behaviour**: `init()` calls `AppPaths`().expect(...)`, then
 `Connection.open(`AppPaths`())`, then `Migrations.Run`(&conn)`, then wraps the result in
 `Db(Mutex.new(conn))`. This is the only `Connection` the app ever opens; every query function
@@ -846,7 +846,8 @@ exists.
 **Markers**: none
 
 ### STORE-002 No migration version table; every step re-derives its own "already ran" state
-**Implementation**: `src/CodeFlow.App/Storage/Migrations.cs`
+**Implementation**: `backend/storage/migrations.go`, `backend/storage/schema.sql`,
+`backend/storage/storage.go`
 **Behaviour**: `Migrations.Run` executes unconditionally on every launch. Table-adding steps
 check `sqlite_master` (`table_exists`); column-adding steps check `PRAGMA table_info`
 (`has_column`); the schema batch itself uses `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF
@@ -861,7 +862,7 @@ way is `migrate_api_tables_finish` (`STORE-007`).
 **Markers**: none
 
 ### STORE-003 Two migration-ordering dependencies
-**Implementation**: `src/CodeFlow.App/Storage/Migrations.cs`
+**Implementation**: `backend/storage/migrations.go`
 **Behaviour**: (1) `migrate_api_tables_begin` must run before the schema batch — it relies on
 finding the *old*-shaped `api_collections` (no `workspace_id` column) to decide whether to
 rename it aside; running after the batch would always see the new shape and never trigger. (2)
@@ -882,7 +883,7 @@ call-site discipline.
 **Markers**: none
 
 ### STORE-004 Two-phase FK-column-add for the four `api_*` roots
-**Implementation**: `src/CodeFlow.App/Storage/Migrations.cs`
+**Implementation**: `backend/storage/migrations.go`
 **Behaviour**: See "Migrations" above for the full sequence. In summary: rename the four
 tables aside under `PRAGMA legacy_alter_table = ON` (so children's `REFERENCES` clauses are
 left pointing at the *original* name), let the schema batch recreate them in their current
@@ -896,7 +897,7 @@ assume it stays on throughout `run()`.
 **Markers**: none
 
 ### STORE-005 `PRAGMA legacy_alter_table` is what keeps `api_folders`/`api_requests` intact across the rename
-**Implementation**: `src/CodeFlow.App/Storage/Migrations.cs`
+**Implementation**: `backend/storage/migrations.go`
 **Behaviour**: Without `legacy_alter_table = ON`, SQLite's `ALTER TABLE ... RENAME TO` (3.25+)
 automatically rewrites `REFERENCES` clauses in *other* tables that pointed at the renamed
 table. Turning it on suppresses that rewrite, so `api_folders`/`api_requests` keep declaring
@@ -911,7 +912,7 @@ resolve correctly once the schema batch recreates a real `api_collections`.
 **Markers**: none
 
 ### STORE-006 `migrate_api_tables_finish` defers indefinitely when no workspace exists
-**Implementation**: `src/CodeFlow.App/Storage/Migrations.cs`
+**Implementation**: `backend/storage/migrations.go`
 **Behaviour**: If `SELECT id FROM workspaces ORDER BY sort_order, created_at LIMIT 1` returns
 no row, the function returns immediately, leaving the four `*_legacy` tables (and their rows)
 untouched. The very next launch after a workspace is created finds the legacy tables still
@@ -924,7 +925,7 @@ many launches, until a workspace is created.
 **Markers**: none
 
 ### STORE-007 `migrate_api_tables_finish` is not safe to resume after a crash mid-copy
-**Implementation**: `src/CodeFlow.App/Storage/Migrations.cs`
+**Implementation**: `backend/storage/migrations.go`
 **Behaviour**: The four `INSERT INTO ... SELECT ...` copy statements (collections,
 environments, history, cookies) run as plain sequential `conn.execute` calls with **no
 enclosing transaction** and **no `ON CONFLICT` clause** — unlike `add_review_run` (`ON
@@ -948,7 +949,7 @@ in one transaction (all-or-nothing), or making the four `INSERT`s idempotent the
 **Markers**: `BUG-STORE-a`
 
 ### STORE-008 `ensure_globals_environment` is keyed on `is_global`, not a fixed id
-**Implementation**: `src/CodeFlow.App/Storage/Migrations.cs`
+**Implementation**: `backend/storage/migrations.go`
 **Behaviour**: `INSERT INTO api_environments (...) SELECT ..., w.id, 'Globals', '[]', 1, -1,
 ?1 FROM workspaces w WHERE NOT EXISTS (SELECT 1 FROM api_environments e WHERE e.workspace_id =
 w.id AND e.is_global = 1)`. Runs every launch; a workspace that already has any row with
@@ -965,7 +966,7 @@ double Globals after a migration.
 **Markers**: none
 
 ### STORE-009 Hard-delete-only; no soft-delete column anywhere
-**Implementation**: `src/CodeFlow.App/Activity/ActivityLogStore.cs`, `src/CodeFlow.App/ApiClient/ApiTreeStore.cs` (every `delete_*`/`DELETE FROM` call site)
+**Implementation**: `backend/activity/activity.go`, `backend/apiclient/treestore.go`
 **Behaviour**: Every deletion in both files is a physical `DELETE FROM ... WHERE ...`. No
 table carries a `deleted_at` or `is_deleted` column.
 **Inputs / outputs**: n/a
@@ -977,8 +978,7 @@ command.
 **Markers**: none
 
 ### STORE-010 `review_runs.workspace_id` is a write-time copy with no FK and no upkeep
-**Implementation**: `src/CodeFlow.App/Storage/Migrations.cs`; `src/CodeFlow.App/Activity/ActivityLogStore.cs`;
-`src/CodeFlow.App/Activity/ActivityLogStore.cs`
+**Implementation**: `backend/storage/migrations.go`, `backend/activity/activity.go`
 **Behaviour**: `review_runs.workspace_id` is declared `TEXT NOT NULL` with **no `REFERENCES`
 clause** — unlike every other `workspace_id` column in the schema. It is set once, by the
 caller of `add_review_run`, at insert time. `list_review_runs` and
@@ -997,7 +997,7 @@ which repairs rows stranded by moves made before the fix and is naturally idempo
 **Markers**: `BUG-STORE-b` **closed**
 
 ### STORE-011 `unlink_project` clears both VCS hosts unconditionally
-**Implementation**: `src/CodeFlow.App/Activity/ActivityLogStore.cs`
+**Implementation**: `backend/activity/activity.go`
 **Behaviour**: `link_project_ado` and `link_project_github` each write only their own three
 columns; nothing clears the other host's columns as a side effect of linking one. `unlink_project`
 clears all six columns in one `UPDATE`, regardless of which (if any) were set. "At most one
@@ -1010,7 +1010,7 @@ same project id.
 **Markers**: none
 
 ### STORE-012 Workspace prompt "blank means default" and per-kind defaults
-**Implementation**: `src/CodeFlow.App/Activity/ActivityLogStore.cs`
+**Implementation**: `backend/activity/activity.go`
 **Behaviour**: `get_workspace_prompt` returns the stored `content` only if, trimmed, it is
 non-empty; otherwise it returns `workspace_prompt_default(kind)`. `set_workspace_prompt("")` is
 therefore the "restore default" action, implemented as an ordinary upsert (`ON
@@ -1026,7 +1026,8 @@ return value alone.
 **Markers**: none
 
 ### STORE-013 `add_review_run` is idempotent by id; only `findings` is ever mutated afterward
-**Implementation**: `src/CodeFlow.App/Activity/ActivityLogStore.cs` · `backend/review/store.go` (`Store.WriteFindings`; the insert arrives with the review run itself)
+**Implementation**: `backend/review/store.go` (`Store.WriteFindings`; the insert arrives with the
+review run itself)
 **Behaviour**: `INSERT ... ON CONFLICT(id) DO NOTHING` — a second call with the same `id`
 (the job's own id, reused as the run's id) is a silent no-op, not an overwrite. The only other
 write path touching an existing `review_runs` row is `set_review_run_findings`, which
@@ -1038,7 +1039,7 @@ once written.
 **Markers**: none
 
 ### STORE-014 Chat conversations group by the app's `session_id`, never by the engine's resume token
-**Implementation**: `src/CodeFlow.App/Activity/ActivityLogStore.cs`
+**Implementation**: `backend/activity/activity.go`
 **Behaviour**: `activity_log.session_id` is the app-minted conversation id, stable for the
 conversation's whole life; `engine_session_id` is the engine CLI's own resume token, which may
 be constant across unrelated conversations (Gemini/agy: one fixed sentinel for every run) or
@@ -1057,7 +1058,7 @@ them.
 **Markers**: none
 
 ### STORE-015 `last_turn_provider` cannot distinguish "no turns" from "turns predate tracking"
-**Implementation**: `src/CodeFlow.App/Activity/ActivityLogStore.cs`
+**Implementation**: `backend/activity/activity.go`
 **Behaviour**: `SELECT provider FROM activity_log WHERE project_id = ?1 AND session_id = ?2
 AND provider IS NOT NULL ORDER BY created_at DESC LIMIT 1`. A conversation whose every turn was
 recorded before the `provider` column existed (all `NULL`) returns `None` from this query — the
@@ -1071,7 +1072,7 @@ outside this document's scope.
 **Markers**: none
 
 ### STORE-016 `HISTORY_HARD_CAP` is a per-workspace hard backstop, independent of the UI's display limit
-**Implementation**: `src/CodeFlow.App/ApiClient/ApiTreeStore.cs` · `backend/apiclient/datastore.go` (`AddHistory`, `historyHardCap`)
+**Implementation**: `backend/apiclient/datastore.go` (`AddHistory`, `historyHardCap`)
 **Behaviour**: Every `add_history` insert is followed, in the same transaction, by `DELETE FROM
 api_history WHERE workspace_id = ?1 AND id NOT IN (SELECT id ... ORDER BY created_at DESC LIMIT
 2000)`. The 2000 cap and the trim scope (one workspace) are independent of the settings UI's
@@ -1085,7 +1086,8 @@ new entry.
 **Markers**: none
 
 ### STORE-017 `move_node`: cycle guard, cross-workspace guard, dense per-kind renumbering
-**Implementation**: `src/CodeFlow.App/ApiClient/ApiTreeStore.cs` · `backend/apiclient/treestore.go` (`MoveNode`, `isWithinSubtree`, `carrySubtreeToCollection`, `renumberSiblings`)
+**Implementation**: `backend/apiclient/treestore.go` (`MoveNode`, `isWithinSubtree`,
+`carrySubtreeToCollection`, `renumberSiblings`)
 **Behaviour**: See "Query semantics" above for the full five-step sequence. Folders and
 requests are renumbered against siblings of their *own* kind only (`api_folders` and
 `api_requests` have independent `sort_order` columns) because the tree UI always renders
@@ -1101,7 +1103,7 @@ looped forever.
 **Markers**: none
 
 ### STORE-018 `denormalize()` method/url extraction and defaulting
-**Implementation**: `src/CodeFlow.App/ApiClient/ApiTreeStore.cs` · `backend/apiclient/treestore.go` (`Denormalize`)
+**Implementation**: `backend/apiclient/treestore.go` (`Denormalize`)
 **Behaviour**: Parses `spec` as JSON (a failure to parse is treated as `JsonValueKind.Null`, not
 propagated as an error); reads `.method`/`.url` as strings, defaulting each missing/non-string
 value to `""`; then, only for `method`, an empty result is further defaulted to `"GET"`. `url`
@@ -1114,7 +1116,8 @@ denormalized `method`/`url` columns.
 **Markers**: none
 
 ### STORE-019 `duplicate_*` deep-copy semantics
-**Implementation**: `src/CodeFlow.App/ApiClient/ApiTreeStore.cs` · `backend/apiclient/treestore.go` (`DuplicateCollection`, `copyFolders`, `DuplicateRequest`), `backend/apiclient/datastore.go` (`DuplicateEnvironment`)
+**Implementation**: `backend/apiclient/treestore.go` (`DuplicateCollection`, `copyFolders`,
+`DuplicateRequest`), `backend/apiclient/datastore.go` (`DuplicateEnvironment`)
 **Behaviour**: `duplicate_collection`, `duplicate_request`, `duplicate_environment` each mint a
 fresh UUID, name the copy `"{original} copy"`, stamp fresh `created_at`/`updated_at`, and place
 the copy last among its new siblings (`next_*_order` in the same scope as the source).
@@ -1131,7 +1134,7 @@ Globals.
 **Markers**: none
 
 ### STORE-020 `api_cookies` upsert is keyed on the wire identity, not the row id
-**Implementation**: `src/CodeFlow.App/ApiClient/ApiTreeStore.cs` · `backend/apiclient/datastore.go` (`UpsertCookie`)
+**Implementation**: `backend/apiclient/datastore.go` (`UpsertCookie`)
 **Behaviour**: `upsert_cookie`'s `ON CONFLICT(workspace_id, domain, path, name) DO UPDATE`
 matches the natural key a `Set-Cookie` response identifies a cookie by. A second write for the
 same `(workspace_id, domain, path, name)` replaces the existing row's `value`/`secure`/
@@ -1144,7 +1147,7 @@ overwrites the same host's cookie in another's.
 **Markers**: none
 
 ### STORE-021 `delete_environment` protects the Globals row; `duplicate_environment` does not
-**Implementation**: `src/CodeFlow.App/ApiClient/ApiTreeStore.cs`
+**Implementation**: `backend/apiclient/treestore.go`
 **Behaviour**: `delete_environment` is `DELETE FROM api_environments WHERE id = ?1 AND
 is_global = 0` — a call targeting the Globals row (`is_global = 1`) affects zero rows and is
 silently a no-op; there is no separate error path for it. `duplicate_environment` has no such
@@ -1155,7 +1158,7 @@ guard and can be called on the Globals row, producing an ordinary (non-global) c
 **Markers**: none
 
 ### STORE-022 Unreachable `DEFAULT ''` on the four `api_*` `workspace_id` columns
-**Implementation**: `src/CodeFlow.App/Storage/Migrations.cs`
+**Implementation**: `backend/storage/migrations.go`
 **Behaviour**: `api_collections`, `api_environments`, `api_history` and `api_cookies` all
 declare `workspace_id TEXT NOT NULL DEFAULT '' REFERENCES workspaces(id) ON DELETE CASCADE`.
 Every `INSERT` in `src/CodeFlow.App/ApiClient/ApiTreeStore.cs` and `src/CodeFlow.App/Storage/Migrations.cs` that targets these tables supplies
@@ -1173,7 +1176,7 @@ not guess which was intended; this needs an explicit decision before the port's 
 finalized.
 
 ### STORE-023 Plaintext credential JSON alongside a keychain-based secret store elsewhere in the app
-**Implementation**: `src/CodeFlow.App/Storage/Migrations.cs`; `src/CodeFlow.App/Workspaces/WorkspaceModels.cs`
+**Implementation**: `backend/storage/migrations.go`, `backend/workspaces/models.go`
 **Behaviour**: `api_collections.auth`, `api_folders.auth`, `api_requests.spec` (which embeds
 its own per-request `auth`, per the doc comment "JSON `ApiRequestSpec`: params, headers, body,
 auth, scripts, protocol settings") and `api_history.snapshot` (a full captured `{request,

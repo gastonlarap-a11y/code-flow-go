@@ -8,10 +8,8 @@ import { Select } from "../common/Select";
 import { Tooltip } from "../common/Tooltip";
 import { KeyValueTable } from "./KeyValueTable";
 import { GraphqlPanel } from "./GraphqlPanel";
-import { getVariableContext } from "../../state/apiStore";
-import { useApiEnvironmentStore } from "../../state/apiEnvironmentStore";
+import { useVariableContext } from "../../state/apiStore";
 import { useApiTabsStore } from "../../state/apiTabsStore";
-import { useApiTreeStore } from "../../state/apiTreeStore";
 import { useThemeStore } from "../../state/themeStore";
 import { useT } from "../../state/languageStore";
 import { pushErrorToast } from "../../state/toastStore";
@@ -147,19 +145,10 @@ function Body({
   const t = useT();
   const updateDraft = useApiTabsStore((s) => s.updateDraft);
   const monacoTheme = useThemeStore((s) => s.monacoTheme);
-  const collections = useApiTreeStore((s) => s.collections);
-  const environments = useApiEnvironmentStore((s) => s.environments);
-  const activeEnvironmentId = useApiEnvironmentStore((s) => s.activeEnvironmentId);
 
   const body = spec.body;
 
-  // Rebuilt from the store rather than selected out of it: `variableContext` assembles a fresh
-  // object on every call, and a selector that never returns the same reference twice makes
-  // `useSyncExternalStore` re-render forever.
-  const variableContext = useMemo(
-    () => getVariableContext(collectionId),
-    [collectionId, collections, environments, activeEnvironmentId],
-  );
+  const variableContext = useVariableContext(collectionId);
 
   const patchBody = (patch: Partial<RequestBody>) =>
     updateDraft(tabId, { body: { ...body, ...patch } });

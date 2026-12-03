@@ -124,12 +124,16 @@ const APP_SCOPE_MODULES = modulesInScope("app");
  * question, drifting the first time one of them is updated somewhere the other is not.
  */
 function useVisitedModules(activeView: MainView): ReadonlySet<MainView> {
-  const [visited, setVisited] = useState<Set<MainView>>(new Set());
+  const [visited, setVisited] = useState<ReadonlySet<MainView>>(() => new Set([activeView]));
 
-  useEffect(() => {
-    setVisited((prev) => (prev.has(activeView) ? prev : new Set(prev).add(activeView)));
-  }, [activeView]);
-
+  // Grown during render — React's "adjust state when a prop changes" — so a module is in the set on
+  // the very render that first shows it. An effect added it one render late, after a frame with the
+  // view switched and its module not yet mounted.
+  if (!visited.has(activeView)) {
+    const next = new Set(visited).add(activeView);
+    setVisited(next);
+    return next;
+  }
   return visited;
 }
 
@@ -390,35 +394,40 @@ export default function App() {
         {/* One boundary per column, keyed on the active module: a view that throws takes its own
             island down and leaves the rest of the app usable, and walking away from it clears the
             fallback. Without these, one bad render blanked the entire window. */}
-        <ErrorBoundary area={t("nav.contextPanel")} resetKey={activeView}>
-          <ContextPanel visited={visited} />
-        </ErrorBoundary>
+        {/* Settings is a page in this area, not a modal over the window. While it is open the
+            context panel and the view are hidden rather than unmounted: an editor's buffers, a
+            graph's scroll and the PR list (which re-detects its host when Settings closes) are all
+            exactly as they were when it closes. `contents` keeps the wrapper out of the flex row. */}
+        <div className={settingsOpen ? "hidden" : "contents"}>
+          <ErrorBoundary area={t("nav.contextPanel")} resetKey={activeView}>
+            <ContextPanel visited={visited} />
+          </ErrorBoundary>
+        </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1.5 overflow-hidden">
-          <div className="min-h-0 flex-1 overflow-hidden">
+          <div className={settingsOpen ? "hidden" : "min-h-0 flex-1 overflow-hidden"}>
             <ErrorBoundary area={t(moduleById(activeView).labelKey)} resetKey={activeView}>
               <MainContent visited={visited} />
             </ErrorBoundary>
           </div>
+          {/* Mounted only while open, which is what makes its `lazy` worth anything: rendered
+              unconditionally, its chunk would be requested on the first frame. The boundary wraps
+              the `Suspense`, not the other way round: a `lazy` whose chunk fails to load throws into
+              the nearest boundary, and a settings panel that cannot be fetched should say so. */}
+          {settingsOpen && (
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <ErrorBoundary area={t("statusbar.settings")} resetKey={settingsSection}>
+                <Suspense fallback={null}>
+                  <SettingsView />
+                </Suspense>
+              </ErrorBoundary>
+            </div>
+          )}
           <AnimatePresence initial={false}>
             {terminalPanelOpen && <TerminalDock key="terminal-dock" />}
           </AnimatePresence>
         </div>
         <AnimatePresence initial={false}>{aiPanelOpen && <AiPanel key="ai-panel" />}</AnimatePresence>
       </div>
-      {/* Mounted only while open, which is what makes the `lazy` above worth anything: rendered
-          unconditionally, its chunk would be requested on the first frame no matter that the
-          component returns null. `SettingsView` keeps its own `open` guard — that file is where
-          v1.7.6's hook-order bug lived, and it is not worth touching to remove a branch. */}
-      {/* The boundary wraps the `Suspense`, not the other way round: a `lazy` whose chunk fails to
-          load throws into the nearest boundary, and a settings panel that cannot be fetched should
-          say so rather than blank the window behind it. */}
-      {settingsOpen && (
-        <ErrorBoundary area={t("statusbar.settings")} resetKey={settingsSection}>
-          <Suspense fallback={null}>
-            <SettingsView />
-          </Suspense>
-        </ErrorBoundary>
-      )}
       {/* All three are reachable from the keyboard anywhere in the app, so they're mounted at the
           root rather than inside whichever panel happens to have a button for them. The branch
           switcher used to be a fourth; it is a scope of the palette now. */}

@@ -111,7 +111,8 @@ removed too.
 ## Rules
 
 ### DBG-001 Backend selection is frontend-static at start, session-state-inferred afterward
-**Implementation**: not implemented — deferred; the renderer half is `renderer/src/state/debugStore.ts:110-127`
+**Implementation**: not implemented — deferred; the renderer half is
+`frontend/src/state/debugStore.ts:110-127`
 **Behaviour**: The frontend never asks the backend "which session type is this"; it decides
 which of `debug_start` / `debug_start_adapter` to invoke from a static per-language
 `DebugAdapter` config (`adapter.command === null` ⇒ Node). Every command issued afterward
@@ -160,7 +161,7 @@ order, ignoring `using_adapter()`. Each stop is a no-op if its own module's slot
 `OutputEvent { kind, text }` and `Variable { name, value, object_id }` are the same the sidecar
 (and therefore JSON) shape for both producers, with no ` — wire field
 names are exactly the struct field names (`scope_id`, `object_id`, snake_case, confirmed
-against `renderer/src/lib/ipc/commands.ts:766,773`). Both backends resolve `StackFrame.line` to the
+against `frontend/src/lib/ipc/commands.ts:766,773`). Both backends resolve `StackFrame.line` to the
 app's 1-based convention before the event is emitted, default a missing/empty function name to
 `"(anonymous)"`, and leave `Variable.name` blank for `evaluate()` results while populating it
 for `properties()` results.
@@ -493,8 +494,9 @@ not implemented (deferred)'s `breakpoint_ids` tracks CDP breakpoint ids, DBG-032
 `setBreakpoints` for any path that dropped out of the new map. Ported as-is.
 
 ### DBG-021 Breakpoint paths reach the DAP adapter forward-slash-normalized
-**Implementation**: not implemented — deferred (`path` would be used verbatim as `source.path`); `renderer/src/state/debugStore.ts:
-18-22` (`normalizePath` replaces every `\` with `/` before storing/sending breakpoints)
+**Implementation**: not implemented — deferred (`path` would be used verbatim as `source.path`);
+`frontend/src/state/debugStore.ts: 18-22` (`normalizePath` replaces every `\` with `/` before
+storing/sending breakpoints)
 **Behaviour**: The frontend normalizes every breakpoint path to forward slashes, on every
 platform, before calling `debug_start_adapter`/`debug_set_breakpoints`. not implemented (deferred) sends that
 string unchanged as `source.path` to the adapter — no platform-specific reconstruction, unlike
@@ -807,7 +809,7 @@ to the debuggee or the inspector first.
 **Behaviour**: a plain synchronous check of whether either backend's slot currently holds a
 session (the session handle is non-null). It is registered in the shell
 command registry but has **zero** call sites in the frontend: no `invoke("debug_is_running")`
-anywhere, and no TS wrapper for it exists at all in `renderer/src/lib/ipc/commands.ts` (confirmed by
+anywhere, and no TS wrapper for it exists at all in `frontend/src/lib/ipc/commands.ts` (confirmed by
 `grep` — not merely "wrapper exists but unused", the wrapper itself was never written).
 **Inputs / outputs**: no parameters; returns `true` iff the debugger (deferred)()` (Node slot
 occupied) or the debugger (deferred)()` (DAP slot occupied) — i.e. it would have reported a session as

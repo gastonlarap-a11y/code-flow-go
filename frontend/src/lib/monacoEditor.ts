@@ -13,6 +13,13 @@
 // the old failure — Monaco silently requested from a CDN in an offline desktop app.
 
 import "./monacoSetup";
+import type { monaco } from "./monacoSetup";
 
-export { default as Editor, DiffEditor, type Monaco, type OnMount } from "@monaco-editor/react";
+export { default as Editor, DiffEditor } from "@monaco-editor/react";
 export { monaco, OVERFLOW_SAFE_OPTIONS } from "./monacoSetup";
+
+// Declared here rather than re-exported from `@monaco-editor/react`: its `Monaco` and `OnMount`
+// point at `monaco-editor/esm/vs/editor/editor.api`, a path monaco-editor 0.58 no longer ships, so
+// both resolved to `any` and every mount handler went unchecked. These name the module we bundle.
+export type Monaco = typeof monaco;
+export type OnMount = (editor: monaco.editor.IStandaloneCodeEditor, monacoInstance: Monaco) => void;

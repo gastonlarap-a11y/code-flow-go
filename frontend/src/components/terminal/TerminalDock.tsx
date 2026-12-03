@@ -102,7 +102,7 @@ export function TerminalDock() {
                 className={`group flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-ui ${
                   isVisible
                     ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]"
-                    : "text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                    : "text-[var(--cf-text-muted)] hover:bg-overlay-hover"
                 }`}
               >
                 {isRenaming ? (

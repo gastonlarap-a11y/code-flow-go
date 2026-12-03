@@ -43,7 +43,7 @@ export function ProviderTabs({
               active
                 ? "border-transparent text-[var(--cf-accent)]"
                 : opt.available
-                  ? "border-[var(--cf-border)] text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                  ? "border-[var(--cf-border)] text-[var(--cf-text-muted)] hover:bg-overlay-hover"
                   : "cursor-not-allowed border-[var(--cf-border)] text-[var(--cf-text-muted)] opacity-45 grayscale"
             }`}
           >

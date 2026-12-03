@@ -35,18 +35,16 @@ export function CloneRepoModal({
   const t = useT();
   const [baseDir, setBaseDir] = useState("");
   const [url, setUrl] = useState(initialUrl ?? "");
-  const [name, setName] = useState("");
-  const [nameEdited, setNameEdited] = useState(false);
+  // `null` until the user types in the field: until then it shows the name read off the URL,
+  // derived on each render rather than copied into state by an effect.
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const name = typedName ?? (url.trim() ? deriveName(url) : "");
   const [cloning, setCloning] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
 
   useEffect(() => {
     void defaultCloneDir().then(setBaseDir);
   }, []);
-
-  useEffect(() => {
-    if (!nameEdited && url.trim()) setName(deriveName(url));
-  }, [url, nameEdited]);
 
   // Falls back to the repo's own name whenever the field is left blank — whether the
   // user never touched it, or cleared it out on purpose — rather than blocking Clone.
@@ -82,7 +80,7 @@ export function CloneRepoModal({
       pushErrorToast(String(e));
     } finally {
       setCloning(false);
-      void unlistenProgress();
+      unlistenProgress();
     }
   };
 
@@ -129,10 +127,7 @@ export function CloneRepoModal({
       <input
         disabled={cloning}
         value={name}
-        onChange={(e) => {
-          setName(e.target.value);
-          setNameEdited(true);
-        }}
+        onChange={(e) => setTypedName(e.target.value)}
         placeholder={deriveName(url) || "repo"}
         className="cf-interactive mb-1 w-full rounded-[var(--radius-control)] border border-[var(--cf-border)] bg-transparent px-2 py-1.5 text-ui outline-none focus:border-[var(--cf-accent)] disabled:opacity-50"
       />

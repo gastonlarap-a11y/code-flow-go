@@ -230,11 +230,13 @@ export function VariableInput({
   // offset is re-read after each committed value as well.
   useEffect(syncScroll, [value]);
 
-  // A fresh token means a fresh menu: the previous Escape shouldn't keep it shut, and the
-  // highlight belongs on the best match rather than wherever it was left.
-  useEffect(() => {
+  // A fresh token means a fresh menu: the highlight belongs on the best match rather than wherever
+  // it was left. Reset during render, keyed on the query, so the menu never paints the old index.
+  const [indexFor, setIndexFor] = useState(token?.query);
+  if (indexFor !== token?.query) {
+    setIndexFor(token?.query);
     setActiveIndex(0);
-  }, [token?.query]);
+  }
 
   useLayoutEffect(() => {
     if (pendingCaret.current === null) return;

@@ -532,7 +532,7 @@ function TypeRow({ type, open, onToggle }: { type: GqlType; open: boolean; onTog
     <div>
       <button
         onClick={onToggle}
-        className="flex w-full items-center gap-1 rounded px-1 py-1 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+        className="flex w-full items-center gap-1 rounded px-1 py-1 text-left hover:bg-overlay-hover"
       >
         {open ? (
           <ChevronDown size={11} className="shrink-0 text-[var(--cf-text-muted)]" />

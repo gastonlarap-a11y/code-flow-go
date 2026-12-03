@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Check, KeyRound, Trash2 } from "lucide-react";
 import { Button } from "../common/Button";
-import { Field, FIELD_INPUT } from "./Field";
+import { Field } from "./Field";
+import { FIELD_INPUT } from "./fieldStyles";
 import { deleteAdoPat, setAdoPat } from "../../lib/ipc/commands";
 import { loadAdoConnections, normalizeAdoOrg, saveAdoConnections } from "../../lib/adoConnections";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";

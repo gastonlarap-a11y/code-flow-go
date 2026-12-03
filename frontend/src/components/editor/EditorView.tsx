@@ -131,12 +131,16 @@ export function EditorView() {
   const captureRef = useRef<(() => void) | null>(null);
 
   // Assigned during render, not in an effect: the callbacks below read them to decide what to do
-  // *now*, and a ref that lagged a render would act on the previous tab or group.
+  // *now*, and a ref that lagged a render would act on the previous tab or group. This is the one
+  // place `useLatestRef` (which refreshes after the commit) is too late, hence the suppressions.
   const tabsRef = useRef<OpenTab[]>(tabs);
+  // eslint-disable-next-line react/refs
   tabsRef.current = tabs;
   const groupsRef = useRef<EditorGroup[]>(groups);
+  // eslint-disable-next-line react/refs
   groupsRef.current = groups;
   const activeGroupIdRef = useRef(activeGroupId);
+  // eslint-disable-next-line react/refs
   activeGroupIdRef.current = activeGroupId;
 
   const activeGroup = useMemo(

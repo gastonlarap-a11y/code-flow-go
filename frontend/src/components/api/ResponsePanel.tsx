@@ -26,7 +26,8 @@ import { renderVisualizerTemplate } from "../../lib/api/visualizer";
 import { EmptyState } from "../common/EmptyState";
 import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";
-import { Tabs, tabPanelProps, type TabOption } from "../common/Tabs";
+import { Tabs, type TabOption } from "../common/Tabs";
+import { tabPanelProps } from "../common/tabIds";
 import { SkeletonRows } from "../common/Skeleton";
 import { copyText } from "../../lib/ui/useCopy";
 import type { TranslationKey } from "../../lib/i18n/translations";
@@ -336,7 +337,7 @@ function BinaryBody({ response, onSave }: { response: ApiResponse; onSave: () =>
       <button
         type="button"
         onClick={onSave}
-        className="flex items-center gap-1.5 rounded-md border border-[var(--cf-border)] px-2.5 py-1 text-ui text-[var(--cf-text)] hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
+        className="flex items-center gap-1.5 rounded-md border border-[var(--cf-border)] px-2.5 py-1 text-ui text-[var(--cf-text)] hover:bg-overlay-hover"
       >
         <Download size={13} />
         {t("api.response.save")}
@@ -469,8 +470,7 @@ function VisualizeView({ response }: { response: ApiResponse }) {
 
   const srcDoc = useMemo(() => {
     if (!visualizer) return null;
-    return visualizerDocument(renderVisualizerTemplate(visualizer.template, visualizer.data));
-    // `themeMode` is not read here, but the document embeds the theme's colors — recompute on flip.
+    return visualizerDocument(renderVisualizerTemplate(visualizer.template, visualizer.data), themeMode);
   }, [visualizer, themeMode]);
 
   if (!srcDoc) return <EmptyState icon={Inbox} title={t("api.response.noVisualizer")} />;
@@ -489,11 +489,16 @@ function VisualizeView({ response }: { response: ApiResponse }) {
  * Wraps script-authored markup in a minimal document. The colors are read off the app's own custom
  * properties rather than hardcoded, since the iframe is a separate document and inherits none of
  * them — a light-theme visualizer on a dark background is the alternative.
+ *
+ * `scheme` is the theme those properties currently resolve to. It is a parameter, not read off the
+ * document, so a theme flip rebuilds the memo that calls this; it also sets the iframe's
+ * `color-scheme`, which its scrollbars and native form controls follow.
  */
-function visualizerDocument(body: string): string {
+function visualizerDocument(body: string, scheme: "light" | "dark"): string {
   const styles = getComputedStyle(window.document.documentElement);
   const cssVar = (name: string) => styles.getPropertyValue(name).trim();
   return `<!doctype html><html><head><meta charset="utf-8"><style>
+:root { color-scheme: ${scheme}; }
 body { margin: 0; padding: 12px; font-family: ${cssVar("--font-sans")}; font-size: 13px; line-height: 1.5;
   color: ${cssVar("--cf-text")}; background: ${cssVar("--cf-bg")}; }
 table { border-collapse: collapse; }

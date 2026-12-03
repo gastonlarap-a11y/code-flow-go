@@ -39,7 +39,7 @@ export function LinkSessionsSection() {
                 onClick={() => {
                   openLinkPr(session);
                 }}
-                className="min-w-0 flex-1 rounded-md px-1.5 py-1 text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                className="min-w-0 flex-1 rounded-md px-1.5 py-1 text-left hover:bg-overlay-hover"
               >
                 <span className="block truncate text-ui text-[var(--cf-text)]">
                   #{session.pr.id} {session.pr.title}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useLatestRef } from "../../lib/ui/useLatestRef";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -13,7 +14,8 @@ import {
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
 import { IconButton } from "../common/IconButton";
-import { Tabs, tabPanelProps, type TabOption } from "../common/Tabs";
+import { Tabs, type TabOption } from "../common/Tabs";
+import { tabPanelProps } from "../common/tabIds";
 import { Tooltip } from "../common/Tooltip";
 import { ApiModal, Field } from "./ApiModal";
 import { StopSquare } from "../../lib/ui/icons";
@@ -25,6 +27,7 @@ import { useApiEnvironmentStore } from "../../state/apiEnvironmentStore";
 import { getEffectiveAuthChain, getVariableContext } from "../../state/apiStore";
 import { useApiTreeStore } from "../../state/apiTreeStore";
 import { parseSpec } from "../../lib/api/authChain";
+import { DATA_EXTENSIONS, flattenRequests, parseDataFile, reconcileOrder } from "../../lib/api/runner";
 import { useApiRuntimeStore } from "../../state/apiRuntimeStore";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
@@ -33,8 +36,6 @@ import { runPostResponseScript, runPreRequestScript, type SandboxScopes } from "
 import type { VariableContext } from "../../lib/api/variables";
 import { apiPickFile, apiReadTextFile, apiSaveFile } from "../../lib/ipc/apiCommands";
 import type {
-  ApiFolder,
-  ApiProtocol,
   ApiRequestRow,
   ApiResponse,
   HttpResponse,
@@ -52,170 +53,10 @@ import type {
  */
 const EXECUTION_CAP = 2000;
 
-/** A socket or gRPC request has no meaning in a batch run — there is nothing to assert on. */
-const RUNNABLE: ApiProtocol[] = ["http", "graphql"];
-
-const DATA_EXTENSIONS = ["csv", "json", "tsv", "txt"];
-
 const RUNNER_VIEWS: readonly TabOption<"setup" | "results">[] = [
   { id: "setup", labelKey: "api.runner.setup" },
   { id: "results", labelKey: "api.runner.results" },
 ];
-
-/**
- * Requests directly under a node come before its subfolders' contents. Folders and requests carry
- * independent `sort_order` sequences within the same parent, so there is no single truth to
- * interleave them by; this order at least keeps a collection's root-level setup requests (log in,
- * seed) ahead of everything nested, and the list is drag-reorderable regardless.
- */
-function flattenRequests(
-  folders: ApiFolder[],
-  requests: ApiRequestRow[],
-  collectionId: string,
-  rootFolderId: string | null,
-): ApiRequestRow[] {
-  const out: ApiRequestRow[] = [];
-  const seen = new Set<string>();
-
-  const visit = (parentId: string | null) => {
-    out.push(
-      ...requests
-        .filter(
-          (r) =>
-            r.collection_id === collectionId &&
-            r.folder_id === parentId &&
-            RUNNABLE.includes(r.protocol),
-        )
-        .sort((a, b) => a.sort_order - b.sort_order),
-    );
-    for (const folder of folders
-      .filter((f) => f.collection_id === collectionId && f.parent_id === parentId)
-      .sort((a, b) => a.sort_order - b.sort_order)) {
-      if (seen.has(folder.id)) continue;
-      seen.add(folder.id);
-      visit(folder.id);
-    }
-  };
-
-  visit(rootFolderId);
-  return out;
-}
-
-// ---------------------------------------------------------------------------
-// Data files
-// ---------------------------------------------------------------------------
-
-/**
- * RFC 4180 CSV: double quotes escape delimiters, `""` is a literal quote, and a quoted field may
- * span newlines. `split(",")` corrupts every export that contains an address or a JSON column, so
- * this walks the text one character at a time instead.
- */
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-  let i = 0;
-
-  while (i < text.length) {
-    const ch = text[i];
-    if (quoted) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          field += '"';
-          i += 2;
-          continue;
-        }
-        quoted = false;
-        i += 1;
-        continue;
-      }
-      // A CRLF inside a quoted field becomes a plain newline, so the value matches what a
-      // spreadsheet shows rather than carrying a stray carriage return into the request.
-      if (ch === "\r" && text[i + 1] === "\n") {
-        i += 1;
-        continue;
-      }
-      field += ch;
-      i += 1;
-      continue;
-    }
-    if (ch === '"') {
-      quoted = true;
-      i += 1;
-      continue;
-    }
-    if (ch === ",") {
-      row.push(field);
-      field = "";
-      i += 1;
-      continue;
-    }
-    if (ch === "\r") {
-      i += 1;
-      continue;
-    }
-    if (ch === "\n") {
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-      i += 1;
-      continue;
-    }
-    field += ch;
-    i += 1;
-  }
-  // A file that doesn't end in a newline still has one last field and one last row.
-  if (field !== "" || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows;
-}
-
-function jsonRows(parsed: unknown): Record<string, string>[] {
-  const list = Array.isArray(parsed) ? parsed : [parsed];
-  return list.map((entry) => {
-    const row: Record<string, string> = {};
-    if (entry !== null && typeof entry === "object") {
-      for (const [key, value] of Object.entries(entry as Record<string, unknown>)) {
-        row[key] =
-          typeof value === "string"
-            ? value
-            : value === null || value === undefined
-              ? ""
-              : JSON.stringify(value);
-      }
-    }
-    return row;
-  });
-}
-
-function csvRows(text: string): Record<string, string>[] {
-  const table = parseCsv(text);
-  if (table.length === 0) return [];
-  const headers = table[0]!.map((header) => header.trim());
-  return table
-    .slice(1)
-    .filter((cells) => cells.some((cell) => cell.trim() !== ""))
-    .map((cells) => {
-      const row: Record<string, string> = {};
-      headers.forEach((header, index) => {
-        if (header) row[header] = cells[index] ?? "";
-      });
-      return row;
-    });
-}
-
-function parseDataFile(text: string, path: string): Record<string, string>[] {
-  const trimmed = text.trim();
-  const looksJson = /\.json$/i.test(path) || trimmed.startsWith("[") || trimmed.startsWith("{");
-  if (looksJson) return jsonRows(JSON.parse(trimmed));
-  return csvRows(text);
-}
-
-// ---------------------------------------------------------------------------
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -261,18 +102,16 @@ export function RunnerModal({
   const [capped, setCapped] = useState(false);
 
   const abortRef = useRef(false);
-  const orderRef = useRef(order);
-  orderRef.current = order;
+  const orderRef = useLatestRef(order);
 
   // Keeps the manual order alive across tree reloads: known ids stay put, new ones land at the end.
-  useEffect(() => {
-    setOrder((previous) => {
-      const known = new Set(candidates.map((row) => row.id));
-      const kept = previous.filter((id) => known.has(id));
-      const added = candidates.filter((row) => !kept.includes(row.id)).map((row) => row.id);
-      return added.length === 0 && kept.length === previous.length ? previous : [...kept, ...added];
-    });
-  }, [candidates]);
+  // Reconciled during render, keyed on the candidate list, so a reload never draws a frame listing
+  // requests that are gone.
+  const [orderFor, setOrderFor] = useState(candidates);
+  if (orderFor !== candidates) {
+    setOrderFor(candidates);
+    setOrder(reconcileOrder(order, candidates));
+  }
 
   // A run that outlives its modal has nothing to report to; stopping is the honest teardown.
   useEffect(
@@ -343,7 +182,7 @@ export function RunnerModal({
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
-  }, []);
+  }, [orderRef]);
 
   // ---------- data file ----------
 
@@ -718,7 +557,7 @@ export function RunnerModal({
                     )}
                     <div
                       className={`flex items-center gap-2 rounded-md px-2 py-1.5 ${
-                        dragId === id ? "opacity-40" : "hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                        dragId === id ? "opacity-40" : "hover:bg-overlay-hover"
                       }`}
                     >
                       {/* A real button, not a grab-only span: the arrow keys move the row the same

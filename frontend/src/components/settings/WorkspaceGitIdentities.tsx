@@ -5,7 +5,8 @@ import { useT } from "../../state/languageStore";
 import type { Workspace } from "../../types/domain";
 import { Button } from "../common/Button";
 import { Chip } from "../common/Chip";
-import { Field, FIELD_INPUT } from "./Field";
+import { Field } from "./Field";
+import { FIELD_INPUT } from "./fieldStyles";
 
 /**
  * One row per workspace: its commit-identity override, or "use default" when it has none (WS-008).

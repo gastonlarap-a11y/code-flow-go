@@ -3,7 +3,7 @@ import { History, Trash2 } from "lucide-react";
 import { EmptyState } from "../common/EmptyState";
 import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";
-import { MethodBadge } from "./CollectionTree";
+import { MethodBadge } from "./MethodBadge";
 import { useApiTabsStore } from "../../state/apiTabsStore";
 import { useApiHistoryStore } from "../../state/apiHistoryStore";
 import { useApiRuntimeStore } from "../../state/apiRuntimeStore";
@@ -122,7 +122,7 @@ export function HistoryList() {
                 <Tooltip key={entry.id} label={entry.name ? `${entry.name} — ${entry.url}` : entry.url}>
                 <div
                   onClick={() => restore(entry)}
-                  className="group flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-ui hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                  className="group flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-ui hover:bg-overlay-hover"
                 >
                   <MethodBadge protocol={entry.protocol} method={entry.method} />
                   <span className="min-w-0 flex-1 truncate text-[var(--cf-text)]">{entry.url}</span>

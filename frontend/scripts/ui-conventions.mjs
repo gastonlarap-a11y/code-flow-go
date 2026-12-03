@@ -19,7 +19,11 @@ export function componentFiles(root) {
     }
   };
   walk(root);
-  return out.map((path) => relative(root, path).replaceAll("\\", "/")).sort();
+  // Code-unit order, spelled out: it does not move with the machine's locale, so a failure lists
+  // files in the same order everywhere.
+  return out
+    .map((path) => relative(root, path).replaceAll("\\", "/"))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /**

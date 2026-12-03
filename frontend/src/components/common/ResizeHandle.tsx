@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { useLatestRef } from "../../lib/ui/useLatestRef";
 
 interface ResizeHandleProps {
   axis: "x" | "y";
@@ -13,8 +14,7 @@ interface ResizeHandleProps {
 }
 
 export function ResizeHandle({ axis, value, min, max, onChange, onCommit, invert }: ResizeHandleProps) {
-  const valueRef = useRef(value);
-  valueRef.current = value;
+  const valueRef = useLatestRef(value);
   const dragStart = useRef<{ pos: number; value: number } | null>(null);
 
   const posOf = (e: React.PointerEvent) => (axis === "x" ? e.clientX : e.clientY);

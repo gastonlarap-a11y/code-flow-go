@@ -32,6 +32,12 @@ export interface QualityGrades {
   maintainability: string;
 }
 
+/** Above this length a summary with no parsed findings is treated as an unparsed raw response
+ * (the model didn't follow the expected "### finding" format) rather than a short "looks fine ✅"
+ * reply, so it renders as a full markdown document instead of a centered one-liner. Shared by the
+ * pre-commit analysis view and the PR review view — both parse the same format. */
+export const SHORT_SUMMARY_MAX = 160;
+
 export interface ParsedAnalysis {
   findings: AnalysisFinding[];
   /** Any prose before the first finding heading (e.g. a one-line "looks fine ✅" reply) —

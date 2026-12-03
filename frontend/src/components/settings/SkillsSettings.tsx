@@ -68,7 +68,7 @@ export function SkillsSettings() {
       pushErrorToast(String(e));
     } finally {
       setInstalling(false);
-      void unlisten();
+      unlisten();
     }
   };
 
@@ -300,7 +300,7 @@ function SkillFilesEditor({ workspaceId, skillName }: { workspaceId: string; ski
             key={f}
             onClick={() => void openFile(f)}
             className={`rounded px-2 py-0.5 font-mono text-badge ${
-              f === selected ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]" : "text-[var(--cf-text-muted)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+              f === selected ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]" : "text-[var(--cf-text-muted)] hover:bg-overlay-hover"
             }`}
           >
             {f}

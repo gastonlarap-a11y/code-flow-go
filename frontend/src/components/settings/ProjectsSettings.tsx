@@ -3,7 +3,8 @@ import { Briefcase, Check, ChevronDown, ChevronRight, FolderGit2, Pencil, Plus, 
 import { Button } from "../common/Button";
 import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";
-import { Field, FIELD_INPUT } from "./Field";
+import { Field } from "./Field";
+import { FIELD_INPUT } from "./fieldStyles";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { ColorSwatchPicker } from "../common/ColorSwatchPicker";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";

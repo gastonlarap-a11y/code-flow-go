@@ -16,6 +16,8 @@ interface Props {
 
 interface State {
   error: Error | null;
+  /** The `resetKey` the current error belongs to; a different one in props clears it. */
+  resetKey: string | undefined;
 }
 
 /**
@@ -36,21 +38,24 @@ interface State {
  * a screen that worked yesterday shows nothing today.
  */
 export class ErrorBoundary extends Component<Props, State> {
-  override state: State = { error: null };
+  override state: State = { error: null, resetKey: this.props.resetKey };
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error): Partial<State> {
     return { error };
+  }
+
+  /** Recover on navigation: a broken view should not keep its fallback once you have left it.
+   *  Derived before render rather than reset in `componentDidUpdate`, which would first draw the
+   *  new screen's frame with the old fallback and then render again. */
+  static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
+    if (props.resetKey === state.resetKey) return null;
+    return { error: null, resetKey: props.resetKey };
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo) {
     // Console rather than a toast: the toast store may be part of what just failed, and the shell's
     // stdout is where the sidecar's own errors already land.
     console.error(`[codeflow] ${this.props.area} crashed`, error, info.componentStack);
-  }
-
-  override componentDidUpdate(prev: Props) {
-    // Recover on navigation: a broken view should not keep its fallback once you have left it.
-    if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null });
   }
 
   override render() {
