@@ -60,6 +60,25 @@ func TestCommitUsesTheWorkspaceIdentity(t *testing.T) {
 		identityOf(t, repo))
 }
 
+// `paths` is a JSON array on the wire; a missing one is refused by name rather than read as empty.
+func TestPathCommandsTakeTheirPathsAsAnArray(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.seed()
+	repo.write("a.txt", "a\n")
+	repo.write("b.txt", "b\n")
+	svc := newGitService(t, nil)
+
+	_, err := svc.Invoke(t.Context(), "stage_paths",
+		json.RawMessage(fmt.Sprintf(`{"repoPath":%q,"paths":["a.txt","b.txt"]}`, repo.Path)))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a.txt", "b.txt"}, paths(statusOf(t, repo).Staged))
+
+	_, err = svc.Invoke(t.Context(), "unstage_paths",
+		json.RawMessage(fmt.Sprintf(`{"repoPath":%q}`, repo.Path)))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "paths")
+}
+
 // Explicit arguments win over the workspace, and the store is not even consulted.
 func TestAnExplicitAuthorSkipsTheWorkspaceLookup(t *testing.T) {
 	repo := newTestRepo(t)

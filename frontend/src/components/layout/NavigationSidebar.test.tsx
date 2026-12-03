@@ -38,7 +38,7 @@ function openProject(open: boolean) {
 }
 
 beforeEach(() => {
-  useUiStore.setState({ activeView: "home", navRailCollapsed: false });
+  useUiStore.setState({ activeView: "home" });
   useRepoStore.setState({ isGitRepo: true });
   // jsdom has no Popover API; the rail's tooltips call it.
   HTMLElement.prototype.showPopover = () => {};
@@ -62,9 +62,22 @@ describe("NavigationSidebar", () => {
     expect(within(design).getByRole("button", { name: t("nav.module.dbml") })).toBeTruthy();
     expect(within(tools).getByRole("button", { name: t("nav.module.dbconnections") })).toBeTruthy();
 
-    expect(within(code).getByText(t("nav.groupFollows", { project: "api-core" }))).toBeTruthy();
-    expect(within(design).getByText(t("nav.groupFollows", { project: "api-core" }))).toBeTruthy();
-    expect(within(tools).queryByText(/api-core/)).toBeNull();
+    // The followed project is part of the group's accessible name; the status bar shows it on screen.
+    const follows = t("nav.groupFollows", { project: "api-core" });
+    expect(code.getAttribute("aria-label")).toContain(follows);
+    expect(design.getAttribute("aria-label")).toContain(follows);
+    expect(tools.getAttribute("aria-label")).not.toContain("api-core");
+  });
+
+  it("shows a short word under every icon, and keeps the full name as the button's name", () => {
+    openProject(true);
+    render(<NavigationSidebar />);
+
+    const workItems = screen.getByRole("button", { name: t("nav.module.workitems") });
+    expect(within(workItems).getByText(t("nav.short.workitems"))).toBeTruthy();
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.textContent?.trim()).not.toBe("");
+    }
   });
 
   it("disables what follows a repository until one is open, and leaves Tools usable", () => {

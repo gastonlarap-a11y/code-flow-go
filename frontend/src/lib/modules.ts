@@ -1,14 +1,14 @@
 import {
-  Cable,
   Code2,
   Database,
-  GitBranch,
-  History,
+  FileDiff,
+  GitGraph,
   Home,
   Network,
   Send,
   ShieldCheck,
   SquareKanban,
+  TableProperties,
   Workflow,
   type LucideIcon,
 } from "lucide-react";
@@ -31,8 +31,13 @@ import type { TranslationKey } from "./i18n/translations";
  */
 export interface AppModule {
   id: string;
+  /** One meaning per glyph (UX-REDESIGN II.3): `GitBranch` is a branch, so Changes is a diff and
+   *  the commit history is a graph; `Database` is a database, so the schema designer is a table. */
   icon: LucideIcon;
   labelKey: TranslationKey;
+  /** The word under the icon on the navigation rail, one short word in either language — the full
+   *  `labelKey` is the button's accessible name and its tooltip. */
+  shortLabelKey: TranslationKey;
   /**
    * What the module follows. `repo` modules reload when a different project is selected; `workspace`
    * ones do not, which is why the API client's collections survive a repo switch. `app` follows
@@ -94,26 +99,71 @@ export type NavGroup = (typeof NAV_GROUPS)[number];
  * moves none of them. A test holds the array to that shape.
  */
 export const APP_MODULES = [
-  { id: "home", icon: Home, labelKey: "home.title", scope: "app" },
-  { id: "graph", icon: History, labelKey: "nav.module.graph", scope: "repo", group: "code", requiresGit: true },
-  { id: "changes", icon: GitBranch, labelKey: "nav.module.changes", scope: "repo", group: "code", requiresGit: true },
+  { id: "home", icon: Home, labelKey: "home.title", shortLabelKey: "home.title", scope: "app" },
+  {
+    id: "graph",
+    icon: GitGraph,
+    labelKey: "nav.module.graph",
+    shortLabelKey: "nav.module.graph",
+    scope: "repo",
+    group: "code",
+    requiresGit: true,
+  },
+  {
+    id: "changes",
+    icon: FileDiff,
+    labelKey: "nav.module.changes",
+    shortLabelKey: "nav.module.changes",
+    scope: "repo",
+    group: "code",
+    requiresGit: true,
+  },
   // Beside Changes because a review is of changes — a pull request's or the working tree's — and
   // `requiresGit` for the same reason: a folder with no history has neither.
-  { id: "review", icon: ShieldCheck, labelKey: "nav.module.review", scope: "repo", group: "code", requiresGit: true },
-  { id: "editor", icon: Code2, labelKey: "nav.module.editor", scope: "repo", group: "code" },
-  { id: "workitems", icon: SquareKanban, labelKey: "nav.module.workitems", scope: "repo", group: "code" },
+  {
+    id: "review",
+    icon: ShieldCheck,
+    labelKey: "nav.module.review",
+    shortLabelKey: "nav.short.review",
+    scope: "repo",
+    group: "code",
+    requiresGit: true,
+  },
+  { id: "editor", icon: Code2, labelKey: "nav.module.editor", shortLabelKey: "nav.module.editor", scope: "repo", group: "code" },
+  {
+    id: "workitems",
+    icon: SquareKanban,
+    labelKey: "nav.module.workitems",
+    shortLabelKey: "nav.short.workitems",
+    scope: "repo",
+    group: "code",
+  },
   // No `requiresGit`: a schema document is a file in the folder, and reading one needs no history.
-  { id: "dbml", icon: Database, labelKey: "nav.module.dbml", scope: "repo", group: "design" },
+  { id: "dbml", icon: TableProperties, labelKey: "nav.module.dbml", shortLabelKey: "nav.module.dbml", scope: "repo", group: "design" },
   // Diagrams are files in the folder too, for the same reason and with the same consequence: they
   // are versioned beside the code they describe.
-  { id: "diagram", icon: Workflow, labelKey: "nav.module.diagram", scope: "repo", group: "design" },
+  {
+    id: "diagram",
+    icon: Workflow,
+    labelKey: "nav.module.diagram",
+    shortLabelKey: "nav.module.diagram",
+    scope: "repo",
+    group: "design",
+  },
   // The code map reads the folder's code, not its history: a plain directory maps as well as a
   // repository does (18-code-map.md).
-  { id: "codemap", icon: Network, labelKey: "nav.module.codemap", scope: "repo", group: "design" },
-  { id: "api", icon: Send, labelKey: "nav.module.api", scope: "workspace", group: "tools" },
+  { id: "codemap", icon: Network, labelKey: "nav.module.codemap", shortLabelKey: "nav.short.codemap", scope: "repo", group: "design" },
+  { id: "api", icon: Send, labelKey: "nav.module.api", shortLabelKey: "nav.module.api", scope: "workspace", group: "tools" },
   // `app`, not `workspace`: a connection is a thing on this machine, read from whichever folder is
   // open (03-storage.md, `db_connections`), so it needs neither a project nor a workspace.
-  { id: "dbconnections", icon: Cable, labelKey: "nav.module.dbconnections", scope: "app", group: "tools" },
+  {
+    id: "dbconnections",
+    icon: Database,
+    labelKey: "nav.module.dbconnections",
+    shortLabelKey: "nav.short.dbconnections",
+    scope: "app",
+    group: "tools",
+  },
 ] as const satisfies readonly AppModule[];
 
 /**

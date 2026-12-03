@@ -38,6 +38,11 @@ La identidad nueva se apoya en cuatro decisiones que juntas hacen que la app no 
 
 ### 4.1 Command Header — una única barra superior (~48px)
 
+> **Revertido en parte después de 3.12.0** (`docs/UX-REDESIGN.md` IV.7): arriba queda solo el
+> buscador, con los controles de ventana (franja de 40px, `CommandHeader.tsx`); el contexto, el
+> historial y las acciones globales bajaron a una **barra de estado** a todo el ancho
+> (`StatusBar.tsx`). Lo que sigue describe el diseño de 2.0 tal como se propuso.
+
 Sustituye TitleBar + TabBar + StatusBar. Tres zonas:
 
 ```
@@ -56,6 +61,11 @@ Sustituye TitleBar + TabBar + StatusBar. Tres zonas:
 - Window controls nativos integrados (spacer mac / caption buttons Windows, como hoy en TitleBar).
 
 ### 4.2 Navigation Sidebar — expandible, con etiquetas y badges
+
+> **Reemplazado después de 3.12.0** (`docs/UX-REDESIGN.md` IV.7): ya no se expande ni se colapsa.
+> Es un riel fijo de 72px con icono y una palabra corta debajo (`shortLabelKey`), los grupos
+> Código / Diseño / Herramientas separados por líneas y con un color propio cada uno. El toggle del
+> panel de contexto pasó a la barra de estado.
 
 El sidebar deja de ser un cajón de contenido y pasa a ser **navegación pura** (estilo Linear/Slack): lista vertical de módulos con icono + etiqueta + badge, colapsable a rail de iconos (48px) con un toggle.
 

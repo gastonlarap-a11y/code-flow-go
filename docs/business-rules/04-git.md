@@ -44,6 +44,9 @@ progress (see GIT-034).
 | `unstage_all` | Rewrites the whole index from HEAD's tree. |
 | `discard_file_changes` | Force-checks-out one path from the index onto the working tree. |
 | `discard_all_changes` | Reverts every tracked working-tree change to the index and deletes every untracked file (GIT-011). |
+| `stage_paths` | Stages a list of paths in one call — a folder's files or a multi-selection — deletions included (GIT-040). New since the port. |
+| `unstage_paths` | Resets a list of paths in the index to HEAD's version (GIT-040). New since the port. |
+| `discard_paths` | Discard-all limited to a list of paths: same skips, same restore-from-index (GIT-041). New since the port. |
 | `commit` | Writes the index as a tree and commits it onto HEAD, signed per the GIT-028 precedence (explicit author → workspace identity → configured signature). |
 | `reset_to_commit` | Moves HEAD (and the current branch) to a commit with soft/mixed/hard semantics (GIT-002). |
 | `list_remotes` | Lists configured remotes and their URLs. |
@@ -193,7 +196,8 @@ A checkout also **bumps `refreshSeq`** in `repoStore` and clears `status`/`worki
 **Behaviour**: `stage_file(path, file_path)` checks whether `file_path` exists on disk under the repo root; if it does, `index.add_path`; if it does not, `index.remove_path` — i.e. calling `stage_file` on a path the user just deleted from disk stages the deletion, matching `git add <deleted-file>` semantics. `stage_all` is `index.add_all(["*"], IndexAddOption.DEFAULT, None)` — equivalent to `git add -A .` (adds new/modified and stages deletions, no conflict-resolution behaviour beyond the default). `unstage_file` is `repo.reset_default(HEAD_commit, [file_path])` (per-path reset to HEAD). `unstage_all` replaces the whole index with HEAD's tree (`index.read_tree(head_tree)`).
 **Inputs / outputs**: `repo_path, file_path: string` (or none for the `_all` variants) → `()`.
 **Edge cases**: `unstage_file`/`unstage_all` on a repo with no commits yet (`repo.head()` fails) return an error — there is no HEAD to reset to.
-**Frontend dependency**: Changes panel stage/unstage buttons and checkboxes.
+**Frontend dependency**: Changes panel stage/unstage buttons and checkboxes. A folder row and a
+multi-selection go through `stage_paths` / `unstage_paths` instead (GIT-040).
 **Markers**: none
 
 ### GIT-014 Stash rename is a drop-and-reappend reflog trick that reorders the stack
@@ -584,6 +588,26 @@ in
 **Frontend dependency**: `frontend/src/lib/ipc/commands.ts` (`isGitRepo`), `frontend/src/state/repoStore.ts`, `frontend/src/App.tsx`, `frontend/src/components/layout/NavigationSidebar.tsx`, `frontend/src/lib/shortcuts.ts`.
 **Test coverage**: `GitCommandsTests` — a plain folder answers `false`, a repository and a folder inside it both answer `true`. `repoStore.test.ts`, `describe("a project that is not a git repository")` — no git command is called at all and no toast is raised; a sidecar that cannot answer is treated as a repository; a switch mid-check does not write the stale answer. `repoRefreshGate.test.ts` — the watcher never refreshes a non-repository, and treats an unresolved one as a repository.
 **Markers**: none. Known limit, stated rather than discovered: `list_repo_files`, `search_repo` and `replace_in_repo` (`11-files-search-terminal.md`) still open a repository, so "go to file" and the editor's search remain unavailable in a plain folder. Reading, writing and creating files are `FileOps` and work; so does the watcher, which is a `FileSystemWatcher`.
+
+### GIT-040 A folder or a selection is staged and unstaged in one call
+**Implementation**: `backend/git/staging.go` (`StagePaths`, `UnstagePaths`, `runOnPaths`, `validatePaths`, `batchPaths`) · `frontend/src/lib/changesSelection.ts` · `frontend/src/components/git/ChangesPanel.tsx`
+**Behaviour**: New since the port — 2.x staged one file per click. `stage_paths` runs `git --literal-pathspecs add -A -- <paths>` and `unstage_paths` runs `git --literal-pathspecs reset -q -- <paths>`. `-A` scoped to the paths stages a deleted file as its deletion, so no per-path existence check is needed (the job GIT-013's fallback does for one file). `--literal-pathspecs` because the paths are file names the user sees: `app/[id].tsx` must stage itself, not `app/i.tsx`. The renderer never sends a rename's display string: `pathspecsOf` turns "old → new" into both sides, and staging both is what lets git record a rename rather than an add plus a deletion.
+In the Changes panel a folder row (tree view) carries Stage, or Unstage in the staged list, for every file under it at any depth (`filesUnder`). Files are multi-selected per list: a click picks one, ⌘ on macOS / Ctrl elsewhere adds or removes one, Shift picks the run from the last plain or toggling click in the order the rows are **shown** — a closed folder's files are skipped (`visibleFileOrder`). Two or more selected files bring up a bar with the count, Stage or Unstage for all of them, and Clear. A selection never spans both lists; a file that leaves its list (staged, discarded, committed) leaves the selection on the next render.
+**Inputs / outputs**: `repo_path: string, paths: string[]` → `()`.
+**Edge cases**: an empty list, an empty name, an absolute path or one with a `..` segment is refused with a message naming it, before git runs. The paths go in batches of at most 8 KiB, because Windows refuses a command line over 32 767 characters and a large folder exceeds it; both operations are idempotent, so a failure part-way leaves nothing a retry would not finish.
+**Frontend dependency**: `frontend/src/lib/ipc/commands.ts` (`stagePaths`, `unstagePaths`), `frontend/src/state/repoStore.ts`, `frontend/src/components/git/ChangesFileTree.tsx`, `ChangesSelectionBar.tsx`.
+**Test coverage**: `staging_test.go` — a folder's new, modified and deleted files; a rename from both sides; literal names; 200 paths across batches; unstaging part of the index; refused paths. `commands_test.go` — `paths` is an array and a missing one is refused. `changesSelection.test.ts`; `ChangesPanel.test.tsx` — folder Stage, toggle and Shift ranges.
+**Markers**: none
+
+### GIT-041 Discarding a folder or a selection is discard-all limited to those paths
+**Implementation**: `backend/git/staging.go` (`DiscardPaths`, `discardFromStatus`)
+**Behaviour**: New since the port. `discard_paths` is GIT-012's walk filtered to the paths given — not `discard_file_changes` in a loop, which runs `git checkout` and so fails on an untracked file. The same rules hold for each path: conflicted paths and renames are skipped, a tracked change is restored from the **index**, an untracked file is deleted and its emptied parents removed, staged-only content is untouched. Because the walk starts from the status, only a path git reports as changed is ever restored or deleted; a name in the request that matches nothing touches nothing. `DiscardAllChanges` is the same function with every path included, so its behaviour did not change, except that its checkout now also reads names literally and goes in batches.
+The renderer always asks first, naming the number of files and, for a folder, its path.
+**Inputs / outputs**: `repo_path: string, paths: string[]` → `()`.
+**Edge cases**: the path checks of GIT-040. The first failure deleting an untracked file stops the walk and names the path, as GIT-012 does.
+**Frontend dependency**: `frontend/src/lib/ipc/commands.ts` (`discardPaths`), the folder row's and the selection bar's Discard.
+**Test coverage**: `staging_test.go` — only the selection is touched (tracked restored, untracked and its emptied parent removed, files outside kept); staged and conflicted paths survive. `ChangesPanel.test.tsx` — a folder discard asks, and a "no" sends nothing.
+**Markers**: none
 
 ## Test coverage
 

@@ -26,17 +26,28 @@ export function ActivePill({
   layoutId,
   inset = "inset-0",
   radius = "rounded-md",
+  tint,
 }: {
   layoutId: string;
   inset?: string;
   radius?: string;
+  /** A colour to fill with instead of the accent — the navigation rail tints the pill with the
+   *  active module's group colour. Any CSS colour, typically a `var(--cf-…)`. */
+  tint?: string;
 }) {
   const reduceMotion = useReducedMotion();
+  const tinted = tint
+    ? {
+        borderColor: `color-mix(in oklab, ${tint} 38%, transparent)`,
+        background: `color-mix(in oklab, ${tint} 16%, var(--cf-surface))`,
+      }
+    : {};
   return (
     <motion.span
       layoutId={layoutId}
       aria-hidden
       className={`absolute ${inset} ${radius} border border-[color-mix(in_oklab,var(--cf-accent)_38%,transparent)] bg-[var(--cf-accent-soft)]`}
+      style={tinted}
       transition={reduceMotion ? { duration: 0 } : SLIDE}
     />
   );

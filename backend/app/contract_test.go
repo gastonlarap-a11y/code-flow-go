@@ -113,6 +113,12 @@ var newSincePort = []string{
 	// What the features need installed and the app does not ship: found or not, which version, and
 	// whether it will do (21-requirements.md).
 	"requirements_status",
+
+	// Staging, unstaging and discarding a folder's files or a multi-selection in one call
+	// (04-git.md GIT-040/041) — the ported commands take one path each.
+	"stage_paths",
+	"unstage_paths",
+	"discard_paths",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

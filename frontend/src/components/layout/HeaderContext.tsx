@@ -9,8 +9,9 @@ import { Tooltip } from "../common/Tooltip";
 import { Button } from "../common/Button";
 
 /**
- * Where you are: workspace, project, branch — the three scopes the status bar used to spell out
- * along the bottom edge, now at the top where the rest of the context lives.
+ * Where you are: workspace, project, branch — at the left end of the status bar. They spent the 2.x
+ * redesign in the top header and came back down with the rest of its controls, leaving the top of
+ * the window to search alone (`StatusBar.tsx`, UX-REDESIGN IV.7).
  *
  * They are pills rather than labels because two of the three became clickable in the process. The
  * old bar showed the workspace as plain text (with a comment explaining that making it look
@@ -30,7 +31,7 @@ function ProjectPill() {
     <Tooltip label={project.local_path}>
       <button
         onClick={() => openCommandPalette("projects")}
-        className="cf-focusable flex h-7 min-w-0 items-center gap-1.5 rounded-control px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-overlay-hover"
+        className="cf-focusable flex h-6 min-w-0 items-center gap-1.5 rounded-control px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-overlay-hover"
       >
         <Folder size={14} style={{ color: project.color }} aria-hidden />
         <span className="max-w-[140px] truncate">{project.name}</span>

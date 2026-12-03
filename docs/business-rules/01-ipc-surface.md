@@ -554,6 +554,18 @@ Git, Node.js, Go and Archify, in that order, each found or not, with the version
 whether that version will do. The AI engines are not here: `check_ai_provider` already answers them.
 No database: it survives a failed storage stage.
 
+### `backend/git/commands.go` — a folder or a selection in one call → [04-git](04-git.md)
+<sub>2.x: none — added here, after the port; the ported commands above take one path each.</sub>
+
+| Command | Caller parameters | Returns | Injected | TS wrapper |
+|---|---|---|---|---|
+| `stage_paths` | `repoPath: string, paths: string[]` | `Result&lt;(), string&gt;` | — | `stagePaths` |
+| `unstage_paths` | `repoPath: string, paths: string[]` | `Result&lt;(), string&gt;` | — | `unstagePaths` |
+| `discard_paths` | `repoPath: string, paths: string[]` | `Result&lt;(), string&gt;` | — | `discardPaths` |
+
+Real paths only: the renderer splits a rename's "old → new" into both sides first (GIT-040).
+`discard_paths` is discard-all limited to the list (GIT-041).
+
 ### `backend/terminal/commands.go` — 4 commands → [11-files-search-terminal](11-files-search-terminal.md)
 <sub>2.x: `src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub>
 

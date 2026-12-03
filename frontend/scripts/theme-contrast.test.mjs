@@ -20,21 +20,22 @@ import { AA_CONTRAST, contrastRatio } from "../src/lib/ui/contrast.ts";
 const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 
 /** `--name: light-dark(#aaa, #bbb);` → `{ light, dark }`. */
-function statusToken(css, name) {
+function pairToken(css, name) {
   const match = new RegExp(`--cf-${name}:\\s*light-dark\\((#[0-9a-f]{6}),\\s*(#[0-9a-f]{6})\\)`, "i").exec(css);
   assert.ok(match, `--cf-${name} is not a light-dark() pair of hex colours`);
   return { light: match[1], dark: match[2] };
 }
 
-/** Every theme's raised surface, split by which side of the app it paints. */
+/** Every theme's surfaces — the panel one and the raised one — split by which side of the app it paints. */
 function themeSurfaces(source) {
   const light = [];
   const dark = [];
   for (const match of source.matchAll(/id:\s*"([^"]+)"[\s\S]{0,900}?ui:\s*\{([^}]*)\}/g)) {
     const raised = /surfaceRaised:\s*"(#[0-9a-f]{6})"/i.exec(match[2])?.[1];
-    if (!raised) continue;
+    const surface = /\bsurface:\s*"(#[0-9a-f]{6})"/i.exec(match[2])?.[1];
+    if (!raised || !surface) continue;
     // White on the surface tells us which side it is: a light theme is closer to white than to black.
-    (contrastRatio(raised, "#ffffff") < 2 ? light : dark).push({ id: match[1], raised });
+    (contrastRatio(raised, "#ffffff") < 2 ? light : dark).push({ id: match[1], raised, surface });
   }
   assert.ok(light.length >= 5 && dark.length >= 5, "expected both light and dark themes to be found");
   return { light, dark };
@@ -55,7 +56,7 @@ const themes = themeSurfaces(read("../src/lib/codeThemes.ts"));
 
 for (const role of ["success", "danger", "warning", "info"]) {
   test(`--cf-${role} reads on every light theme's raised surface`, () => {
-    const token = statusToken(css, role).light;
+    const token = pairToken(css, role).light;
     const failures = themes.light
       .map(({ id, raised }) => ({ id, ratio: contrastRatio(token, raised) }))
       .filter(({ ratio }) => ratio < AA_CONTRAST)
@@ -64,11 +65,34 @@ for (const role of ["success", "danger", "warning", "info"]) {
   });
 
   test(`--cf-${role} reads on every dark theme's raised surface`, () => {
-    const token = statusToken(css, role).dark;
+    const token = pairToken(css, role).dark;
     const failures = themes.dark
       .map(({ id, raised }) => ({ id, ratio: contrastRatio(token, raised) }))
       .filter(({ ratio }) => ratio < AA_CONTRAST)
       .map(({ id, ratio }) => `${id} ${ratio.toFixed(2)}:1`);
     assert.deepEqual(failures, [], `${token} is under ${AA_CONTRAST}:1 on:\n` + failures.join("\n"));
   });
+}
+
+/**
+ * The navigation's group colours are icons, not text, so the bar is WCAG 1.4.11's 3:1 for
+ * graphical objects rather than 4.5:1 — measured on both surfaces they sit on: the rail is a card
+ * (`surface`), and the active pill and tooltips are raised.
+ */
+const NON_TEXT_CONTRAST = 3;
+
+for (const group of ["code", "design", "tools"]) {
+  for (const side of ["light", "dark"]) {
+    test(`--cf-group-${group} stands out on every ${side} theme's surfaces`, () => {
+      const token = pairToken(css, `group-${group}`)[side];
+      const failures = themes[side]
+        .flatMap(({ id, surface, raised }) => [
+          { id: `${id} surface`, ratio: contrastRatio(token, surface) },
+          { id: `${id} raised`, ratio: contrastRatio(token, raised) },
+        ])
+        .filter(({ ratio }) => ratio < NON_TEXT_CONTRAST)
+        .map(({ id, ratio }) => `${id} ${ratio.toFixed(2)}:1`);
+      assert.deepEqual(failures, [], `${token} is under ${NON_TEXT_CONTRAST}:1 on:\n` + failures.join("\n"));
+    });
+  }
 }

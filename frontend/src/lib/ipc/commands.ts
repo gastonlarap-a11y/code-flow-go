@@ -234,6 +234,19 @@ export const discardFileChanges = (repoPath: string, filePath: string) =>
 /** Reverts every unstaged change and deletes every untracked file. Staged content survives. */
 export const discardAllChanges = (repoPath: string) => invoke<void>("discard_all_changes", { repoPath });
 
+// A folder's files or a multi-selection in one call (GIT-040/041). Real paths only: a rename's
+// "old → new" display string goes through `pathspecsOf` first.
+
+export const stagePaths = (repoPath: string, paths: readonly string[]) =>
+  invoke<void>("stage_paths", { repoPath, paths });
+
+export const unstagePaths = (repoPath: string, paths: readonly string[]) =>
+  invoke<void>("unstage_paths", { repoPath, paths });
+
+/** Same rules as `discardAllChanges`, limited to `paths`: staged and conflicted files survive. */
+export const discardPaths = (repoPath: string, paths: readonly string[]) =>
+  invoke<void>("discard_paths", { repoPath, paths });
+
 export const commitChanges = (
   repoPath: string,
   message: string,

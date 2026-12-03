@@ -93,6 +93,10 @@ interface RepoState {
   unstageAll: () => Promise<void>;
   discardFile: (filePath: string) => Promise<void>;
   discardAll: () => Promise<void>;
+  /** A folder's files or a multi-selection, as real paths (`pathspecsOf`). */
+  stagePaths: (paths: readonly string[]) => Promise<void>;
+  unstagePaths: (paths: readonly string[]) => Promise<void>;
+  discardPaths: (paths: readonly string[]) => Promise<void>;
   commitChanges: (message: string) => Promise<void>;
 
   checkoutBranch: (name: string) => Promise<void>;
@@ -635,6 +639,33 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     if (!repoPath) return;
     await guarded(set, async () => {
       await api.unstageAll(repoPath);
+      await get().refreshStatus();
+    });
+  },
+
+  stagePaths: async (paths) => {
+    const { repoPath } = get();
+    if (!repoPath || paths.length === 0) return;
+    await guarded(set, async () => {
+      await api.stagePaths(repoPath, paths);
+      await get().refreshStatus();
+    });
+  },
+
+  unstagePaths: async (paths) => {
+    const { repoPath } = get();
+    if (!repoPath || paths.length === 0) return;
+    await guarded(set, async () => {
+      await api.unstagePaths(repoPath, paths);
+      await get().refreshStatus();
+    });
+  },
+
+  discardPaths: async (paths) => {
+    const { repoPath } = get();
+    if (!repoPath || paths.length === 0) return;
+    await guarded(set, async () => {
+      await api.discardPaths(repoPath, paths);
       await get().refreshStatus();
     });
   },

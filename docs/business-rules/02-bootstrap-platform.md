@@ -263,8 +263,10 @@ Window geometry/decoration is configured per platform, base config plus a macOS 
 | `trafficLightPosition` | — | `{x: 20, y: 22}` |
 
 On macOS the traffic lights are real AppKit buttons drawn *over* the webview at that
-position (running roughly x=20 to x=74); `TitleBar.tsx`'s `MacControlsSpacer` reserves a
-62px gap so the custom title bar's own controls don't collide with them. Keeping native
+position (running roughly x=20 to x=74); `WindowControls.tsx`'s `MacControlsSpacer` reserves an
+84px gap so the top strip's search box doesn't collide with them. The top strip
+(`CommandHeader.tsx`) holds only that spacer, the search box and — on Windows — the caption
+buttons; every other control is in the status bar at the bottom (UX-REDESIGN IV.7). Keeping native
 decorations on macOS (rather than the fully custom bar used on Windows/Linux) is also what
 gives the window a working green button/native fullscreen — the precondition for the
 `hide_to_background` fullscreen-exit dance documented above ever being reachable.
@@ -625,11 +627,12 @@ macOS override: same size/min, `decorations: true`, `titleBarStyle: "Overlay"`,
 `hiddenTitle: true`, `trafficLightPosition: {x: 20, y: 22}`.
 **Inputs / outputs**: n/a — static config, merged by the shell's platform-override
 mechanism.
-**Edge cases**: none in the config itself; `TitleBar.tsx`'s `MacControlsSpacer` (62px) exists
-specifically to avoid the custom title bar's own controls colliding with the native traffic
-lights drawn at that position.
-**Frontend dependency**: `TitleBar.tsx` (both the Windows/Linux custom buttons and the macOS
-spacer) branches on `usePlatform()` to decide which of these two layouts to render.
+**Edge cases**: none in the config itself; `WindowControls.tsx`'s `MacControlsSpacer` (84px) exists
+specifically to avoid the top strip's search box colliding with the native traffic lights drawn at
+that position.
+**Frontend dependency**: `CommandHeader.tsx` (the Windows/Linux custom buttons and the macOS
+spacer, both from `WindowControls.tsx`) branches on `usePlatform()` to decide which of these two
+layouts to render.
 **Markers**: none
 
 ### BOOT-018b The sidecar reads its IPC token from stdin, not from its command line

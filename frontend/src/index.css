@@ -89,17 +89,22 @@
      `tokyo-night-light` and 4.90:1 on `darcula`, which are the two that decide it. */
   --cf-info: light-dark(#1e5a9e, #a5d0fb);
 
+  /* The window's frame — the top strip and the status bar. Mixed from the theme's own background
+     and the accent rather than fixed hex: a code theme repaints `--cf-bg`, and the frame follows
+     it instead of clashing with every theme that is not the default. */
+  --cf-chrome-bg: color-mix(in oklch, var(--cf-bg), var(--cf-accent) 7%);
+
+  /* The navigation's three groups, one hue each — teal for Code, fuchsia for Design, orange for
+     Tools — chosen away from the four status colours so a group never reads as "success" or
+     "danger". Icons and the active pill wear them; text never does. Plain hex in `light-dark()`
+     because `scripts/theme-contrast.test.mjs` holds each to 3:1 (WCAG 1.4.11, non-text) on every
+     code theme's surfaces, and it can only read that form. */
+  --cf-group-code: light-dark(#0f766e, #2dd4bf);
+  --cf-group-design: light-dark(#a21caf, #e879f9);
+  --cf-group-tools: light-dark(#c2410c, #fb923c);
+
   /* `light-dark()` takes colours, not gradients or shadows — so the stops and the shadow tints
      are the tokens, and the composite values are assembled from them. */
-  --cf-titlebar-1: light-dark(#c9e9e6, #163a3a);
-  --cf-titlebar-2: light-dark(#d8c9ec, #2a2148);
-  --cf-titlebar-3: light-dark(#f3c9d8, #3a1f30);
-  --cf-titlebar-gradient: linear-gradient(
-    120deg,
-    var(--cf-titlebar-1) 0%,
-    var(--cf-titlebar-2) 45%,
-    var(--cf-titlebar-3) 100%
-  );
   --cf-shadow-near: light-dark(rgba(20, 20, 40, 0.04), rgba(0, 0, 0, 0.3));
   --cf-shadow-far: light-dark(rgba(20, 20, 40, 0.06), rgba(0, 0, 0, 0.4));
   --cf-shadow: 0 1px 2px var(--cf-shadow-near), 0 8px 24px var(--cf-shadow-far);

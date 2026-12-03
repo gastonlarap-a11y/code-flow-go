@@ -203,27 +203,29 @@ trailing week — the same stretch the AI section uses, so the two read against 
 **Nothing new is collected.** Both tables were already being written; turning the indicator on
 starts recording nothing it was not recording before.
 
-### USAGE-010 A pill, not a status bar
+### USAGE-010 A pill in the status bar
 **Implementation**: `frontend/src/components/usage/UsageIndicator.tsx` ·
-`frontend/src/state/usageStore.ts` · `frontend/src/lib/usage/format.ts`
-**Behaviour**: At rest, a dot and one number in the bottom-right corner: the highest share of any
+`frontend/src/state/usageStore.ts` · `frontend/src/lib/usage/format.ts` ·
+`frontend/src/components/layout/StatusBar.tsx`
+**Behaviour**: At rest, a dot and one number at the right end of the status bar: the highest share of any
 learned ceiling, because that is what decides whether somebody is about to be cut off mid-task. On
-hover or click it expands into four sections. Escape closes it; the trigger is a real button with
-`aria-expanded`.
+hover or click it expands into four sections, opening upward over the content. Escape closes it;
+the trigger is a real button with `aria-expanded`.
 
 Colour follows the same four semantic tokens the rest of the app uses: `--cf-success` below 75%,
 `--cf-warning` from 75, `--cf-danger` from 90, and `--cf-text-muted` when nothing has a percentage.
 **Inputs / outputs**: `headline(snapshot)`, `toneFor(percent)`, `minutesUntilExhausted(window, now)`
 — all pure and tested.
 **Edge cases**: nothing measured yet renders nothing at all, so a machine with no agents installed
-has an empty corner rather than a permanent `—`. A failed poll leaves the previous snapshot on
+has no pill rather than a permanent `—`. A failed poll leaves the previous snapshot on
 screen with a line saying the reading is old, and raises no toast.
 **Frontend dependency**: `ProgressBar`, `Chip`.
 **Markers**: none.
 
-**Why a pill.** The window's bottom strip was removed on purpose in the redesign — `App.tsx` and
-`HeaderGitActions.tsx` both record it — and its pieces were redistributed into the header. Putting a
-permanent band back to show four numbers most people glance at twice a day would undo that decision.
+**Why a pill.** Four numbers most people glance at twice a day do not earn a band of their own. It
+floated in the window's bottom-right corner while the app had no bottom bar; when the status bar
+came back (UX-REDESIGN IV.7) the corner pill would have sat on top of it, so it became one of the
+bar's items instead — the same pill, no longer fixed-positioned.
 
 **Two cadences and a focus check.** Four seconds while the panel is open, because CPU is a rate and
 a rate somebody is watching should move; sixty while it is only a dot; and **nothing at all while

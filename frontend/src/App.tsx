@@ -21,7 +21,7 @@ import { UpdateAlert } from "./components/layout/UpdateAlert";
 import { EmptyState } from "./components/common/EmptyState";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { SkeletonRows } from "./components/common/Skeleton";
-import { UsageIndicator } from "./components/usage/UsageIndicator";
+import { StatusBar } from "./components/layout/StatusBar";
 import { ToastContainer } from "./components/common/Toast";
 import { ConfirmModal } from "./components/common/ConfirmModal";
 import { useThemeStore } from "./state/themeStore";
@@ -380,8 +380,8 @@ export default function App() {
       {/* Above everything, below the header: when the core is down every panel underneath is
           inert, so the explanation cannot be tucked into one of them. */}
       <SidecarBanner />
-      {/* The update notice used to hang off the top edge of the status bar. With the bar gone it
-          anchors under the header, which is where the rest of the app's global state now lives. */}
+      {/* Under the top strip, not on the status bar: it is a notice to read, and the bar is a row of
+          controls with no room for a sentence. */}
       <div className="relative">
         <UpdateAlert />
       </div>
@@ -428,6 +428,9 @@ export default function App() {
         </div>
         <AnimatePresence initial={false}>{aiPanelOpen && <AiPanel key="ai-panel" />}</AnimatePresence>
       </div>
+      {/* Full width, under every column: the context and the actions describe the whole window,
+          not the view in the middle of it (UX-REDESIGN IV.7). */}
+      <StatusBar />
       {/* All three are reachable from the keyboard anywhere in the app, so they're mounted at the
           root rather than inside whichever panel happens to have a button for them. The branch
           switcher used to be a fourth; it is a scope of the palette now. */}
@@ -443,9 +446,6 @@ export default function App() {
       {/* Owns its own open flag rather than one in uiStore: nothing but the update badge and the
           Settings panel ever opens it, and both go through the update store already. */}
       <UpdateNotesModal />
-      {/* The bottom-right corner, which the redesign left empty. Fixed-positioned and outside the
-          layout flow, so it costs the panes no height (USAGE-010). */}
-      <UsageIndicator />
       <ToastContainer />
       <ConfirmModal />
     </div>

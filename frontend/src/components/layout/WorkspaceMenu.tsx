@@ -85,7 +85,7 @@ export function WorkspaceMenu() {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="true"
         aria-expanded={open}
-        className="cf-focusable flex h-7 shrink-0 items-center gap-1.5 rounded-control px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-overlay-hover"
+        className="cf-focusable flex h-6 shrink-0 items-center gap-1.5 rounded-control px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-overlay-hover"
       >
         <Layers size={14} style={{ color: active.color }} aria-hidden />
         <span className="max-w-[110px] truncate">{active.name}</span>
@@ -93,7 +93,8 @@ export function WorkspaceMenu() {
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full z-30 mt-1 w-60 rounded-lg border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] p-1 shadow-[var(--cf-shadow)]">
+        // Opens upward: the menu lives in the status bar at the bottom of the window.
+        <div className="absolute bottom-full left-0 z-30 mb-1 w-60 rounded-lg border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] p-1 shadow-[var(--cf-shadow)]">
           {workspaces.map((ws) => (
             <button
               key={ws.id}

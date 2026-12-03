@@ -244,6 +244,10 @@ type ModalProps = {
 | `Eraser` | empty an ephemeral view — a stream transcript, the debug console | displaced `Trash2` at `stream/shared.tsx` (C2b) and `DebugPanel` (C4); nothing stored is lost |
 | `Sparkles` | AI action **category** — never alone: always icon+text (`Button`), or `IconButton` whose tooltip names the specific action | 14 sites |
 | `RotateCw` | refresh/re-check · `RotateCcw`: reset to default | codified, already mostly true |
+| `GitBranch` | a branch | the Changes module → `FileDiff` (IV.7) |
+| `GitGraph` | the commit history (Graph module) | `History`, which reads as "recently used" |
+| `Database` | a database connection | the schema designer → `TableProperties` (IV.7); the connections module had `Cable` |
+| `PanelLeft` | show/hide the context panel (it sits left of the view) | `PanelRight`, which pointed at the wrong side |
 
 ### II.4 Panel chrome: resolving the schism
 
@@ -640,3 +644,35 @@ Patterns common to the tools a developer already has open, rather than any one p
   `getDerivedStateFromProps`, `Monaco`/`OnMount` are typed from the bundled module (they had been
   `any` since monaco-editor 0.58 dropped the path `@monaco-editor/react` points at), and the
   sandbox's `new Function` and TanStack's virtualizer carry a disable with the reason.
+
+### IV.7 The shell after 3.12.0: search on top, a status bar, a rail, colour
+
+At the operator's request, four changes to the shell, after looking at how current desktop tools
+lay theirs out (VS Code's 2026 modern UI, Zed's docks and status bar).
+
+- **The top strip holds search and nothing else.** The 48px Command Header had become three zones
+  fighting for one band — context, the search box, a dozen actions — and search, the one control
+  you type into, was squeezed between them. `CommandHeader.tsx` is now a 40px strip with the
+  macOS traffic-light spacer, the command bar centred, and the Windows caption buttons; the empty
+  space either side of the search box is what drags the window.
+- **A status bar is back** (`StatusBar.tsx`), full width under every column: back/forward and the
+  workspace, project and branch pills on the left; fetch/pull/push, the AI actions menu, the
+  context-panel, terminal and AI-panel toggles, Settings and the usage pill on the right. Its menus
+  open upward. It reverses the 2.0 decision to drop the bottom bar: that decision bought one band
+  instead of three, and this keeps it at two thin ones with each job in one place. The usage pill,
+  which had floated in the corner because there was no bar (USAGE-010), is one of its items.
+- **The navigation is a fixed 72px rail** with a short word under each icon (`shortLabelKey` in
+  `lib/modules.ts`, held to ten characters in both languages by `modules.test.ts`). The old list
+  toggled between 48px of bare icons — unreadable without hovering — and 208px of labels that cost
+  a quarter of a laptop screen; one width that is legible leaves nothing to toggle, so the toggle,
+  `navRailCollapsed` and the rail's footer are gone. The full name is each button's accessible
+  name and tooltip; the followed project is part of each group's accessible name.
+- **Colour per group.** Code is teal, Design fuchsia, Tools orange (`--cf-group-*`), worn by the
+  icons and the active pill; Home keeps the accent. Each is held to 3:1 on every code theme's
+  surfaces by `theme-contrast.test.mjs`. The frame — top strip and status bar — is the theme's
+  background with 7% of the accent (`--cf-chrome-bg`) instead of the fixed three-stop gradient,
+  which no code theme repainted and so clashed with every theme but the default. Four module
+  icons changed so each glyph keeps one meaning (II.3's dictionary).
+
+The Changes panel gained folder and multi-selection staging in the same change (04-git.md
+GIT-040/041).
