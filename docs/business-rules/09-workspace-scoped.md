@@ -87,7 +87,7 @@ sets `PRAGMA foreign_keys = ON` before creating any table, so these cascades are
 decorative.
 
 ### WS-001 `pick_folder` is dispatched off the main thread to avoid a picker deadlock
-**Implementation**: `src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`
+**Implementation**: `backend/workspaces/commands.go`
 **Behaviour**: `pick_folder` is `async` and uses `dialog().file().pick_folder(callback)` plus a
 the async oneshot` channel, awaited, rather than a blocking call. The doc comment states why:
 a non-async command runs on the main thread; `blocking_pick_folder` would park that thread on the
@@ -100,11 +100,8 @@ cancelled).
 **Markers**: none.
 
 ### WS-002 Deleting a workspace or project cascades through foreign keys
-**Implementation**: `src/CodeFlow.App/Workspaces/WorkspaceCommands.cs` (`delete_workspace`), `:74` (`delete_project`); cascade
-declared in `src/CodeFlow.App/Storage/Migrations.cs` (`projects`, `review_contexts`, `workspace_prompts`,
-`workspace_skills`, `workspace_agents`, `workspace_mcps` all reference `workspaces(id) ON DELETE
-CASCADE`; `review_runs`, `activity_log`, `job_history`, `conversation_titles` all reference
-`projects(id) ON DELETE CASCADE`).
+**Implementation**: `backend/workspaces/commands.go`, `backend/storage/migrations.go`, `:74`
+(`delete_project`); cascade declared in .
 **Behaviour**: `delete_workspace` issues a single `DELETE FROM workspaces WHERE id = ?1` and
 relies entirely on SQLite's FK cascade to remove every dependent row — its own projects, and
 (transitively, once those projects are gone) their `review_runs`/`activity_log`/`job_history`/
@@ -122,7 +119,7 @@ under it (see WS-003) is not cleaned up by either delete path.
 **Markers**: none.
 
 ### WS-003 Moving a project between workspaces changes which config applies to it, retroactively
-**Implementation**: `src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`; `src/CodeFlow.App/Activity/ActivityLogStore.cs` (`move_project_to_workspace`)
+**Implementation**: `backend/workspaces/commands.go`, `backend/activity/activity.go`
 **Behaviour**: `move_project_to_workspace` is a single `UPDATE projects SET workspace_id = ?2
 WHERE id = ?1`. Review contexts, the agent roster, MCP servers, installed skills and the prompt
 overrides are all resolved from a project's *current* `workspace_id` at the moment an AI action
@@ -149,8 +146,7 @@ outside both). Decide before porting whether the destination workspace should be
 explicitly.
 
 ### WS-009 A workspace can be renamed, and cannot be renamed to nothing
-**Implementation**: `src/CodeFlow.App/Workspaces/WorkspaceStore.cs` (`Rename`);
-`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs` (`rename_workspace`).
+**Implementation**: `backend/workspaces/store.go`, `backend/workspaces/commands.go`; .
 **Behaviour**: `rename_workspace(id, name)` trims the name and writes it to `workspaces.name`,
 touching no other column. A name that is empty once trimmed throws `ArgumentException` and the
 stored name survives. No migration: the column has existed since the table did — until this rule
@@ -167,11 +163,9 @@ name, and two workspaces called "Work" is the user's business.
 **Markers**: none.
 
 ### WS-008 A workspace may override the global git identity for commits made through the app
-**Implementation**: `src/CodeFlow.App/Workspaces/WorkspaceStore.cs` (`UpdateGitIdentity`,
-`ResolveGitIdentity`); `src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`
-(`update_workspace_git_identity`); consumed by `src/CodeFlow.App/Git/GitCommands.cs`
-(`ResolveAuthor`, GIT-028/GIT-036). Columns added by `AddGitIdentityToWorkspaces`
-(`src/CodeFlow.App/Storage/Migrations.cs`).
+**Implementation**: `backend/workspaces/store.go`, `backend/workspaces/commands.go`,
+`backend/git/commands.go`, `backend/storage/migrations.go`; consumed by . Columns added by
+`AddGitIdentityToWorkspaces`.
 **Behaviour**: `workspaces.git_name`/`git_email` are nullable and travel as a pair:
 `update_workspace_git_identity(id, name, email)` writes both values to set an override and both
 nulls to clear it. At commit time (`commit`, `merge_branch`, `complete_merge`) the sidecar resolves
@@ -192,7 +186,7 @@ one row per workspace.
 **Markers**: none.
 
 ### `default_clone_dir` uses the Windows-only base path
-**Implementation**: `src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`; `src/CodeFlow.App/Platform/AppPaths.cs`
+**Implementation**: `backend/workspaces/models.go`, `backend/workspaces/store.go`
 **Behaviour**: `default_clone_dir` returns `AppPaths`()`, which is `base_dir().join("repos")`.
 `base_dir()` is the hardcoded literal `C:\CodeFlow` on Windows, and `$HOME/CodeFlow` on every
 other OS. So on Windows, cloning defaults under `C:\CodeFlow\repos\<name>` regardless of which
@@ -254,7 +248,7 @@ that are only ever read and written by the frontend (UI theme, language, window 
 is complete for backend-known keys only.
 
 ### WS-004 `get_setting`/`set_setting` is an unvalidated generic key/value store
-**Implementation**: `src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`; `src/CodeFlow.App/Activity/ActivityLogStore.cs`
+**Implementation**: `backend/workspaces/commands.go`, `backend/activity/activity.go`
 **Behaviour**: `set_setting` upserts `(key, value)` with `ON CONFLICT(key) DO UPDATE`; `get_setting`
 does a single `SELECT value … WHERE key = ?1`, `.optional()`. Both accept any string; there is no
 allow-list, no type coercion (every value is stored and returned as `string`), and no
@@ -427,7 +421,7 @@ slug for an `npx`-installed skill, the literal string `"custom"` for one authore
 (`create_custom_skill`), or `"local"` for one imported from a folder (`import_skill_from_folder`).
 
 ### WS-005 Installing a skill shells out to `npx`, shimmed through `cmd /C` on Windows, streaming both output streams as one event
-**Implementation**: `src/CodeFlow.App/Workspaces/SkillCommands.cs`
+**Implementation**: `backend/workspaces/skills.go`
 **Behaviour**: `npx_command()` (`:18-26`) returns `ProcessStartInfo`("cmd").args(["/C", "npx"])` on
 Windows, `ProcessStartInfo`("npx")` elsewhere — the doc comment states why: `npx` is a `.cmd` shim on
 Windows, and spawning it directly (without `cmd /C`) fails to launch at all, "the same class of
@@ -452,7 +446,7 @@ missing returns an error naming the exact path checked, suggesting a skill-name/
 not "simplify" it back to a direct `npx` spawn when porting.
 
 ### WS-006 `sync_skills_into_project` only ever touches folders whose name is a known `WorkspaceSkill` row
-**Implementation**: `src/CodeFlow.App/Workspaces/SkillCommands.cs`
+**Implementation**: `backend/workspaces/skills.go`
 **Behaviour**: `sync_skills_into_project(skills: IReadOnlyList<WorkspaceSkill>, workspace_id, project_path)` is
 how "managed" is determined — and it is determined **entirely by name, against the caller-supplied
 `skills` slice**, never by any marker file or metadata written into the destination folder itself.
@@ -494,7 +488,7 @@ directory entries only (`entry.file_type()?.is_dir()`, `:276`), so a stray file 
 under `.claude/skills` is never touched either.
 
 ### WS-007 `safe_skill_path` rejects `..` and empty path segments before any file-editing command touches disk
-**Implementation**: `src/CodeFlow.App/Workspaces/SkillCommands.cs`
+**Implementation**: `backend/workspaces/skills.go`
 **Behaviour**: `read_skill_file`, `write_skill_file`, and `delete_skill_file` all resolve their
 `rel_path` through `safe_skill_path`, which splits on both `/` and `\` and rejects the whole path
 if any segment is `".."` or empty (`rel.split(['/', '\\']).any(|c| c == ".." || c.is_empty())`) —
@@ -513,7 +507,7 @@ way as `..`. `skill_name` itself is re-sanitized through `sanitize_name` inside 
 **Markers**: none.
 
 ### BUG-WS-a (closed) `remove_workspace_skill` removes the folder first and propagates its failure
-**Implementation**: `src/CodeFlow.App/Workspaces/SkillCommands.cs`, `src/CodeFlow.App/Workspaces/SkillFiles.cs` (`RemoveDirectory`)
+**Implementation**: `backend/workspaces/skills.go`
 **Behaviour**: the command looks up the skill, calls `SkillFiles.RemoveDirectory` — which
 throws `"Could not delete the skill's folder — close anything using it and try again: …"` on a
 filesystem refusal, and treats an already-missing folder as the goal state — and only then
@@ -525,7 +519,7 @@ and because `create_custom_skill`/`import_skill_from_folder` refuse an existing 
 name was permanently blocked from reuse through the UI, with no visible cause.
 
 ### BUG-WS-b (closed) `install_workspace_skill` refuses an existing skill name, like its siblings
-**Implementation**: `src/CodeFlow.App/Workspaces/SkillCommands.cs`
+**Implementation**: `backend/workspaces/skills.go`
 **Behaviour**: the install checks `Directory.Exists` on the skill's target folder **before**
 invoking `npx skills add`, and refuses with the same named-collision error its two sibling
 creation paths always used (`"A skill named \"{name}\" already exists in this workspace"`).
@@ -608,7 +602,7 @@ the first place — "best-effort by design … the frontend removes it from memo
 (`src/CodeFlow.App/Activity/ActivityLogStore.cs`).
 
 ### WS-010 A new repository takes the least-used colour, and the colour reaches every icon
-**Implementation**: `renderer/src/lib/ui/projectColor.ts` · `renderer/src/state/workspaceStore.ts`
+**Implementation**: `frontend/src/lib/ui/projectColor.ts` · `frontend/src/state/workspaceStore.ts`
 (`addProject`) · `components/home/HomeView.tsx` · `components/settings/ProjectsSettings.tsx` ·
 `components/layout/CommandPalette.tsx`
 **Behaviour**: `projects.color` has always existed and always started as the same indigo — the three

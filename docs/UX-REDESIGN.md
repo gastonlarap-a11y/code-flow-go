@@ -616,8 +616,14 @@ Patterns common to the tools a developer already has open, rather than any one p
   `dbml/TableCardParts.tsx`. What is left in each file is the component that owns the state.
 - **Archify has no entry of its own**: it lives inside Diagrams and Code map. Fine while it is a way
   of drawing; revisit if it grows views that are neither.
-- Settings is a fixed 880×640 modal with fifteen sections; a full-page layout with search is the
-  next step if it keeps growing.
+- ~~Settings is a fixed 880×640 modal with fifteen sections~~ — a page in the main area since the
+  change after 3.11.0. It takes the place of the context panel and the active view, which are hidden
+  rather than unmounted, so closing it (Back, Escape, or any view in the navigation) lands on the
+  view exactly as it was; the terminal and the AI panel stay put. The search box, focused on open,
+  matches the section names and the labels each section declares as `keywords` in
+  `lib/settingsSections.ts`, folding case and accents, and lists the matching setting under its
+  section. It finds the section, not the control inside it — scrolling to the control would mean
+  marking up all fifteen panels, and was left out on purpose.
 - ~~The hover backlog (33 files)~~ — migrated right after 3.11.0, in one change at the operator's
   request: every pair became `hover:bg-overlay-hover` and the test lost its exemption list.
   Low-opacity rows (0.02/0.03) now wash at the shared 0.05, and the wash follows the row's text
@@ -629,4 +635,8 @@ Patterns common to the tools a developer already has open, rather than any one p
   the variable menu's highlight, the debugger's program). Component files export only components.
   **Left on purpose:** the 24 `set-state-in-effect` warnings that are a fetch keyed on the
   workspace, repo or commit — clearing the old data before loading the new is the pattern, and
-  removing it means a data-loading layer this renderer does not have.
+  removing it means a data-loading layer this renderer does not have. They are the only warnings
+  left: the four strays went in the next change — `ErrorBoundary` resets through
+  `getDerivedStateFromProps`, `Monaco`/`OnMount` are typed from the bundled module (they had been
+  `any` since monaco-editor 0.58 dropped the path `@monaco-editor/react` points at), and the
+  sandbox's `new Function` and TanStack's virtualizer carry a disable with the reason.

@@ -283,7 +283,7 @@ These eleven frontend files call the bridge modules directly instead of going th
 `invoke`d command, which means their replacement in an Electron shell lives outside the C#
 core entirely — in the Electron main/preload layer, not in any ported command handler.
 
-1. **`components/layout/TitleBar.tsx`** — `getCurrentWindow()` from `renderer/src/lib/bridge/shell.ts`,
+1. **`components/layout/TitleBar.tsx`** — `getCurrentWindow()` from `frontend/src/lib/bridge/shell.ts`,
    held as a module-level singleton. Calls `win.minimize()`, `win.toggleMaximize()`,
    `win.close()` from the Windows/Linux custom title bar's control buttons (`WindowsControls`,
    rendered only when `!isMac`; macOS instead reserves space for the native traffic lights and
@@ -292,10 +292,10 @@ core entirely — in the Electron main/preload layer, not in any ported command 
    Windows/Linux, and must leave macOS's native window controls alone (no custom buttons on
    that platform).
 
-2. **`state/updateStore.ts`** — three surfaces: `getVersion()` (`renderer/src/lib/bridge/updater.ts`, read
+2. **`state/updateStore.ts`** — three surfaces: `getVersion()` (`frontend/src/lib/bridge/updater.ts`, read
    once, cached in store state); `check()` and the returned `Update.downloadAndInstall(...)`
-   with `Started`/`Progress`/`Finished` events (`renderer/src/lib/bridge/updater.ts`); `relaunch()`
-   (`renderer/src/lib/bridge/updater.ts`). Drives an hourly automatic check (`CHECK_INTERVAL_MS` = 1h,
+   with `Started`/`Progress`/`Finished` events (`frontend/src/lib/bridge/updater.ts`); `relaunch()`
+   (`frontend/src/lib/bridge/updater.ts`). Drives an hourly automatic check (`CHECK_INTERVAL_MS` = 1h,
    the interval owner is outside this file), a manual check, download-with-progress, install,
    and restart-to-apply — one shared store so the corner notice, the what's-new window and
    Settings never disagree about update state. `check()` throwing in a plain dev server (no installed
@@ -312,7 +312,7 @@ core entirely — in the Electron main/preload layer, not in any ported command 
    (`isUnstampedVersion`, `state/updateStore.ts`).
 
 3. **`components/api/ImportModal.tsx`** — `getCurrentWebview().onDragDropEvent(...)`
-   (`renderer/src/lib/bridge/webview.ts`). the native webview drag handler consumes OS file drops before any
+   (`frontend/src/lib/bridge/webview.ts`). the native webview drag handler consumes OS file drops before any
    DOM `drop` event fires, so this is the only way to receive a dropped file's absolute path;
    the listener is window-wide (not hit-tested to a drop zone) and the code accepts a drop
    anywhere while the modal is open, since the modal is exclusive and nothing else could be
@@ -325,34 +325,34 @@ core entirely — in the Electron main/preload layer, not in any ported command 
    must still be reproduced since there is no independent hit-testing to fall back on.
 
 4. **`components/settings/ProvidersSection.tsx`** — `open()` (aliased `openDialog`, from
-   `renderer/src/lib/bridge/dialog.ts`) in `browseBinary()`: a native single-file picker for locating
+   `frontend/src/lib/bridge/dialog.ts`) in `browseBinary()`: a native single-file picker for locating
    a provider's CLI binary on disk. **Requirement**: a single, non-directory native file-open
    dialog reachable from the renderer.
 
 5. **`components/settings/ReviewMemoriesSettings.tsx`** — `open()` with `directory: true`
-   (`renderer/src/lib/bridge/dialog.ts`) in `exportRuns()`: picks a destination folder, then calls the
+   (`frontend/src/lib/bridge/dialog.ts`) in `exportRuns()`: picks a destination folder, then calls the
    `export_review_runs` command with that path. **Requirement**: a native directory-picker
    dialog.
 
 6. **`components/settings/SkillsSettings.tsx`** — `open()` with `directory: true`
-   (`renderer/src/lib/bridge/dialog.ts`) in `importFolder()`: picks a local folder to import as a
+   (`frontend/src/lib/bridge/dialog.ts`) in `importFolder()`: picks a local folder to import as a
    workspace skill via `importSkillFromFolder`. **Requirement**: same native directory-picker
    dialog as above.
 
-7. **`components/editor/CodeSnapModal.tsx`** — `save()` (`renderer/src/lib/bridge/dialog.ts`) in
+7. **`components/editor/CodeSnapModal.tsx`** — `save()` (`frontend/src/lib/bridge/dialog.ts`) in
    `download()`: a native save-file dialog, pre-filled with a suggested filename
    (`suggestedSnapName`) and a PNG file-type filter; the resulting path is written to via the
    `write_file_bytes` command. **Requirement**: a native save-file dialog accepting a default
    filename and an extension filter.
 
-8. **`components/layout/UpdateNotesModal.tsx`** — `openUrl()` (`renderer/src/lib/bridge/shell.ts`) in
+8. **`components/layout/UpdateNotesModal.tsx`** — `openUrl()` (`frontend/src/lib/bridge/shell.ts`) in
    `openLinkExternally`, which intercepts clicks on links inside the rendered release-notes
    markdown and sends only `http(s)://` hrefs to the system's default browser (anything else
    is silently swallowed); without this, a click would navigate the app's own webview away
    from CodeFlow to GitHub with no way back. **Requirement**: open http(s) URLs in the
    system's default browser, gated to http/https only, from a renderer-triggered call.
 
-9. **`lib/platform.ts`** — `platform()` (`renderer/src/lib/bridge/shell.ts`), called once and memoized
+9. **`lib/platform.ts`** — `platform()` (`frontend/src/lib/bridge/shell.ts`), called once and memoized
    in a module-level `cached` variable; on failure (the OS plugin is unavailable outside the
    Electron shell, e.g. plain `vite dev` in a browser) it falls back to a `navigator.platform`
    regex check for macOS specifically, defaulting to `"unknown"` otherwise. Every other
@@ -362,7 +362,7 @@ core entirely — in the Electron main/preload layer, not in any ported command 
    to the renderer from process start.
 
 10. **`state/sidecarStore.ts`** — `host.sidecarStatus()` plus the `codeflow:sidecar-status` event
-   (`renderer/src/lib/ipc/events.ts`), feeding `components/layout/SidecarBanner.tsx`. The only entry
+   (`frontend/src/lib/ipc/events.ts`), feeding `components/layout/SidecarBanner.tsx`. The only entry
    added after the port, and the only one that exists *because* of it: whether the .NET core is
    answering is a fact that has no meaning while the backend and the UI share a process, so it has no
    `invoke`d command behind it and could not have one — a core that is down is exactly the core that
@@ -379,7 +379,7 @@ core entirely — in the Electron main/preload layer, not in any ported command 
 ## Rules
 
 ### BOOT-001 The reset marker is checked and consumed before any other startup work
-**Implementation**: `src/CodeFlow.App/Program.cs`, `src/CodeFlow.App/Platform/AppPaths.cs`
+**Implementation**: `backend/platform/paths.go`
 **Behaviour**: `run()`'s first act, before the window exists, is checking
 whether `{base_dir}/.reset-pending` exists. If it does, `remove_dir_all(base_dir())` deletes
 the entire base directory tree — database, logs, cloned repos, workspace skill folders, and
@@ -394,7 +394,7 @@ implicitly depends on this step having either fully completed or never run.
 **Markers**: none
 
 ### BOOT-002 `Database.Open`()` runs after the reset check and before window/menu setup
-**Implementation**: `src/CodeFlow.App/Program.cs`
+**Implementation**: `main.go`
 **Behaviour**: `Database.Open`()` is the argument to `.manage(`Database.Open`().expect(...))`
 (`src/CodeFlow.App/Program.cs`), evaluated synchronously at that point in the builder chain — after the reset
 delete (BOOT-001), and necessarily before the `.setup()` closure (tray + native menu) runs,
@@ -413,7 +413,7 @@ having completed.
 **Markers**: none
 
 ### BOOT-003 `base_dir()` hardcodes `C:\CodeFlow` on Windows
-**Implementation**: `src/CodeFlow.App/Platform/AppPaths.cs`
+**Implementation**: `backend/platform/paths.go`
 **Behaviour**: on Windows, returns the literal `PathBuf.from(r"C:\CodeFlow")`; on
 macOS/Linux, returns the user profile directory/CodeFlow`, falling back to `./CodeFlow` (relative to
 the process's current directory) if the user profile directory is `None`.
@@ -432,7 +432,7 @@ uninstaller hardcodes the identical literal a second, independent time
 (`installer/hooks.nsh:12,15`) and must be kept in sync by hand with any change here.
 
 ### BOOT-004 Derived filesystem paths, all rooted at `base_dir()`
-**Implementation**: `src/CodeFlow.App/Platform/AppPaths.cs`
+**Implementation**: `backend/platform/paths.go`
 **Behaviour**: `db_path()` → `{base_dir}/codeflow.db`; `logs_dir()` → `{base_dir}/logs`;
 `clone_root()` → `{base_dir}/repos`; `workspace_skills_dir(workspace_id)` →
 `{base_dir}/workspaces/{workspace_id}/skills`.
@@ -445,7 +445,7 @@ document's scope.
 **Markers**: none
 
 ### BOOT-005 `ensure_dirs()` pre-creates three of the five base-relative directories
-**Implementation**: `src/CodeFlow.App/Platform/AppPaths.cs`
+**Implementation**: `backend/platform/paths.go`
 **Behaviour**: `create_dir_all`s `base_dir()`, `logs_dir()`, `clone_root()`, in that order,
 returning the first error encountered (via `?`) and short-circuiting the rest.
 **Inputs / outputs**: `void`.
@@ -458,7 +458,7 @@ function is also what recreates `C:\CodeFlow` on first launch after a fresh inst
 **Markers**: none
 
 ### BOOT-006 The reset marker file records a pending wipe for the *next* launch
-**Implementation**: `src/CodeFlow.App/Platform/AppPaths.cs`, `src/CodeFlow.App/Platform/AppCommands.cs`
+**Implementation**: `backend/platform/paths.go`, `backend/platform/commands.go`
 **Behaviour**: `reset_marker_path()` is `{base_dir}/.reset-pending`. Nothing ever reads it
 except BOOT-001's startup check; nothing ever writes it except `reset_app_data` (BOOT-017).
 **Inputs / outputs**: n/a — existence-only marker, empty file contents (`System.IO`(path,
@@ -468,7 +468,7 @@ except BOOT-001's startup check; nothing ever writes it except `reset_app_data` 
 **Markers**: none
 
 ### BOOT-007 `CloseRequested` hides the window to the tray unless `QuittingFlag` is set
-**Implementation**: `src/CodeFlow.App/Program.cs`
+**Implementation**: `main.go`
 **Behaviour**: fires identically for the custom title bar's close button, Alt+F4, the
 taskbar's "Close window", and the macOS red traffic light. If
 the tray's quitting flag is `false`: `api.prevent_close()` +
@@ -481,7 +481,7 @@ bypasses it except by the flag already being `true` when the event fires.
 **Markers**: none
 
 ### BOOT-008 `QuittingFlag` has exactly four setters, all pairing `mark_quitting()` with `app.exit(0)`
-**Implementation**: `shell/src/main.ts`; `shell/src/main.ts`; `src/CodeFlow.App/Platform/AppCommands.cs`
+**Implementation**: `backend/platform/commands.go`
 **Behaviour**: an `AtomicBool` (`Ordering.SeqCst`), default `false`. Set to `true` only by:
 the tray's "Quit CodeFlow" menu item; the macOS app menu's "Quit {name}" item (⌘Q); the
 `quit_app` command; the `reset_app_data` command. Every one of the four immediately follows
@@ -494,7 +494,7 @@ traffic light) goes through `CloseRequested` (BOOT-007) and never touches this f
 **Markers**: none
 
 ### BOOT-009 macOS `hide_to_background` waits out the fullscreen-exit animation by polling
-**Implementation**: `src/CodeFlow.App/Program.cs`
+**Implementation**: `backend/desktop/window.go`
 **Behaviour**: if not fullscreen, hides immediately. If fullscreen: calls
 `set_fullscreen(false)`, then polls `is_fullscreen()` every 50ms (up to 40 times, ~2s cap) in
 a spawned async task, hiding as soon as it first reports `false`.
@@ -510,7 +510,7 @@ transition-finished signal rather than a guess at the animation's ~500ms duratio
 documented in full in the Window lifecycle section above rather than repeated as a marker.
 
 ### BOOT-010 Non-macOS `hide_to_background` hides immediately, unconditionally
-**Implementation**: `src/CodeFlow.App/Program.cs`
+**Implementation**: `main.go`
 **Behaviour**: `window.hide()`, no fullscreen check.
 **Inputs / outputs**: none.
 **Edge cases**: none — Windows/Linux have no equivalent of macOS's per-fullscreen-window
@@ -519,7 +519,7 @@ Space, so there is nothing to wait for.
 **Markers**: none
 
 ### BOOT-011 Dock icon reopen shows the hidden window (macOS only)
-**Implementation**: `src/CodeFlow.App/Program.cs`
+**Implementation**: `main.go`
 **Behaviour**: the Dock reopen event (raised when the Dock icon is clicked while the
 window is hidden but the process is running) calls the tray.
 **Inputs / outputs**: none.
@@ -530,7 +530,7 @@ is empty.
 **Markers**: none
 
 ### BOOT-012 Tray icon: menu, click behavior, iconography
-**Implementation**: `shell/src/main.ts`
+**Implementation**: `backend/desktop/tray.go`
 **Behaviour**: tray id `"main-tray"`, icon = the app's bundled default window icon
 (`.expect("app icon must be bundled")`), tooltip "CodeFlow", `show_menu_on_left_click(false)`.
 Menu: "Show CodeFlow" (id `"show"`, → `show_main_window`), "Quit CodeFlow" (id `"quit"`, →
@@ -545,7 +545,7 @@ found, `show_main_window` silently no-ops.
 **Markers**: none
 
 ### BOOT-013 The native macOS Edit menu is a hard clipboard-functionality dependency
-**Implementation**: `shell/src/main.ts`
+**Implementation**: `backend/desktop/menu_darwin.go`, `backend/desktop/menu_other.go`
 **Behaviour**: without this Submenu (Undo, Redo, Cut, Copy, Paste, Select All — all
 the predefined menu items), ⌘X/⌘C/⌘V/⌘A never reach the webview on macOS: those chords are menu
 key equivalents that AppKit resolves against the menu bar before any view sees the key event.
@@ -560,7 +560,7 @@ above), not a source ambiguity, defect, or divergence from expected behaviour in
 table's sense.
 
 ### BOOT-014 The macOS Quit menu item is custom, not the predefined Quit item
-**Implementation**: `shell/src/main.ts`
+**Implementation**: `backend/desktop/menu_darwin.go`
 **Behaviour**: "Quit {name}" (⌘Q) is built as `MenuItem.with_id(app, "quit", ..., Some("Cmd+Q"))`
 and routed through the same `on_menu_event` handler that marks `QuittingFlag` and calls
 `app.exit(0)` — deliberately not the predefined Quit item.
@@ -576,7 +576,7 @@ quit action), documented in prose above rather than as a formal marker since the
 behavior itself is neither buggy nor ambiguous.
 
 ### BOOT-015 `setup` is a no-op on Windows/Linux
-**Implementation**: `shell/src/main.ts`
+**Implementation**: `backend/desktop/menu_other.go`
 **Behaviour**: the entire menu-construction function is `; the
 non-macOS variant is a no-op.
 **Inputs / outputs**: always `success` on non-macOS.
@@ -585,7 +585,7 @@ non-macOS variant is a no-op.
 **Markers**: none
 
 ### BOOT-016 `quit_app` is the only path that unconditionally terminates the process on command
-**Implementation**: `src/CodeFlow.App/Platform/AppCommands.cs`
+**Implementation**: `backend/desktop/desktop.go`, `backend/desktop/hostservice.go`
 **Behaviour**: marks `QuittingFlag`, then `app.exit(0)`. See `01-ipc-surface.md` for the
 command's parameter/return signature (none / `()`).
 **Inputs / outputs**: see `01-ipc-surface.md`.
@@ -594,7 +594,7 @@ command's parameter/return signature (none / `()`).
 **Markers**: none
 
 ### BOOT-017 `reset_app_data` marks a pending wipe and quits; it does not touch the OS keychain
-**Implementation**: `src/CodeFlow.App/Platform/AppCommands.cs`, `src/CodeFlow.App/Platform/AppPaths.cs`, `installer/hooks.nsh:8-9`
+**Implementation**: `backend/platform/commands.go`
 **Behaviour**: writes an empty file at `AppPaths`()`, marks `QuittingFlag`,
 calls `app.exit(0)`. The doc comment (`src/CodeFlow.App/Platform/AppCommands.cs`) frames this as "the in-app
 equivalent of the Windows installer's 'delete my data' uninstall prompt — the only way to get
@@ -619,7 +619,7 @@ that assumes it already does so would ship with the same illusion the current sh
 only because both wipe paths independently document the same restriction.
 
 ### BOOT-018 Window geometry and decoration configuration diverges by platform
-**Implementation**: `shell/electron-builder.yml` · `shell/src/main.ts`
+**Implementation**: `backend/desktop/window.go`
 **Behaviour**: base config (Windows/Linux): 1440×900, min 1024×640, `decorations: false`.
 macOS override: same size/min, `decorations: true`, `titleBarStyle: "Overlay"`,
 `hiddenTitle: true`, `trafficLightPosition: {x: 20, y: 22}`.
@@ -633,8 +633,7 @@ spacer) branches on `usePlatform()` to decide which of these two layouts to rend
 **Markers**: none
 
 ### BOOT-018b The sidecar reads its IPC token from stdin, not from its command line
-**Implementation**: `src/CodeFlow.App/Program.cs` (`ReadIpcTokenAsync`) · `shell/src/main.ts`
-(`startSidecar`)
+**Implementation**: none in Go — one process, so there is no sidecar to hand a token to
 **Behaviour**: the shell spawns `codeflow-core` with stdin piped, writes the handshake token as
 one line, and closes the pipe. The core reads that line before anything else and exits `2` if it
 is missing or blank. The only remaining argument is `--app-version`.
@@ -652,15 +651,12 @@ leaves no artefact at all. The socket permissions in `IpcListener` are still the
 defence; this stops the second one being given away.
 
 ### BOOT-021 An update is verified against a published digest before it is handed over
-**Implementation**: `src/CodeFlow.App/Update/UpdateService.cs` (`ExpectedDigestAsync`,
-`DigestFor`, `VerifyDigestAsync`) · `scripts/publish-release.sh` · `.github/workflows/release.yml`
-(**cited by 2.x and never present** — `ci.yml` is the only workflow, here as it was there;
-MIGRATION-GO §2.11 records the drift and Phase 9 sweeps the citation) ·
-`backend/update/digest.go` (`DigestFor`), `backend/update/download.go` (`Download`,
-`expectedDigest`, `fetchToFile`, `safeAssetName`), `backend/update/assets.go` (`AssetFor`,
-`digestAssetFor`, `InstallKind`), `backend/update/check.go` (`Check`, the five reasons, the token
-cascade), `backend/update/releaseversion.go` (`IsNewer`), `backend/update/handoff.go`,
-`backend/update/commands.go` (the three commands)
+**Implementation**: `.github/workflows/release.yml` (writes a `.sha256` beside every artefact and
+publishes only once all are present) · `backend/update/digest.go` (`DigestFor`),
+`backend/update/download.go` (`Download`, `expectedDigest`, `fetchToFile`, `safeAssetName`),
+`backend/update/assets.go` (`AssetFor`, `digestAssetFor`, `InstallKind`), `backend/update/check.go`
+(`Check`, the five reasons, the token cascade), `backend/update/releaseversion.go` (`IsNewer`),
+`backend/update/handoff.go`, `backend/update/commands.go` (the three commands)
 **Behaviour**: every release carries a `<asset>.sha256` beside each installer, written by
 `shasum -a 256` on macOS and `sha256sum` on Windows. `update_download` fetches that file, hashes
 what it downloaded, and refuses anything that does not match — deleting the file rather than
@@ -745,7 +741,7 @@ would be worse than one that quietly says it could not check
 (`TestALockedKeychainDegradesToNoCredentialRatherThanFailing`).
 
 ### BOOT-019 Five shell capabilities back exactly one frontend bypass concern each
-**Implementation**: `src/CodeFlow.App/Program.cs`, `Directory.Packages.props`
+**Implementation**: `main.go`, `go.mod`
 **Behaviour**: the shell, the shell, the shell,
 the shell, the shell, registered in that order; all pinned to major
 version `2`.
@@ -756,8 +752,8 @@ every plugin here maps to at least one of the nine bypass files.
 **Markers**: none
 
 ### BOOT-020 `TitleBar.tsx` drives the current window directly for Windows/Linux chrome
-**Implementation**: `renderer/src/components/layout/TitleBar.tsx`
-**Behaviour**: `getCurrentWindow()` (`renderer/src/lib/bridge/shell.ts`), held module-level; `minimize()`,
+**Implementation**: `frontend/src/components/layout/WindowControls.tsx`
+**Behaviour**: `getCurrentWindow()` (`frontend/src/lib/bridge/shell.ts`), held module-level; `minimize()`,
 `toggleMaximize()`, `close()` wired to the Windows/Linux-only `WindowsControls` buttons.
 **Inputs / outputs**: none beyond the window-manager calls themselves.
 **Edge cases**: macOS renders no custom buttons at all (native traffic lights instead, per
@@ -766,7 +762,7 @@ BOOT-018).
 **Markers**: none
 
 ### BOOT-021 `updateStore.ts` owns the entire update lifecycle via three bridge surfaces
-**Implementation**: `renderer/src/state/updateStore.ts`
+**Implementation**: `frontend/src/state/updateStore.ts`
 **Behaviour**: `getVersion()`, `check()`/`Update.downloadAndInstall()`, `relaunch()`. See the
 Non-command shell surface section, item 2, for the full behavior (status machine, guard
 against concurrent checks, silent-vs-visible error handling).
@@ -778,7 +774,7 @@ file set) both read this store.
 **Markers**: none
 
 ### BOOT-022 `ImportModal.tsx` receives dropped files via the native webview drag channel
-**Implementation**: `renderer/src/components/api/ImportModal.tsx`
+**Implementation**: `frontend/src/components/api/ImportModal.tsx`
 **Behaviour**: `getCurrentWebview().onDragDropEvent(...)`; see Non-command the shell surface
 item 3 for the full payload/behavior.
 **Inputs / outputs**: n/a.
@@ -789,15 +785,15 @@ hit-testing to a specific drop zone).
 **Markers**: none
 
 ### BOOT-023 `ProvidersSection.tsx` uses a native file picker for a provider's binary path
-**Implementation**: `renderer/src/components/settings/ProvidersSection.tsx`
-**Behaviour**: `open()` (`renderer/src/lib/bridge/dialog.ts`), single file, non-directory.
+**Implementation**: `frontend/src/components/settings/ProvidersSection.tsx`
+**Behaviour**: `open()` (`frontend/src/lib/bridge/dialog.ts`), single file, non-directory.
 **Inputs / outputs**: n/a.
 **Edge cases**: none.
 **Frontend dependency**: feeds `saveBinary`, which persists via the `set_setting` command.
 **Markers**: none
 
 ### BOOT-024 `ReviewMemoriesSettings.tsx` uses a native directory picker for export destination
-**Implementation**: `renderer/src/components/settings/ReviewMemoriesSettings.tsx`
+**Implementation**: `frontend/src/components/settings/ReviewMemoriesSettings.tsx`
 **Behaviour**: `open({ directory: true, multiple: false })`.
 **Inputs / outputs**: n/a.
 **Edge cases**: none.
@@ -805,7 +801,7 @@ hit-testing to a specific drop zone).
 **Markers**: none
 
 ### BOOT-025 `SkillsSettings.tsx` uses a native directory picker to import a skill folder
-**Implementation**: `renderer/src/components/settings/SkillsSettings.tsx`
+**Implementation**: `frontend/src/components/settings/SkillsSettings.tsx`
 **Behaviour**: `open({ directory: true, multiple: false })`.
 **Inputs / outputs**: n/a.
 **Edge cases**: none.
@@ -813,17 +809,17 @@ hit-testing to a specific drop zone).
 **Markers**: none
 
 ### BOOT-026 `CodeSnapModal.tsx` uses a native save-file dialog for PNG export
-**Implementation**: `renderer/src/components/editor/CodeSnapModal.tsx`
+**Implementation**: `frontend/src/components/editor/CodeSnapModal.tsx`
 **Behaviour**: `save({ defaultPath, filters: [{ name: "PNG", extensions: ["png"] }] })`
-(`renderer/src/lib/bridge/dialog.ts`).
+(`frontend/src/lib/bridge/dialog.ts`).
 **Inputs / outputs**: n/a.
 **Edge cases**: user cancel (`null` path) is caught and treated as a silent no-op.
 **Frontend dependency**: feeds the `write_file_bytes` command.
 **Markers**: none
 
 ### BOOT-027 `UpdateNotesModal.tsx` opens release-note links in the system browser
-**Implementation**: `renderer/src/components/layout/UpdateNotesModal.tsx`
-**Behaviour**: `openUrl()` (`renderer/src/lib/bridge/shell.ts`), gated to `http(s)://` hrefs only;
+**Implementation**: `frontend/src/components/layout/UpdateNotesModal.tsx`
+**Behaviour**: `openUrl()` (`frontend/src/lib/bridge/shell.ts`), gated to `http(s)://` hrefs only;
 non-matching hrefs are silently swallowed.
 **Inputs / outputs**: n/a.
 **Edge cases**: prevents the webview's own default navigation on every intercepted click
@@ -833,8 +829,8 @@ document's scope.
 **Markers**: none
 
 ### BOOT-028 `platform.ts` resolves and memoizes the OS platform once per process
-**Implementation**: `renderer/src/lib/platform.ts`
-**Behaviour**: `platform()` (`renderer/src/lib/bridge/shell.ts`), called once, cached in a module-level
+**Implementation**: `frontend/src/lib/platform.ts`
+**Behaviour**: `platform()` (`frontend/src/lib/bridge/shell.ts`), called once, cached in a module-level
 variable; on failure, falls back to a `navigator.platform` regex check for macOS, otherwise
 `"unknown"`.
 **Inputs / outputs**: `"macos" | "windows" | "linux" | "unknown"`.
@@ -846,7 +842,7 @@ platform-conditioned UI/shortcut decision in the app (outside this file set).
 **Markers**: none
 
 ### BOOT-029 One web permission is granted — the clipboard write; everything else is refused
-**Implementation**: `shell/src/permissions.ts`, `shell/src/main.ts` (`answerPermissions`)
+**Implementation**: `backend/desktop/window.go`, `frontend/src/lib/ui/useCopy.ts`
 **Behaviour**: Both Electron handlers — `setPermissionRequestHandler` and `setPermissionCheckHandler` — answer from the same one-entry set, `{"clipboard-sanitized-write"}`. That is the permission Chromium resolves `navigator.clipboard.writeText`/`write` against, and it asks through the **check** handler without a prior request, so a handler that only got the request path right would still leave every copy button dead. Everything else — geolocation, media, notifications, MIDI, HID, serial, USB, `clipboard-read` — is refused, and a refused *request* is logged to the shell console.
 **Inputs / outputs**: `grants(permission: string): boolean`.
 **Edge cases**: `clipboard-read` stays denied on purpose, which makes `OpenPrLinkModal`'s autofill from the clipboard a permanent no-op — it is written to treat a refusal that way, and ⌘V still pastes because the paste shortcut belongs to the OS (BOOT-013), not to the page. Both handlers used to return `false` unconditionally on the premise that the app asks for no permission at all; that premise was wrong in exactly this one place, and the renderer reported success regardless, so every copy button in the app was dead without a symptom.
@@ -859,9 +855,8 @@ the same way it did before.
 **Markers**: none
 
 ### BOOT-033 Copying goes through the shell, and an error can be selected
-**Implementation**: `shell/src/main.ts` (`codeflow:clipboardWrite`, `codeflow:openLogs`) ·
-`shell/src/preload.ts` · `renderer/src/lib/ui/useCopy.ts` · `renderer/src/lib/ui/copyHint.ts` ·
-`renderer/src/components/common/Toast.tsx` · `renderer/src/components/layout/SidecarBanner.tsx`
+**Implementation**: `frontend/src/lib/ui/useCopy.ts` · `frontend/src/lib/ui/copyHint.ts` ·
+`frontend/src/components/common/Toast.tsx` · `frontend/src/components/layout/SidecarBanner.tsx`
 **Behaviour**: three things that together made an error unreportable:
 
 1. `index.css`'s `body { user-select: none }` was never reverted on the toast, which is where
@@ -889,9 +884,7 @@ creates the directory first, so the button works on a launch that has not writte
 **Markers**: none
 
 ### BOOT-034 The IPC endpoint is a path, and the pipe name is not the same string
-**Implementation**: `src/CodeFlow.App/Platform/AppPaths.cs` (`IpcEndpoint`) ·
-`src/CodeFlow.App/Ipc/IpcListener.cs` (`NamedPipeIpcListener.PipeNameFrom`) ·
-`shell/src/ipc-client.ts` (`open`)
+**Implementation**: none in Go — one process, so there is no IPC endpoint
 **Behaviour**: `IpcEndpoint` publishes a **full address** on both platforms — `\\.\pipe\codeflow-{pid}`
 on Windows, `{base_dir}/.ipc-{pid}.sock` elsewhere. That exact string is what crosses stdout in the
 `codeflow-core ready …` line and what the shell hands to `net.connect` unchanged, which is why the
@@ -915,8 +908,7 @@ opens the published endpoint **by its literal path** — a `NamedPipeClientStrea
 a bare name exactly as the server does, so it would have agreed with the broken server and passed.
 
 ### BOOT-035 No emitter in the shell may end the app, and nothing may end it silently
-**Implementation**: `shell/src/ipc-client.ts` (`attach`, `open`) · `shell/src/main.ts`
-(`startSidecar`, the two `process.on` handlers)
+**Implementation**: `backend/shared/safego/safego.go`, `main.go`
 **Behaviour**: every emitter the main process owns carries an `error` listener, and the process
 carries `uncaughtException` and `unhandledRejection` as a last resort — both of which **record and
 return** rather than exit. Node throws an `'error'` event that has no listener, and an uncaught
@@ -936,9 +928,7 @@ failure per channel and bare after it.
 **Markers**: `BUG-BOOT-b` — **fixed**.
 
 ### BOOT-036 Every quit names who asked for it
-**Implementation**: `shell/src/main.ts` (`requestQuit`, the `before-quit` / `render-process-gone` /
-`child-process-gone` handlers) · `shell/src/preload.ts` (`quit`) ·
-`renderer/src/lib/ipc/commands.ts` · `renderer/src/lib/bridge/updater.ts`
+**Implementation**: `frontend/src/lib/ipc/commands.ts` · `frontend/src/lib/bridge/updater.ts`
 **Behaviour**: every deliberate exit goes through `requestQuit(reason)`, which writes
 `[shell] quitting: <reason>` before setting the flag. The renderer's `quit` carries a reason across
 the bridge, so its three callers — Settings' button, `reset_app_data` and the updater's relaunch —
@@ -956,7 +946,7 @@ join anonymously.
 **Markers**: none
 
 ### BOOT-037 The core leads its own process group, so a signal meant for a CLI cannot end the app
-**Implementation**: `shell/src/main.ts` (`startSidecar`'s `detached: true`, the three signal handlers)
+**Implementation**: `backend/shared/proc/proc.go`
 **Behaviour**: the core is spawned `detached`, which is `setsid()`: it leads its own process group and
 so does everything beneath it. Without it the app, the core, the AI CLI the core spawns and that
 CLI's own MCP servers all share **one** group — the one Electron inherited from launchd — and a
@@ -1063,7 +1053,7 @@ keeps the inspector.
 upgrading Wails (the generated build tasks carry them, the hand-written `build` task did not).
 
 ### BOOT-030 A startup failure is recorded before it ends the process
-**Implementation**: `src/CodeFlow.App/Program.cs` (`Stage`) · `src/CodeFlow.App/Diagnostics/StartupLog.cs`
+**Implementation**: `backend/diagnostics/startuplog.go`, `backend/diagnostics/writer.go`
 **Behaviour**: steps 1–3 of `RunAsync` each run through `Stage(name, work)`, which catches, calls
 `StartupLog.Record(stage, failure)` and **rethrows unchanged**. Nothing about the failure handling
 changes — these steps have no fallback and BOOT-001/BOOT-002's ordering means continuing past a
@@ -1079,7 +1069,7 @@ means — it retries in `Path.GetTempPath()`.
 **Markers**: none
 
 ### BOOT-031 The Electron main process keeps a log a packaged build can be asked for
-**Implementation**: `shell/src/shell-log.ts` · `shell/src/main.ts`
+**Implementation**: `backend/diagnostics/shelllog.go`
 **Behaviour**: `record(level, message)` appends to `{base_dir}/logs/shell.log` **and** mirrors to the
 console, so a `pnpm -C shell dev` run reads as before. Call sites: the spawn attempt, the core's
 stdout and stderr, the `error` and `exit` handlers, the SIGTERM escalation, and both outcomes of the
@@ -1098,9 +1088,8 @@ it.
 **Markers**: none
 
 ### BOOT-032 The renderer is told when the core is not running
-**Implementation**: `shell/src/main.ts` (`codeflow:sidecarStatus`) · `shell/src/ipc-client.ts`
-(`state`) · `shell/src/preload.ts` · `renderer/src/lib/ipc/events.ts` (`onSidecarStatus`) ·
-`renderer/src/state/sidecarStore.ts` · `renderer/src/components/layout/SidecarBanner.tsx`
+**Implementation**: `frontend/src/lib/ipc/events.ts` (`onSidecarStatus`) ·
+`frontend/src/state/sidecarStore.ts` · `frontend/src/components/layout/SidecarBanner.tsx`
 **Behaviour**: the `codeflow:sidecar-status` event has been forwarded since BOOT-018b's transport
 existed and **nothing listened to it**. Every command in the app goes through the sidecar, so a core
 that is down makes the whole window inert — which is how one backend failure was reported as three

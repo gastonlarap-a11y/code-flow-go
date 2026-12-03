@@ -40,30 +40,170 @@ export interface SettingsSection {
    * overview of all of them, not a setting of the active one.
    */
   group: "global" | "workspace";
+  /**
+   * The labels of the settings the section holds, as the search in Settings finds them (`lib/
+   * settingsSearch.ts`). Labels only — a hint or a confirmation would match words nobody looks a
+   * setting up by — and never a key with `{placeholders}`, which would be searched unfilled. A
+   * control added to a panel adds its label here, or the search cannot find it.
+   */
+  keywords: readonly TranslationKey[];
 }
 
 export const SETTINGS_SECTIONS = [
-  { id: "general", labelKey: "settings.general", icon: Globe, group: "global" },
-  { id: "appearance", labelKey: "settings.appearance", icon: Palette, group: "global" },
-  { id: "keybindings", labelKey: "shortcuts.title", icon: Keyboard, group: "global" },
-  { id: "projects", labelKey: "settings.projects", icon: FolderGit2, group: "global" },
-  { id: "git", labelKey: "settings.git", icon: GitBranch, group: "global" },
+  {
+    id: "general",
+    labelKey: "settings.general",
+    icon: Globe,
+    group: "global",
+    keywords: ["settings.language", "settings.appLifecycle", "settings.quitApp", "settings.resetData"],
+  },
+  {
+    id: "appearance",
+    labelKey: "settings.appearance",
+    icon: Palette,
+    group: "global",
+    keywords: [
+      "settings.themeLight",
+      "settings.themeDark",
+      "settings.themeSystem",
+      "settings.accentColor",
+      "settings.codeTheme",
+      "settings.editorThemes",
+      "settings.treeDensity",
+    ],
+  },
+  {
+    id: "keybindings",
+    labelKey: "shortcuts.title",
+    icon: Keyboard,
+    group: "global",
+    keywords: ["shortcuts.resetAll"],
+  },
+  {
+    id: "projects",
+    labelKey: "settings.projects",
+    icon: FolderGit2,
+    group: "global",
+    keywords: ["settings.projectsTitle", "settings.addWorkspace", "settings.renameWorkspace"],
+  },
+  {
+    id: "git",
+    labelKey: "settings.git",
+    icon: GitBranch,
+    group: "global",
+    keywords: [
+      "settings.gitTitle",
+      "settings.autoFetchLabel",
+      "settings.secretScanLabel",
+      "settings.gitWorkspaceIdentitiesTitle",
+      "settings.name",
+      "settings.email",
+    ],
+  },
   // Not `Plug` — that one is MCPs, and two plugs in one nav list name nothing.
   // Was `azure`, which stopped being true when GitHub joined it, so the id says what it is now.
-  { id: "integrations", labelKey: "settings.integrationsSection", icon: Blocks, group: "global" },
-  { id: "claude", labelKey: "settings.aiSection", icon: Bot, group: "global" },
-  { id: "api", labelKey: "api.settings.title", icon: Zap, group: "global" },
+  {
+    id: "integrations",
+    labelKey: "settings.integrationsSection",
+    icon: Blocks,
+    group: "global",
+    keywords: [
+      "settings.integrationsTitle",
+      "settings.personalAccessToken",
+      "settings.organization",
+      "settings.githubHostLabel",
+      "settings.ticketAccountTitle",
+    ],
+  },
+  {
+    id: "claude",
+    labelKey: "settings.aiSection",
+    icon: Bot,
+    group: "global",
+    keywords: [
+      "settings.aiSectionTitle",
+      "settings.providersTitle",
+      "settings.apiKeyLabel",
+      "settings.endpointLabel",
+      "settings.binaryLabel",
+      "settings.baseModel",
+      "settings.allowedTools",
+      "settings.taskRoutingTitle",
+      "settings.templatesTitle",
+    ],
+  },
+  {
+    id: "api",
+    labelKey: "api.settings.title",
+    icon: Zap,
+    group: "global",
+    keywords: [
+      "api.settings.network",
+      "api.settings.timeout",
+      "api.settings.followRedirects",
+      "api.settings.verifySsl",
+      "api.settings.sendCookies",
+      "api.settings.proxy",
+      "api.settings.certificates",
+      "api.settings.clientCerts",
+      "api.settings.caCert",
+      "api.settings.maxResponse",
+      "api.settings.saveHistory",
+      "api.settings.historyLimit",
+    ],
+  },
   // What the features need installed, and how to get it (REQ-003). Read once on a new machine, then
   // rarely — but always there to send a person to from a feature that needs something installed.
-  { id: "requirements", labelKey: "requirements.section", icon: PackageCheck, group: "global" },
+  {
+    id: "requirements",
+    labelKey: "requirements.section",
+    icon: PackageCheck,
+    group: "global",
+    keywords: ["requirements.title", "requirements.toolsTitle", "requirements.enginesTitle"],
+  },
   // Its own section rather than the middle of General, between the language and quitting the app:
   // "is there a new version" is a question with its own answer, and the place to look for it should
   // be the one with its name.
-  { id: "updates", labelKey: "settings.updatesTitle", icon: RefreshCw, group: "global" },
-  { id: "review", labelKey: "settings.review", icon: ShieldCheck, group: "workspace" },
-  { id: "sdd", labelKey: "settings.sdd", icon: Workflow, group: "workspace" },
-  { id: "skills", labelKey: "settings.skills", icon: PackagePlus, group: "workspace" },
-  { id: "mcps", labelKey: "settings.mcps", icon: Plug, group: "workspace" },
+  {
+    id: "updates",
+    labelKey: "settings.updatesTitle",
+    icon: RefreshCw,
+    group: "global",
+    keywords: ["settings.currentVersion", "settings.checkForUpdates"],
+  },
+  {
+    id: "review",
+    labelKey: "settings.review",
+    icon: ShieldCheck,
+    group: "workspace",
+    keywords: [
+      "settings.reviewTabStandard",
+      "settings.reviewTabTicket",
+      "settings.reviewTabContext",
+      "settings.reviewTabMemories",
+    ],
+  },
+  {
+    id: "sdd",
+    labelKey: "settings.sdd",
+    icon: Workflow,
+    group: "workspace",
+    keywords: ["settings.sddTabGuide", "settings.sddTabAgents", "settings.sddTabStages", "settings.sddNewAgent"],
+  },
+  {
+    id: "skills",
+    labelKey: "settings.skills",
+    icon: PackagePlus,
+    group: "workspace",
+    keywords: ["settings.skillsTitle", "settings.installSkill", "settings.skillCreateCustom"],
+  },
+  {
+    id: "mcps",
+    labelKey: "settings.mcps",
+    icon: Plug,
+    group: "workspace",
+    keywords: ["settings.mcpsTitle", "settings.addMcp", "settings.mcpCommand", "settings.mcpArgs", "settings.mcpEnv"],
+  },
 ] as const satisfies readonly SettingsSection[];
 
 /** The id of any settings section. Derived, so it cannot drift from the array above. */

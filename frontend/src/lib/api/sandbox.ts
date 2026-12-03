@@ -1682,6 +1682,9 @@ async function runScript(
   let outcomeError: string | null = null;
   try {
     // Wrapped in an async IIFE so top-level `await` works and a bare `return` still exits cleanly.
+    // Compiling the user's own script is what a pre-request/test script *is* (Postman runs them the
+    // same way); the boundary is the scope it gets — only the five arguments below — not the eval.
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const factory = new Function(
       "pm",
       "postman",

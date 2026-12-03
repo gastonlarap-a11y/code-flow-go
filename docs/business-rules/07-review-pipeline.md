@@ -152,7 +152,7 @@ file's items despite being read in the trace below.
 
 `src/CodeFlow.App/Review/ReviewMemory.cs` parses a review's raw Markdown into `MemoryFinding` rows — the slim, comparable
 projection that `review_runs.findings` stores. The header format it parses is `XLANG-001`'s
-three-way contract (`src/CodeFlow.App/Ai/AiOperations.cs` producer, this the sidecar parser, `renderer/src/lib/parseAnalysis.ts`); this section
+three-way contract (`src/CodeFlow.App/Ai/AiOperations.cs` producer, this the sidecar parser, `frontend/src/lib/parseAnalysis.ts`); this section
 documents the parsing mechanics `XLANG-001` does not restate.
 
 ### Header matching (`parse_findings`, `src/CodeFlow.App/Review/ReviewMemory.cs`)
@@ -648,7 +648,7 @@ by `linked_repo` or by the parsed link target. No write, so not subject to §2.9
 ## Rules
 
 ### REVIEW-001 Provider dispatch prefers GitHub over Azure DevOps
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/linkedrepo.go` (`LinkedRepoFor`)
+**Implementation**: `backend/providers/linkedrepo.go` (`LinkedRepoFor`)
 **Behaviour**: `linked_repo(project)` returns `LinkedRepo.GitHub` if `project.github_owner` **and**
 `project.github_repo` are both set (regardless of whether the Azure columns are also set), else
 `LinkedRepo.Azure` if all three Azure columns are set, else errors `"This project isn't linked to a
@@ -661,7 +661,7 @@ calls `linked_repo`.
 **Markers**: none.
 
 ### REVIEW-002 `auto_link_project`: remote scan order and needs-token deferral
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/linkedrepo.go` (`Deps.AutoLink`)
+**Implementation**: `backend/providers/linkedrepo.go` (`Deps.AutoLink`)
 **Behaviour**: no-ops (`Linked`) if the project is already linked. Otherwise lists every git remote
 of the local repo, orders `origin` first then the rest in listing order, and for each tries GitHub
 detection (against `github_known_hosts`) then Azure detection. The **first** remote that both
@@ -679,7 +679,8 @@ and just skips.
 **Markers**: none.
 
 ### REVIEW-003 `github_known_hosts`: the Enterprise allowlist
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/connections.go` · `backend/providers/detection.go` (`KnownGitHubHosts`)
+**Implementation**: `backend/providers/connections.go` · `backend/providers/detection.go`
+(`KnownGitHubHosts`)
 **Behaviour**: always includes `github.com`; adds every host from the `github_connections` setting
 (a JSON list, one row per connected Enterprise host) that doesn't already case-insensitively match
 an entry already in the list. A malformed `github_connections` value is tolerated —
@@ -692,7 +693,7 @@ indistinguishable, at detection time, from any other unrelated self-hosted git s
 **Markers**: none.
 
 ### REVIEW-004 `build_mcp_config`: per-review MCP JSON file
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/pipeline.go` (`mcpConfig`, `parseEnvLines`)
+**Implementation**: `backend/review/pipeline.go` (`mcpConfig`, `parseEnvLines`)
 **Behaviour**: filters a workspace's MCP servers to `enabled`; returns `None` (no `--mcp-config`
 flag) if none are enabled. Otherwise writes `{base_dir}/workspaces/{workspace_id}/mcp.json` — each
 enabled server's `args` split on whitespace, `env` parsed as `KEY=value` lines (first `=` only,
@@ -704,7 +705,8 @@ under the workspace's own CodeFlow folder for inspectability.
 **Markers**: none.
 
 ### REVIEW-005 Repository web URL reconstruction and external-link opening
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/weburl.go` · `backend/providers/detection.go` (`WebEncode`, `GitHubWebURL`, `AzureWebURL`)
+**Implementation**: `backend/providers/weburl.go` · `backend/providers/detection.go` (`WebEncode`,
+`GitHubWebURL`, `AzureWebURL`)
 **Behaviour**: `repo_web_url` re-derives the repo's home page from its **live git remote** (not the
 stored link columns, which may hold an Azure GUID or be briefly stale for a repo linked this
 session) — GitHub: `https://{host}/{owner}/{repo}`; Azure:
@@ -727,7 +729,8 @@ wins over a later remote that also does — the same order `auto_link_project` s
 **Markers**: none.
 
 ### REVIEW-006 `list_pull_requests` dispatch
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/commands.go` (`registerPullRequests`) · `backend/providers/host.go` (`Deps.hostForProject`)
+**Implementation**: `backend/providers/commands.go` (`registerPullRequests`) ·
+`backend/providers/host.go` (`Deps.hostForProject`)
 **Behaviour**: loads the project, dispatches via `linked_repo` to `list_pull_requests`
 (`PROV-025`) or `list_pull_requests` (`PROV-007`), after resolving the org's PAT or the
 host's token.
@@ -738,7 +741,7 @@ Azure's undocumented default).
 **Markers**: none.
 
 ### REVIEW-007 `resolve_pr_link` and `find_project_for_link`: pasted-URL resolution
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/prlinkresolve.go`
+**Implementation**: `backend/providers/prlinkresolve.go`
 **Behaviour**: parses `url` via `PrLink` (`06-providers.md` `PROV-042`); if unrecognized,
 returns `Unrecognized` before any network call. If recognized but no credential is saved for its
 host/org, returns `NeedsToken`. Otherwise reads the PR from the host, then `find_project_for_link`
@@ -761,7 +764,7 @@ pass 2 (which repairs the columns) in that case.
 **Markers**: none.
 
 ### REVIEW-008 `link_credentials` and `fetch_pr_and_diff`: the repo-less read primitives
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/host.go` (`Deps.hostForLink`, `PullRequestHost`)
+**Implementation**: `backend/providers/host.go` (`Deps.hostForLink`, `PullRequestHost`)
 **Behaviour**: `link_credentials` re-parses the link (erroring `"That isn't a pull-request link
 CodeFlow can read"` if it doesn't match) and resolves the one credential its host/org needs.
 `fetch_pr_and_diff` reads the PR and its unified diff purely from the host's API — GitHub via
@@ -776,7 +779,8 @@ CodeFlow can read"` if it doesn't match) and resolves the one credential its hos
 **Markers**: none.
 
 ### REVIEW-009 `link_review_workspace`: the ad-hoc directory for a repo-less review
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/pipeline.go` (`linkReviewWorkspace`, `linkSlug`, `NoCloneContext`)
+**Implementation**: `backend/review/pipeline.go` (`linkReviewWorkspace`, `linkSlug`,
+`NoCloneContext`)
 **Behaviour**: see "Review from a link" step 4 above for the full layout/content.
 **Inputs / outputs**: `&PrLinkTarget, &PullRequestSummary, diff: string` → `string`
 (the directory path).
@@ -786,7 +790,7 @@ reviewed again.
 **Markers**: none.
 
 ### REVIEW-010 `review_pr_from_link` end to end
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/commands_run.go` (`RunFromLink`)
+**Implementation**: `backend/review/commands_run.go` (`RunFromLink`)
 **Behaviour**: see "Review from a link" above for the full ten-step trace.
 **Inputs / outputs**: `url, job_id, level, workspace_id: string, agent_provider/agent_model/
 agent_prompt: string?` → `string` (the review markdown, unaugmented — no
@@ -797,7 +801,7 @@ persistence at all, success or failure.
 **Markers**: none.
 
 ### REVIEW-011 Repo-less reads: `pr_link_pull_request`, `pr_link_comment_threads`, `pr_link_decision`
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/commands.go` (`registerPRLinks`)
+**Implementation**: `backend/providers/commands.go` (`registerPRLinks`)
 **Behaviour**: each calls `link_credentials` then dispatches straight to the matching provider read
 — `get_pull_request`/`viewer_decision`/`list_pr_comment_threads` — with no further logic of its own.
 **Inputs / outputs**: `url: string` → the provider's own return type.
@@ -806,7 +810,8 @@ persistence at all, success or failure.
 **Markers**: none.
 
 ### REVIEW-012 `act_on_pr_link`
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/commands.go` · `backend/providers/host.go` (`PullRequestHost.Act`)
+**Implementation**: `backend/providers/commands.go` · `backend/providers/host.go`
+(`PullRequestHost.Act`)
 **Behaviour**: see Publishing above.
 **Inputs / outputs**: `url, action, body: string?` → `PullRequestSummary`.
 **Edge cases**: an unrecognized `action` string errors before any network call.
@@ -814,7 +819,7 @@ persistence at all, success or failure.
 **Markers**: executed live on Azure only, error path observed (2026-08-01 — see the command entry).
 
 ### REVIEW-013 `post_pr_link_review_comment`
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/commands_publish.go`
+**Implementation**: `backend/review/commands_publish.go`
 **Behaviour**: see Publishing above — always opens a new thread per finding, no reconciliation, every
 item attempted regardless of prior failures.
 **Inputs / outputs**: `url, items: IReadOnlyList<PostFindingItem>, post_summary: bool, summary: string?`
@@ -825,7 +830,7 @@ entirely.
 **Markers**: `VERIFIED-LIVE` (2026-08-01 live run — see `90-ambiguities.md`), Azure leg only.
 
 ### REVIEW-014 `parse_pr_draft`: title/body split
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs`
+**Implementation**: `backend/providers/commands.go`
 **Behaviour**: scans the model's raw output line by line; the **first** line (after overall
 trimming) whose trimmed-start has the prefix `TITLE:` becomes `title` (everything after the prefix,
 trimmed) and is excluded from the body; every other line — including any line before the first
@@ -841,7 +846,7 @@ text on the *same* line as the marker.
 **Markers**: none.
 
 ### REVIEW-015 `generate_pr_description` command
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs`
+**Implementation**: `backend/providers/commands.go`
 **Behaviour**: loads the project; `config = load_ai_config(AiTask.PrDescription)`; `template =
 get_workspace_prompt(workspace_id, "pr_description")` (`STORE-012`); diffs the two local branches
 (`src/CodeFlow.App/Git/`::get_branch_diff` + `render_diff_for_prompt`, `04-git.md` `GIT-030`); calls
@@ -855,7 +860,8 @@ git data.
 **Markers**: none.
 
 ### REVIEW-016 `create_pull_request`
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/commands.go` · `backend/providers/host.go` (`PullRequestHost.Create`)
+**Implementation**: `backend/providers/commands.go` · `backend/providers/host.go`
+(`PullRequestHost.Create`)
 **Behaviour**: see Publishing above.
 **Inputs / outputs**: `project_id, title, description, source_branch, target_branch, draft: bool` →
 `PullRequestSummary`.
@@ -864,7 +870,8 @@ git data.
 **Markers**: `VERIFIED-LIVE` (2026-08-01 live run — see `90-ambiguities.md`).
 
 ### REVIEW-017 `list_pr_comment_threads`
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/commands.go` · `backend/providers/host.go` (`PullRequestHost.Threads`)
+**Implementation**: `backend/providers/commands.go` · `backend/providers/host.go`
+(`PullRequestHost.Threads`)
 **Behaviour**: loads the project, dispatches via `linked_repo` to `list_pr_comment_threads`
 (`PROV-037`) or `list_pr_comment_threads` (`PROV-018`).
 **Inputs / outputs**: `project_id, pr_id: long` → `IReadOnlyList, string>`.
@@ -873,7 +880,8 @@ git data.
 **Markers**: none.
 
 ### REVIEW-018 `review_pull_request`: setup and PR lookup
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/run.go` (`Run`, `findPull`) · `backend/review/pipeline.go` (`reviewConfig`)
+**Implementation**: `backend/review/run.go` (`Run`, `findPull`) · `backend/review/pipeline.go`
+(`reviewConfig`)
 **Behaviour**: see "The review run" steps 1–3 above.
 **Inputs / outputs**: `project_id, pr_id: long, job_id, level: string, agent_provider/agent_model/
 agent_prompt: string?` → (continues into `REVIEW-019`–`REVIEW-023`).
@@ -882,7 +890,8 @@ agent_prompt: string?` → (continues into `REVIEW-019`–`REVIEW-023`).
 **Markers**: none.
 
 ### REVIEW-019 `review_pull_request`: fetch and head-ref resolution
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/run.go` (`headRef`) · `backend/git/reviewrefs.go` (`PullRequestHeadRefspec`, `ResolveSHA`)
+**Implementation**: `backend/review/run.go` (`headRef`) · `backend/git/reviewrefs.go`
+(`PullRequestHeadRefspec`, `ResolveSHA`)
 **Behaviour**: see "The review run" steps 4–5 above.
 **In the Go port** the fetched ref is **resolved before it is used**: a fetch reporting success is
 not evidence the ref arrived, and a review pointed at one that does not resolve failed two steps
@@ -913,7 +922,8 @@ error if nothing does.
 **Markers**: none.
 
 ### REVIEW-020 `review_pull_request`: head-SHA compare and the no-op re-review
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/run.go` (`unchangedSince`, `previousRun`) · `backend/review/store.go` (`LatestRun`)
+**Implementation**: `backend/review/run.go` (`unchangedSince`, `previousRun`) ·
+`backend/review/store.go` (`LatestRun`)
 **Behaviour**: see "The review run" steps 6–8 above — the `"🔁 Sin cambios..."` short-circuit and the
 `changed_files` computation.
 **Inputs / outputs**: n/a.
@@ -924,7 +934,8 @@ diff step, if the ref is genuinely unresolvable).
 **Markers**: none.
 
 ### REVIEW-021 `review_pull_request`: diff, contexts, MCP config, the AI call, cancellation
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/run.go` (`Run`, `reviewContexts`, `isCancelled`) · `backend/git/reviewrefs.go` (`BranchDiffFiles`, `ChangedFilesBetween`)
+**Implementation**: `backend/review/run.go` (`Run`, `reviewContexts`, `isCancelled`) ·
+`backend/git/reviewrefs.go` (`BranchDiffFiles`, `ChangedFilesBetween`)
 **Behaviour**: see "The review run" steps 9–14 above; the AI call itself is `05-ai-engines.md`
 `AI-023`.
 **Inputs / outputs**: n/a.
@@ -934,7 +945,7 @@ of any kind.
 **Markers**: none.
 
 ### REVIEW-022 `review_pull_request`: success/failure branches and `job_history`
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/pipeline.go` (`fileJob`)
+**Implementation**: `backend/review/pipeline.go` (`fileJob`)
 **Behaviour**: see "The review run" steps 15–16 above.
 **Inputs / outputs**: n/a.
 **Edge cases**: both the memory write (`persist_review_run`) and the `job_history` write are
@@ -943,7 +954,8 @@ best-effort — neither failure changes what the caller receives.
 **Markers**: none.
 
 ### REVIEW-023 `persist_review_run`
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/run.go` (`persist`) · `backend/review/store.go` (`AddRun`, `CountRuns`)
+**Implementation**: `backend/review/run.go` (`persist`) · `backend/review/store.go` (`AddRun`,
+`CountRuns`)
 **Behaviour**: see "The review run" → "`persist_review_run`" above for the full nine-step trace.
 **Inputs / outputs**: `(conn, job_id, project, workspace_id, pr, level, engine_label, model,
 diff_text, head_sha, changed_files: IReadOnlyList<string>?, text: string)` → `string` (the augmented
@@ -954,17 +966,17 @@ prepended — is load-bearing for the final rendered shape.
 **Markers**: none.
 
 ### REVIEW-024 `parse_findings`: header/block segmentation and field extraction
-**Implementation**: `src/CodeFlow.App/Review/ReviewMemory.cs` · `backend/review/memory.go` (`ParseFindings`, `SeverityOf`)
+**Implementation**: `backend/review/memory.go` (`ParseFindings`, `SeverityOf`)
 **Behaviour**: see "Finding parsing" above.
 **Inputs / outputs**: `review_md: string` → `IReadOnlyList<MemoryFinding>`.
 **Edge cases**: a finding block with no `📍`/`🎯` field simply leaves `archivo`/`lineas`/`confianza`
 as `None` — never an error, since the model's own adherence to the format is not guaranteed.
-**Frontend dependency**: mirrors `renderer/src/lib/parseAnalysis.ts` — `13-cross-language-contracts.md`
+**Frontend dependency**: mirrors `frontend/src/lib/parseAnalysis.ts` — `13-cross-language-contracts.md`
 `XLANG-001`.
 **Markers**: `VERBATIM` (the header/location/confidence regexes, shared with `XLANG-001`).
 
 ### REVIEW-025 `parse_location`: cleaning and file/line splitting
-**Implementation**: `src/CodeFlow.App/Review/ReviewMemory.cs` · `backend/review/memory.go` (`parseLocation`)
+**Implementation**: `backend/review/memory.go` (`parseLocation`)
 **Behaviour**: see "Finding parsing" → "Location" above.
 **Inputs / outputs**: `raw: string` → `(string?, string?)` (`(archivo, lineas)`).
 **Edge cases**: a Windows drive-letter path (`C:\foo\bar.cs`) with no trailing line number would
@@ -974,7 +986,7 @@ guarded against, but not observed to occur given the prompt always asks for a re
 **Markers**: `VERBATIM`.
 
 ### REVIEW-026 `finding_identity` / `identity`: the reconciliation and posting key
-**Implementation**: `src/CodeFlow.App/Review/ReviewMemory.cs` · `backend/review/memory.go` (`FindingIdentity`, `identityOf`)
+**Implementation**: `backend/review/memory.go` (`FindingIdentity`, `identityOf`)
 **Behaviour**: see "Finding parsing" → "Identity" above.
 **Inputs / outputs**: `(archivo: string?, categoria: string)` → `string` key (`finding_identity`,
 `pub`); `(&MemoryFinding)` → `string` key with the subtitle fallback (`identity`, private).
@@ -983,7 +995,7 @@ guarded against, but not observed to occur given the prompt always asks for a re
 **Markers**: none (see `BUG-REVIEW-b` for the consequence of the non-injectivity).
 
 ### REVIEW-027 `reconcile`: matching current findings against the previous run
-**Implementation**: `src/CodeFlow.App/Review/ReviewMemory.cs` · `backend/review/reconcile.go` (`Reconcile`, pass 1)
+**Implementation**: `backend/review/reconcile.go` (`Reconcile`, pass 1)
 **Behaviour**: see "Reconciliation" → "Pass 1" above — the three-way branch (new / reappeared-as-new
 / persists) and its exact field assignments.
 **Inputs / outputs**: part of `reconcile(prev, current, prev_iter, changed_files) -> (IReadOnlyList<MemoryFinding>,
@@ -994,7 +1006,7 @@ rather than reopening the one that existed before it was marked resolved.
 **Markers**: `BUG-REVIEW-b`.
 
 ### REVIEW-028 `reconcile`: carrying forward unmatched previous findings
-**Implementation**: `src/CodeFlow.App/Review/ReviewMemory.cs` · `backend/review/reconcile.go` (pass 2, `outOfScope`)
+**Implementation**: `backend/review/reconcile.go` (pass 2, `outOfScope`)
 **Behaviour**: see "Reconciliation" → "Pass 2" above — the `file_touched` computation and the
 resolved / persists-untouched / carried-untouched three-way split.
 **Inputs / outputs**: `prev: IReadOnlyList<MemoryFinding>, current: IReadOnlyList<MemoryFinding>, prev_iter: int,
@@ -1006,7 +1018,7 @@ at, or which `level` the current run used — see `AMBIGUOUS-REVIEW-b`.
 **Markers**: `AMBIGUOUS-REVIEW-b`.
 
 ### REVIEW-029 `file_in_changed`: suffix-tolerant path matching
-**Implementation**: `src/CodeFlow.App/Review/ReviewMemory.cs` · `backend/review/reconcile.go` (`FileInChanged`)
+**Implementation**: `backend/review/reconcile.go` (`FileInChanged`)
 **Behaviour**: normalizes both the finding's file and every entry of `changed` (strip a leading `/`,
 lowercase), then matches if either is an exact match or a suffix of the other.
 **Inputs / outputs**: `(finding_file: string, changed: IReadOnlyList<string>)` → `bool`.
@@ -1017,7 +1029,7 @@ require a full path component boundary — not observed to be guarded against.
 **Markers**: none.
 
 ### REVIEW-030 `resolved_history_section` and `delta_banner`
-**Implementation**: `src/CodeFlow.App/Review/ReviewMemory.cs` · `backend/review/render.go` (`DeltaBanner`, `ResolvedHistorySection`)
+**Implementation**: `backend/review/render.go` (`DeltaBanner`, `ResolvedHistorySection`)
 **Behaviour**: see "Reconciliation" → "Traceability rendering" above for the exact, `VERBATIM`
 Spanish templates.
 **Inputs / outputs**: `IReadOnlyList<MemoryFinding>` → `string?` (history) / `&ReviewDelta` → `string`
@@ -1032,7 +1044,7 @@ expected to skip over (it sits before/after the finding blocks, not inside one).
 **Markers**: `VERBATIM`.
 
 ### REVIEW-031 `MemoryFinding.is_active` and the `estado` lifecycle
-**Implementation**: `src/CodeFlow.App/Review/ReviewMemory.cs` · `backend/review/memory.go` (`MemoryFinding.IsActive`)
+**Implementation**: `backend/review/memory.go` (`MemoryFinding.IsActive`)
 **Behaviour**: `estado ∈ {"abierto", "posteado", "resuelto", "falso_positivo", "ignorado"}`;
 `is_active()` is `true` only for the first two. Nothing in this file (or `src/CodeFlow.App/Review/ReviewCommands.cs`) ever deletes
 a `MemoryFinding` row — every state transition is additive/mutating, never a removal.
@@ -1053,7 +1065,8 @@ in place field-preserving, so the fields this port has not modelled (`delta`, `t
 **Markers**: none.
 
 ### REVIEW-032 `post_pr_review_comment`: selection, identity lookup, and the stored run's `meta`
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/posting.go` (`indexOf`, `AnalysedHead`) · `backend/review/commands_publish.go`
+**Implementation**: `backend/review/posting.go` (`indexOf`, `AnalysedHead`) ·
+`backend/review/commands_publish.go`
 **Behaviour**: see Publishing → `post_pr_review_comment` above, "Loading the run" and "Selection &
 identity matching".
 **Inputs / outputs**: `project_id, pr_id: long, run_id: string, items: IReadOnlyList<PostFindingItem>,
@@ -1065,7 +1078,8 @@ every item then posts as a brand-new thread with no stored finding to reconcile 
 consulted).
 
 ### REVIEW-033 `post_pr_review_comment`: per-provider posting and reply wording
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/posting.go` (`replyText`) · `backend/providers/publish.go` (`OpenThread`, `Reply` on both hosts)
+**Implementation**: `backend/review/posting.go` (`replyText`) · `backend/providers/publish.go`
+(`OpenThread`, `Reply` on both hosts)
 **Behaviour**: see Publishing → `post_pr_review_comment` above, "Per-provider posting" — the exact,
 `VERBATIM` Spanish reply strings for both providers, and their divergent wording (Azure's italics
 plus "Marcado como fixed" suffix vs. GitHub's plain text).
@@ -1077,7 +1091,7 @@ PR's **current** head, independent of the diff the finding's line numbers were c
 **Markers**: `VERIFIED-LIVE` (2026-08-01 live run — see `90-ambiguities.md`); `BUG-REVIEW-a`.
 
 ### REVIEW-034 `apply_post_outcome`: per-item bookkeeping
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/posting.go` (`applyPostOutcome`)
+**Implementation**: `backend/review/posting.go` (`applyPostOutcome`)
 **Behaviour**: see Publishing → `post_pr_review_comment` above, "`apply_post_outcome`".
 **Inputs / outputs**: `(&mut [MemoryFinding], idx: int?, outcome: long?,
 i: int, &mut IReadOnlyList<string>)` → `()` (mutates `findings`/`failures` in place).
@@ -1089,7 +1103,8 @@ marker, since it requires an item whose file+category doesn't match anything in 
 not reachable through ordinary UI use of a run's own findings list).
 
 ### REVIEW-035 `post_pr_review_comment`: write-back and partial-failure aggregation
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/review/posting.go` (`PublishFindings`) · `backend/review/store.go` (`Store.WriteFindings`)
+**Implementation**: `backend/review/posting.go` (`PublishFindings`) · `backend/review/store.go`
+(`Store.WriteFindings`)
 **Behaviour**: after every item (and the optional summary) has been attempted, the full `findings`
 slice — including every `thread_id`/`estado` change from `apply_post_outcome` — is serialized and
 written with the store(run_id, json)` (`STORE-013`), unconditionally, even
@@ -1106,7 +1121,8 @@ error string.
 **Markers**: `VERIFIED-LIVE` (2026-08-01 live run — see `90-ambiguities.md`).
 
 ### REVIEW-036 `pr_review_decision`
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/commands.go` · `backend/providers/host.go` (`PullRequestHost.Decision`)
+**Implementation**: `backend/providers/commands.go` · `backend/providers/host.go`
+(`PullRequestHost.Decision`)
 **Behaviour**: see Publishing above.
 **Inputs / outputs**: `project_id, pr_id: long` → `string`.
 **Edge cases**: none beyond `PROV-015`/`PROV-035`.
@@ -1114,7 +1130,8 @@ error string.
 **Markers**: none.
 
 ### REVIEW-037 `act_on_pull_request`
-**Implementation**: `src/CodeFlow.App/Providers/ProviderCommands.cs` · `backend/providers/commands.go` (`Deps.actOnProjectPR`) · `backend/activity/activity.go` (`Store.RecordJob`)
+**Implementation**: `backend/providers/commands.go` (`Deps.actOnProjectPR`) ·
+`backend/activity/activity.go` (`Store.RecordJob`)
 **Behaviour**: see Publishing above.
 **Inputs / outputs**: `project_id, pr_id: long, action: string, body: string?` →
 `PrActionOutcome { pr`.
@@ -1126,9 +1143,7 @@ already succeeded, leaving the PR changed on the host with no local record of it
 
 ### REVIEW-038 The stats line under a review, and what it never reaches
 **Implementation**: `backend/review/pipeline.go` (`footer`, `humanDuration`) ·
-`src/CodeFlow.App/Review/ReviewRun.cs` (`Details`, `PersistAsync`) ·
-`src/CodeFlow.App/Ai/AiText.cs` (`StampFooter`) ·
-`renderer/src/lib/ui/runStats.ts` · `renderer/src/components/common/RunStats.tsx`
+`frontend/src/lib/ui/runStats.ts` · `frontend/src/components/common/RunStats.tsx`
 **Behaviour**: `ReviewRun` — not `AiOperations` — stamps the footer, **last**, onto
 `{banner}{review}{history}`. Everything is one line, `·`-separated, and no segment ever contains a
 `·`, because the renderer splits on it to lay the line out as chips. In order: the engine and model
@@ -1172,7 +1187,7 @@ landed after it: the panel matched nothing, and the review tab had shown no stat
 **Markers**: none
 
 ### REVIEW-039 What a review may reach for, and what it is not asked to re-read
-**Implementation**: `src/CodeFlow.App/Review/ReviewRun.cs` (`Toolset`, `Narrow`, `Routed`) · `backend/ai/review.go` (`ReviewTools`)
+**Implementation**: `backend/ai/review.go` (`ReviewTools`)
 **Behaviour**: two decisions the review pipeline makes for itself, both downstream of `GIT-033`
 putting the surrounding code in the prompt.
 
@@ -1203,7 +1218,7 @@ because reviewing nothing is never the right reading of that.
 **Markers**: none
 
 ### REVIEW-040 A finding still open that this run never restated is named, not just counted
-**Implementation**: `src/CodeFlow.App/Review/ReviewMemory.cs` (`PersistingSection`) · `backend/review/render.go` (`PersistingSection`)
+**Implementation**: `backend/review/render.go` (`PersistingSection`)
 **Behaviour**: appended to a re-review's body, before the resolved history: every finding in
 `abierto` or `posteado` whose identity does not appear in what the model wrote this run.
 
