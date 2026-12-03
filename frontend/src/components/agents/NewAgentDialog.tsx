@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LayoutPanelLeft, Play } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
@@ -8,6 +8,8 @@ import { allPresets, useAgentsStore } from "../../state/agentsStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
+import { branchChoices, type BranchChoices } from "../../lib/agents/branches";
+import { listBranches } from "../../lib/ipc/commands";
 import type { Project } from "../../types/domain";
 
 const FIELD =
@@ -33,6 +35,27 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The branches of the chosen project, for the worktree's starting point (GIT-050). Loaded once a
+  // worktree is asked for. Both the list and the pick remember which repository they belong to, so
+  // switching project never offers — or launches from — another repository's branch; until the user
+  // picks, the base is the checked-out branch.
+  const repoPath = useWorktree ? project?.local_path : undefined;
+  const [branches, setBranches] = useState<{ repoPath: string; choices: BranchChoices } | null>(null);
+  const [picked, setBase] = useState<{ repoPath: string; branch: string } | null>(null);
+  const base = picked && picked.repoPath === repoPath ? picked.branch : "";
+  useEffect(() => {
+    if (!repoPath) return;
+    let alive = true;
+    listBranches(repoPath)
+      .then((list) => alive && setBranches({ repoPath, choices: branchChoices(list) }))
+      .catch(() => alive && setBranches({ repoPath, choices: { local: [], remote: [], current: null } }));
+    return () => {
+      alive = false;
+    };
+  }, [repoPath]);
+  const choices = branches && branches.repoPath === repoPath ? branches.choices : null;
+  const chosenBase = base || choices?.current || "";
+
   const pickPreset = (id: string) => {
     setPresetId(id);
     const next = presets.find((p) => p.id === id);
@@ -52,7 +75,7 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
         preset,
         cwd: project.local_path,
         projectId: project.id,
-        worktree: useWorktree ? { repoPath: project.local_path, name } : undefined,
+        worktree: useWorktree ? { repoPath: project.local_path, name, base: chosenBase || undefined } : undefined,
         title: title || undefined,
       });
       onClose();
@@ -111,6 +134,21 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
             <span className={nameValid ? "text-badge" : "text-badge text-[var(--cf-danger)]"}>
               {nameValid ? t("agents.worktreeHint", { branch: `agent/${name}` }) : t("agents.worktreeNameInvalid")}
             </span>
+          </label>
+        )}
+        {useWorktree && (
+          <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+            {t("agents.baseBranch")}
+            <Select
+              value={chosenBase}
+              onChange={(value) => repoPath && setBase({ repoPath, branch: value })}
+              ariaLabel={t("agents.baseBranch")}
+              placeholder={choices ? t("agents.baseBranchHead") : t("agents.loading")}
+              options={[
+                ...(choices?.local ?? []).map((b) => ({ value: b, label: b === choices?.current ? t("agents.branchCurrent", { branch: b }) : b })),
+                ...(choices?.remote ?? []).map((b) => ({ value: b, label: b })),
+              ]}
+            />
           </label>
         )}
         <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">

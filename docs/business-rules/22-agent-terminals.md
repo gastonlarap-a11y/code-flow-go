@@ -20,9 +20,9 @@ an xterm only for the panes on screen.
 - `backend/terminal/` — sessions, the output batching (`emit.go`), the retained output (`ring.go`),
   the escape-sequence scanner (`scan.go`), the state each session is in (`state.go`) and the shell
   integration (`shellinit.go`, `shellinit/`)
-- `backend/git/worktree.go` — a worktree per agent (`04-git.md`, GIT-050..052)
+- `backend/git/worktree.go` — a worktree per agent (`04-git.md`, GIT-050..053)
 - `frontend/src/components/agents/`, `frontend/src/lib/agents/`, `frontend/src/state/agentsStore.ts`
-  — the view, its rules (AGT-010..016)
+  — the view, its rules (AGT-010..017)
 
 ---
 
@@ -213,8 +213,22 @@ reached the shell as `ehco`.
 **Implementation**: `frontend/src/lib/agents/terminalTheme.ts` · `AgentTerminal.tsx`
 **Behaviour**: the terminal's palette is read from the app's `--cf-*` tokens, so it follows the
 theme. The font prefers an installed Nerd Font (`MesloLGS NF`, JetBrainsMono, Hack, FiraCode)
-before the system monospace, because prompt themes and agents print its glyphs. The WebGL renderer
-is used when available and dropped for the DOM one if its context is lost.
+before the system monospace, because prompt themes and agents print its glyphs. The first 12
+consoles on screen (`WEBGL_PANE_LIMIT`, `layout.ts`) draw with WebGL when available; the rest start
+on the DOM renderer, and a context lost anyway falls back to it.
+**Why the cap** (measured in Chrome, server mode, `auto` layout, shell consoles): browsers keep a
+fixed number of live WebGL contexts — Chromium 16. With 16 consoles none was lost; with 24 the
+8 *oldest* — the first consoles of the grid — lost theirs and were redrawn on the DOM renderer
+after xterm's ~3 s wait, with a console warning each. With the cap, 24 consoles open 12 contexts
+and lose none. Frames stayed at p50 8.3 ms / p99 10.3 ms with no long task in every case — idle,
+and with 4 consoles flooding (two on WebGL, two on the DOM renderer) — because the flow control
+(AGT-007) bounds what reaches xterm. WebKit's own cap was not measured.
+**Not changed**: `cursorBlink` stays on. xterm blinks only the focused terminal's cursor —
+measured: 16 idle consoles issued ~4 WebGL draws per second in all.
+**Why xterm.js**: inside a WebView it is the mature choice (VS Code's terminal), with the WebGL
+renderer, flow-control hooks (the write callback) and the addons used here. ghostty-web is a
+proof of concept without published benchmarks; wterm renders to the DOM; a native terminal view
+would put a second renderer beside the WebView on each OS.
 
 ### AGT-016 Blocks
 **Implementation**: `frontend/src/lib/agents/blocks.ts`
@@ -222,3 +236,17 @@ is used when available and dropped for the DOM one if its context is lost.
 the left edge, green for exit 0 and red otherwise. `Mod+↑/↓` jumps between blocks, `Mod+F`
 searches, a right-click copies the block's output.
 **Not done**: collapsing a block — xterm cannot hide lines of its buffer.
+
+### AGT-017 Where a worktree starts and where it is merged
+**Implementation**: `NewAgentDialog.tsx`, `WorktreeDialog.tsx`, `frontend/src/lib/agents/branches.ts`
+**Behaviour**: a console launched in a worktree starts from a branch the user picks — every local
+branch, the checked-out one first and preselected, then the remote-tracking ones (`origin/HEAD`
+left out). That base is saved with the console (AGT-013; `base: null` for one saved before it
+was kept). Its worktree dialog merges into a local branch the user picks, preselected as the base
+— for a remote base, its local namesake — else the checked-out branch. Ahead/behind are counted
+against the chosen branch (`worktree_list` `against`). The merge is `worktree_merge` (GIT-053):
+into the checked-out branch it is the ordinary merge and a conflict opens Changes; into any other
+it never touches the working copy, and a conflict writes nothing and tells the user to check that
+branch out and merge from there.
+**Why**: with only "the current branch" at both ends, switching branch between launching and
+merging silently put the agent's work on another branch.

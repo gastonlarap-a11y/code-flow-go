@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_PRESETS, parseUserPresets, presetIdFor, resumeCommandOf, serializeUserPresets } from "./presets";
-import { gridShape, visibleKeys } from "./layout";
+import { gridShape, usesWebgl, visibleKeys, WEBGL_PANE_LIMIT } from "./layout";
 import { parseAgents, serializeAgents, type AgentSessionRecord } from "./persist";
 import { displayState, isValidWorktreeName, sinceLabel, worktreeNameFor } from "./status";
 import { blockHeight, unescapeCommand } from "./blocks";
@@ -85,6 +85,16 @@ describe("layout", () => {
   });
 });
 
+describe("usesWebgl", () => {
+  it("gives the GPU to the first consoles on screen, under the browser's cap of 16 contexts", () => {
+    const flags = Array.from({ length: 24 }, (_, i) => usesWebgl(i));
+    expect(flags.filter(Boolean)).toHaveLength(WEBGL_PANE_LIMIT);
+    expect(flags.slice(0, WEBGL_PANE_LIMIT).every(Boolean)).toBe(true);
+    expect(WEBGL_PANE_LIMIT).toBeLessThan(16);
+    expect(usesWebgl(-1)).toBe(false);
+  });
+});
+
 describe("persistence", () => {
   const record: AgentSessionRecord = {
     key: "agent-1",
@@ -93,9 +103,15 @@ describe("persistence", () => {
     command: "claude",
     cwd: "/w/repo-wt",
     projectId: "p1",
-    worktree: { path: "/w/repo-wt", branch: "agent/fix", repoPath: "/w/repo" },
+    worktree: { path: "/w/repo-wt", branch: "agent/fix", repoPath: "/w/repo", base: "develop" },
     sessionId: "go-1",
   };
+
+  it("reads a worktree stored before its base was kept as having none", () => {
+    const { base: _dropped, ...old } = record.worktree!;
+    const raw = JSON.stringify({ version: 1, layout: "grid", sessions: [{ ...record, worktree: old }] });
+    expect(parseAgents(raw).sessions[0]!.worktree).toEqual({ ...old, base: null });
+  });
 
   it("round-trips the layout and the consoles, with the last Go session as a hint", () => {
     const raw = serializeAgents({ layout: "grid", sessions: [record] });

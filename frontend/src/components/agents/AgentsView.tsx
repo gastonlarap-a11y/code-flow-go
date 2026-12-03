@@ -13,7 +13,7 @@ import {
 import { useAgentsStore, needsUser, type AgentSession } from "../../state/agentsStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
-import { gridShape, visibleKeys, type AgentLayout } from "../../lib/agents/layout";
+import { gridShape, usesWebgl, visibleKeys, type AgentLayout } from "../../lib/agents/layout";
 import { displayState, sinceLabel, STATE_LOOK, STATE_RANK } from "../../lib/agents/status";
 import type { TranslationKey } from "../../lib/i18n/translations";
 import { Button } from "../common/Button";
@@ -175,10 +175,15 @@ export function AgentsView() {
               gridTemplateRows: `repeat(${shape.rows}, minmax(0, 1fr))`,
             }}
           >
-            {shown.map((key) => {
+            {shown.map((key, index) => {
               const session = sessions.find((s) => s.key === key);
               return session ? (
-                <AgentPane key={key} session={session} onReviewWorktree={(k) => setDialog({ kind: "worktree", key: k })} />
+                <AgentPane
+                  key={key}
+                  session={session}
+                  webgl={usesWebgl(index)}
+                  onReviewWorktree={(k) => setDialog({ kind: "worktree", key: k })}
+                />
               ) : null;
             })}
           </div>

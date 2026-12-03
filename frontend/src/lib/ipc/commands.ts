@@ -312,7 +312,14 @@ export const worktreeAdd = (repoPath: string, name: string, base?: string) =>
   invoke<Worktree>("worktree_add", { repoPath, name, base: base ?? "" });
 
 /** The repository's worktrees, its own checkout first. */
-export const worktreeList = (repoPath: string) => invoke<Worktree[]>("worktree_list", { repoPath });
+/** Ahead/behind are counted against `against` (a local branch), or the checkout's HEAD. */
+export const worktreeList = (repoPath: string, against?: string) =>
+  invoke<Worktree[]>("worktree_list", { repoPath, against: against ?? "" });
+
+/** Merges an agent's branch into any local branch; the user's checkout is only touched when
+ * `target` is the branch it has checked out (GIT-053). */
+export const worktreeMerge = (repoPath: string, branch: string, target: string) =>
+  invoke<MergeOutcome>("worktree_merge", { repoPath, branch, target });
 
 /** Refused for uncommitted work unless `force`; only an `agent/` branch is ever deleted. */
 export const worktreeRemove = (repoPath: string, path: string, opts: { force: boolean; deleteBranch: boolean }) =>

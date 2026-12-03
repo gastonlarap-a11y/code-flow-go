@@ -128,11 +128,12 @@ var newSincePort = []string{
 	"list_terminals",
 	"terminal_ack",
 
-	// A git worktree per agent (04-git.md GIT-050..052). Merging one back is the ordinary
-	// merge_branch.
+	// A git worktree per agent (04-git.md GIT-050..053), and merging one back into any local
+	// branch without touching the user's checkout.
 	"worktree_add",
 	"worktree_list",
 	"worktree_remove",
+	"worktree_merge",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

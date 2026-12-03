@@ -582,8 +582,9 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | Command | Caller parameters | Returns | Injected | TS wrapper |
 |---|---|---|---|---|
 | `worktree_add` | `repoPath: string, name: string, base?: string` | `Result&lt;Worktree, string&gt;` | — | `worktreeAdd` |
-| `worktree_list` | `repoPath: string` | `Result&lt;Worktree[], string&gt;` | — | `worktreeList` |
+| `worktree_list` | `repoPath: string, against?: string` | `Result&lt;Worktree[], string&gt;` | — | `worktreeList` |
 | `worktree_remove` | `repoPath: string, path: string, force?: bool, deleteBranch?: bool` | `Result&lt;(), string&gt;` | — | `worktreeRemove` |
+| `worktree_merge` | `repoPath: string, branch: string, target: string` | `Result&lt;MergeOutcome, string&gt;` | — | `worktreeMerge` |
 
 Merging an agent's branch back is the ordinary `merge_branch`, conflicts included (GIT-052).
 

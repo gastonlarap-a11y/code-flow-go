@@ -46,6 +46,20 @@ export function visibleKeys(
   return [...order];
 }
 
+/**
+ * How many mounted consoles draw with WebGL (AGT-015). Browsers cap live WebGL contexts — 16 in
+ * Chromium, measured: the 17th makes the oldest one lose its context — and the ones lost first
+ * are the first consoles of the grid, blank for the ~3 s xterm waits before falling back. Under
+ * the cap, with room left for the app's other canvases, the first consoles get the GPU and the
+ * rest start on the DOM renderer, which measured just as smooth under the flow control (AGT-007).
+ */
+export const WEBGL_PANE_LIMIT = 12;
+
+/** Whether the console at `index` among those on screen draws with WebGL. */
+export function usesWebgl(index: number): boolean {
+  return index >= 0 && index < WEBGL_PANE_LIMIT;
+}
+
 export function isAgentLayout(value: unknown): value is AgentLayout {
   return typeof value === "string" && (AGENT_LAYOUTS as readonly string[]).includes(value);
 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -90,7 +91,7 @@ func AddWorktree(ctx context.Context, repo, root, name, base string) (Worktree, 
 		return Worktree{}, fmt.Errorf("git worktree add failed: %s", result.Detail())
 	}
 
-	all, err := ListWorktrees(ctx, repo, root)
+	all, err := ListWorktrees(ctx, repo, root, "")
 	if err != nil {
 		return Worktree{}, err
 	}
@@ -102,8 +103,14 @@ func AddWorktree(ctx context.Context, repo, root, name, base string) (Worktree, 
 	return Worktree{}, fmt.Errorf("git created the worktree but does not list it at %s", dir)
 }
 
-// ListWorktrees reports the repository's worktrees, its own checkout first (GIT-051).
-func ListWorktrees(ctx context.Context, repo, root string) ([]Worktree, error) {
+// ListWorktrees reports the repository's worktrees, its own checkout first (GIT-051). Ahead and
+// behind are counted against `against`, a local branch, or the main checkout's HEAD when empty.
+func ListWorktrees(ctx context.Context, repo, root, against string) ([]Worktree, error) {
+	if against == "" {
+		against = "HEAD"
+	} else {
+		against = "refs/heads/" + against
+	}
 	runner := NewRunner(repo)
 	result, err := runner.Run(ctx, "worktree", "list", "--porcelain")
 	if err != nil {
@@ -123,7 +130,7 @@ func ListWorktrees(ctx context.Context, repo, root string) ([]Worktree, error) {
 			continue
 		}
 		if wt.Branch != "" {
-			wt.Ahead, wt.Behind = aheadBehind(ctx, runner, wt.Branch)
+			wt.Ahead, wt.Behind = aheadBehind(ctx, runner, against, wt.Branch)
 		}
 		wt.Changed = changedCount(ctx, wt.Path)
 	}
@@ -136,7 +143,7 @@ func ListWorktrees(ctx context.Context, repo, root string) ([]Worktree, error) {
 // that refusal is passed on as it is. The branch is only ever deleted when it is an agent branch,
 // whatever the caller asks.
 func RemoveWorktree(ctx context.Context, repo, root, path string, force, deleteBranch bool) error {
-	all, err := ListWorktrees(ctx, repo, root)
+	all, err := ListWorktrees(ctx, repo, root, "")
 	if err != nil {
 		return err
 	}
@@ -184,6 +191,124 @@ func RemoveWorktree(ctx context.Context, repo, root, path string, force, deleteB
 	return nil
 }
 
+// MergeWorktree merges an agent's branch into target, which need not be the branch the user has
+// checked out (GIT-053).
+//
+// Into the checked-out branch it is `MergeBranch`, unchanged: the working tree follows and a
+// conflict leaves the repository mid-merge for the conflict panel. Into any other branch no
+// working tree is involved at all — `git merge-tree --write-tree` computes the result in the
+// object store, `commit-tree` records it and `update-ref` moves the branch, compare-and-swap on
+// its old value so a concurrent move fails instead of being overwritten. The user's checkout is
+// never touched; a conflict writes nothing and comes back as the list of paths, to be resolved by
+// checking target out and merging there.
+func MergeWorktree(ctx context.Context, repo, root, branch, target string, authorName, authorEmail *string) (MergeOutcome, error) {
+	runner := NewRunner(repo)
+	ours, err := localBranchCommit(ctx, runner, target)
+	if err != nil {
+		return MergeOutcome{}, err
+	}
+
+	current, err := runner.Run(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil {
+		return MergeOutcome{}, err
+	}
+	if !current.Failed() && strings.TrimSpace(current.Stdout) == target {
+		return MergeBranch(ctx, repo, branch, authorName, authorEmail)
+	}
+
+	// A branch checked out in another worktree has a working tree that would silently fall behind
+	// its ref; git itself refuses to move one under a checkout.
+	worktrees, err := ListWorktrees(ctx, repo, root, "")
+	if err != nil {
+		return MergeOutcome{}, err
+	}
+	for _, wt := range worktrees {
+		if !wt.Main && wt.Branch == target {
+			return MergeOutcome{}, fmt.Errorf("branch '%s' is checked out in the worktree at %s; merge it from there", target, wt.Path)
+		}
+	}
+
+	theirs, err := resolveMergeSource(ctx, runner, branch)
+	if err != nil {
+		return MergeOutcome{}, err
+	}
+	base, err := mergeBase(ctx, runner, ours, theirs)
+	if err != nil {
+		return MergeOutcome{}, err
+	}
+	switch base {
+	case theirs:
+		return noConflicts(MergeUpToDate), nil
+	case ours:
+		if err := moveBranch(ctx, runner, target, theirs, ours); err != nil {
+			return MergeOutcome{}, err
+		}
+		return noConflicts(MergeFastForward), nil
+	}
+
+	// Exit 0 is a clean merge, 1 a conflicted one; anything else is git failing (an old git without
+	// --write-tree among them). The output is the tree, then with --name-only one conflicted path
+	// per line; --no-messages drops the informational section.
+	merged, err := runner.Run(ctx, "merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs)
+	if err != nil {
+		return MergeOutcome{}, err
+	}
+	lines := strings.Split(strings.TrimSpace(merged.Stdout), "\n")
+	switch merged.ExitCode {
+	case 0:
+	case 1:
+		conflicts := make([]string, 0, len(lines))
+		for _, path := range lines[1:] {
+			if path = strings.TrimSpace(path); path != "" && !slices.Contains(conflicts, path) {
+				conflicts = append(conflicts, path)
+			}
+		}
+		return MergeOutcome{Status: MergeConflicts, Conflicts: conflicts}, nil
+	default:
+		return MergeOutcome{}, fmt.Errorf("git merge-tree failed (git 2.38 or later is needed): %s", merged.Detail())
+	}
+
+	// The same message MergeBranch writes, naming the target since it is not the checked-out one.
+	message := fmt.Sprintf("Merge branch '%s' into %s", branch, target)
+	commit, err := runner.RunWithEnv(ctx, identityEnv(authorName, authorEmail),
+		"commit-tree", lines[0], "-p", ours, "-p", theirs, "-m", message)
+	if err != nil {
+		return MergeOutcome{}, err
+	}
+	if commit.Failed() {
+		return MergeOutcome{}, fmt.Errorf("git commit-tree failed: %s", commit.Detail())
+	}
+	if err := moveBranch(ctx, runner, target, strings.TrimSpace(commit.Stdout), ours); err != nil {
+		return MergeOutcome{}, err
+	}
+	return noConflicts(MergeMerged), nil
+}
+
+// localBranchCommit resolves a local branch, refusing anything else: a merge target is a branch the
+// user owns, never a remote-tracking ref or a commit.
+func localBranchCommit(ctx context.Context, runner Runner, branch string) (string, error) {
+	result, err := runner.Run(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	if result.Failed() {
+		return "", fmt.Errorf("no local branch '%s' to merge into", branch)
+	}
+	return strings.TrimSpace(result.Stdout), nil
+}
+
+// moveBranch points branch at to, only if it still points at from.
+func moveBranch(ctx context.Context, runner Runner, branch, to, from string) error {
+	result, err := runner.RunWrite(ctx, "update-ref", "-m", "merge (CodeFlow worktree)", "refs/heads/"+branch, to, from)
+	if err != nil {
+		return err
+	}
+	if result.Failed() {
+		return fmt.Errorf("branch '%s' moved while merging; try again: %s", branch, result.Detail())
+	}
+	return nil
+}
+
 // parseWorktreeList reads `git worktree list --porcelain`: blocks separated by blank lines, one
 // attribute per line.
 func parseWorktreeList(out string) []Worktree {
@@ -213,10 +338,10 @@ func parseWorktreeList(out string) []Worktree {
 	return worktrees
 }
 
-// aheadBehind counts commits on branch not on HEAD, and on HEAD not on branch. Zeroes when git
-// cannot say — a list is not worth failing over one count.
-func aheadBehind(ctx context.Context, runner Runner, branch string) (int, int) {
-	result, err := runner.Run(ctx, "rev-list", "--left-right", "--count", "HEAD..."+branch)
+// aheadBehind counts commits on branch not on against, and on against not on branch. Zeroes when
+// git cannot say — a list is not worth failing over one count.
+func aheadBehind(ctx context.Context, runner Runner, against, branch string) (int, int) {
+	result, err := runner.Run(ctx, "rev-list", "--left-right", "--count", against+"..."+branch)
 	if err != nil || result.Failed() {
 		return 0, 0
 	}

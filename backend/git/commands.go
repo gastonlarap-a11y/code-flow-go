@@ -232,10 +232,10 @@ func Register(r *bridge.Registry, deps Deps) {
 		}
 		return MergeBranch(ctx, repo, branchName, name, email)
 	})
-	// ---- worktrees for agents (GIT-050..052) --------------------------------------------------
+	// ---- worktrees for agents (GIT-050..053) --------------------------------------------------
 	//
-	// Merging an agent's branch back is `merge_branch` above, conflicts and all: the conflict panel
-	// already knows how to finish one.
+	// Merging an agent's branch into the checked-out branch is `merge_branch` above, conflicts and
+	// all; `worktree_merge` delegates to it there and merges in the object store everywhere else.
 
 	withRepo("worktree_add", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
 		name, err := bridge.Arg[string](p, "name")
@@ -248,8 +248,28 @@ func Register(r *bridge.Registry, deps Deps) {
 		}
 		return AddWorktree(ctx, repo, deps.WorktreeRoot, name, base)
 	})
-	withRepo("worktree_list", func(ctx context.Context, repo string, _ bridge.Params) (any, error) {
-		return ListWorktrees(ctx, repo, deps.WorktreeRoot)
+	withRepo("worktree_list", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
+		against, err := bridge.ArgOr(p, "against", "")
+		if err != nil {
+			return nil, err
+		}
+		return ListWorktrees(ctx, repo, deps.WorktreeRoot, against)
+	})
+	// Into any local branch, not only the checked-out one (GIT-053).
+	withRepo("worktree_merge", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
+		branch, err := bridge.Arg[string](p, "branch")
+		if err != nil {
+			return nil, err
+		}
+		target, err := bridge.Arg[string](p, "target")
+		if err != nil {
+			return nil, err
+		}
+		name, email, err := deps.resolveAuthor(ctx, repo, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		return MergeWorktree(ctx, repo, deps.WorktreeRoot, branch, target, name, email)
 	})
 	withRepo("worktree_remove", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
 		path, err := bridge.Arg[string](p, "path")

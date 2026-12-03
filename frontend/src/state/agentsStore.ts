@@ -34,8 +34,11 @@ export interface LaunchRequest {
   preset: AgentPreset;
   cwd: string;
   projectId: string | null;
-  /** With a repository path, the session runs in a new worktree of it named `worktreeName`. */
-  worktree?: { repoPath: string; name: string } | undefined;
+  /**
+   * With a repository path, the session runs in a new worktree of it named `name`, branched from
+   * `base` — the repository's checked-out branch when empty (GIT-050).
+   */
+  worktree?: { repoPath: string; name: string; base?: string | undefined } | undefined;
   title?: string | undefined;
 }
 
@@ -187,9 +190,9 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       let runIn = cwd;
       let worktreeRef: AgentSession["worktree"] = null;
       if (worktree) {
-        const created = await worktreeAdd(worktree.repoPath, worktree.name);
+        const created = await worktreeAdd(worktree.repoPath, worktree.name, worktree.base);
         runIn = created.path;
-        worktreeRef = { path: created.path, branch: created.branch, repoPath: worktree.repoPath };
+        worktreeRef = { path: created.path, branch: created.branch, repoPath: worktree.repoPath, base: worktree.base || null };
       }
 
       const sessionId = await openAgentTerminal({ cwd: runIn, command: preset.command, shellIntegration: true });

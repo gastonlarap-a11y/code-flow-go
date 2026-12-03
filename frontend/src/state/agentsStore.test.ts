@@ -67,12 +67,12 @@ describe("agentsStore", () => {
 
     const key = await useAgentsStore
       .getState()
-      .launch({ preset: claude, cwd: "/w/repo", projectId: "p1", worktree: { repoPath: "/w/repo", name: "fix" } });
+      .launch({ preset: claude, cwd: "/w/repo", projectId: "p1", worktree: { repoPath: "/w/repo", name: "fix", base: "develop" } });
 
-    expect(api.worktreeAdd).toHaveBeenCalledWith("/w/repo", "fix");
+    expect(api.worktreeAdd).toHaveBeenCalledWith("/w/repo", "fix", "develop");
     expect(api.openAgentTerminal).toHaveBeenCalledWith({ cwd: "/data/worktrees/repo-ab/fix", command: "claude", shellIntegration: true });
     const session = useAgentsStore.getState().sessions[0]!;
-    expect(session).toMatchObject({ key, sessionId: "go-1", title: "Claude Code · fix", worktree: { branch: "agent/fix", repoPath: "/w/repo" } });
+    expect(session).toMatchObject({ key, sessionId: "go-1", title: "Claude Code · fix", worktree: { branch: "agent/fix", repoPath: "/w/repo", base: "develop" } });
     expect(useAgentsStore.getState().focusedKey).toBe(key);
   });
 

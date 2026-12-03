@@ -14,6 +14,8 @@ export interface AgentWorktreeRef {
   branch: string;
   /** The repository it belongs to — where it is merged back and removed from. */
   repoPath: string;
+  /** The branch it started from, offered as the merge target; null for one made before 3.15. */
+  base: string | null;
 }
 
 export interface AgentSessionRecord {
@@ -95,5 +97,6 @@ function toWorktree(value: unknown): AgentWorktreeRef | null {
   if (typeof value !== "object" || value === null) return null;
   const w = value as Record<string, unknown>; // narrowed field by field below
   if (typeof w.path !== "string" || typeof w.branch !== "string" || typeof w.repoPath !== "string") return null;
-  return { path: w.path, branch: w.branch, repoPath: w.repoPath };
+  const base = typeof w.base === "string" && w.base !== "" ? w.base : null;
+  return { path: w.path, branch: w.branch, repoPath: w.repoPath, base };
 }

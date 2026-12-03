@@ -50,6 +50,7 @@ progress (see GIT-034).
 | `worktree_add` | A worktree on a new `agent/<name>` branch under `{base}/worktrees` (GIT-050). New since the port. |
 | `worktree_list` | The repository's worktrees with ahead/behind and uncommitted counts (GIT-051). New since the port. |
 | `worktree_remove` | Removes a worktree, refusing uncommitted work without `force`; deletes only an `agent/` branch (GIT-052). New since the port. |
+| `worktree_merge` | Merges an agent's branch into any local branch, without touching the user's checkout unless it is that branch (GIT-053). New since the port. |
 | `commit` | Writes the index as a tree and commits it onto HEAD, signed per the GIT-028 precedence (explicit author → workspace identity → configured signature). |
 | `reset_to_commit` | Moves HEAD (and the current branch) to a commit with soft/mixed/hard semantics (GIT-002). |
 | `list_remotes` | Lists configured remotes and their URLs. |
@@ -616,7 +617,7 @@ The renderer always asks first, naming the number of files and, for a folder, it
 
 ### GIT-050 An agent gets a worktree of its own
 **Implementation**: `backend/git/worktree.go` (`AddWorktree`, `WorktreeDir`)
-**Behaviour**: New since the port, for the agents view (`22-agent-terminals.md`). `worktree_add` runs `git worktree add -b agent/<name> <dir> <base>` (`base` defaults to `HEAD`), with `<dir>` = `{base}/worktrees/<repo folder>-<first 8 hex of sha256(abs repo path)>/<name>`. Outside the repository on purpose: inside, the worktree would show in the repository's own status as an untracked directory and every search would walk it twice. Two agents in two worktrees edit the same files without touching each other or the user's checkout.
+**Behaviour**: New since the port, for the agents view (`22-agent-terminals.md`). `worktree_add` runs `git worktree add -b agent/<name> <dir> <base>` (`base` defaults to `HEAD`; the agents view sends the branch the user picked — local or remote-tracking — and keeps it as the default merge target, AGT-017), with `<dir>` = `{base}/worktrees/<repo folder>-<first 8 hex of sha256(abs repo path)>/<name>`. Outside the repository on purpose: inside, the worktree would show in the repository's own status as an untracked directory and every search would walk it twice. Two agents in two worktrees edit the same files without touching each other or the user's checkout.
 **Inputs / outputs**: `repoPath, name, base?` → the new `Worktree`.
 **Edge cases**: `name` must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$` — it is both a directory and a branch name. A name already used, a repository without commits and an unknown base are refused with the reason.
 **Test coverage**: `worktree_test.go` — created under CodeFlow's directory with the repository's status untouched; the refusals.
@@ -624,7 +625,7 @@ The renderer always asks first, naming the number of files and, for a folder, it
 
 ### GIT-051 Listing worktrees with what each agent did
 **Implementation**: `backend/git/worktree.go` (`ListWorktrees`)
-**Behaviour**: `git worktree list --porcelain`, the repository's own checkout first (`main`). For each other worktree: `ahead`/`behind` against the main checkout's `HEAD` (`rev-list --left-right --count HEAD...<branch>`), and `changed`, its uncommitted paths including untracked ones. `managed` marks the ones under CodeFlow's directory; `prunable` the ones whose directory is gone.
+**Behaviour**: `git worktree list --porcelain`, the repository's own checkout first (`main`). For each other worktree: `ahead`/`behind` against `against` — a local branch, the one the agents view will merge into — or the main checkout's `HEAD` when it is empty (`rev-list --left-right --count <against>...<branch>`), and `changed`, its uncommitted paths including untracked ones. `managed` marks the ones under CodeFlow's directory; `prunable` the ones whose directory is gone.
 **Edge cases**: a count git cannot give is 0 rather than failing the list.
 **Test coverage**: `worktree_test.go` — two agent commits, one main commit and one draft file read back as ahead 2, behind 1, changed 1.
 **Markers**: none
@@ -634,6 +635,20 @@ The renderer always asks first, naming the number of files and, for a folder, it
 **Behaviour**: `worktree_remove` runs `git worktree remove [--force] <path>`, or `git worktree prune` when the directory is already gone. Without `force`, git refuses a worktree with uncommitted changes and the refusal is passed on: the agent's unsaved work survives a mistaken click. With `deleteBranch`, the branch goes too — `branch -D`, since throwing the agent's work away is the point — but **only an `agent/` branch**, whatever is asked. The main checkout is never removable.
 Merging back is the ordinary `merge_branch` with the agent's branch, run on the main checkout; a conflicted merge opens the conflict panel like any other.
 **Test coverage**: `worktree_test.go` — a clean removal with and without its branch, uncommitted work refused then forced, a hand-deleted directory pruned, the main checkout and a user branch left alone, a fast-forward merge of an agent branch.
+**Markers**: none
+
+### GIT-053 Merging an agent's branch into a branch of the user's choice
+**Implementation**: `backend/git/worktree.go` (`MergeWorktree`) · `worktree_merge`
+**Behaviour**: New since the port. `worktree_merge { repoPath, branch, target }` merges the agent's `branch` into the local branch `target`, in this order:
+1. `target` is the branch the main checkout has checked out → `MergeBranch` (GIT-016) unchanged: the working tree follows, and a conflict leaves the repository mid-merge for the conflict panel.
+2. `target` is checked out in another worktree → refused, naming it (its working tree would fall behind its ref).
+3. `target` already contains the branch → `up_to_date`.
+4. `target` is an ancestor → `fast_forward`: `git update-ref refs/heads/<target> <branch> <old>`.
+5. Otherwise `git merge-tree --write-tree --name-only --no-messages <target> <branch>` computes the merge in the object store. Exit 0: `commit-tree <tree> -p <target> -p <branch> -m "Merge branch '<branch>' into <target>"` with the resolved identity (GIT-028), then `update-ref` → `merged`. Exit 1: nothing is written, and `conflicts` lists the paths → `conflicts`.
+
+In cases 3–5 no working tree is read or written, so the user's checkout, its uncommitted changes and its branch are untouched — the fast-forward does not go through the ported `reset --hard`.
+**Edge cases**: every `update-ref` passes the old value, so a branch moved meanwhile fails the merge instead of being overwritten. A conflict outside the checked-out branch is resolved by checking `target` out and merging there (case 1). `merge-tree --write-tree` needs git 2.38 or later; an older git answers with an error that says so. A `target` that is not a local branch is refused.
+**Test coverage**: `worktree_test.go` (`TestMergeWorktreeIntoABranchThatIsNotCheckedOut`) — the base a worktree starts from, fast-forward and up-to-date, a two-parent merge commit with its message and tree, a conflict that writes nothing, the checked-out branch delegating, the refusals, and ahead/behind against a chosen branch. Every case checks that the user's checkout is untouched.
 **Markers**: none
 
 ## Test coverage
