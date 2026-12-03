@@ -20,6 +20,10 @@ export function useTreeVirtualizer<Row extends { id: string }>(
   // alone would repaint the rows while the scroll offsets still assumed the old height.
   const rowHeight = useDensityStore((s) => s.rowHeight);
 
+  // The warning is for the React Compiler, which would memoize what this returns and draw stale
+  // rows; this renderer does not run the compiler, and every caller reads the virtualizer fresh on
+  // each render. Turning the compiler on means revisiting this call, not deleting the comment.
+  // eslint-disable-next-line react/incompatible-library
   return useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,

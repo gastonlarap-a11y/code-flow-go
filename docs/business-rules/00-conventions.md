@@ -52,7 +52,7 @@ Every rule is written in one shape:
 
 `markdown
 ### GIT-014 Stash rename reorders the stash stack
-**Implementation**: `src/CodeFlow.App/Git/Stash.cs`
+**Implementation**: `backend/git/stash.go`
 **Behaviour**: <imperative, present tense — what it does>
 **Inputs / outputs**: <params, return shape, exact error strings the frontend keys off>
 **Edge cases**: <empty, missing, conflicting, concurrent>

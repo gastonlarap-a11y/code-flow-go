@@ -162,10 +162,10 @@ into the webview process for those two families, while the AI-key family deliber
 The port reproduced that asymmetry faithfully. It is now removed — see SEC-006 for the reasoning
 and for why removing it cost nothing. What follows describes the behaviour up to 1.7.4 and is kept
 so nobody reads the old shape as still current: `getAdoPat`
-(`renderer/src/lib/ipc/commands.ts:410`) was called from `renderer/src/lib/adoConnections.ts:26`
+(`frontend/src/lib/ipc/commands.ts:410`) was called from `frontend/src/lib/adoConnections.ts:26`
 purely for a truthiness check during a legacy single-org-to-multi-org migration, but the actual PAT
 value is what travelled over IPC to make that check. `getGithubToken`
-(`renderer/src/lib/ipc/commands.ts:417`) had a frontend wrapper but no
+(`frontend/src/lib/ipc/commands.ts:417`) had a frontend wrapper but no
 call site found in `src/lib/**/*.ts(x)` — its frontend liveness is `01-ipc-surface.md`'s call,
 not this document's. This is a deliberate asymmetry between the AI-key family and the
 PAT/token families that a reader expecting uniform treatment (from the AI-key comment) would not
@@ -317,7 +317,7 @@ Algorithm, precisely:
 ## Rules
 
 ### SEC-001 Every credential lives under one keychain service name
-**Implementation**: `src/CodeFlow.App/Security/CredentialStore.cs`
+**Implementation**: `backend/security/credentials.go`
 **Behaviour**: All credentials (Azure DevOps PATs, GitHub tokens, AI provider API keys) are
 stored in the OS-native credential store (`CredentialStore`) under the single service name
 `"com.codeflow.app"`. What differs per credential is only the `key` string.
@@ -329,7 +329,7 @@ service name, so any C# port must use the exact same string to read pre-existing
 **Markers**: `VERBATIM`
 
 ### SEC-002 Deterministic per-credential key formats
-**Implementation**: `src/CodeFlow.App/Security/CredentialStore.cs`
+**Implementation**: `backend/security/credentials.go`
 **Behaviour**: Four formatter functions build the `key` half of the `(SERVICE, key)` pair:
 `ado_pat_key(org) = format!("ado-pat:{org}")`, `github_token_key(host) = format!("github-token:{host}")`,
 `ai_api_key(provider) = format!("ai-api-key:{provider}")`,
@@ -350,7 +350,7 @@ this).
 **Edge cases**: empty string input produces `"ado-pat:"` / `"github-token:"` / `"ai-api-key:"` —
 a syntactically valid but semantically empty key; not specially handled.
 **Frontend dependency**: `setAdoPat`/`getAdoPat`/`deleteAdoPat`, `setGithubToken`/`getGithubToken`/
-`deleteGithubToken`, `setAiApiKey`/`hasAiApiKey`/`deleteAiApiKey` (`renderer/src/lib/ipc/commands.ts`) —
+`deleteGithubToken`, `setAiApiKey`/`hasAiApiKey`/`deleteAiApiKey` (`frontend/src/lib/ipc/commands.ts`) —
 see `01-ipc-surface.md` for signatures.
 **Markers**: `VERBATIM` — reproducing these three format strings byte-for-byte is mandatory; any
 deviation orphans every existing user's stored credentials.
@@ -377,7 +377,7 @@ which the renderer already handles — it is not distinguishable from, and not t
 to, a locked keychain.
 
 ### SEC-003 `NoEntry` is not an error; every other keyring error propagates
-**Implementation**: `src/CodeFlow.App/Security/CredentialStore.cs`
+**Implementation**: `backend/security/credentials.go`
 **Behaviour**: `get_secret` maps `CredentialStoreException`::NoEntry` to `null`; `delete_secret` maps
 both success and `NoEntry` to `success`. Every other `CredentialStoreException` (from `set_secret`,
 `get_secret`, or `delete_secret`) is stringified via `.to_string()` and returned as `Err`.
@@ -390,7 +390,7 @@ directly to the frontend as a resolved value or a rejected promise.
 **Markers**: none
 
 ### SEC-004 No plaintext fallback; store failures are loud — except on Linux
-**Implementation**: `src/CodeFlow.App/Security/CredentialStore.cs` (whole file)
+**Implementation**: `backend/security/credentials.go`, `backend/security/unsupported_other.go`
 (`keyring` package dependencies)
 **Behaviour**: `src/CodeFlow.App/Security/CredentialStore.cs` has no filesystem or alternate storage path — every operation goes
 through `CredentialStore`, and any error that isn't the two documented `NoEntry` cases is
@@ -418,7 +418,7 @@ credential store must treat "no backend for this platform" as a hard startup err
 as an empty store.
 
 ### SEC-005 Commands are thin wrappers; only the AI-key family withholds the raw secret
-**Implementation**: `src/CodeFlow.App/Security/SecretCommands.cs`
+**Implementation**: `backend/security/commands.go`
 **Behaviour**: All 9 commands call straight through to `CredentialStore`/`get_secret`/
 `delete_secret` with the matching key formatter — no additional logic. `has_ai_api_key`
 (`src/CodeFlow.App/Security/SecretCommands.cs`) is the one command that doesn't simply forward a store call:
@@ -431,11 +431,11 @@ configured.
 **Edge cases**: a stored AI key that is empty or all-whitespace is treated by `has_ai_api_key` as
 "not set," even though `get_secret` would return `Ok(Some(""))` for it.
 **Frontend dependency**: `hasAiApiKey`, `setAiApiKey`, `deleteAiApiKey`
-(`renderer/src/lib/ipc/commands.ts:242-247`).
+(`frontend/src/lib/ipc/commands.ts:242-247`).
 **Markers**: none
 
 ### SEC-006 `has_ado_pat`/`has_github_token` answer existence without returning the secret
-**Implementation**: `src/CodeFlow.App/Security/SecretCommands.cs`
+**Implementation**: `backend/security/commands.go`
 **Behaviour**: Like the AI-key family (SEC-005), the Azure DevOps and GitHub families expose only
 `set`/`has`/`delete`. No stored credential value crosses the IPC boundary into the webview process.
 **Inputs / outputs**: `has_ado_pat(org: string) -> bool`, `has_github_token(host: string) -> bool`.
@@ -443,8 +443,8 @@ configured.
 `has_ai_api_key`. A credential-store failure still throws rather than answering `false` — the
 loud-failure guarantee (SEC-002) is unchanged, and "the store is broken" must not read as
 "no PAT is saved."
-**Frontend dependency**: `hasAdoPat` (`renderer/src/lib/ipc/commands.ts`), called from
-`renderer/src/lib/adoConnections.ts` for the legacy single-org migration check. `hasGithubToken`
+**Frontend dependency**: `hasAdoPat` (`frontend/src/lib/ipc/commands.ts`), called from
+`frontend/src/lib/adoConnections.ts` for the legacy single-org migration check. `hasGithubToken`
 has a wrapper and no call site — kept for symmetry, and because Settings is the obvious future
 caller.
 **Markers**: `DIVERGENCE-SEC-d`, superseding `DIVERGENCE-SEC-a`.
@@ -469,9 +469,10 @@ a sidecar built after it would fail the legacy ADO migration check, which is not
 app ever produces (both ship in one bundle).
 
 ### SEC-007 The credential invariant: no AI agent subprocess ever receives a credential
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` (`engine_for`), `src/CodeFlow.App/Ai/Engines/OpenAi.cs`, `src/CodeFlow.App/Ai/AiOperations.cs`
-(spawn/PATH setup), plus zero matches for `CredentialStore`/`api_key`/`token` in `src/CodeFlow.App/Ai/Engines/Claude.cs`,
-`src/CodeFlow.App/Ai/Engines/Gemini.cs`, `src/CodeFlow.App/Ai/Engines/OpenCode.cs`, `src/CodeFlow.App/Ai/Engines/Codex.cs`, `src/CodeFlow.App/Ai/Engines/Ollama.cs`
+**Implementation**: `backend/ai/operations.go`, `backend/ai/engine_http.go`,
+`backend/ai/engine_claude.go`, `backend/ai/engine_cli.go`, plus no import of `backend/security` in
+any `backend/ai/engine_*.go`; children's environments are built only by `proc.Environment`
+(`backend/shared/proc/proc.go`)
 **Behaviour**: The only AI engine that reads a stored credential is the HTTP-based `openai`
 engine: `engine_for("openai")` reads `ai_api_key("openai")` once and embeds it in
 `OpenAiEngine { api_key }` (`src/CodeFlow.App/Ai/AiOperations.cs`); that value is attached as a bearer header
@@ -490,7 +491,7 @@ flow, not about the frontend (see SEC-006 for the separate, frontend-facing expo
 **Markers**: none — established fact, not ambiguous.
 
 ### SEC-008 `scan_diff` is a pure function over already-parsed diff data
-**Implementation**: `src/CodeFlow.App/Security/SecretScan.cs`
+**Implementation**: `backend/security/secretscan.go`
 **Behaviour**: `scan_diff(files: IReadOnlyList<FileDiffInfo>) -> IReadOnlyList<SecretHit>` never fails and does no I/O;
 it only iterates the given `FileDiffInfo`/`DiffHunkInfo`/`DiffLine` structures (produced
 elsewhere, by `src/CodeFlow.App/Git/`::get_staged_diff`). For each file, the reported path prefers
@@ -505,7 +506,7 @@ slice → empty output vector.
 **Markers**: none
 
 ### SEC-009 Only added lines are scanned; at most one hit per line
-**Implementation**: `src/CodeFlow.App/Security/SecretScan.cs`
+**Implementation**: `backend/security/secretscan.go`
 **Behaviour**: A `DiffLine` is scanned only if `line.origin == "+"`; context (`" "`) and removed
 (`"-"`) lines are skipped unconditionally regardless of content. Within an added line, the 15
 rules (see the "Secret scanning" table above) are tried in table order; the first rule that
@@ -515,11 +516,11 @@ rule patterns is reported under only its first-in-order match.
 **Edge cases**: rule 15 (`hardcoded-secret`) is the only one with `check_placeholder = true`; if
 its match is judged a placeholder, the loop `continue`s to the next rule instead of breaking —
 but since it is last in table order, this simply means the line ends with no hit.
-**Frontend dependency**: `scanStagedSecrets` (`renderer/src/lib/ipc/commands.ts:166`).
+**Frontend dependency**: `scanStagedSecrets` (`frontend/src/lib/ipc/commands.ts:166`).
 **Markers**: none
 
 ### SEC-010 15 deterministic secret-detection rules
-**Implementation**: `src/CodeFlow.App/Security/SecretScan.cs`
+**Implementation**: `backend/security/secretscan.go`
 **Behaviour**: 14 `new Rule(...)`(...)` literals plus one `generic` rule (`id = "hardcoded-secret"`)
 built separately and pushed last — 15 total. Full id/name/severity/regex/`check_placeholder`
 table is transcribed verbatim in the "Secret scanning" section above. Values captured by a
@@ -535,7 +536,7 @@ comes first in the fixed table order.
 **Markers**: `VERBATIM` for every regex pattern.
 
 ### SEC-011 `is_placeholder` needle list
-**Implementation**: `src/CodeFlow.App/Security/SecretScan.cs`
+**Implementation**: `backend/security/secretscan.go`
 **Behaviour**: A value is a placeholder if it contains any of `${`, `{{`, `process.env`,
 `os.environ`, `getenv` (raw, case-sensitive check), **or** its lowercased form contains any of
 the 9 needles `example`, `changeme`, `placeholder`, `your-`, `your_`, `yourtoken`, `xxxx`,
@@ -548,7 +549,7 @@ inside the 8+-character capture window) — not specially handled, would suppres
 **Markers**: `VERBATIM`
 
 ### SEC-012 `mask` preview algorithm
-**Implementation**: `src/CodeFlow.App/Security/SecretScan.cs`
+**Implementation**: `backend/security/secretscan.go`
 **Behaviour**: counts Unicode scalar values (`chars().count()`), not bytes. `n <= 6` → `n.max(3)`
 bullet characters (`•`) and nothing else. `n > 6` → first 3 chars + `min(n-5, 16)` bullet
 characters + last 2 chars; length-preserving up to `n = 21`, capped/shortened beyond that.
@@ -560,7 +561,7 @@ UI (and this document) ever sees; the true matched value never leaves `src/CodeF
 **Markers**: `VERBATIM`
 
 ### SEC-013 `scan_staged_secrets` never fails on the scan itself
-**Implementation**: `src/CodeFlow.App/Files/WatcherCommands.cs`
+**Implementation**: `backend/files/commands.go`
 **Behaviour**: Opens the repo and reads its staged diff (`get_staged_diff(&repo_path)`,
 propagating any error from that step as `an exception`), then calls `scan_diff` — which cannot
 fail — and always returns `Ok(IReadOnlyList<SecretHit>)` from that point on, empty when the staged
@@ -568,12 +569,11 @@ changes look clean.
 **Inputs / outputs**: `scan_staged_secrets(repo_path: string) -> IReadOnlyList, string>`.
 **Edge cases**: a repo path that doesn't exist or isn't a git repo surfaces as an `Err` from the
 `get_staged_diff` step, before any scanning happens.
-**Frontend dependency**: `scanStagedSecrets` (`renderer/src/lib/ipc/commands.ts:166`).
+**Frontend dependency**: `scanStagedSecrets` (`frontend/src/lib/ipc/commands.ts:166`).
 **Markers**: none
 
 ### SEC-014 API client auth is plaintext JSON in SQLite, not the keychain
-**Implementation**: `src/CodeFlow.App/Storage/Migrations.cs` (`api_collections`), `src/CodeFlow.App/Storage/Migrations.cs`
-(`api_requests`)
+**Implementation**: `backend/storage/schema.sql`
 **Behaviour**: The app's own credentials (Azure DevOps PATs, GitHub tokens, AI provider keys) go
 through the keychain (SEC-001–SEC-004). The bundled API client's per-collection and per-request
 auth configuration does not: `api_collections.auth` is a `TEXT NOT NULL DEFAULT ''` column

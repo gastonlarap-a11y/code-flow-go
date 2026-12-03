@@ -2731,13 +2731,17 @@ reports volume rather than pass or fail.
      resolves to a file that exists** — checked by resolving each one, which also caught
      `backend/bridge/contract_test.go` in §9.4 (it is `backend/app/contract_test.go`).
 
-   Still stale, and **the migration's one standing backlog**: the `Implementation` lines of the
-   twelve *other* spec documents, which still cite C# paths — around 1 400 references — plus the
-   `renderer/src/…` root that became `frontend/src/…`, which survives in ten files outside the two
-   documents already swept. It is mechanical but not blind: each line has to be resolved against a Go
-   file that exists, which is what the swept documents did and what caught four commands that had no
-   row at all. Not stale, and staying: the per-row `<sub>` provenance in `01-ipc-surface.md`'s
-   tables — the heading carries the Go file, the row carries where the command came from.
+   ~~Still stale: the `Implementation` lines of the twelve *other* spec documents~~ — **swept after
+   3.11.0.** 334 entries across 14 documents: 111 already carried their Go path beside the C# one,
+   which simply went; 149 took the Go files that cite the rule's own ID, narrowed to the package the
+   C# file became; 72 took that file from a hand-checked C#→Go table; 14 were resolved by hand — the
+   Electron shell's rules now live in `backend/desktop/`, and BOOT-018b/BOOT-034 say outright that
+   one process has no sidecar token and no IPC endpoint. Every path in every entry resolves to a file
+   that exists (551 checked). The `renderer/src/…` root became `frontend/src/…` everywhere (157),
+   with four renamed files followed to their successor. Three kinds of reference stay on purpose:
+   "ported from `X.cs`" provenance, the per-row `<sub>` provenance in `01-ipc-surface.md`'s tables,
+   and C# names in *Behaviour* prose, which describes what 2.x did and is the divergence ledgers'
+   to reconcile, not a path to follow.
 6. ~~Delete `docs/verbatim/` leftovers that moved (prompts, assets); keep `test-inventory.md` until step 1 is
    complete, then delete it.~~ **Done, with two deliberate departures from what this line says.**
 

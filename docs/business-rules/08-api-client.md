@@ -128,7 +128,7 @@ to the same sentence:
 > Every type below is mirrored one-for-one in `src/types/api.ts`; the field names are the serde
 > wire names, so renaming one here is a breaking change on both sides.
 
-`renderer/src/lib/ipc/apiCommands.ts:20-33` (header comment, frontend side):
+`frontend/src/lib/ipc/apiCommands.ts:20-33` (header comment, frontend side):
 > The split of responsibility is deliberate: **the backend is a transport, not a model.** It never
 > reads a collection, resolves a variable, or applies auth that could be expressed as a header — the
 > frontend interpolates `{{vars}}`, runs the pre-request script and builds the final headers, then
@@ -947,7 +947,7 @@ register/clear pattern as HTTP.
 ## Rules
 
 ### API-001 One `HttpClient` per HTTP send
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/httpsend.go`
 **Behaviour**: Every `send` call builds a brand-new `HttpClient` from that request's own
 `NetworkOptions` — TLS verification, client identity, CA bundle, proxy and redirect policy are all
 reqwest builder-level settings that cannot be changed per-request on a shared client.
@@ -959,7 +959,7 @@ set", not an error.
 **Markers**: none.
 
 ### API-002 Digest client identity requires an unencrypted PEM
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/httpsend.go`
 **Behaviour**: A `.p12`/`.pfx` client certificate path is rejected with a conversion hint
 (`openssl pkcs12 …`); a non-empty `client_cert_password` is rejected with a decrypt hint
 (`openssl pkcs8 …`), because rustls (this build's TLS backend) accepts only an unencrypted PEM
@@ -971,7 +971,7 @@ remediation command.
 **Markers**: none.
 
 ### API-003 Redirect policy is custom, with a shared hop counter
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/httpsend.go`
 **Behaviour**: `follow_redirects: false` → no redirect ever followed (`Policy.none()`). Otherwise
 a custom closure enforces `max_redirects` via `attempt.previous().len() > max`, and — when
 `keep_auth_on_redirect` is on and the hop crosses host — stops reqwest's own following so the
@@ -984,7 +984,7 @@ reqwest (no credential stripping happens for same-host hops regardless of the fl
 **Markers**: none.
 
 ### API-004 Manual redirect resume, only for cross-host + keep-auth
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`, `:367-388`
+**Implementation**: `backend/apiclient/httpsend.go`, `:367-388`
 **Behaviour**: `run_exchange`'s loop re-drives a hop by hand only when `manual_redirect_target`
 returns `Some` — which requires `follow_redirects`, `keep_auth_on_redirect`, and a redirection
 status, all true simultaneously. Every other configuration's redirect chain is fully resolved
@@ -996,7 +996,7 @@ error on a malformed `Location`.
 **Markers**: none.
 
 ### API-005 Redirect method/body downgrade in the manual path
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/httpsend.go`
 **Behaviour**: In the manual resume path only (API-004), `303` always becomes `GET` with no body;
 `301`/`302` becomes `GET` with no body **for any method other than `GET`/`HEAD`**; `307`/`308`
 (and everything else) preserve method and body unchanged.
@@ -1011,7 +1011,7 @@ included), not just POST. Suspected-correct: only POST should downgrade on 301/3
 `TestTheManualPathDowngradesEveryNonGetMethod`, which drives a real PUT and DELETE through the hop.
 
 ### API-006 Redirect hop cap enforcement is duplicated, not doubled
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`, `:337-343`
+**Implementation**: `backend/apiclient/httpsend.go`, `:337-343`
 **Behaviour**: The automatic path checks `attempt.previous().len() > max_redirects` (reqwest's own
 hop count); the manual path checks the shared `hops` vector's length against `max_redirects` before
 pushing a new entry. Both read from state that grows by exactly one per accepted hop regardless of
@@ -1023,7 +1023,7 @@ which path handled it, so the effective budget is one unified `max_redirects` ac
 **Markers**: none.
 
 ### API-007 Digest challenge/response round trip
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`, `:938-1109`
+**Implementation**: `backend/apiclient/digest.go`, `backend/apiclient/httpsend.go`, `:938-1109`
 **Behaviour**: A send always goes out unauthenticated first. Only on `401` with a parseable
 `WWW-Authenticate: Digest` challenge is a second request built with a computed `Authorization:
 Digest` header, targeted at wherever the *first* attempt actually landed (`attempt.response.url()`),
@@ -1036,7 +1036,7 @@ an error naming the missing challenge / unsupported algorithm / unsupported qop.
 **Markers**: see `BUG-API-b` (API-008).
 
 ### API-008 Digest challenge parsing misses combined multi-scheme header values
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/digest.go`
 **Behaviour**: `digest_challenge` recognises a Digest challenge only when the literal string
 `"Digest"` occupies the first six characters of a `WWW-Authenticate` header *value*. Each header
 *instance* is checked independently.
@@ -1050,7 +1050,7 @@ matching. Ported as-is in `backend/apiclient/digest.go` (`digestChallenge`) and 
 the fix — so restoring the bug is what would fail if somebody "corrected" it by accident.
 
 ### API-009 Digest hash/session/qop selection
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`, `:1047-1072`
+**Implementation**: `backend/apiclient/digest.go`, `:1047-1072`
 **Behaviour**: Hash is one of `MD5`/`MD5-sess`/`SHA-256`/`SHA-256-sess` (default `MD5` if the
 challenge omits `algorithm`); `-sess` folds `nonce:cnonce` into HA1. Only `qop=auth` is implemented;
 `auth-int` is never attempted even if offered. No `qop` at all falls back to the RFC 2069 form
@@ -1063,7 +1063,7 @@ the unsupported algorithm/qop.
 and the RFC 2069 fallback (`#digest-rfc2069-fallback`).
 
 ### API-010 Digest nonce-count and cnonce are fresh every send
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/digest.go`
 **Behaviour**: `nc` is always the literal `"00000001"`; `cnonce` is 16 random bytes hex-encoded,
 regenerated for every Digest send. There is no cross-request nonce cache — every Digest request
 performs its own fresh 401 round trip.
@@ -1073,7 +1073,7 @@ performs its own fresh 401 round trip.
 **Markers**: none.
 
 ### API-011 AWS SigV4 canonical request and signature
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/sigv4.go`
 **Behaviour**: Builds `METHOD\nURI\nQUERY\nHEADERS\n\nSIGNED_HEADERS\nPAYLOAD_HASH`, hashes it with
 SHA-256, wraps it in the `AWS4-HMAC-SHA256\n{date}\n{scope}\n{hash}` string-to-sign, and signs with
 the standard 4-step derived key (`"AWS4"+secret` → date → region → service → `"aws4_request"`).
@@ -1086,7 +1086,7 @@ before sorting/joining.
 (`test-vectors/http.vectors.json#sigv4-get-vanilla`).
 
 ### API-012 SigV4 signed-header selection
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`, `:1257-1280`
+**Implementation**: `backend/apiclient/sigv4.go`, `:1257-1280`
 **Behaviour**: `host` is always signed first, then every caller header **except**
 `accept-encoding`, `authorization`, `connection`, `content-length`, `expect`, `keep-alive`,
 `proxy-authorization`, `te`, `transfer-encoding`, `user-agent`; then `x-amz-date` and
@@ -1098,7 +1098,7 @@ being signed as a single entry.
 **Markers**: none.
 
 ### API-013 SigV4 canonical URI: S3 is single-encoded, everything else double-encoded
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/sigv4.go`
 **Behaviour**: `url.path()` (already percent-decoded once by the URL parser) is signed as-is for
 `service == "s3"` (case-insensitive), and re-percent-encoded a second time for every other service.
 **Inputs / outputs**: `Url` + service name in; canonical URI string out.
@@ -1107,7 +1107,7 @@ being signed as a single entry.
 **Markers**: none.
 
 ### API-014 SigV4 canonical query: encode then sort by encoded tuple
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/sigv4.go`
 **Behaviour**: Every query pair is percent-encoded (unreserved set, `/` not exempt), then the pairs
 are sorted lexicographically as `(key, value)` tuples, then joined `key=value` with `&`.
 **Inputs / outputs**: `Url` in; canonical query string out.
@@ -1116,7 +1116,7 @@ are sorted lexicographically as `(key, value)` tuples, then joined `key=value` w
 **Markers**: none. Verified by `canonical_query_sorts_and_encodes`.
 
 ### API-015 SigV4 payload hash source varies by body kind
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`, `:760-777`
+**Implementation**: `backend/apiclient/httpsend.go`, `:760-777`
 **Behaviour**: SHA-256 hex of the exact bytes for text/base64 bodies; a **second streaming read
 pass** over the file for `body_file` bodies (`hash_file`), so the SigV4 hash and the streamed upload
 never require buffering the whole file at once; the literal string `UNSIGNED-PAYLOAD` for multipart
@@ -1129,7 +1129,7 @@ pay for the second file pass.
 **Markers**: none.
 
 ### API-016 Body representation priority
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/httpsend.go`
 **Behaviour**: Exactly one of `body_text`, `body_base64`, `body_file`, `urlencoded`, `form_data`
 wins, checked in that fixed order; nothing enforces the caller sending only one.
 **Inputs / outputs**: `HttpSendRequest` in; a `PreparedBody` out.
@@ -1139,7 +1139,7 @@ guarantees mutual exclusivity.
 **Markers**: none.
 
 ### API-017 Multipart strips any caller Content-Type
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`, `:691-731`
+**Implementation**: `backend/apiclient/httpsend.go`, `:691-731`
 **Behaviour**: When the body is multipart, any `content-type` header the caller set is discarded
 before the request is built, because the boundary is generated inside `HttpClient`::Form`
 and only its own generated value can delimit the body.
@@ -1150,7 +1150,7 @@ and only its own generated value can delimit the body.
 **Markers**: none.
 
 ### API-018 File streaming chunk size
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`, `:743-758`
+**Implementation**: `backend/apiclient/httpsend.go`, `:743-758`
 **Behaviour**: File-backed bodies (single-file and multipart file parts) are read and streamed in
 fixed `FILE_CHUNK_BYTES = 64 * 1024`-byte reads, never buffered whole.
 **Inputs / outputs**: file path in; a chunked `HttpClient` stream out.
@@ -1160,7 +1160,7 @@ before any streaming begins.
 **Markers**: none.
 
 ### API-019 Body preview truncation
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`, `:779-795`
+**Implementation**: `backend/apiclient/decode.go`, `:779-795`
 **Behaviour**: Preview text is cut at `BODY_PREVIEW_LIMIT = 2048` bytes, walked backward to the
 nearest valid UTF-8 char boundary, with `"… ({n} bytes total)"` appended when truncated. Non-UTF-8
 bytes preview as `"<{n} bytes of binary>"`; a streamed file previews as
@@ -1171,7 +1171,7 @@ bytes preview as `"<{n} bytes of binary>"`; a streamed file previews as
 **Markers**: none.
 
 ### API-020 Response size cap truncates, does not error
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/httpsend.go`
 **Behaviour**: `max_response_bytes` (default `52 428 800`, `0` = unlimited) is enforced while
 streaming the response body; once the cap would be exceeded, only the remaining room is copied in
 and reading stops. `size_bytes` reflects the truncated length actually kept.
@@ -1181,7 +1181,7 @@ and reading stops. `size_bytes` reflects the truncated length actually kept.
 **Markers**: none.
 
 ### API-021 Text/binary decision and charset transcoding
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/decode.go`, `backend/apiclient/httpsend.go`
 **Behaviour**: A declared `Content-Type` decides via `is_textual_type` (prefix `text/`, suffix
 `+json`/`+xml`, or an explicit list — `VERBATIM` in the [Response handling](#response-handling)
 section above). With no declared type, a NUL byte in the first 4096 bytes means binary. Textual
@@ -1196,7 +1196,7 @@ U+FFFD standing in for each bad byte.
 (API-022).
 
 ### API-022 `ADVERTISED_ENCODINGS` mirrored in the frontend
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`; `renderer/src/lib/api/send.ts`
+**Implementation**: `frontend/src/lib/api/send.ts`
 **Behaviour**: `const ADVERTISED_ENCODINGS: string = "gzip, br, deflate";` — reconstructed for the
 console because reqwest negotiates it below the layer this code can inspect. The frontend's
 `buildImplicitHeaders` embeds the identical literal, with a comment naming this constant as the
@@ -1208,7 +1208,7 @@ thing it must mirror.
 **Markers**: `VERBATIM`.
 
 ### API-023 Set-Cookie parsing and defaults
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/apiclient/decode.go`
 **Behaviour**: Parses every `Set-Cookie` header instance independently; `domain` defaults to the
 request URL's host, `path` defaults to `"/"` unconditionally; `Domain=` strips a leading dot;
 `Max-Age` wins over `Expires` per RFC 6265.
@@ -1225,7 +1225,7 @@ published fixture only exercises a root-path request and so cannot tell the two 
 case that can.
 
 ### API-024 No cookie jar in this layer
-**Implementation**: `src/CodeFlow.App/Storage/Database.cs`; `src/CodeFlow.App/ApiClient/HttpSend.cs`
+**Implementation**: `backend/storage/storage.go`, `backend/apiclient/httpsend.go`
 **Behaviour**: `NetworkOptions.cookies` is a pre-matched `(name, value)` list the caller supplies;
 it is appended as a `Cookie` header only when the caller hasn't already set one. Matching cookies to
 a URL by domain/path/expiry and persisting parsed `Set-Cookie` results back into storage happens
@@ -1238,7 +1238,7 @@ forward straight into `ApiTreeStore` with no matching logic of their own (see
 **Markers**: none.
 
 ### API-025 WebSocket scheme normalization
-**Implementation**: `src/CodeFlow.App/ApiClient/WebSocketStream.cs`
+**Implementation**: `backend/apiclient/wsconnect.go`
 **Behaviour**: `https://` → `wss://`, `http://` → `ws://`, matched case-insensitively on the scheme
 only; the rest of the URL, including its case, is preserved verbatim. Any other scheme (already
 `ws`/`wss`, or unrelated) passes through unchanged.
@@ -1248,7 +1248,7 @@ only; the rest of the URL, including its case, is preserved verbatim. Any other 
 **Markers**: none. Verified by `normalizes_http_schemes_preserving_case_of_the_rest`.
 
 ### API-026 WebSocket header merge: first row replaces, repeats append
-**Implementation**: `src/CodeFlow.App/ApiClient/WebSocketStream.cs`
+**Implementation**: `backend/apiclient/wsconnect.go`
 **Behaviour**: The first caller header row for a given name replaces whatever the handshake
 auto-generated (`Host`, `Origin`, …); a second row with the same name appends as an additional
 value instead. Non-empty `subprotocols` (trimmed) join into one `Sec-WebSocket-Protocol` header.
@@ -1259,7 +1259,7 @@ error naming an invalid header name/value.
 **Markers**: none. Verified by `first_header_row_replaces_the_generated_one_and_repeats_append`.
 
 ### API-027 WebSocket insecure TLS keeps real signature verification
-**Implementation**: `src/CodeFlow.App/ApiClient/WebSocketStream.cs`
+**Implementation**: `backend/apiclient/wsconnect.go`
 **Behaviour**: `verify_ssl: false` accepts any certificate chain/server name but still validates the
 TLS12/13 handshake signature via the real crypto provider (crypto.verify_tls12_signature`/
 `verify_tls13_signature`), so a genuinely broken peer still fails the handshake.
@@ -1270,7 +1270,7 @@ TLS12/13 handshake signature via the real crypto provider (crypto.verify_tls12_s
 check.
 
 ### API-028 WebSocket keepalive scheduling
-**Implementation**: `src/CodeFlow.App/ApiClient/WebSocketStream.cs`
+**Implementation**: `backend/apiclient/wsconnect.go`
 **Behaviour**: `ping_interval_ms == 0` disables keepalive entirely. Otherwise the first ping fires
 one full period *after* the handshake, not immediately (`interval_at(`Stopwatch`() + period,
 period)`), because `Task.Delay`::interval`'s default immediate first tick would be pure noise right
@@ -1281,7 +1281,7 @@ after connecting.
 **Markers**: none.
 
 ### API-029 WebSocket frame-to-transcript mapping
-**Implementation**: `src/CodeFlow.App/ApiClient/WebSocketStream.cs`
+**Implementation**: `backend/apiclient/wsconnect.go`
 **Behaviour**: `Text`/`Binary` → `received` `StreamMessage` (binary base64-encoded, `binary: true`).
 `Ping` → logged only, **no manual pong sent** (tungstenite queues and flushes its own on the next
 read). `Pong` → logged only. `Close` → loop ends with the close frame's reason as `detail`, or
@@ -1293,7 +1293,7 @@ not add to it — hence no manual reply.
 **Markers**: none.
 
 ### API-030 Engine.IO opcode mapping
-**Implementation**: `src/CodeFlow.App/ApiClient/SocketIoFraming.cs`
+**Implementation**: `backend/apiclient/socketio.go`, `backend/apiclient/socketioconnect.go`
 **Behaviour**: `0` OPEN, `1` CLOSE, `2` PING, `3` PONG, `4` MESSAGE (body is a nested Socket.IO
 packet); any other leading digit is `Other(kind, body)`, logged and ignored. An empty frame decodes
 to nothing.
@@ -1303,7 +1303,8 @@ to nothing.
 **Markers**: none. Verified by `engine_opcodes_map_to_their_packets`.
 
 ### API-031 Socket.IO packet type mapping and decode
-**Implementation**: `src/CodeFlow.App/ApiClient/SocketIoFraming.cs`, `:415-462`
+**Implementation**: `backend/apiclient/socketio.go`, `backend/apiclient/socketioconnect.go`,
+`:415-462`
 **Behaviour**: `0` CONNECT, `1` DISCONNECT, `2` EVENT, `3` ACK, `4` CONNECT_ERROR, `5` BINARY_EVENT,
 `6` BINARY_ACK. Decode order: kind digit, then an optional `<n>-` attachment count (only if every
 preceding character is a digit), then an optional `/namespace,` segment (namespace defaults to
@@ -1316,7 +1317,7 @@ error for an unrecognised leading digit.
 `namespace_without_payload_is_still_a_namespace`.
 
 ### API-032 Socket.IO frame encoding: root namespace has no segment
-**Implementation**: `src/CodeFlow.App/ApiClient/SocketIoFraming.cs`
+**Implementation**: `backend/apiclient/socketio.go`
 **Behaviour**: `4<kind>[<ns>,]<body>` — the namespace segment is entirely omitted for the root
 namespace (`""` or `"/"`), never emitted as `/,`. A non-root namespace is auto-prefixed with `/` if
 missing and always comma-terminated.
@@ -1327,7 +1328,7 @@ missing and always comma-terminated.
 `named_namespace_is_comma_terminated`.
 
 ### API-033 Socket.IO event args encode/decode shape
-**Implementation**: `src/CodeFlow.App/ApiClient/SocketIoFraming.cs`
+**Implementation**: `backend/apiclient/socketio.go`
 **Behaviour**: Outgoing, `[name, payload]` (payload spliced in as raw JSON, not re-encoded) or
 `[name]` if the payload is blank; a non-JSON payload is rejected before sending. Incoming, a lone
 remaining argument keeps its own JSON shape; multiple arguments become a JSON array.
@@ -1338,7 +1339,7 @@ remaining argument keeps its own JSON shape; multiple arguments become a JSON ar
 sibling tests.
 
 ### API-034 Socket.IO CONNECT auth payload: v4-only, non-empty-object-only
-**Implementation**: `src/CodeFlow.App/ApiClient/SocketIoFraming.cs`
+**Implementation**: `backend/apiclient/socketio.go`, `backend/apiclient/socketioconnect.go`
 **Behaviour**: The CONNECT packet's body is the caller's `auth_json` only when the connection is v4
 **and** the JSON parses as a non-empty object; v3 never sends an auth payload (logged if the caller
 supplied one), and `{}`/blank produces an empty CONNECT body on v4 too.
@@ -1349,7 +1350,7 @@ matches a successfully-parsed non-empty object).
 **Markers**: none. Verified by `connect_carries_auth_only_on_v4_and_only_when_it_says_something`.
 
 ### API-035 Socket.IO handshake sequencing: `open` status waits for the server's CONNECT
-**Implementation**: `src/CodeFlow.App/ApiClient/SocketIoFraming.cs`, `:239-297`
+**Implementation**: `backend/apiclient/socketioconnect.go`, `:239-297`
 **Behaviour**: `connect` emits `system: "websocket upgraded"` once the raw WebSocket is up, but the
 `open` `StreamStatusEvent` fires only when the server's own Socket.IO CONNECT reply arrives — an
 `emit` sent in between would be silently dropped server-side, so the status intentionally doesn't
@@ -1361,7 +1362,7 @@ claim readiness until it actually is ready.
 **Markers**: none.
 
 ### API-036 Socket.IO v3 vs. v4 heartbeat direction
-**Implementation**: `src/CodeFlow.App/ApiClient/SocketIoFraming.cs`, `:275-286`
+**Implementation**: `backend/apiclient/socketioconnect.go`, `:275-286`
 **Behaviour**: v3's client-side ping timer is armed from the OPEN packet's `pingInterval` (default
 25 000 ms); v4's heartbeat is entirely server-initiated and the client timer stays permanently
 disarmed — an unanswered v4 `PING` from the server is answered immediately with `PONG`.
@@ -1371,7 +1372,7 @@ disarmed — an unanswered v4 `PING` from the server is answered immediately wit
 **Markers**: none.
 
 ### API-037 Socket.IO handshake URL is absolute and websocket-only
-**Implementation**: `src/CodeFlow.App/ApiClient/SocketIoFraming.cs`
+**Implementation**: `backend/apiclient/socketio.go`, `backend/apiclient/socketioconnect.go`
 **Behaviour**: `{ws|wss}://{host}{port}{path}/?EIO={3|4}&transport=websocket`, caller query first,
 then `EIO`/`transport`, then the caller's separate `query` list. `path` defaults to `/socket.io`,
 always forced absolute, replacing whatever path the original URL had. Only `transport=websocket` is
@@ -1383,7 +1384,9 @@ an error for a non-`http(s)`/`ws(s)` scheme.
 **Markers**: none. Verified by `handshake_url_upgrades_the_scheme_and_keeps_existing_query`.
 
 ### API-038 No transparent reconnection anywhere in the streaming transports
-**Implementation**: `src/CodeFlow.App/ApiClient/SocketIoFraming.cs` (comment); confirmed absent in `src/CodeFlow.App/ApiClient/WebSocketStream.cs`, `src/CodeFlow.App/ApiClient/SocketIoFraming.cs`, `src/CodeFlow.App/ApiClient/MqttConnection.cs`
+**Implementation**: `backend/apiclient/mqttwire.go` (the comment); confirmed absent in
+`backend/apiclient/wsconnect.go`, `backend/apiclient/socketio.go`, `backend/apiclient/mqttconnect.go`
+— pinned by `TestABrokerHangingUpDoesNotReconnect`
 **Behaviour**: A dropped WebSocket, Socket.IO or MQTT connection ends with a `closed`/`error`
 `StreamStatusEvent` and stays closed. Nothing reconnects automatically; the user must call
 `connect` again.
@@ -1395,7 +1398,8 @@ instability, not paper over it with a silent reconnect. Do not add reconnect/bac
 port.
 
 ### API-039 Insecure-TLS verifiers diverge in signature-check strength across transports
-**Implementation**: `src/CodeFlow.App/ApiClient/WebSocketStream.cs` vs. `src/CodeFlow.App/ApiClient/MqttConnection.cs` vs. not implemented — deferred
+**Implementation**: `backend/apiclient/wsconnect.go`, `backend/apiclient/mqttconnect.go` vs.  vs.
+not implemented — deferred
 **Behaviour**: All three transports' `verify_ssl: false` verifiers accept any certificate chain
 unconditionally. WS's verifier still runs the real TLS12/13 signature check through the crypto
 provider. MQTT's and gRPC's verifiers instead return an unconditional `Ok(...::assertion())` from
@@ -1411,7 +1415,7 @@ checking stays intact so the handshake still fails on a genuinely broken peer ra
 mismatch alone", `src/CodeFlow.App/ApiClient/WebSocketStream.cs`). Ported as-is.
 
 ### API-040 MQTT URL scheme, port and host parsing
-**Implementation**: `src/CodeFlow.App/ApiClient/MqttConnection.cs`
+**Implementation**: `backend/apiclient/mqtt.go`, `backend/apiclient/mqttconnect.go`
 **Behaviour**: See the scheme/port table in [MQTT](#mqtt). `ws://`/`wss://` are explicitly rejected
 (the rumqttc `websocket` feature isn't compiled in) rather than silently falling back to plain TCP.
 IPv6 bracket hosts are unwrapped; a userinfo prefix is stripped and discarded (credentials come only
@@ -1422,7 +1426,7 @@ from the request's own fields).
 **Markers**: none. Verified by `parses_schemes_and_default_ports`, `rejects_what_it_cannot_do`.
 
 ### API-041 MQTT client id generation
-**Implementation**: `src/CodeFlow.App/ApiClient/MqttConnection.cs`
+**Implementation**: `backend/apiclient/mqtt.go`
 **Behaviour**: The caller's trimmed `client_id` if non-empty; otherwise `codeflow-{8 hex digits}`
 from a random `uint`, total length always 17 characters.
 **Inputs / outputs**: requested id in; resolved id out.
@@ -1432,7 +1436,7 @@ from a random `uint`, total length always 17 characters.
 literal value, since the random suffix is non-deterministic).
 
 ### API-042 MQTT QoS clamping
-**Implementation**: `src/CodeFlow.App/ApiClient/MqttConnection.cs`
+**Implementation**: `backend/apiclient/mqttwire.go`
 **Behaviour**: Any QoS value `> 2` clamps to `0` (`AtMostOnce`) silently, applied uniformly to
 publish, subscribe and last-will QoS across both protocol versions.
 **Inputs / outputs**: `byte` QoS in; clamped `byte`, `the MQTT client`, or MQTT 5::mqttbytes.QoS
@@ -1442,7 +1446,7 @@ out.
 **Markers**: none. Verified by `clamps_out_of_range_qos`.
 
 ### API-043 MQTT last-will is conditional on a non-empty topic
-**Implementation**: `src/CodeFlow.App/ApiClient/MqttConnection.cs`
+**Implementation**: `backend/apiclient/mqtt.go`, `backend/apiclient/mqttwire.go`
 **Behaviour**: A `last_will` value is only forwarded to rumqttc if its `topic` is non-empty; an
 empty-topic will (however the rest of it is populated) is treated as "no will configured".
 **Inputs / outputs**: `MqttLastWill?` in; `&MqttLastWill?` out.
@@ -1451,7 +1455,7 @@ empty-topic will (however the rest of it is populated) is treated as "no will co
 **Markers**: none.
 
 ### API-044 MQTT v4/v5 keep-alive floor asymmetry
-**Implementation**: `src/CodeFlow.App/ApiClient/MqttConnection.cs`
+**Implementation**: `backend/apiclient/mqtt.go`, `backend/apiclient/mqttwire.go`
 **Behaviour**: v5's `set_keep_alive` asserts on values under 5 seconds, so this code raises
 `keep_alive_secs` to `max(5)` before calling it. v4 has no such floor — including `0`, which MQTT
 3.1.1 defines as "keepalive disabled" — and passes the value through unclamped.
@@ -1464,7 +1468,7 @@ choice — do not "fix" it into v4/v5 symmetry. Preserved in `backend/apiclient/
 **Markers**: none.
 
 ### API-045 MQTT max packet size override
-**Implementation**: `src/CodeFlow.App/ApiClient/MqttConnection.cs`, `:85`, `:125`
+**Implementation**: `backend/apiclient/mqttwire.go`, `:85`, `:125`
 **Behaviour**: Both directions, both protocol versions, are capped at `MAX_PACKET_BYTES = 16 * 1024
 * 1024` (16 MiB), overriding rumqttc's own 10 KB default, which would otherwise drop the connection
 on any realistic payload.
@@ -1474,7 +1478,7 @@ on any realistic payload.
 **Markers**: none.
 
 ### API-046 MQTT two-task architecture for cancel-safety
-**Implementation**: `src/CodeFlow.App/ApiClient/MqttConnection.cs`, `:519-576`, `:628-789`
+**Implementation**: `backend/apiclient/mqttconnect.go`, `:519-576`, `:628-789`
 **Behaviour**: `pump` (drains the UI's `MqttCommand` channel) and `run_v4`/`run_v5` (drives
 rumqttc's the event loop) run as two separately spawned tasks, because the event loop is not
 cancel-safe — racing it against the command channel in one `select!` would lose packets whenever the
@@ -1485,7 +1489,7 @@ other arm won.
 **Markers**: none.
 
 ### API-047 MQTT ignored HTTP-only options are reported, not silently dropped
-**Implementation**: `src/CodeFlow.App/ApiClient/MqttConnection.cs`
+**Implementation**: `backend/apiclient/mqtt.go`
 **Behaviour**: If `proxy_url` or `client_cert_path` is set on a connect request, a `system`
 `StreamMessage` states explicitly that MQTT doesn't support it and the connection proceeds without
 it — connecting directly / without a client certificate.
@@ -1495,7 +1499,7 @@ it — connecting directly / without a client certificate.
 **Markers**: none.
 
 ### API-048 MQTT stale-connection guard on cleanup
-**Implementation**: `src/CodeFlow.App/ApiClient/MqttConnection.cs`
+**Implementation**: `backend/apiclient/mqttconnect.go`
 **Behaviour**: When an event loop ends, `finish` removes the registry entry for its connection id
 only if the stored sender is still the *same* channel (`same_channel`) — a reconnect under the same
 id that already replaced the entry is left alone.
@@ -1631,7 +1635,7 @@ presents an HTTP 500" (not implemented (deferred)). A port that maps this to a t
 contract.
 
 ### API-060 Connection registry: two independent maps, one clone-under-lock rule
-**Implementation**: `src/CodeFlow.App/Storage/Database.cs`
+**Implementation**: `backend/storage/storage.go`
 **Behaviour**: `connections` (live WS/Socket.IO/MQTT handles) and `cancels` (in-flight HTTP/gRPC
 cancel tokens) are separate maps with separate lifecycles. `with_connection` always clones the
 target sender out from under the lock before using it, so a full channel can never deadlock the
@@ -1643,7 +1647,7 @@ legitimately race a connection that already died.
 **Markers**: none.
 
 ### API-061 HTTP/gRPC cancel-token race semantics
-**Implementation**: `src/CodeFlow.App/ApiClient/HttpSend.cs`; `src/CodeFlow.App/ApiClient/ApiCommands.cs`, `:325-339`
+**Implementation**: `backend/apiclient/httpcommands.go`; `:325-339`
 **Behaviour**: Firing the cancel token aborts the in-flight send/call (`Err("Request cancelled")` /
 `Err("Call cancelled")`). Dropping the token *without* firing it (e.g. `clear_cancel` running after
 completion) is not treated as cancellation — for HTTP specifically, the original send future simply

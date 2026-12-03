@@ -419,7 +419,7 @@ watch (no explicit "stop" call is made — it relies on `Drop`).
   field-name initialiser, so declaration order is irrelevant. Both call sites
   (`TerminalPane.tsx:51,73`) pass `term.cols, term.rows`. Original note, superseded —
   cross-check against the TS caller
-  (`resizeTerminal` in `renderer/src/lib/ipc/commands.ts`, `TerminalPane.tsx`) is out of this document's
+  (`resizeTerminal` in `frontend/src/lib/ipc/commands.ts`, `TerminalPane.tsx`) is out of this document's
   file scope and is flagged rather than assumed.
 - `close_terminal(registry, id)`: removes the session from the map (if present) and calls
   `child.kill()` on it, discarding the kill result (`let _ =`). Closing an unknown id is not an
@@ -447,7 +447,7 @@ handle is only ever `.kill()`ed in `close_terminal`, never `.wait()`ed to collec
 ## Rules
 
 ### FILE-001 Two path-traversal guards, one for existing paths and one for new ones
-**Implementation**: `src/CodeFlow.App/Files/FileOps.cs` (`resolve_within_repo`), `src/CodeFlow.App/Files/FileOps.cs` (`resolve_new_path`)
+**Implementation**: `backend/files/pathguards.go`
 **Behaviour**: `resolve_within_repo` canonicalizes both the repo root and the candidate path and
 requires the candidate to start with the canonicalized root, falling back to the uncanonicalized
 candidate if it doesn't yet exist. `resolve_new_path` instead requires every path component to
@@ -458,12 +458,12 @@ messages.
 drag target) — lexically normalised and then containment-checked since `BUG-FILE-a`'s fix. A
 blank/whitespace-only name — rejected by `resolve_new_path`
 ("name cannot be empty"), not by `resolve_within_repo` (which has no such check).
-**Frontend dependency**: `FileTree.tsx` (drag-and-drop calls `move_path`/`create_dir`/`create_file`), `renderer/src/lib/ipc/commands.ts`.
+**Frontend dependency**: `FileTree.tsx` (drag-and-drop calls `move_path`/`create_dir`/`create_file`), `frontend/src/lib/ipc/commands.ts`.
 **Markers**: `BUG-FILE-a` **closed** — the not-on-disk fallback normalises lexically before the check; same shape as the shell's `isWithinRoot` (F0.6).
 
 ### FILE-017 A listing is right or it fails — it never guesses what an entry is
-**Implementation**: `src/CodeFlow.App/Files/FileOps.cs` (`ListDir`) · `src/CodeFlow.App/Files/RepoWalk.cs` (`Walk`) ·
-`renderer/src/components/editor/FileTree.tsx` (the mount and `refresh` failure paths)
+**Implementation**: `frontend/src/components/editor/FileTree.tsx` (the mount and `refresh` failure
+paths)
 **Behaviour**: both walks classify with `info is DirectoryInfo`, from the `FileSystemInfo` the
 enumeration produced. Neither enumerates names and then asks `Directory.Exists` about them again.
 **Inputs / outputs**: unchanged — `FileEntry.is_dir` carries the same answer whenever there is one.
@@ -486,7 +486,8 @@ reports as one, pinned by its own test since that is the behaviour the change co
 **Markers**: `BUG-FILE-a` — **fixed**.
 
 ### FILE-018 A virtualized row that measures zero is hidden, not empty
-**Implementation**: `renderer/src/lib/ui/rowMeasurement.ts` · `renderer/src/lib/useTreeVirtualizer.ts`
+**Implementation**: `frontend/src/lib/ui/rowMeasurement.ts` ·
+`frontend/src/lib/useTreeVirtualizer.ts`
 **Behaviour**: `measureElement` returns the row height whenever the observed size is `0`, and the
 observer's `borderBoxSize` otherwise. Both trees run on that hook, so `FileTree` and `CollectionTree`
 are covered by one rule.
@@ -507,7 +508,7 @@ coordination rots the first time someone adds a view. A zero needs nobody's coop
 **Markers**: `BUG-FILE-b` — **fixed**.
 
 ### FILE-002 `list_dir` sorts directories first, then case-insensitively by name
-**Implementation**: `src/CodeFlow.App/Files/FileOps.cs`
+**Implementation**: `backend/files/fileops.go`
 **Behaviour**: Reads one directory level (root or `sub_path`), drops `.git`, builds
 repo-relative `/`-separated paths, sorts directories before files and within each group by
 `name.to_lowercase()`.
@@ -517,7 +518,7 @@ repo-relative `/`-separated paths, sorts directories before files and within eac
 **Markers**: none.
 
 ### FILE-003 `move_path` refuses self-containment and destination collisions
-**Implementation**: `src/CodeFlow.App/Files/FileOps.cs`
+**Implementation**: `backend/files/fileops.go`
 **Behaviour**: Rejects moving a directory into itself or a descendant (canonical-path
 `starts_with` check, catches symlinked routes too), rejects an existing name at the
 destination rather than overwriting, and treats a move back to its current location as a
@@ -530,7 +531,7 @@ repo-relative path.
 **Markers**: none.
 
 ### FILE-004 `create_file` never truncates an existing file
-**Implementation**: `src/CodeFlow.App/Files/FileOps.cs`
+**Implementation**: `backend/files/fileops.go`
 **Behaviour**: Uses `OpenOptions.create_new(true)` so an existing file at the target path is
 reported as an error, never silently emptied; missing parent directories are created first.
 **Inputs / outputs**: `"{rel_path.trim()} already exists"` on collision.
@@ -539,7 +540,7 @@ reported as an error, never silently emptied; missing parent directories are cre
 **Markers**: none.
 
 ### FILE-005 `write_file_bytes` is the one file op that is not repo-scoped
-**Implementation**: `src/CodeFlow.App/Files/FileOps.cs`
+**Implementation**: `backend/files/fileops.go`
 **Behaviour**: Writes raw bytes to an absolute, caller-supplied path with no containment check
 against any repo — only checks the path is absolute and its parent directory exists. The
 native save dialog is the authorization.
@@ -550,7 +551,7 @@ native save dialog is the authorization.
 oversight; do not add repo containment to this one command when porting.
 
 ### FILE-006 `open_in_vscode` shims through `cmd /C` on Windows
-**Implementation**: `src/CodeFlow.App/Files/FileOps.cs`
+**Implementation**: `backend/files/fileops.go`
 **Behaviour**: On Windows, spawns `cmd /C code <path>` because `code` is a `.cmd` shim that
 fails to launch when spawned directly. On other platforms, spawns `code <path>` directly.
 **Inputs / outputs**: spawn failure → `"failed to launch VS Code (is \`code\` on PATH?): {e}"`.
@@ -559,7 +560,7 @@ fails to launch when spawned directly. On other platforms, spawns `code <path>` 
 **Markers**: none.
 
 ### FILE-007 List/search/replace all share one gitignore-pruning walk with a hard file cap
-**Implementation**: `src/CodeFlow.App/Files/Search.cs` (`walk`, `list_files`)
+**Implementation**: `backend/files/repowalk.go`
 **Behaviour**: A single recursive `walk()` function backs `list_files`, `search`, and
 `replace_all`. It prunes ignored directories during descent (never reads their contents from
 disk) rather than filtering a full listing afterward, and stops collecting entirely once
@@ -572,7 +573,7 @@ particular cap.
 **Markers**: `DIVERGENCE-FILE-a`.
 
 ### FILE-008 Search caps: 20 000 files, 1 MiB/file, 400 chars/line, 20 hits/file
-**Implementation**: `src/CodeFlow.App/Files/Search.cs`, `src/CodeFlow.App/Files/Search.cs`
+**Implementation**: `backend/files/search.go`
 **Behaviour**: See the caps table above for the exact effect of each. Only the caller-supplied
 `max_results` ceiling sets `SearchOutcome.truncated`. `MAX_FILES` and `MAX_SEARCH_FILE_BYTES`
 are fully silent (files simply absent from results, no per-file or per-result signal).
@@ -586,7 +587,7 @@ touching the filesystem.
 **Markers**: none (numbers verified against source; see table above).
 
 ### FILE-009 Matcher composition: escape/regex, then whole-word, then case-insensitivity
-**Implementation**: `src/CodeFlow.App/Files/Search.cs`
+**Implementation**: `backend/files/search.go`
 **Behaviour**: Exact order — literal-escape (unless `regex` is set) → wrap in `\b(?:…)\b` if
 `whole_word` → prefix `(?i)` unless `case_sensitive`. Regex compile errors are reduced to their
 last line, trimmed, prefixed `"invalid regular expression: "`.
@@ -597,7 +598,7 @@ panicking (covered by `an_unfinished_regex_reports_itself_instead_of_panicking`)
 **Markers**: none.
 
 ### FILE-010 Include/exclude globs are two independent stages, exclude always wins
-**Implementation**: `src/CodeFlow.App/Files/Search.cs`
+**Implementation**: `backend/files/globset.go`
 **Behaviour**: Comma-separated glob lists; a pattern without `/` matches by file name at any
 depth (`**/{pattern}` rewrite). `passes_filters` checks include first, then exclude
 independently — exclude can remove what include admitted, never the reverse.
@@ -609,7 +610,7 @@ the file name.
 **Markers**: none.
 
 ### FILE-011 Replace plans every edit before writing any, then checkpoints before writing
-**Implementation**: `src/CodeFlow.App/Files/Search.cs`
+**Implementation**: `backend/files/search.go`
 **Behaviour**: Computes and holds every `(path, new_text, count)` in memory first; only after
 planning is complete does it take a checkpoint (`Checkpoints`, best-effort — failure
 is swallowed to `None`) and then write files one by one. A write failure mid-loop aborts with
@@ -624,18 +625,18 @@ scopes the whole operation to one repo-relative file.
 checkpoint document).
 
 ### FILE-012 The watcher is a 200 ms poll loop with a 400 ms leading-edge-plus-catchup throttle
-**Implementation**: `src/CodeFlow.App/Files/RepoWatcher.cs`
+**Implementation**: `backend/files/watcher.go`
 **Behaviour**: Not a plain debounce — see "Working-tree watcher" above for the full mechanism,
 numbers, and the verbatim source comment explaining why.
 **Inputs / outputs**: emits `"repo:fs-changed"` with `{ repo_path }`.
 **Edge cases**: a `notify` error (e.g. Windows `ReadDirectoryChangesW` buffer overflow) is
 treated as "something changed," bypassing `is_noise`.
-**Frontend dependency**: `App.tsx` (`startWatching`/`stopWatching`), `renderer/src/lib/ipc/events.ts`
+**Frontend dependency**: `App.tsx` (`startWatching`/`stopWatching`), `frontend/src/lib/ipc/events.ts`
 (`repo:fs-changed` listener).
 **Markers**: `DIVERGENCE-FILE-b`.
 
 ### FILE-013 `is_noise` filters git's own bookkeeping files out of watch events
-**Implementation**: `src/CodeFlow.App/Files/RepoWatcher.cs`
+**Implementation**: `backend/files/watcher.go`
 **Behaviour**: An event is noise if any of its paths has a file name ending in `.lock`, or
 exactly `FETCH_HEAD` or `COMMIT_EDITMSG`. Noise events never set `pending`; real `Err` results
 from `notify` always do, regardless of `is_noise`.
@@ -647,7 +648,7 @@ contributing to `pending`), but only for `Ok` results — errors are never route
 **Markers**: none.
 
 ### FILE-014 Windows terminals are Git Bash, resolved via `git --exec-path` plus a 6-level ancestor walk, with no shell fallback
-**Implementation**: `src/CodeFlow.App/Terminal/TerminalRegistry.cs`
+**Implementation**: `backend/terminal/shellresolver.go`
 **Behaviour**: See "Shell selection per platform" above for the full resolution order and the
 deliberate refusal to fall back to PowerShell/`cmd`.
 **Inputs / outputs**: `"Git Bash not found — install Git for Windows (https://git-scm.com/download/win)"` on total resolution failure.
@@ -657,7 +658,7 @@ falls through to the two hardcoded `Program Files` candidates before failing.
 **Markers**: `DIVERGENCE-FILE-c`.
 
 ### FILE-015 Terminal exit is detected only by the PTY reader loop ending, never by child exit status
-**Implementation**: `src/CodeFlow.App/Terminal/TerminalRegistry.cs`
+**Implementation**: `backend/terminal/registry.go`
 **Behaviour**: The per-session reader thread emits `"terminal:exit"` exactly once, after its
 read loop ends via EOF (`Ok(0)`), any read error, or (implicitly) UTF-8 decode never being able
 to block that loop since `from_utf8_lossy` cannot fail. The child's exit code is never
@@ -668,14 +669,14 @@ spawn).
 with no cross-chunk decoding state.
 **Edge cases**: a multi-byte UTF-8 character split across a 4096-byte read boundary is decoded
 as replacement character(s) in each half rather than reassembled.
-**Frontend dependency**: `TerminalPane.tsx`, `state/terminalStore.ts`, `renderer/src/lib/ipc/events.ts`.
+**Frontend dependency**: `TerminalPane.tsx`, `state/terminalStore.ts`, `frontend/src/lib/ipc/events.ts`.
 **Markers**: `AMBIGUOUS-FILE-c` — whether the observed replacement-character artefacting on a
 split multi-byte character is acceptable/expected product behaviour, or something the frontend
 happens to paper over (e.g. via a terminal emulator library that itself buffers), is not
 determinable from this file alone.
 
 ### FILE-016 `resize_terminal`'s parameter names and the `PtySize` field assignment
-**Implementation**: `src/CodeFlow.App/Terminal/TerminalRegistry.cs`
+**Implementation**: `backend/terminal/registry.go`
 **Behaviour**: The command signature is `resize_terminal(id, cols, rows)`; the implementation
 builds `PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }`, i.e. assigns the `cols`
 parameter to the `PtySize.cols` field and `rows` to `PtySize.rows` — field names line up with

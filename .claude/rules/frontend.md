@@ -41,7 +41,9 @@ and need no fallback. What WKWebView still does *not* do:
 - No floating promises: `await`, return, or `void` with a reason.
 - Named exports only.
 - Registries are declared once and read everywhere: views in `lib/modules.ts` (each with its nav
-  `group`), settings sections in `lib/settingsSections.ts`. Never a second hand-kept list.
+  `group`), settings sections in `lib/settingsSections.ts`. Never a second hand-kept list. A new
+  control in a settings panel adds its label key to its section's `keywords`, or Settings' search
+  cannot find it.
 - A `.tsx` file exports only components; constants, helpers and hooks it shares go in a sibling
   `.ts` (`modelOptions.ts`, `tabIds.ts`, `useResolveWithAi.ts`) — otherwise Vite cannot hot-swap it.
 - A handler bound once (window listeners, Monaco, a native channel) reads current props through
