@@ -27,6 +27,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   useArchifyStore.getState().close();
   useThemeStore.setState({ resolved: "light" });
+  // jsdom has no Popover API, and a hover that outlives `Tooltip`'s delay calls `showPopover` —
+  // whether it does depends on timing, which made this file fail one run in three.
+  HTMLElement.prototype.showPopover = () => {};
+  HTMLElement.prototype.hidePopover = () => {};
 });
 
 afterEach(() => {

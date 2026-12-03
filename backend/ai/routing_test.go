@@ -2,6 +2,8 @@ package ai_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
@@ -27,6 +29,20 @@ func (s settings) GetSetting(_ context.Context, key string) (*string, error) {
 func resolve(t *testing.T, rows settings, task ai.Task) ai.Config {
 	t.Helper()
 	return ai.NewRouter(rows).Resolve(t.Context(), task)
+}
+
+// The renderer shows the commit row's default model in Settings, so it keeps its own copy of the
+// id (XLANG-005, which closed BUG-XLANG-a). Read the way `app/contract_test.go` reads the
+// command names: from the source, so a bump on one side alone fails here rather than showing the
+// user a model that is not the one that runs.
+func TestCommitModelMatchesRenderer(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "lib", "aiProviders.ts"))
+	require.NoError(t, err)
+
+	model := resolve(t, settings{}, ai.TaskCommit).Model
+	require.NotEmpty(t, model)
+	assert.Contains(t, string(source), `claude: "`+model+`"`,
+		"COMMIT_MESSAGE_MODELS.claude in aiProviders.ts must equal claudeEngine.CommitMessageModel()")
 }
 
 // The eleven keys are the `{task}` in `ai_provider_{task}` and `{provider}_{task}_model`. A typo
@@ -87,7 +103,7 @@ func TestTheModelCascade(t *testing.T) {
 	// model costs time and money for a job that does not need either.
 	t.Run("commit falls back to the engine's fast model, not the base one", func(t *testing.T) {
 		rows := settings{"claude_model": "base"}
-		assert.Equal(t, "claude-haiku-4-5-20251001", resolve(t, rows, ai.TaskCommit).Model)
+		assert.Equal(t, "claude-haiku-5-5", resolve(t, rows, ai.TaskCommit).Model)
 		assert.Equal(t, "base", resolve(t, rows, ai.TaskChat).Model, "and only for commit")
 	})
 

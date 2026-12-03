@@ -61,7 +61,7 @@ paired with size. Weights are the one consistent axis (`font-medium`/`font-semib
   themes cannot override (`codeThemes.ts:680-686`).
 - **The eyebrow label** (`text-[11px] font-semibold uppercase tracking-wide text-muted`) — used
   67× across 30+ files; the one genuine system-wide convention.
-- **`ActivePill`** (`common/ActivePill.tsx`) — the shared framer-motion selection indicator,
+- **`ActivePill`** (`common/ActivePill.tsx`) — the shared selection indicator (`motion`, formerly framer-motion),
   already reused by the view tabs and Settings nav.
 - **`Select`** (`common/Select.tsx`, 283 lines) — the most mature primitive; keep as the model
   for how new primitives should feel.
@@ -534,3 +534,84 @@ icon polysemy→II.3 dictionary+D, hover-only→RowActions+C, a11y→II.7+all.
    because the answer differs per user and per screen.
 2. **Mono font**: bundled — `@fontsource-variable/jetbrains-mono`, imported in `main.tsx`.
 3. **Inter**: bundled the same way, so rendering no longer depends on what the OS happens to have.
+
+---
+
+## Part IV — Information architecture (2026-12, against 3.10.0)
+
+Parts I–III fixed *how* controls look and behave. This part is about *where things are and what they
+are called*: the navigation had grown from four views to nine (schema, diagrams, code map, work
+items, Archify views inside two of them) and was still arranged by the rule that fitted four.
+
+### IV.1 Diagnosis
+
+| # | Finding | Where |
+|---|---|---|
+| 1 | **The sidebar grouped by scope, not by purpose.** "Repository" held the commit graph *and* the schema designer, diagrams and code map, because all are `repo`-scoped. True of their files, no help finding them; "Tools" held the API client alone. | `lib/modules.ts`, `NavigationSidebar.tsx` (before) |
+| 2 | **A machine-wide list lived inside one repository's dialog.** Database connections are scoped to neither a project nor a workspace (`03-storage.md`), yet defining, testing and deleting them was only possible inside Schema → Import. | `dbml/DbConnectionPanel.tsx` (deleted) |
+| 3 | **Review had no home.** Starting one: the header's AI menu, the AI panel's tabs, or the PR list. Reading an old one: Settings → PR review → Memory, across the whole workspace. | `CommandHeader.tsx`, `AiPanel.tsx`, `ReviewMemoriesSettings.tsx` |
+| 4 | **Two hand-kept lists of settings had drifted.** The command bar's had another order and no Requirements — the section every "install it" notice points at. | `CommandPalette.tsx` (before) |
+| 5 | **Updates were buried** in General, between the language picker and "quit". | `GeneralSettings.tsx` (before) |
+| 6 | **Two doors to the API client's settings**: a modal from the API view *and* the Settings section, the same `ApiSettingsBody` in both. | `ApiView.tsx`, `ApiSidebar.tsx` (before) |
+| 7 | **Leftover names**: module labels under `tabbar.*` for a tab bar deleted in phase B. | `translations.ts` (before) |
+| 8 | **The hover wash had drifted to seven opacities** (0.02–0.08) in 62 hand-written `bg-black/[…]` + `dark:bg-white/[…]` pairs; one row used the opacity token *as a colour* and painted nothing. | 39 files; `codemap/map/MapPanel.tsx` |
+
+### IV.2 Patterns borrowed, and from where
+
+Patterns common to the tools a developer already has open, rather than any one product's look:
+
+- **Group the navigation by what a section is for** (editor activity bars, issue trackers' sidebars),
+  and put the *context* in the heading — "Code · api-core" — so the scope reads without a legend.
+- **Connections are a global list, separate from projects** (database clients): you point many
+  projects at the same staging database. Hence Tools → DB connections.
+- **API collections belong to a workspace, not to a folder** (API clients with workspaces): one
+  service is called from several repositories. Some clients store collections as files in the repo;
+  considered and not taken — see IV.4.
+- **Command palettes are derived from the registry**, never hand-kept — the rule `lib/modules.ts`
+  already followed for views and `lib/settingsSections.ts` now follows for settings.
+- **Numbered shortcuts are bound by id, not position**, so reordering a sidebar moves no muscle
+  memory (`shortcuts.ts` already did this; the registry reorder below relies on it).
+
+### IV.3 What changed
+
+| Change | Files | Spec |
+|---|---|---|
+| Navigation in three headings — **Code** (graph, changes, reviews, editor, work items), **Design** (schema, diagrams, code map), **Tools** (API, DB connections). Code and Design name the project they follow; Tools names nothing, because "global" would be false for the API client (per workspace). `AppModule.group` is separate from `scope`, which still decides what reloads on a repo switch. | `lib/modules.ts`, `NavigationSidebar.tsx` | — |
+| **Tools → DB connections** (`dbconnections`, scope `app`: usable with nothing open). The importer keeps a picker and a "Manage connections" link. | `dbconn/DbConnectionsView.tsx`, `dbml/DbConnectionPicker.tsx`, `lib/dbml/drivers.ts` | `15-dbml.md` DBML-023 |
+| **Code → Reviews**: the open repository's saved reviews, and buttons that start a PR review or an analysis *in the AI panel* (which stays where reviews run, per phase B). The header's AI menu gains "Open reviews". | `review/ReviewsView.tsx`, `ReviewMemoriesSettings.tsx` (`projectId`), `CommandHeader.tsx` | `09-workspace-scoped.md` |
+| Settings sections declared once; the command bar and the nav both read it. Updates get their own section. | `lib/settingsSections.ts`, `SettingsView.tsx`, `CommandPalette.tsx` | — |
+| One door to the API client's settings: the Settings section. | `ApiView.tsx`, `ApiSidebar.tsx`, `apiModalStore.ts`, `api/ApiSettings.tsx` | — |
+| `tabbar.<module>` → `nav.module.<module>`. | `translations.ts` | — |
+| `hover:bg-overlay-hover`, a utility over `--cf-overlay-hover`; files this pass touched migrated, the rest listed as a **backlog** in `scripts/ui-conventions.test.mjs` that may only shrink. | `index.css`, `scripts/ui-conventions.*` | — |
+
+### IV.4 Decisions the operator made
+
+- **Schemas, diagrams and Archify documents stay files in the repository** — they already were, so
+  they follow the selected repository with no change in storage. Only their place in the navigation
+  moved (Design).
+- **The API client stays per workspace** (collections, environments, history, cookies), as
+  `03-storage.md` argues: one service, several repositories. Collections-as-files was weighed and not
+  taken — a storage rewrite and merge conflicts, for a benefit nobody asked for.
+- **Database connections stay global** to the machine; only their management moved, to Tools.
+
+### IV.5 Where this pass departed from its own plan
+
+- **The per-workspace git identities and ticket accounts stayed in the global group.** The plan
+  moved them under "Workspace — {name}". Reading them showed why not: each lists *one row per
+  workspace*, an overview of all of them, while that group means "the active workspace only".
+- **The AI menu kept its actions.** The plan cut it down to chat plus a link; "review the selected
+  PR" and "review from a link" are working shortcuts, so the link was added instead.
+- **No global find-and-replace of the hover wash** (§II.2): the backlog ratchet above, as the type
+  scale had until phase D.
+
+### IV.6 Still open
+
+- `lib/i18n/translations.ts` is 4 400+ lines holding both locales; splitting per locale would make
+  review diffs readable. Its parity test would move with it.
+- The API client's largest components (`RequestBuilder`, `CollectionTree`, `RunnerModal`,
+  `AuthPanel` — 900+ lines each) and `DbmlCanvas` want splitting along their own seams.
+- **Archify has no entry of its own**: it lives inside Diagrams and Code map. Fine while it is a way
+  of drawing; revisit if it grows views that are neither.
+- Settings is a fixed 880×640 modal with fifteen sections; a full-page layout with search is the
+  next step if it keeps growing.
+- The hover backlog (33 files) is migrated area by area, with whichever PR next touches each area.

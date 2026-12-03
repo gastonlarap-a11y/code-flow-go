@@ -28,10 +28,10 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: "1.27.2" # = go.mod's toolchain; 1.27.1's standard library fails govulncheck
+  GO_VERSION: "1.27.4" # = go.mod's toolchain; 1.27.1's standard library fails govulncheck
   NODE_VERSION: "24"
-  PNPM_VERSION: "11.20.0"
-  GOVULNCHECK_VERSION: "v1.8.0"
+  PNPM_VERSION: "12.25.1"
+  GOVULNCHECK_VERSION: "v1.10.0" # = Taskfile's go:vuln
   # Wails links against the system WebKit through cgo. Without these the linker warns on every
   # object and the binary claims a minimum it does not have.
   MACOSX_DEPLOYMENT_TARGET: "26.0"
@@ -51,7 +51,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -62,9 +62,9 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          # ≥ v2.14.0: built on x/tools 0.50, which reads go1.27.2's export data (v5). The
+          # ≥ v2.14.0: built on x/tools 0.50, which reads go1.27's export data (v5). The
           # Taskfile's GOLANGCI_LINT_VERSION mirrors it, so `task check` lints as CI does.
-          version: v2.14.0
+          version: v2.15.0
 
       - name: Test
         run: go test -race -count=1 ./...
@@ -112,11 +112,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -157,7 +157,7 @@ jobs:
       # real go and node: this repository's TypeScript 7 (the native API) and TypeScript 6, the last
       # JavaScript compiler (the classic one). The backend job has no node_modules and skips it.
       # TypeScript 6 comes from its own lockfile, integrity hash included, like every other package.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -210,9 +210,32 @@ jobs:
           persist-credentials: false
 
       - name: Zizmor
-        uses: zizmorcore/zizmor-action@cc914d7f3750a2d13d75c7f184a1060aa0e9d482 # v0.6.4
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           advanced-security: false
+
+  # Secrets in the diff or the history. The deny rules in .claude/settings.json only stop an agent
+  # reading a file; this is what stops a credential being committed. The action is free for
+  # repositories owned by a personal account; moving this repository under an organization needs a
+  # GITLEAKS_LICENSE secret, or a switch to the gitleaks binary.
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # the action lists a pull request's commits through the API
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the scan walks the commits, not only the tip
+          persist-credentials: false
+
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   smoke:
     name: Smoke test (${{ matrix.os }})
@@ -229,16 +252,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
 
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -278,7 +301,7 @@ jobs:
         shell: bash
         run: ./bin/CodeFlow --smoke-test
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.package
         with:
           name: codeflow-${{ matrix.os }}

@@ -1,4 +1,4 @@
-import { motion, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "motion/react";
 
 /** One spring for every selection indicator in the app, so they all move at the same speed. */
 const SLIDE = { type: "spring", stiffness: 520, damping: 40, mass: 0.7 } as const;

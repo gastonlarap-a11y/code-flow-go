@@ -159,9 +159,9 @@ func (r Router) resolveFor(ctx context.Context, provider string, task Task, mode
 //
 // The middle step applies to **`commit` only**: an engine may name a faster, cheaper model for
 // drafting a commit message, and using the base model there costs time and money for a job that
-// does not need it. The renderer's mirror of this cascade omits the step (BUG-XLANG-a), so the
-// settings screen shows the base model while the backend runs the fast one — preserved, because
-// the behaviour is right and only the display is wrong.
+// does not need it. The renderer mirrors all three steps (`resolveTaskModel` in
+// `frontend/src/lib/aiProviders.ts`) so Settings names the model that runs; until 3.10 its copy
+// omitted this one (BUG-XLANG-a, closed).
 func (r Router) modelFor(ctx context.Context, provider string, task Task, engine Engine) string {
 	if model := r.setting(ctx, provider+"_"+string(task)+"_model"); model != "" {
 		return model

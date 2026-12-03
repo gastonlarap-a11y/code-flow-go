@@ -3,6 +3,9 @@ paths:
   - "backend/repomap/**"
   - "THIRD-PARTY-NOTICES.md"
 ---
+<!-- origin: written with the repomap feature (3.10.0) — the cgo/!cgo split and the extractorID bump
+     are failures a reader of the code does not see
+     review-by: 2027-03-02 — re-test with the rule removed; retire if not needed -->
 
 # The repository map's index
 

@@ -77,9 +77,14 @@ func (claudeEngine) DefaultBinary() string    { return "claude" }
 func (claudeEngine) ListModelsArgs() []string { return nil }
 func (claudeEngine) EnforcesReadOnly() bool   { return true }
 
-// CommitMessageModel is the one engine that names a dedicated fast model, VERBATIM. Drafting a
-// commit message on the base model costs time and money for a job that does not need either.
-func (claudeEngine) CommitMessageModel() string { return "claude-haiku-4-5-20251001" }
+// CommitMessageModel is the one engine that names a dedicated fast model. Drafting a commit
+// message on the base model costs time and money for a job that does not need either.
+//
+// It is only the default: a `claude_commit_model` setting wins over it (Settings → AI → task
+// routing), and the renderer shows this same id as that row's default — `COMMIT_MESSAGE_MODELS` in
+// `frontend/src/lib/aiProviders.ts`, which `TestCommitModelMatchesRenderer` holds equal. Until 3.10
+// this was 2.x's `claude-haiku-4-5-20251001`, byte for byte.
+func (claudeEngine) CommitMessageModel() string { return "claude-haiku-5-5" }
 
 type codexEngine struct{}
 

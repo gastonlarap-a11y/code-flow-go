@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { VcsProvider } from "../types/domain";
 import type { ModuleId } from "../lib/modules";
+import type { SettingsSectionId } from "../lib/settingsSections";
 
 /**
  * Which module is on screen.
@@ -11,23 +12,9 @@ import type { ModuleId } from "../lib/modules";
  */
 export type MainView = ModuleId;
 
-export type SettingsSectionId =
-  | "appearance"
-  | "general"
-  | "keybindings"
-  | "projects"
-  | "git"
-  // Was `azure`, which stopped being true when GitHub joined it and would have been absurd once
-  // Jira did. The section is every integration now, so the id says so.
-  | "integrations"
-  | "claude"
-  | "review"
-  | "sdd"
-  | "skills"
-  | "mcps"
-  | "api"
-  // What the features need installed, and how to get it (REQ-003).
-  | "requirements";
+/** Derived from `lib/settingsSections.ts`, like `MainView` from the module registry; re-exported
+ * under the name every consumer already imports. */
+export type { SettingsSectionId };
 
 /**
  * Which group the command bar lists.

@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState, type ReactElement } from "react";
 import { lazyRetry } from "./lib/lazyRetry";
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence } from "motion/react";
 import { FolderGit2 } from "lucide-react";
 import { useT } from "./state/languageStore";
 import { CommandHeader } from "./components/layout/CommandHeader";
@@ -69,6 +69,12 @@ const DiagramView = lazyRetry(() =>
 const CodemapView = lazyRetry(() =>
   import("./components/codemap/CodemapView").then((m) => ({ default: m.CodemapView })),
 );
+// The review history renders saved Markdown; nothing on the first paint needs it.
+const ReviewsView = lazyRetry(() => import("./components/review/ReviewsView").then((m) => ({ default: m.ReviewsView })));
+// A form and a list; lazy only because nothing on the first paint needs it.
+const DbConnectionsView = lazyRetry(() =>
+  import("./components/dbconn/DbConnectionsView").then((m) => ({ default: m.DbConnectionsView })),
+);
 const SettingsView = lazyRetry(() =>
   import("./components/settings/SettingsView").then((m) => ({ default: m.SettingsView })),
 );
@@ -90,12 +96,14 @@ const MODULE_VIEWS: Record<ModuleId, () => ReactElement> = {
   home: () => <HomeView />,
   graph: () => <GraphView />,
   changes: () => <ChangesPanel />,
+  review: () => <ReviewsView />,
   editor: () => <EditorView />,
+  workitems: () => <WorkItemsView />,
   dbml: () => <DbmlView />,
   diagram: () => <DiagramView />,
   codemap: () => <CodemapView />,
-  workitems: () => <WorkItemsView />,
   api: () => <ApiView />,
+  dbconnections: () => <DbConnectionsView />,
 };
 
 const REPO_MODULES = modulesInScope("repo");
@@ -104,7 +112,8 @@ const REPO_MODULES = modulesInScope("repo");
  * collections/environments and is expected to be usable before any repo has been added to it. */
 const WORKSPACE_MODULES = modulesInScope("workspace");
 /** Modules that follow nothing: Home renders before there is a workspace to belong to, which is
- * the state it is most useful in — it is where the "add a repository" buttons live. */
+ * the state it is most useful in — it is where the "add a repository" buttons live. The database
+ * connections are here too: they belong to the machine, not to a workspace or a repository. */
 const APP_SCOPE_MODULES = modulesInScope("app");
 
 /**

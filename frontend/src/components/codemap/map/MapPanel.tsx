@@ -93,7 +93,7 @@ function Answered<T>({ answer, children }: { answer: Answer<T>; children: (data:
 }
 
 const rowClass =
-  "cf-focusable flex w-full min-w-0 items-center gap-1.5 rounded-control px-1.5 py-1 text-left hover:bg-[var(--cf-overlay-hover)]";
+  "cf-focusable flex w-full min-w-0 items-center gap-1.5 rounded-control px-1.5 py-1 text-left hover:bg-overlay-hover";
 
 function HomePanel({ rootPath, selectedNode }: { rootPath: string; selectedNode: RepoMapNode | null }) {
   const t = useT();

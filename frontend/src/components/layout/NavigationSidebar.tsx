@@ -4,7 +4,7 @@ import { useRepoStore } from "../../state/repoStore";
 import { usePrStore } from "../../state/prStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
-import { availableInScope, type AppModule, type RegisteredModule } from "../../lib/modules";
+import { NAV_GROUPS, availableInGroup, type NavGroup, type RegisteredModule } from "../../lib/modules";
 import { navBadges } from "../../lib/ui/navBadges";
 import { uncommittedCount } from "../../lib/fileStatus";
 import { CARD } from "../common/panelChrome";
@@ -15,17 +15,22 @@ import type { TranslationKey } from "../../lib/i18n/translations";
 const RAIL_WIDTH = 48;
 const EXPANDED_WIDTH = 208;
 
-/** One id for the whole column: the pill has to slide between the two groups, and framer only
- * tweens between nodes sharing a `layoutId`. */
+/** One id for the whole column: the pill has to slide between the groups, and motion only tweens
+ * between nodes sharing a `layoutId`. */
 const PILL_ID = "cf-nav-pill";
 
-/** `app` has no heading: it is one entry, and a group label over a single row names nothing the row
- * does not already say. The gap below it is what separates Home from the scoped modules. */
-const SCOPE_LABELS: Record<AppModule["scope"], TranslationKey | null> = {
-  app: null,
-  repo: "nav.scopeRepo",
-  workspace: "nav.scopeWorkspace",
+const GROUP_LABELS: Record<NavGroup, TranslationKey> = {
+  code: "nav.groupCode",
+  design: "nav.groupDesign",
+  tools: "nav.groupTools",
 };
+
+/**
+ * The groups whose heading names the selected project, because everything under them changes when
+ * a different one is picked. Tools carries no such name — and no "global" either, which the API
+ * client (per workspace) would make false.
+ */
+const FOLLOWS_PROJECT: ReadonlySet<NavGroup> = new Set(["code", "design"]);
 
 function NavItem({
   module,
@@ -85,7 +90,7 @@ function NavItem({
       // The count goes in the accessible name rather than only in the pill: a badge nobody can
       // hear is decoration.
       aria-label={badge === undefined ? undefined : t("nav.moduleWithBadge", { module: label, count: badge })}
-      className="cf-focusable relative flex h-8 w-full items-center gap-2 rounded-md px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-black/[0.04] disabled:opacity-40 disabled:hover:bg-transparent dark:hover:bg-white/[0.06]"
+      className="cf-focusable relative flex h-8 w-full items-center gap-2 rounded-md px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-overlay-hover disabled:opacity-40 disabled:hover:bg-transparent"
     >
       {active && <ActivePill layoutId={PILL_ID} />}
       <span className="relative flex min-w-0 flex-1 items-center gap-2">
@@ -111,12 +116,12 @@ function NavItem({
  * the module switcher was a separate strip of tabs above the view. Phase 2 removed that strip on
  * the promise this would replace it, so until this file existed the app had no visible way to
  * change module at all — only `Mod+1..4` and the command bar. This is the promise being kept:
- * modules only, grouped under the scope they follow, with the drawer's old contents moved one
- * column right into `ContextPanel`.
+ * modules only, with the drawer's old contents moved one column right into `ContextPanel`.
  *
- * The scope headers spell out what a cryptic `ScopeMarker` icon used to hint at: a `repo` module
- * reloads when you pick a different project, a `workspace` one does not — which is why the API
- * client keeps its collections across a repo switch.
+ * Grouped by what a module is for — Code, Design, Tools (`AppModule.group`) — rather than by the
+ * scope it follows, which put the schema designer and the diagrams under "Repository" beside the
+ * commit graph. The scope is still spelled out: the Code and Design headings name the project they
+ * follow, so it reads at a glance why their contents change on a repo switch and Tools' do not.
  */
 export function NavigationSidebar() {
   const t = useT();
@@ -145,10 +150,10 @@ export function NavigationSidebar() {
   // one, so they leave the list rather than sitting there disabled.
   const isGitRepo = useRepoStore((s) => s.isGitRepo);
 
+  // Home first and unheaded, then the three headings in their fixed order.
   const groups = [
-    { scope: "app" as const, modules: availableInScope("app", isGitRepo) },
-    { scope: "repo" as const, modules: availableInScope("repo", isGitRepo) },
-    { scope: "workspace" as const, modules: availableInScope("workspace", isGitRepo) },
+    { group: null, modules: availableInGroup(null, isGitRepo) },
+    ...NAV_GROUPS.map((group) => ({ group, modules: availableInGroup(group, isGitRepo) })),
   ];
 
   return (
@@ -158,33 +163,58 @@ export function NavigationSidebar() {
       className={`flex shrink-0 flex-col overflow-hidden ${CARD}`}
     >
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {groups.map(({ scope, modules }) => (
-          <div key={scope} className="mb-2 last:mb-0">
-            {/* The rail drops the heading rather than truncating it: three letters of "WORKSPACE"
-                names nothing, and the grouping still reads as a gap between two runs of icons. */}
-            {!collapsed && SCOPE_LABELS[scope] && (
-              <span className="mb-1 block px-2 text-badge font-semibold uppercase tracking-wide text-[var(--cf-text-muted)]">
-                {t(SCOPE_LABELS[scope])}
-              </span>
-            )}
-            <div className="space-y-0.5">
-              {modules.map((module) => (
-                <NavItem
-                  key={module.id}
-                  module={module}
-                  active={activeView === module.id}
-                  badge={badges[module.id]}
-                  collapsed={collapsed}
-                  // Disabled rather than hidden, for the same reason the clone and add buttons are:
-                  // a list that changes length as you open a repo moves the other entries under the
-                  // pointer, and `ActivePill` needs the group's buttons to stay mounted to animate.
-                  disabled={scope === "repo" && !project}
-                  onSelect={() => setActiveView(module.id)}
-                />
-              ))}
+        {groups.map(({ group, modules }) => {
+          const headingId = group === null ? undefined : `cf-nav-group-${group}`;
+          const followed = group !== null && FOLLOWS_PROJECT.has(group) ? project : null;
+          return (
+            <div
+              key={group ?? "home"}
+              role={group === null ? undefined : "group"}
+              aria-labelledby={collapsed ? undefined : headingId}
+              aria-label={collapsed && group !== null ? t(GROUP_LABELS[group]) : undefined}
+              // On the rail a heading would be three letters of "HERRAMIENTAS", so a rule between
+              // runs of icons is what keeps the groups apart there.
+              className={
+                collapsed
+                  ? "mb-2 border-[var(--cf-border)] pb-2 last:mb-0 last:pb-0 [&:not(:last-child)]:border-b"
+                  : "mb-3 last:mb-0"
+              }
+            >
+              {!collapsed && group !== null && (
+                <h2
+                  id={headingId}
+                  className="mb-1 flex min-w-0 items-baseline gap-1 px-2 text-badge font-semibold uppercase tracking-wide text-[var(--cf-text-muted)]"
+                >
+                  <span className="shrink-0">{t(GROUP_LABELS[group])}</span>
+                  {followed && (
+                    <>
+                      <span aria-hidden className="min-w-0 truncate font-normal normal-case tracking-normal">
+                        · {followed.name}
+                      </span>
+                      <span className="sr-only">{t("nav.groupFollows", { project: followed.name })}</span>
+                    </>
+                  )}
+                </h2>
+              )}
+              <div className="space-y-0.5">
+                {modules.map((module) => (
+                  <NavItem
+                    key={module.id}
+                    module={module}
+                    active={activeView === module.id}
+                    badge={badges[module.id]}
+                    collapsed={collapsed}
+                    // Disabled rather than hidden, for the same reason the clone and add buttons are:
+                    // a list that changes length as you open a repo moves the other entries under the
+                    // pointer, and `ActivePill` needs the group's buttons to stay mounted to animate.
+                    disabled={module.scope === "repo" && !project}
+                    onSelect={() => setActiveView(module.id)}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Both layout toggles live here, at the foot of the one column that never disappears. The

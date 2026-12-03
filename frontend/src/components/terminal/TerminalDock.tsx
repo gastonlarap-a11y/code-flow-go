@@ -1,6 +1,6 @@
 import { Suspense, useState } from "react";
 import { lazyRetry } from "../../lib/lazyRetry";
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import { ChevronDown, Pencil, Plus, SplitSquareHorizontal, TerminalSquare, X } from "lucide-react";
 import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";

@@ -1,4 +1,5 @@
 import {
+  Cable,
   Code2,
   Database,
   GitBranch,
@@ -6,6 +7,7 @@ import {
   Home,
   Network,
   Send,
+  ShieldCheck,
   SquareKanban,
   Workflow,
   type LucideIcon,
@@ -46,18 +48,27 @@ export interface AppModule {
    */
   scope: "repo" | "workspace" | "app";
   /**
+   * The navigation heading the module is listed under — what it is *for*, where `scope` is what it
+   * *follows*. The two used to be one field, and that is why the schema designer and the diagrams sat
+   * under "Repository" beside the commit graph: true of their files, and no help finding them.
+   *
+   * - `code`: the repository's history and text — graph, changes, reviews, editor, work items.
+   * - `design`: documents that describe the code — schema, diagrams, code map. Still `repo`-scoped:
+   *   they are files in the folder and change with it, which is why the heading names the project.
+   * - `tools`: what does not follow the selected repository — the API client (per workspace) and the
+   *   database connections (per machine).
+   *
+   * Home has none: it is one entry, and a heading over a single row names nothing the row does not.
+   */
+  group?: NavGroup;
+  /**
    * Registered, listed, and not built yet.
    *
-   * §7 of the redesign proposal asks for the work-items module to exist in the registry before the
-   * feature does, so that shipping it is one entry here rather than a hunt through five files, and
-   * so the `Record<ModuleId, …>` maps in `App.tsx` and `ContextPanel.tsx` already have a slot
-   * waiting for it.
-   *
-   * It is registered and **not offered**: not in the navigation, not in the command bar, not in the
-   * cycling order. A row that is permanently dead is not a promise of what is coming, it is a
-   * control that looks broken — and in Spanish "Elementos de trabajo" plus a "coming soon" tag does
-   * not even fit the sidebar's width. The registry is the foundation; the navigation is for things
-   * you can actually open.
+   * Lets a module exist in the registry before its feature does, so shipping it is one entry here
+   * rather than a hunt through five files, and the `Record<ModuleId, …>` maps in `App.tsx` and
+   * `ContextPanel.tsx` already have a slot waiting for it. Such a module is **not offered**: not in
+   * the navigation, not in the command bar, not in the cycling order. No entry sets it today — work
+   * items, the module it was written for, has been built since.
    */
   comingSoon?: boolean;
   /**
@@ -72,21 +83,37 @@ export interface AppModule {
   requiresGit?: boolean;
 }
 
+/** The navigation's headings, in the order they are drawn. */
+export const NAV_GROUPS = ["code", "design", "tools"] as const;
+export type NavGroup = (typeof NAV_GROUPS)[number];
+
+/**
+ * Registry order is navigation order: grouped, then within a group as listed. `MODULE_ORDER` — the
+ * next/previous-view cycle — is derived from it, so `Mod+Alt+←/→` walks the sidebar top to bottom.
+ * The numbered shortcuts are not: `Mod+0..5` are bound by id in `shortcuts.ts`, so reordering here
+ * moves none of them. A test holds the array to that shape.
+ */
 export const APP_MODULES = [
   { id: "home", icon: Home, labelKey: "home.title", scope: "app" },
-  { id: "graph", icon: History, labelKey: "tabbar.graph", scope: "repo", requiresGit: true },
-  { id: "changes", icon: GitBranch, labelKey: "tabbar.changes", scope: "repo", requiresGit: true },
-  { id: "editor", icon: Code2, labelKey: "tabbar.editor", scope: "repo" },
+  { id: "graph", icon: History, labelKey: "nav.module.graph", scope: "repo", group: "code", requiresGit: true },
+  { id: "changes", icon: GitBranch, labelKey: "nav.module.changes", scope: "repo", group: "code", requiresGit: true },
+  // Beside Changes because a review is of changes — a pull request's or the working tree's — and
+  // `requiresGit` for the same reason: a folder with no history has neither.
+  { id: "review", icon: ShieldCheck, labelKey: "nav.module.review", scope: "repo", group: "code", requiresGit: true },
+  { id: "editor", icon: Code2, labelKey: "nav.module.editor", scope: "repo", group: "code" },
+  { id: "workitems", icon: SquareKanban, labelKey: "nav.module.workitems", scope: "repo", group: "code" },
   // No `requiresGit`: a schema document is a file in the folder, and reading one needs no history.
-  { id: "dbml", icon: Database, labelKey: "tabbar.dbml", scope: "repo" },
+  { id: "dbml", icon: Database, labelKey: "nav.module.dbml", scope: "repo", group: "design" },
   // Diagrams are files in the folder too, for the same reason and with the same consequence: they
   // are versioned beside the code they describe.
-  { id: "diagram", icon: Workflow, labelKey: "tabbar.diagram", scope: "repo" },
+  { id: "diagram", icon: Workflow, labelKey: "nav.module.diagram", scope: "repo", group: "design" },
   // The code map reads the folder's code, not its history: a plain directory maps as well as a
   // repository does (18-code-map.md).
-  { id: "codemap", icon: Network, labelKey: "tabbar.codemap", scope: "repo" },
-  { id: "workitems", icon: SquareKanban, labelKey: "tabbar.workitems", scope: "repo" },
-  { id: "api", icon: Send, labelKey: "tabbar.api", scope: "workspace" },
+  { id: "codemap", icon: Network, labelKey: "nav.module.codemap", scope: "repo", group: "design" },
+  { id: "api", icon: Send, labelKey: "nav.module.api", scope: "workspace", group: "tools" },
+  // `app`, not `workspace`: a connection is a thing on this machine, read from whichever folder is
+  // open (03-storage.md, `db_connections`), so it needs neither a project nor a workspace.
+  { id: "dbconnections", icon: Cable, labelKey: "nav.module.dbconnections", scope: "app", group: "tools" },
 ] as const satisfies readonly AppModule[];
 
 /**
@@ -122,11 +149,6 @@ export function modulesInScope(scope: AppModule["scope"]): readonly RegisteredMo
   return APP_MODULES.filter((m) => m.scope === scope);
 }
 
-/** What the navigation lists for a scope: the modules in it that exist. */
-export function reachableInScope(scope: AppModule["scope"]): readonly RegisteredModule[] {
-  return REACHABLE_MODULES.filter((m) => m.scope === scope);
-}
-
 /** The modules you can actually get to. Registered-but-unbuilt ones are listed in the navigation
  * and nowhere that navigates. */
 export const REACHABLE_MODULES: readonly RegisteredModule[] = APP_MODULES.filter(
@@ -152,10 +174,13 @@ export function availableModules(isGitRepo: boolean | null): readonly Registered
   return REACHABLE_MODULES.filter((m) => !("requiresGit" in m && m.requiresGit));
 }
 
-/** What the navigation lists for one scope, given what the selected project turned out to be. */
-export function availableInScope(
-  scope: AppModule["scope"],
-  isGitRepo: boolean | null,
-): readonly RegisteredModule[] {
-  return availableModules(isGitRepo).filter((m) => m.scope === scope);
+/** The group a module is listed under, or null for the ungrouped entry at the top (Home). */
+export function groupOf(module: RegisteredModule): NavGroup | null {
+  // `in` rather than a plain read, for the same reason as `REACHABLE_MODULES`.
+  return "group" in module ? module.group : null;
+}
+
+/** What the navigation lists under one heading, given what the selected project turned out to be. */
+export function availableInGroup(group: NavGroup | null, isGitRepo: boolean | null): readonly RegisteredModule[] {
+  return availableModules(isGitRepo).filter((m) => groupOf(m) === group);
 }

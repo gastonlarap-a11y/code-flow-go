@@ -50,7 +50,7 @@ export function WorkItemsView() {
     (linked && linked.id === selectedId ? { ticket: linked, links: [] } : null);
 
   if (!projectId || !workspaceId) {
-    return <EmptyState icon={SquareKanban} title={t("tabbar.workitems")} />;
+    return <EmptyState icon={SquareKanban} title={t("nav.module.workitems")} />;
   }
 
   // Said before anything else is attempted: with several organisations connected and nothing
@@ -62,7 +62,7 @@ export function WorkItemsView() {
   return (
     <div className="flex h-full min-h-0 gap-3">
       <div className={`${CARD} flex min-h-0 w-80 shrink-0 flex-col`}>
-        <PanelHeader title="tabbar.workitems" icon={SquareKanban}>
+        <PanelHeader title="nav.module.workitems" icon={SquareKanban}>
           {account?.org && (
             <span className="truncate text-badge text-[var(--cf-text-muted)]">
               {t("tickets.accountFrom", { org: account.org, project: account.project ?? "—" })}

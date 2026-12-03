@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "motion/react";
 import { X, type LucideIcon } from "lucide-react";
 import { useDialog } from "../../lib/useDialog";
 import { useT } from "../../state/languageStore";

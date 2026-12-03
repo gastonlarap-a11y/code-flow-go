@@ -23,6 +23,7 @@ import { useApiTabsStore } from "../../state/apiTabsStore";
 import { useApiTreeStore } from "../../state/apiTreeStore";
 import { useApiModalStore } from "../../state/apiModalStore";
 import { useLayoutStore } from "../../state/layoutStore";
+import { useUiStore } from "../../state/uiStore";
 import { useToastStore } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import type { ApiCollection, ApiFolder, ApiRequestRow } from "../../types/api";
@@ -100,7 +101,7 @@ function SearchResults({ query }: { query: string }) {
         <button
           key={request.id}
           onClick={() => openRequest(request.id)}
-          className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+          className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left hover:bg-overlay-hover"
         >
           <MethodBadge protocol={request.protocol} method={request.method} />
           <span className="min-w-0 flex-1">
@@ -141,7 +142,7 @@ function EnvironmentsSection({ onManage }: { onManage: () => void }) {
       className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-body ${
         active
           ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]"
-          : "text-[var(--cf-text)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+          : "text-[var(--cf-text)] hover:bg-overlay-hover"
       }`}
     >
       {icon ?? <span className="w-3.5 shrink-0" />}
@@ -199,6 +200,7 @@ export function ApiSidebar() {
   const commitSize = useLayoutStore((s) => s.commitSize);
   const createCollection = useApiTreeStore((s) => s.createCollection);
   const openModal = useApiModalStore((s) => s.openApiModal);
+  const openSettings = useUiStore((s) => s.openSettings);
 
   const [section, setSection] = useState<Section>("collections");
   const [query, setQuery] = useState("");
@@ -213,7 +215,7 @@ export function ApiSidebar() {
 
   const overflowItems: MenuItem[] = [
     { label: t("api.cookies"), icon: Cookie, onClick: () => openModal({ kind: "cookies" }) },
-    { label: t("api.settings.title"), icon: Settings, onClick: () => openModal({ kind: "settings" }) },
+    { label: t("api.settings.title"), icon: Settings, onClick: () => openSettings("api") },
   ];
 
   return (

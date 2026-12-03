@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { getSetting, setSetting } from "../../lib/ipc/commands";
 import { useAiModelsStore } from "../../state/aiModelsStore";
-import { AI_PROVIDERS, isAgenticProvider } from "../../lib/aiProviders";
+import { AI_PROVIDERS, isAgenticProvider, modelDisplayLabel, resolveTaskModel } from "../../lib/aiProviders";
 import { AI_TASKS, canRunTask } from "../../lib/aiTasks";
 import { useAiProviderStore } from "../../state/aiProviderStore";
 import { useProviderStatusStore } from "../../state/providerStatusStore";
@@ -48,6 +48,15 @@ export function TaskRouting() {
     const p = AI_PROVIDERS.find((x) => x.id === id);
     if (!p) return id;
     return p.label ?? (p.labelKey ? t(p.labelKey) : id);
+  };
+
+  // What the empty choice runs. For most rows that is the provider's own model; the commit row on
+  // Claude runs a fast model instead, and saying "provider default" there was BUG-XLANG-a.
+  const defaultModelLabel = (task: string, provider: string) => {
+    const fast = resolveTaskModel({ task, provider, override: null, base: null });
+    return fast
+      ? t("settings.taskModelFastDefault", { model: modelDisplayLabel(provider, fast, t) })
+      : t("settings.taskModelInherit");
   };
 
   // Re-read whenever routing changes: a task pointed at another provider shows that provider's
@@ -154,7 +163,7 @@ export function TaskRouting() {
                   options={options}
                   choice={choice[task.key] ?? ""}
                   custom={custom[task.key] ?? ""}
-                  defaultLabel={t("settings.taskModelInherit")}
+                  defaultLabel={defaultModelLabel(task.key, provider)}
                   customPlaceholder={customModelPlaceholder(provider, t("settings.modelIdPlaceholder"))}
                   onChoice={(v) => {
                     setChoice((prev) => ({ ...prev, [task.key]: v }));

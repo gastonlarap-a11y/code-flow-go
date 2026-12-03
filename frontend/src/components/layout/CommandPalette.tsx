@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useRepoStore } from "../../state/repoStore";
-import { useUiStore, type PaletteScope, type SettingsSectionId } from "../../state/uiStore";
+import { useUiStore, type PaletteScope } from "../../state/uiStore";
 import { useTerminalStore } from "../../state/terminalStore";
 import { ensureApiStoreLoaded } from "../../state/apiStore";
 import { useApiTabsStore } from "../../state/apiTabsStore";
@@ -25,6 +25,7 @@ import { useT } from "../../state/languageStore";
 import { listRepoFiles } from "../../lib/ipc/commands";
 import { fileIconFor } from "../../lib/fileIcon";
 import { REACHABLE_MODULES } from "../../lib/modules";
+import { SETTINGS_SECTIONS } from "../../lib/settingsSections";
 import { parseQuery, queryForScope } from "../../lib/ui/commandScope";
 import { rankByFuzzy } from "../../lib/ui/fuzzyScore";
 import type { TranslationKey } from "../../lib/i18n/translations";
@@ -76,27 +77,16 @@ const SCOPE_GROUPS: Record<PaletteScope, PaletteGroup[]> = {
  *
  * This list was the one `lib/modules.ts` was supposed to absorb and did not, and it had already
  * drifted: it named the API client with `api.title` and a `Zap` where the registry says
- * `tabbar.api` and `Send`, so the same module answered to two labels and two icons depending on
+ * `nav.module.api` and `Send`, so the same module answered to two labels and two icons depending on
  * how you reached it. Deriving it means a new module is listed here the moment it is registered —
  * except the ones registered precisely because they do not exist yet, which would be a command
  * that takes you to an empty screen.
  */
 const VIEW_ITEMS = REACHABLE_MODULES;
 
-const SETTINGS_ITEMS: { id: SettingsSectionId; labelKey: TranslationKey }[] = [
-  { id: "appearance", labelKey: "settings.appearance" },
-  { id: "general", labelKey: "settings.general" },
-  { id: "keybindings", labelKey: "shortcuts.title" },
-  { id: "projects", labelKey: "settings.projects" },
-  { id: "git", labelKey: "settings.git" },
-  { id: "integrations", labelKey: "settings.integrationsSection" },
-  { id: "claude", labelKey: "settings.aiSection" },
-  { id: "review", labelKey: "settings.review" },
-  { id: "sdd", labelKey: "settings.sdd" },
-  { id: "skills", labelKey: "settings.skills" },
-  { id: "mcps", labelKey: "settings.mcps" },
-  { id: "api", labelKey: "api.settings.title" },
-];
+/** Straight off `lib/settingsSections.ts`, for the reason `VIEW_ITEMS` reads the module registry:
+ * the hand-kept copy that was here had drifted out of the nav's order and had no Requirements. */
+const SETTINGS_ITEMS = SETTINGS_SECTIONS;
 
 const GROUP_LABEL_KEY: Record<PaletteGroup, TranslationKey> = {
   workspaces: "sidebar.workspaces",
@@ -365,7 +355,7 @@ export function CommandPalette({
                 <button
                   key={item.key}
                   onClick={() => choose(item)}
-                  className="cf-focusable cf-interactive flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                  className="cf-focusable cf-interactive flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body hover:bg-overlay-hover"
                 >
                   <Icon
                     size={14}

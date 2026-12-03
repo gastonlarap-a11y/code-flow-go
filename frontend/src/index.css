@@ -211,6 +211,19 @@ body {
   }
 }
 
+/* The hover wash, from the one overlay scale: `hover:bg-overlay-hover`.
+ *
+ * `--cf-overlay-hover` is an *opacity*, not a colour, so `hover:bg-[var(--cf-overlay-hover)]` paints
+ * nothing — which is what one row of the code map was doing. Mixing it into `currentColor` is what
+ * `RowActions` already did by hand: dark text tints dark on a light surface and light text tints
+ * light on a dark one, with no `dark:` twin to keep in step. It replaces the
+ * `hover:bg-black/[0.0N] dark:hover:bg-white/[0.0N]` pairs, which had drifted to seven different
+ * opacities; `scripts/ui-conventions.test.mjs` keeps new ones out. A utility rather than a class so
+ * the variants compose as usual — `hover:`, `group-hover:`, `disabled:hover:bg-transparent`. */
+@utility bg-overlay-hover {
+  background-color: color-mix(in oklab, currentColor calc(var(--cf-overlay-hover) * 100%), transparent);
+}
+
 /* `-webkit-app-region` is Chromium-only, and WKWebView does not support it at all — measured:
    `CSS.supports("-webkit-app-region: drag")` is false there, so under Electron on macOS this
    worked and under Wails it silently would not. The Wails runtime reads its own custom property

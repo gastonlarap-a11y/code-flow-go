@@ -42,7 +42,12 @@ Full parameter/return signatures live in `01-ipc-surface.md`. One line each, in 
 - `get_workspace_prompt` — resolves a workspace's prompt override for `kind`, or the builtin default.
 - `set_workspace_prompt` — saves an override; an empty string clears it back to the builtin.
 - `default_workspace_prompt` — the builtin text for `kind`, for the editor's "restore default".
-- `list_review_runs` — a workspace's saved PR-review runs, newest first.
+- `list_review_runs` — a workspace's saved PR-review runs, newest first. Read in two places:
+  Settings → PR review → Memory shows them all; the **Code → Reviews** module
+  (`components/review/ReviewsView.tsx`) keeps only the selected repository's by filtering on each
+  row's `project_id` in the renderer, and hides the two workspace-wide actions ("export all",
+  `purge_workspace_review_runs`), which would reach runs that view is not showing. No command was
+  added for the filter: the rows already carry `project_id`.
 - `get_review_run` — one saved run's full content.
 - `mark_review_finding` — flips a finding's `estado` (`falso_positivo`/`ignorado`/back to open).
 - `delete_review_run` / `delete_review_runs_for_pr` / `purge_workspace_review_runs`

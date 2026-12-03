@@ -64,6 +64,19 @@ export function nativeTitles(source) {
   return hits;
 }
 
+/**
+ * A hover wash picked per component — `hover:bg-black/[0.03]`, `dark:hover:bg-white/[0.06]` and the
+ * rest — instead of `hover:bg-overlay-hover`, the utility over the one overlay scale in `index.css`.
+ */
+const HAND_PICKED_HOVER = /(?:dark:)?(?:group-)?hover:bg-(?:black|white)\/\[0?\.\d+\]/g;
+
+export function handPickedHovers(source) {
+  return [...source.matchAll(HAND_PICKED_HOVER)].map((match) => ({
+    value: match[0],
+    line: source.slice(0, match.index).split("\n").length,
+  }));
+}
+
 export function pixelTextSizes(source) {
   return [...source.matchAll(PIXEL_TEXT)].map((match) => ({
     value: match[0],

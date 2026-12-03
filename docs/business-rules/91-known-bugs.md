@@ -37,6 +37,7 @@ are pre-existing defects of the reference, not behaviours to reproduce.
 | ~~`BUG-FILE-c`~~ **CLOSED** | A write or create beneath a symlink the repository contains, pointing out of it, **landed where the link pointed** | Both guards resolve a missing path through its deepest existing ancestor, and every write goes through an `os.Root` on the repository |
 | ~~`BUG-AI-a`~~ **CLOSED** | Engine temp payload files were never deleted — **unbounded temp growth** for the life of the app | `EngineScratch`: one owner for creation, recognition, deletion in the runner's `finally` on every exit path, and an age-gated (1 h) startup sweep |
 | ~~`BUG-GIT-a`~~ **CLOSED** | Every rename displayed as an **unrelated delete + add pair**; the `"renamed"` label was dead code | `SimilarityOptions.Renames` on the user-facing diffs and both status detection flags on; Checkpoints' internal compare keeps `None` on purpose |
+| ~~`BUG-XLANG-a`~~ **CLOSED** | Settings showed **"Provider default"** for the commit row while commits ran on Claude's Haiku — the renderer's cascade had no commit-model step | `resolveTaskModel` mirrors the backend's three steps and the row names the model that runs; a Go test reads the renderer's copy of the id. Closed in 3.11, together with moving that id to `claude-haiku-5-5` |
 
 Ids are those assigned by the owning document. Severity is this inventory's judgement of
 user-visible impact, not a field from the source.
@@ -91,7 +92,6 @@ user-visible impact, not a field from the source.
 | `BUG-DBG-b` | `12-debugging.md` | low | DAP can emit `debug:terminated` twice for one session end (the explicit adapter event plus an unconditional after-loop emit). Node emits it once. |
 | `BUG-DBG-c` | `12-debugging.md` | low | DAP drops empty `debug:output` lines; Node's raw stdout/stderr piping does not. |
 | `BUG-DBG-e` | `12-debugging.md` | medium | DAP's `set_breakpoints` never clears a file whose last breakpoint was removed, because the file is dropped from the input map entirely rather than sent with an empty list. Node's `apply_breakpoints` handles this correctly. |
-| `BUG-XLANG-a` | `13-cross-language-contracts.md` | low | The frontend's routing cascade omits the commit-model step, so for the `claude` provider the settings UI displays the base model while the backend actually runs `claude-haiku-4-5-20251001`. Affects display only — the UI value does not drive the run. |
 
 ---
 
