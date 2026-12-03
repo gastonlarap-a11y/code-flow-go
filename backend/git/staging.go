@@ -98,7 +98,13 @@ func runOnPaths(ctx context.Context, repo, what string, command, paths []string)
 	if err := validatePaths(paths); err != nil {
 		return err
 	}
-	runner := NewRunner(repo)
+	return runOnBatches(ctx, NewRunner(repo), what, command, paths)
+}
+
+// runOnBatches runs `git --literal-pathspecs <command> -- <batch>` for each batch of paths that fits
+// a Windows command line; no paths, no run. The paths are trusted: callers validate a request's or
+// take them from git's own status.
+func runOnBatches(ctx context.Context, runner Runner, what string, command, paths []string) error {
 	for _, batch := range batchPaths(paths, pathBatchBytes) {
 		args := append(append([]string{"--literal-pathspecs"}, command...), "--")
 		result, err := runner.RunWrite(ctx, append(args, batch...)...)
@@ -213,36 +219,45 @@ func discardFromStatus(ctx context.Context, repo string, include func(string) bo
 	}
 
 	tracked := make([]string, 0, len(status.Unstaged))
+	// The new names of working-tree renames: each is an intent-to-add entry in the index (a staged
+	// rename is in status.Staged and never reaches this loop) and a file on disk, and both go.
+	movedTo := make([]string, 0)
 	for _, entry := range status.Unstaged {
-		// A rename's path is "old → new" for display; discarding one is the rename itself, which
-		// lives in the index and is therefore not a working-tree change to throw away.
-		if strings.Contains(entry.Path, " → ") || !include(entry.Path) {
+		if from, to, ok := splitRename(entry.Path); ok {
+			// Only a file moved outside git and marked with `git add -N` shows up here. Discarding
+			// it undoes the move — GIT-012 lists `is_wt_renamed` among what discard restores: the
+			// old name comes back from the index, the new one is dropped like an untracked file.
+			if include(entry.Path) || include(from) || include(to) {
+				tracked = append(tracked, from)
+				movedTo = append(movedTo, to)
+			}
 			continue
 		}
-		tracked = append(tracked, entry.Path)
+		if include(entry.Path) {
+			tracked = append(tracked, entry.Path)
+		}
 	}
 
 	runner := NewRunner(repo)
-	for _, batch := range batchPaths(tracked, pathBatchBytes) {
-		args := append([]string{"--literal-pathspecs", "checkout", "--"}, batch...)
-		result, err := runner.RunWrite(ctx, args...)
-		if err != nil {
-			return err
-		}
-		if result.Failed() {
-			return fmt.Errorf("git checkout failed: %s", result.Detail())
-		}
+	if err := runOnBatches(ctx, runner, "git checkout", []string{"checkout"}, tracked); err != nil {
+		return err
+	}
+	if err := runOnBatches(ctx, runner, "git rm", []string{"rm", "--cached", "--quiet"}, movedTo); err != nil {
+		return err
 	}
 
+	untracked := make([]string, 0, len(status.Untracked)+len(movedTo))
 	for _, entry := range status.Untracked {
-		if !include(entry.Path) {
-			continue
+		if include(entry.Path) {
+			untracked = append(untracked, entry.Path)
 		}
-		full := filepath.Join(repo, filepath.FromSlash(entry.Path))
+	}
+	for _, path := range append(untracked, movedTo...) {
+		full := filepath.Join(repo, filepath.FromSlash(path))
 		if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
 			// The first failure aborts and names the path, as 2.x did: continuing would leave the
 			// user with a half-discarded tree and no idea which half.
-			return fmt.Errorf("%s: %w", entry.Path, err)
+			return fmt.Errorf("%s: %w", path, err)
 		}
 		removeEmptyParents(repo, filepath.Dir(full))
 	}

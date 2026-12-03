@@ -149,6 +149,15 @@ func parseOrdinary(record string, status *RepoStatus) {
 	}
 }
 
+// renameArrow joins a rename's two paths in FileStatus.Path: "old → new". The renderer splits on
+// the same string (`renameSides` in buildFileTree.ts).
+const renameArrow = " → "
+
+// splitRename returns a status path's two sides; ok is false for anything but a rename.
+func splitRename(displayPath string) (from, to string, ok bool) {
+	return strings.Cut(displayPath, renameArrow)
+}
+
 // parseRename handles a `2 <XY> ... <score> <new>` record plus its original path.
 func parseRename(record, origin string, status *RepoStatus) {
 	fields := strings.SplitN(record, " ", 10)
@@ -164,7 +173,7 @@ func parseRename(record, origin string, status *RepoStatus) {
 	if origin != "" {
 		// The renderer shows "old → new" for a rename, and the arrow is what makes a move
 		// readable in a list of forty files.
-		entry.Path = origin + " → " + path
+		entry.Path = origin + renameArrow + path
 	}
 
 	if xy[0] != '.' {

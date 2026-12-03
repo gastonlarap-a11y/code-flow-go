@@ -241,6 +241,12 @@ export function ChangesPanel() {
     const paths = pathspecsOf(displayPath);
     return paths.length > 1 ? stagePaths(paths) : stageFile(displayPath);
   };
+  /** An unstaged rename (moved outside git, `git add -N`) is undone through the list command,
+   *  which knows to restore the old name and drop the new one (GIT-041). */
+  const discardRow = (displayPath: string) => {
+    const paths = pathspecsOf(displayPath);
+    return paths.length > 1 ? discardPaths(paths) : discardFile(displayPath);
+  };
 
   const buildStagedActions = (entry: FileStatusEntry): FileAction[] => [
     { icon: Code2, labelKey: "changes.openInEditor", onClick: () => openFile(entry.path, true) },
@@ -268,7 +274,7 @@ export function ChangesPanel() {
       danger: true,
       onClick: async () => {
         if (await confirmAction(t("changes.discardConfirm", { path: entry.path }))) {
-          void runAction(entry.path, "discard", () => discardFile(entry.path));
+          void runAction(entry.path, "discard", () => discardRow(entry.path));
         }
       },
       ...pendingFor(entry.path, "discard"),

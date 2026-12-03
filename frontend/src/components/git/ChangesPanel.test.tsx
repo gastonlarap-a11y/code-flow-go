@@ -129,6 +129,24 @@ describe("ChangesPanel", () => {
     expect(api.unstageFile).not.toHaveBeenCalled();
   });
 
+  it("discards an unstaged rename by both of its paths after asking", async () => {
+    const moved = {
+      ...status,
+      staged: [],
+      unstaged: [{ path: "src/a.ts → lib/a.ts", status: "renamed" }],
+      untracked: [],
+    } as unknown as RepoStatusInfo; // only the lists the panel reads
+    api.getStatus.mockResolvedValue(moved);
+    usePreferencesStore.setState({ changesViewMode: "list" });
+    useRepoStore.setState({ status: moved });
+    render(<ChangesPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: t("changes.discardChanges") }));
+
+    await waitFor(() => expect(api.discardPaths).toHaveBeenCalledWith(REPO, ["src/a.ts", "lib/a.ts"]));
+    expect(confirmAction).toHaveBeenCalledTimes(1);
+  });
+
   it("unstages an ordinary staged file through the single-file command", async () => {
     render(<ChangesPanel />);
 
