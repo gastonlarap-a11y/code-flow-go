@@ -22,7 +22,8 @@ const INVALID_CHARACTERS = /[<>:"|?*]/;
  * usually a mistake. Here it is deliberate, since no file name holds one, so it says so in code.
  */
 function hasControlCharacter(value: string): boolean {
-  return [...value].some((character) => {
+  // `Array.from` walks code points, which is the point: a surrogate half is not a control character.
+  return Array.from(value).some((character) => {
     const code = character.codePointAt(0)!;
     return code < 0x20 || code === 0x7f;
   });

@@ -99,7 +99,7 @@ test("a hand-written flowchart arrives whole", () => {
   if (!parsed.ok) throw new Error(parsed.reason);
   const { doc, dropped } = parsed.value;
 
-  expect(doc.nodes.map((node) => node.id)).toEqual([..."ABCDEFGHI"]);
+  expect(doc.nodes.map((node) => node.id)).toEqual("ABCDEFGHI".split(""));
   expect(doc.edges).toHaveLength(10);
   expect(dropped).toBe(0);
 

@@ -10,7 +10,8 @@ import { useT } from "../../../state/languageStore";
 import { pushErrorToast } from "../../../state/toastStore";
 import { apiMqttPublish, apiMqttSubscribe, apiMqttUnsubscribe } from "../../../lib/ipc/apiCommands";
 import type { MqttSubscription } from "../../../types/api";
-import { INPUT, Transcript, toInt } from "./shared";
+import { Transcript } from "./shared";
+import { INPUT, toInt } from "./streamHelpers";
 import { LabeledField } from "../LabeledField";
 
 /** Renders exactly what `StreamPanel` shows for the `mqtt` protocol: the settings section,

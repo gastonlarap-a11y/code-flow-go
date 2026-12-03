@@ -186,10 +186,14 @@ function stringify(value: unknown): string {
     try {
       return JSON.stringify(value);
     } catch {
-      return String(value);
+      // A cycle: Handlebars' own rendering is the honest fallback.
+      return Object.prototype.toString.call(value);
     }
   }
-  return String(value);
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") return String(value);
+  // A function or symbol cannot come out of a parsed response; render nothing rather than its source.
+  return "";
 }
 
 function escapeHtml(text: string): string {

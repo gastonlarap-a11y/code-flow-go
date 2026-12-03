@@ -85,7 +85,7 @@ export function WorkspaceMenu() {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="true"
         aria-expanded={open}
-        className="cf-focusable flex h-7 shrink-0 items-center gap-1.5 rounded-control px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+        className="cf-focusable flex h-7 shrink-0 items-center gap-1.5 rounded-control px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-overlay-hover"
       >
         <Layers size={14} style={{ color: active.color }} aria-hidden />
         <span className="max-w-[110px] truncate">{active.name}</span>
@@ -105,7 +105,7 @@ export function WorkspaceMenu() {
               className={`cf-focusable flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body ${
                 ws.id === activeWorkspaceId
                   ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]"
-                  : "hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                  : "hover:bg-overlay-hover"
               }`}
             >
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: ws.color }} />
@@ -142,7 +142,7 @@ export function WorkspaceMenu() {
           ) : (
             <button
               onClick={() => setCreating(true)}
-              className="cf-focusable flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+              className="cf-focusable flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-[var(--cf-text-muted)] hover:bg-overlay-hover"
             >
               <Plus size={14} aria-hidden />
               {t("sidebar.newWorkspace")}

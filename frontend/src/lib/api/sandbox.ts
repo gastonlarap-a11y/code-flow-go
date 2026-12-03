@@ -270,7 +270,10 @@ function toScalarString(value: unknown): string {
   if (typeof value === "string") return value;
   if (value === null || value === undefined) return "";
   if (typeof value === "object") return safeStringify(value);
-  return String(value);
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") return String(value);
+  // What `String()` gave these before: a function's source, a symbol's description.
+  if (typeof value === "function") return Function.prototype.toString.call(value);
+  return typeof value === "symbol" ? value.toString() : "";
 }
 
 /** `pm.variables` — reads through the whole precedence chain, writes to the run-local scope. */
@@ -281,11 +284,11 @@ function mergedBag(scopes: SandboxScopes): VariableBag & { replaceIn(template: s
       const found = lookupVariable(key, scopes);
       return found === null ? undefined : found.value;
     },
-    set: local.set,
+    set: (key, value) => local.set(key, value),
     has: (key) => lookupVariable(key, scopes) !== null,
     // Only the local scope, because that's the only one `set` writes to; removing a variable from
     // an environment is `pm.environment.unset`.
-    unset: local.unset,
+    unset: (key) => local.unset(key),
     toObject: () => ({
       ...listBag(scopes.global).toObject(),
       ...listBag(scopes.collection).toObject(),
@@ -293,7 +296,7 @@ function mergedBag(scopes: SandboxScopes): VariableBag & { replaceIn(template: s
       ...scopes.data,
       ...scopes.local,
     }),
-    clear: local.clear,
+    clear: () => local.clear(),
     replaceIn: (template) => resolve(String(template), scopes),
   };
 }

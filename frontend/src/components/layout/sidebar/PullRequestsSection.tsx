@@ -130,7 +130,7 @@ export function PullRequestsSection({ project }: { project: Project }) {
 
   useEffect(() => {
     if (linkState.status === "linked") void loadPullRequests(project.id);
-  }, [linkState.status, project.id]);
+  }, [linkState.status, project.id, loadPullRequests]);
 
   // Re-detect when Settings closes: a token/connection may have just been added there, so the
   // repo should bind to its host on its own — no manual "connect" click and no switching away
@@ -216,7 +216,7 @@ export function PullRequestsSection({ project }: { project: Project }) {
         {hosting.github.length > 0 && (
           <button
             onClick={() => setShowConnect("github")}
-            className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-[var(--cf-accent)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+            className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-[var(--cf-accent)] hover:bg-overlay-hover"
           >
             <GitFork size={14} aria-hidden />
             {t("sidebar.linkGithubRepo")}
@@ -225,7 +225,7 @@ export function PullRequestsSection({ project }: { project: Project }) {
         {hosting.ado.length > 0 && (
           <button
             onClick={() => setShowConnect("azure")}
-            className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-[var(--cf-accent)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+            className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-[var(--cf-accent)] hover:bg-overlay-hover"
           >
             <Cloud size={14} aria-hidden />
             {t("sidebar.linkAdoRepo")}
@@ -319,7 +319,7 @@ export function PullRequestsSection({ project }: { project: Project }) {
                       className={`flex w-full items-center gap-1.5 truncate rounded-md px-1.5 py-0.5 text-left text-ui ${
                         selectedPr?.id === pr.id
                           ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]"
-                          : "text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                          : "text-[var(--cf-text-muted)] hover:bg-overlay-hover"
                       }`}
                     >
                       <Icon size={11} className="shrink-0" />

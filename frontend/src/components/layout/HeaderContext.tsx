@@ -30,7 +30,7 @@ function ProjectPill() {
     <Tooltip label={project.local_path}>
       <button
         onClick={() => openCommandPalette("projects")}
-        className="cf-focusable flex h-7 min-w-0 items-center gap-1.5 rounded-control px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+        className="cf-focusable flex h-7 min-w-0 items-center gap-1.5 rounded-control px-2 text-ui font-medium text-[var(--cf-text)] transition-colors hover:bg-overlay-hover"
       >
         <Folder size={14} style={{ color: project.color }} aria-hidden />
         <span className="max-w-[140px] truncate">{project.name}</span>

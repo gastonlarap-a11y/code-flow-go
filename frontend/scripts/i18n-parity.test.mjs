@@ -6,64 +6,49 @@ import { test } from "vitest";
 /**
  * The two locales carry the same keys.
  *
- * TypeScript already stops a component from using a key that does not exist, because
- * `TranslationKey` is `keyof (typeof translations)["en"]`. What it cannot see is a key present in
- * `en` and missing from `es`: `render()` falls back to the English string, so the app looks right
- * in English and comes out half-translated in Spanish, with no error anywhere.
+ * `es.ts` is declared `satisfies Record<keyof typeof en, string>`, so `pnpm typecheck` already
+ * refuses a key missing from Spanish or one English does not have. This test says the same thing
+ * from the test runner — which is where someone running only `pnpm test` looks — and is the only
+ * check against a key declared twice: a duplicate is the later one silently winning, which is how
+ * a translation gets "fixed" in a place nobody reads again.
  *
  * Parsed as text rather than imported: it needs no module resolution at all, which is why it was
  * the one renderer test that predated Vitest, and why it is still plain `.mjs`.
  */
 
-const source = readFileSync(
-  fileURLToPath(new URL("../src/lib/i18n/translations.ts", import.meta.url)),
-  "utf8",
-);
+const read = (file) =>
+  readFileSync(fileURLToPath(new URL(`../src/lib/i18n/${file}`, import.meta.url)), "utf8");
 
-/** Keys are the lines indented exactly four spaces inside a locale block. */
-function keysBetween(start, end) {
-  const block = source.slice(start, end);
+/** Keys are the lines indented exactly two spaces inside the locale's object, in file order. */
+const keysOf = (source) => [...source.matchAll(/^ {2}"([^"]+)":/gm)].map((match) => match[1]);
 
-  return new Set([...block.matchAll(/^ {4}"([^"]+)":/gm)].map((match) => match[1]));
-}
+const englishKeys = keysOf(read("en.ts"));
+const spanishKeys = keysOf(read("es.ts"));
 
-const englishAt = source.indexOf("\n  en: {");
-const spanishAt = source.indexOf("\n  es: {");
-
-test("both locale blocks are where the parser expects them", () => {
-  // If this file is ever restructured, the checks below would silently compare two empty sets and
-  // pass. This is what stops that.
-  assert.ok(englishAt >= 0, "no `en:` block found in translations.ts");
-  assert.ok(spanishAt > englishAt, "no `es:` block found after `en:` in translations.ts");
+test("both locale files parse into a full key list", () => {
+  // If either file is ever reformatted, the checks below would silently compare two empty lists
+  // and pass. This is what stops that.
+  assert.ok(englishKeys.length > 1000, `only ${englishKeys.length} English keys parsed — the format changed`);
+  assert.ok(spanishKeys.length > 1000, `only ${spanishKeys.length} Spanish keys parsed — the format changed`);
 });
 
 test("every English key has a Spanish translation", () => {
-  const english = keysBetween(englishAt, spanishAt);
-  const spanish = keysBetween(spanishAt, source.length);
+  const spanish = new Set(spanishKeys);
 
-  assert.ok(english.size > 1000, `only ${english.size} English keys parsed — the format changed`);
-  assert.deepEqual([...english].filter((key) => !spanish.has(key)), []);
+  assert.deepEqual(englishKeys.filter((key) => !spanish.has(key)), []);
 });
 
 test("Spanish carries no key English does not", () => {
-  const english = keysBetween(englishAt, spanishAt);
-  const spanish = keysBetween(spanishAt, source.length);
+  const english = new Set(englishKeys);
 
   // A key only in `es` is unreachable: `TranslationKey` is derived from `en`, so nothing can ask
   // for it. It is dead weight, and usually a rename that only landed on one side.
-  assert.deepEqual([...spanish].filter((key) => !english.has(key)), []);
+  assert.deepEqual(spanishKeys.filter((key) => !english.has(key)), []);
 });
 
 test("no key is declared twice in the same locale", () => {
-  // A duplicate is legal TypeScript — the later one silently wins — and is how a translation gets
-  // "fixed" in a place nobody reads again.
-  for (const [name, start, end] of [
-    ["en", englishAt, spanishAt],
-    ["es", spanishAt, source.length],
-  ]) {
-    const all = [...source.slice(start, end).matchAll(/^ {4}"([^"]+)":/gm)].map((m) => m[1]);
-    const duplicates = all.filter((key, index) => all.indexOf(key) !== index);
+  const duplicatesIn = (all) => all.filter((key, index) => all.indexOf(key) !== index);
 
-    assert.deepEqual(duplicates, [], `duplicate keys in ${name}`);
-  }
+  assert.deepEqual(duplicatesIn(englishKeys), [], "duplicate keys in en.ts");
+  assert.deepEqual(duplicatesIn(spanishKeys), [], "duplicate keys in es.ts");
 });

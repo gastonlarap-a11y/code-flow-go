@@ -112,8 +112,8 @@ From the renderer conventions in `AGENTS.md` and the code:
    their tests; nothing may assume rows are mounted.
 2. Drag-and-drop is pointer-driven (`lib/pointerDrag.ts`); never HTML5 `draggable`.
 3. Monaco enters only via `lib/monacoEditor.ts`, always behind `lazy()`.
-4. Every new label/tooltip lands in both locales of `lib/i18n/translations.ts`
-   (parity is tested by `scripts/i18n-parity.test.mjs`).
+4. Every new label/tooltip lands in both locales, `lib/i18n/en.ts` and `lib/i18n/es.ts`
+   (`es.ts` is typed against `en.ts`, and `scripts/i18n-parity.test.mjs` also catches duplicates).
 5. Tests are node-env (no jsdom): primitives are tested through their pure logic (variant
    resolution, label requirements, keyboard state machines), not their render. **Decision**:
    jsdom stays out for now — the primitives below are deliberately thin over native elements,
@@ -606,12 +606,27 @@ Patterns common to the tools a developer already has open, rather than any one p
 
 ### IV.6 Still open
 
-- `lib/i18n/translations.ts` is 4 400+ lines holding both locales; splitting per locale would make
-  review diffs readable. Its parity test would move with it.
-- The API client's largest components (`RequestBuilder`, `CollectionTree`, `RunnerModal`,
-  `AuthPanel` — 900+ lines each) and `DbmlCanvas` want splitting along their own seams.
+- ~~`lib/i18n/translations.ts` held both locales in 4 400+ lines~~ — split after 3.11.0 into
+  `en.ts` and `es.ts`; `es.ts` is `satisfies Record<keyof typeof en, string>`, so a missing or
+  extra Spanish key is now a type error, and the parity test reads the two files.
+- ~~The API client's largest components and `DbmlCanvas` (900+ lines each)~~ — split along their
+  own seams after 3.11.0: the pure halves moved to `lib/api/` (`requestEditor.ts`, `runner.ts`,
+  `collectionTree.ts`, each now tested), the Auth tab's JWT and OAuth 2 forms to `api/auth/`, the
+  tree's rows, menu and badge to their own files, and the schema card's parts to
+  `dbml/TableCardParts.tsx`. What is left in each file is the component that owns the state.
 - **Archify has no entry of its own**: it lives inside Diagrams and Code map. Fine while it is a way
   of drawing; revisit if it grows views that are neither.
 - Settings is a fixed 880×640 modal with fifteen sections; a full-page layout with search is the
   next step if it keeps growing.
-- The hover backlog (33 files) is migrated area by area, with whichever PR next touches each area.
+- ~~The hover backlog (33 files)~~ — migrated right after 3.11.0, in one change at the operator's
+  request: every pair became `hover:bg-overlay-hover` and the test lost its exemption list.
+  Low-opacity rows (0.02/0.03) now wash at the shared 0.05, and the wash follows the row's text
+  colour (`currentColor`), so muted rows wash a little softer and accent-coloured links a little
+  tinted. `WindowControls.tsx` keeps its `hover:bg-black/10`: the caption buttons copy the OS.
+- ~~The React lint backlog~~ — cleared in the same change, except one group. Refs read by
+  once-bound handlers go through `useLatestRef`; state that only followed a prop is reset during
+  render instead of in an effect, so no frame is drawn with the stale value (the runner's order,
+  the variable menu's highlight, the debugger's program). Component files export only components.
+  **Left on purpose:** the 24 `set-state-in-effect` warnings that are a fetch keyed on the
+  workspace, repo or commit — clearing the old data before loading the new is the pattern, and
+  removing it means a data-loading layer this renderer does not have.

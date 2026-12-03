@@ -29,6 +29,7 @@ import { SETTINGS_SECTIONS } from "../../lib/settingsSections";
 import { parseQuery, queryForScope } from "../../lib/ui/commandScope";
 import { rankByFuzzy } from "../../lib/ui/fuzzyScore";
 import type { TranslationKey } from "../../lib/i18n/translations";
+import type { Project } from "../../types/domain";
 
 type PaletteGroup =
   | "workspaces"
@@ -103,6 +104,8 @@ const GROUP_LABEL_KEY: Record<PaletteGroup, TranslationKey> = {
  * results, they type two more letters. */
 const MAX_FILE_ROWS = 40;
 
+const NO_PROJECTS: readonly Project[] = [];
+
 export function CommandPalette({
   scope: initialScope = "all",
   initialQuery = "",
@@ -125,7 +128,9 @@ export function CommandPalette({
   // array on every store update, which previously caused a real infinite-render loop elsewhere
   // in this app (see prStore's EMPTY_PRS fix).
   const projectsByWorkspace = useWorkspaceStore((s) => s.projectsByWorkspace);
-  const projects = activeWorkspaceId ? projectsByWorkspace[activeWorkspaceId] ?? [] : [];
+  // The fallback is a module constant, not a fresh `[]`: a new array each render would make the
+  // item list below rebuild on every keystroke whenever no workspace is open.
+  const projects = (activeWorkspaceId ? projectsByWorkspace[activeWorkspaceId] : undefined) ?? NO_PROJECTS;
   const setActiveProject = useWorkspaceStore((s) => s.setActiveProject);
   const branches = useRepoStore((s) => s.branches);
   const checkoutBranch = useRepoStore((s) => s.checkoutBranch);

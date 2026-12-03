@@ -6,7 +6,8 @@ import { useT } from "../../state/languageStore";
 import { pushErrorToast } from "../../state/toastStore";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
-import { Field, FIELD_INPUT } from "./Field";
+import { Field } from "./Field";
+import { FIELD_INPUT } from "./fieldStyles";
 import { WorkspaceGitIdentities } from "./WorkspaceGitIdentities";
 
 export function GitSettings() {

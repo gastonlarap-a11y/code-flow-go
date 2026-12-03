@@ -19,6 +19,7 @@ vi.mock("../lib/ipc/commands", () => ({
 vi.mock("../lib/ipc/events", () => ({ onAiOutput: vi.fn(() => Promise.resolve(() => {})) }));
 
 const { useJobsStore } = await import("./jobsStore");
+const { listJobHistory } = vi.mocked(await import("../lib/ipc/commands"));
 const { CANCELLED_MARKER } = await import("./aiRunStore");
 const { isRefusal, NOTHING_TO_ANALYZE_PREFIX } = await import("../lib/analyzeRefusal");
 
@@ -99,5 +100,36 @@ describe("filing a success", () => {
     const job = useJobsStore.getState().jobsFor("p1").find((j) => j.id === id);
     expect(job?.status).toBe("done");
     expect(job?.result).toBe("### finding");
+  });
+});
+
+describe("reloading a PR review from history", () => {
+  function row(meta: Record<string, unknown>) {
+    return {
+      id: "h1",
+      project_id: "p1",
+      kind: "pr-review",
+      label: "PR review",
+      custom_label: null,
+      status: "done",
+      result: "ok",
+      error: null,
+      meta: JSON.stringify(meta),
+      created_at: "2026-12-01T10:00:00Z",
+    };
+  }
+
+  test("labels the row with the PR's number and title", async () => {
+    listJobHistory.mockResolvedValue([row({ prId: 12, prTitle: "Fix login" })]);
+    await useJobsStore.getState().load("p1");
+
+    expect(useJobsStore.getState().jobsFor("p1")[0]?.label).toBe("#12 Fix login");
+  });
+
+  test("keeps the stored label when the number is missing, instead of #undefined", async () => {
+    listJobHistory.mockResolvedValue([row({ prTitle: "Fix login" })]);
+    await useJobsStore.getState().load("p1");
+
+    expect(useJobsStore.getState().jobsFor("p1")[0]?.label).toBe("PR review");
   });
 });

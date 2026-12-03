@@ -25,7 +25,7 @@ import { Select } from "../common/Select";
 import { Button } from "../common/Button";
 import { Tooltip } from "../common/Tooltip";
 import { IconButton } from "../common/IconButton";
-import { ensureApiStoreLoaded, getVariableContext } from "../../state/apiStore";
+import { ensureApiStoreLoaded, useVariableContext } from "../../state/apiStore";
 import { useApiEnvironmentStore } from "../../state/apiEnvironmentStore";
 import { useApiTabsStore } from "../../state/apiTabsStore";
 import { useApiTreeStore } from "../../state/apiTreeStore";
@@ -95,9 +95,6 @@ function rowsForScope(scope: VariableScope, ctx: VariableContext): QuickLookRow[
 function VariableQuickLook({ collectionId }: { collectionId: string | null }) {
   const t = useT();
   const openModal = useApiModalStore((s) => s.openApiModal);
-  const collections = useApiTreeStore((s) => s.collections);
-  const environments = useApiEnvironmentStore((s) => s.environments);
-  const activeEnvironmentId = useApiEnvironmentStore((s) => s.activeEnvironmentId);
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -110,12 +107,7 @@ function VariableQuickLook({ collectionId }: { collectionId: string | null }) {
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
-  // `getVariableContext()` returns a fresh object per call, so it can never be a selector — it
-  // is rebuilt only when one of the things it reads changes.
-  const context = useMemo(
-    () => getVariableContext(collectionId),
-    [collectionId, collections, environments, activeEnvironmentId],
-  );
+  const context = useVariableContext(collectionId);
 
   const sections = VARIABLE_SCOPE_ORDER.map((scope) => ({ scope, rows: rowsForScope(scope, context) }))
     .filter((section) => section.rows.length > 0);

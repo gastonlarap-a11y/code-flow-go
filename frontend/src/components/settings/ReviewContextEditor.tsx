@@ -85,7 +85,7 @@ export function ReviewContextEditor() {
                 className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-body ${
                   c.id === selectedId
                     ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]"
-                    : "text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                    : "text-[var(--cf-text-muted)] hover:bg-overlay-hover"
                 }`}
               >
                 {!c.enabled && (

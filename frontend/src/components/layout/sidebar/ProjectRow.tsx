@@ -80,7 +80,7 @@ export function ProjectRow({ project }: { project: Project }) {
         className={`group relative flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-body ${
           isActive
             ? "bg-[var(--cf-accent-soft)] text-[var(--cf-text)]"
-            : "text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+            : "text-[var(--cf-text-muted)] hover:bg-overlay-hover"
         }`}
       >
         {/* The project's colour and its "reveal in the file manager" button are one control.
@@ -190,7 +190,7 @@ export function ProjectRow({ project }: { project: Project }) {
                         className={`flex flex-1 min-w-0 items-center gap-1.5 truncate rounded-md px-1.5 py-0.5 text-left text-body disabled:cursor-wait ${
                           b.is_head
                             ? "font-semibold text-[var(--cf-accent)]"
-                            : "text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                            : "text-[var(--cf-text-muted)] hover:bg-overlay-hover"
                         }`}
                       >
                         {isCheckingOut ? (

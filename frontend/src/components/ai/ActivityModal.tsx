@@ -145,7 +145,7 @@ export function ActivityModal({ projectId, onClose }: { projectId: string; onClo
                     className={`group flex items-center gap-2 rounded-lg border p-2.5 ${
                       isActive
                         ? "border-[var(--cf-accent)] bg-[var(--cf-accent-soft)]"
-                        : "border-[var(--cf-border)] hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
+                        : "border-[var(--cf-border)] hover:bg-overlay-hover"
                     }`}
                   >
                     {isRenaming ? (

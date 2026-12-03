@@ -270,7 +270,7 @@ export function CodeSnapModal({
                 className={`cf-focusable h-6 rounded px-1.5 text-badge font-medium ${
                   scale === factor
                     ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]"
-                    : "text-[var(--cf-text-muted)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+                    : "text-[var(--cf-text-muted)] hover:bg-overlay-hover"
                 }`}
               >
                 {factor}x
@@ -323,7 +323,7 @@ function Toggle({
       className={`cf-focusable flex h-6 w-6 items-center justify-center rounded-md ${
         active
           ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]"
-          : "text-[var(--cf-text-muted)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+          : "text-[var(--cf-text-muted)] hover:bg-overlay-hover"
       }`}
     >
       {children}

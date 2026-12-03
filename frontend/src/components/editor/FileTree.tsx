@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLatestRef } from "../../lib/ui/useLatestRef";
 import { flattenFileTree } from "../../lib/fileTreeFlatten";
 import {
   ChevronDown,
@@ -333,7 +334,7 @@ export function FileTree({
     } finally {
       setRefreshing(false);
     }
-  }, [repoPath, expanded]);
+  }, [repoPath, expanded, t]);
 
   const collapseAll = useCallback(() => {
     setExpanded(new Set());
@@ -422,6 +423,7 @@ export function FileTree({
     },
     [repoPath, loadDir, onPathMoved],
   );
+  const applyMoveRef = useLatestRef(applyMove);
 
   const beginDrag = useCallback((e: React.PointerEvent<HTMLElement>, entry: FileEntry) => {
     if (e.button !== 0) return;
@@ -472,10 +474,7 @@ export function FileTree({
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
-  }, []);
-
-  const applyMoveRef = useRef(applyMove);
-  applyMoveRef.current = applyMove;
+  }, [applyMoveRef]);
 
   const takeSuppressedClick = useCallback(() => {
     if (!suppressClickRef.current) return false;

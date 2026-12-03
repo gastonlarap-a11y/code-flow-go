@@ -7,7 +7,8 @@ import { useApiRuntimeStore } from "../../../state/apiRuntimeStore";
 import { useT } from "../../../state/languageStore";
 import { pushErrorToast } from "../../../state/toastStore";
 import { apiWsSend } from "../../../lib/ipc/apiCommands";
-import { INPUT, isJson, JsonEditor, Transcript, toInt } from "./shared";
+import { JsonEditor, Transcript } from "./shared";
+import { INPUT, isJson, toInt } from "./streamHelpers";
 import { LabeledField } from "../LabeledField";
 
 /** Renders exactly what `StreamPanel` shows for the `websocket` protocol: the settings section,

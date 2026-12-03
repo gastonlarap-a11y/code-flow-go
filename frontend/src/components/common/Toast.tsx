@@ -23,7 +23,8 @@ function ToastItem({ toast }: { toast: ToastData }) {
   const [copied, copy] = useCopy();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remainingRef = useRef(DURATION_MS);
-  const startRef = useRef(Date.now());
+  /** When the current countdown began; `start` sets it, from the mount effect onward. */
+  const startRef = useRef(0);
 
   const clear = () => {
     if (timerRef.current) clearTimeout(timerRef.current);

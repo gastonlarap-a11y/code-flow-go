@@ -5,7 +5,7 @@ import { Tooltip } from "../common/Tooltip";
 import { AI_PROVIDERS, isAgenticProvider, modelDisplayLabel } from "../../lib/aiProviders";
 import { AI_TASKS, canRunTask } from "../../lib/aiTasks";
 import type { TranslationKey } from "../../lib/i18n/translations";
-import { modelOptionsFor } from "../settings/modelPicker";
+import { modelOptionsFor } from "../settings/modelOptions";
 import { useAiModelsStore } from "../../state/aiModelsStore";
 import { useAiProviderStore, useTaskProvider } from "../../state/aiProviderStore";
 import { useProviderStatusStore } from "../../state/providerStatusStore";
@@ -159,7 +159,7 @@ export function ChatModelPicker({
         onClick={() => (open ? setOpen(false) : openMenu())}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="cf-focusable flex h-6 max-w-full items-center gap-1 rounded-md border border-transparent px-1.5 text-badge text-[var(--cf-text-muted)] hover:border-[var(--cf-border)] hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
+        className="cf-focusable flex h-6 max-w-full items-center gap-1 rounded-md border border-transparent px-1.5 text-badge text-[var(--cf-text-muted)] hover:border-[var(--cf-border)] hover:bg-overlay-hover"
       >
         <ActiveIcon size={11} className="shrink-0" />
         {activeLabel}
@@ -197,7 +197,7 @@ export function ChatModelPicker({
                         className={`cf-focusable flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-ui disabled:opacity-40 ${
                           p.id === providerId
                             ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]"
-                            : "text-[var(--cf-text)] hover:bg-black/[0.04] disabled:hover:bg-transparent dark:hover:bg-white/[0.06]"
+                            : "text-[var(--cf-text)] hover:bg-overlay-hover disabled:hover:bg-transparent"
                         }`}
                       >
                         <p.icon size={12} className="shrink-0" />
@@ -289,7 +289,7 @@ function VersionItem({ label, selected, onClick }: { label: string; selected: bo
       className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-ui ${
         selected
           ? "bg-[var(--cf-accent-soft)] text-[var(--cf-accent)]"
-          : "text-[var(--cf-text)] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+          : "text-[var(--cf-text)] hover:bg-overlay-hover"
       }`}
     >
       <Check size={11} className={`shrink-0 ${selected ? "" : "opacity-0"}`} />

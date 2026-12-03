@@ -3,7 +3,8 @@ import { Database, MessageSquareText, ShieldCheck, SquarePen, Ticket, type Lucid
 import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
 import { ReviewContextEditor } from "./ReviewContextEditor";
 import { ReviewMemoriesSettings } from "./ReviewMemoriesSettings";
-import { Tabs, tabPanelProps } from "../common/Tabs";
+import { Tabs } from "../common/Tabs";
+import { tabPanelProps } from "../common/tabIds";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import type { TranslationKey } from "../../lib/i18n/translations";

@@ -15,7 +15,8 @@ import {
   apiStreamDisconnect,
   apiWsConnect,
 } from "../../lib/ipc/apiCommands";
-import { StatusDot, statusLabel } from "./stream/shared";
+import { StatusDot } from "./stream/shared";
+import { statusLabel } from "./stream/streamHelpers";
 import { WebSocketPanel } from "./stream/WebSocketPanel";
 import { SocketIoPanel } from "./stream/SocketIoPanel";
 import { MqttPanel } from "./stream/MqttPanel";

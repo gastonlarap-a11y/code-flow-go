@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLatestRef } from "../../lib/ui/useLatestRef";
 import { lazyRetry } from "../../lib/lazyRetry";
 import { Editor, type Monaco, type OnMount } from "../../lib/monacoEditor";
 import type { editor as MonacoEditorNS, IRange } from "monaco-editor";
@@ -74,7 +75,7 @@ export interface RevealRequest {
   nonce: number;
 }
 
-export function previewKindFor(path: string | null): PreviewKind {
+function previewKindFor(path: string | null): PreviewKind {
   if (!path) return null;
   const lower = path.toLowerCase();
   if (lower.endsWith(".md") || lower.endsWith(".markdown")) return "markdown";
@@ -238,8 +239,7 @@ export function EditorPane({
   const breakpoints = useDebugStore((s) => s.breakpoints);
   // Monaco's mouse handler is registered once, at mount; a ref is how it sees the *current*
   // file rather than whichever one was open when it was wired up.
-  const activeAbsolutePathRef = useRef<string | null>(null);
-  activeAbsolutePathRef.current = activeAbsolutePath;
+  const activeAbsolutePathRef = useLatestRef<string | null>(activeAbsolutePath);
   const pausedFrame = useDebugStore((s) => (s.status === "paused" ? s.frames[s.selectedFrame] : undefined));
 
   // Same "unstaged wins, else staged" priority as the file tree's own indicator, so the
@@ -361,16 +361,14 @@ export function EditorPane({
     onCodeSnap({ ...shared, code: activeTab.content, startLine: 1, endLine: activeTab.content.split("\n").length });
   }, [activeTab, onCodeSnap]);
 
-  const captureRef = useRef(captureSnapshot);
-  captureRef.current = captureSnapshot;
+  const captureRef = useLatestRef(captureSnapshot);
   // Re-registered whenever focus moves here, so the parent's shortcut always reaches the group
   // the user is actually looking at.
   useEffect(() => {
     if (focused) registerCapture(() => captureRef.current());
-  }, [focused, registerCapture]);
+  }, [focused, registerCapture, captureRef]);
 
-  const onFocusRef = useRef(onFocus);
-  onFocusRef.current = onFocus;
+  const onFocusRef = useLatestRef(onFocus);
 
   const handleMount: OnMount = (editorInstance, monacoInstance) => {
     editorRef.current = editorInstance;

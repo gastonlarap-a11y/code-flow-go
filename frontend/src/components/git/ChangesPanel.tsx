@@ -88,7 +88,7 @@ function UnpushedCommitsSection() {
           {unpushedCommits.map((c, i) => (
             <div
               key={c.id}
-              className="flex items-center gap-2 rounded-md px-1.5 py-1 text-ui hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+              className="flex items-center gap-2 rounded-md px-1.5 py-1 text-ui hover:bg-overlay-hover"
             >
               <span className="flex-1 min-w-0 truncate">{c.summary}</span>
               <span className="shrink-0 font-mono text-badge text-[var(--cf-text-muted)]">{c.short_id}</span>
@@ -152,7 +152,7 @@ function FileRow({
       // own `px-2` stays the base — `treeIndent` adds a gutter this panel already has.
       style={depth ? { paddingLeft: depth * TREE_INDENT } : undefined}
       className={`group flex items-center gap-2 rounded-md px-2 py-1 text-body cursor-pointer ${
-        selected ? "bg-[var(--cf-accent-soft)]" : "hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+        selected ? "bg-[var(--cf-accent-soft)]" : "hover:bg-overlay-hover"
       }`}
     >
       {/* The status letter is the one thing on this row that needs decoding, so its meaning is a
@@ -227,7 +227,7 @@ function FileTreeSection({
         <div
           onClick={() => toggleDir(node.path)}
           style={{ paddingLeft: depth * TREE_INDENT }}
-          className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-ui text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+          className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-ui text-[var(--cf-text-muted)] hover:bg-overlay-hover"
         >
           {collapsed ? <ChevronRight size={12} className="shrink-0" /> : <ChevronDown size={12} className="shrink-0" />}
           <Folder size={12} className="shrink-0" />

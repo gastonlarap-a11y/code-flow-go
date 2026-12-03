@@ -211,7 +211,7 @@ export function ThemeSettings() {
             className={`cf-focusable relative flex flex-1 flex-col items-center gap-1.5 rounded-lg border px-3 py-3 text-body ${
               preference === id
                 ? "border-transparent text-[var(--cf-accent)]"
-                : "border-[var(--cf-border)] text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                : "border-[var(--cf-border)] text-[var(--cf-text-muted)] hover:bg-overlay-hover"
             }`}
           >
             {preference === id && <ActivePill layoutId="cf-theme-mode-pill" inset="-inset-px" radius="rounded-lg" />}
@@ -234,7 +234,7 @@ export function ThemeSettings() {
             className={`cf-focusable cf-interactive relative flex flex-1 flex-col items-center gap-1.5 rounded-lg border px-3 py-3 text-body ${
               selectedDensity === density
                 ? "border-transparent text-[var(--cf-accent)]"
-                : "border-[var(--cf-border)] text-[var(--cf-text-muted)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                : "border-[var(--cf-border)] text-[var(--cf-text-muted)] hover:bg-overlay-hover"
             }`}
           >
             {selectedDensity === density && (

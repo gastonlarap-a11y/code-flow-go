@@ -124,12 +124,16 @@ const APP_SCOPE_MODULES = modulesInScope("app");
  * question, drifting the first time one of them is updated somewhere the other is not.
  */
 function useVisitedModules(activeView: MainView): ReadonlySet<MainView> {
-  const [visited, setVisited] = useState<Set<MainView>>(new Set());
+  const [visited, setVisited] = useState<ReadonlySet<MainView>>(() => new Set([activeView]));
 
-  useEffect(() => {
-    setVisited((prev) => (prev.has(activeView) ? prev : new Set(prev).add(activeView)));
-  }, [activeView]);
-
+  // Grown during render — React's "adjust state when a prop changes" — so a module is in the set on
+  // the very render that first shows it. An effect added it one render late, after a frame with the
+  // view switched and its module not yet mounted.
+  if (!visited.has(activeView)) {
+    const next = new Set(visited).add(activeView);
+    setVisited(next);
+    return next;
+  }
   return visited;
 }
 

@@ -92,7 +92,7 @@ function CommitFileRows({ id, width }: { id: string; width: number }) {
             aria-pressed={isSelected}
             style={{ height: FILE_ROW_HEIGHT }}
             className={`cf-focusable flex w-full items-center gap-2 pl-9 pr-3 text-left ${
-              isSelected ? "bg-[var(--cf-accent-soft)]" : "hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+              isSelected ? "bg-[var(--cf-accent-soft)]" : "hover:bg-overlay-hover"
             }`}
           >
             {/* The status letter is the one thing on this row that needs decoding — same
@@ -249,7 +249,7 @@ const CommitTable = memo(function CommitTable() {
               <div
                 style={{ height: ROW_HEIGHT }}
                 className={`group flex w-full items-center gap-2 px-3 text-body ${
-                  isSelected ? "bg-[var(--cf-accent-soft)]" : "hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                  isSelected ? "bg-[var(--cf-accent-soft)]" : "hover:bg-overlay-hover"
                 }`}
               >
                 <button

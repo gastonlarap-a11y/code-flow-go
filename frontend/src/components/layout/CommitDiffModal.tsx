@@ -96,7 +96,7 @@ export function CommitDiffModal({ commit, onClose }: { commit: CommitInfo; onClo
                     className={`cf-focusable flex h-6 w-full items-center gap-2 px-2 text-left ${
                       isSelected
                         ? "bg-[var(--cf-accent-soft)]"
-                        : "hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+                        : "hover:bg-overlay-hover"
                     }`}
                   >
                     <Tooltip label={t(fileStatusLabelKey(f.status))}>

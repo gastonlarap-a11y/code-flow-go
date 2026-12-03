@@ -87,9 +87,18 @@ function defaultValue(raw: unknown): string | null {
     // `"value" in raw` is the narrowing; `type` is optional on the parser's side.
     const { value, type } = raw as { value: unknown; type?: unknown };
     if (value === null || value === undefined) return null;
-    return type === "expression" ? `\`${String(value)}\`` : String(value);
+    const text = scalarText(value);
+    return type === "expression" ? `\`${text}\`` : text;
   }
-  return String(raw);
+  return scalarText(raw);
+}
+
+/** A default is a string, number or boolean in every DBML the parser accepts; anything else is
+ * shown as JSON rather than `[object Object]`, so a shape the parser grows later stays readable. */
+function scalarText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") return String(value);
+  return JSON.stringify(value) ?? "";
 }
 
 function relationOf(value: unknown): Relation {

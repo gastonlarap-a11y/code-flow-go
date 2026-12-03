@@ -1,45 +1,30 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import {
-  Boxes,
-  ChevronDown,
-  ChevronRight,
-  Copy,
-  FilePlus,
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  MoreHorizontal,
-  Plus,
-  Pencil,
-  Play,
-  Share2,
-  Trash2,
-  type LucideIcon,
-} from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { useLatestRef } from "../../lib/ui/useLatestRef";
+import { Boxes, Copy, FilePlus, FolderPlus, Pencil, Play, Share2, Trash2 } from "lucide-react";
 import { EmptyState } from "../common/EmptyState";
-import { IconButton } from "../common/IconButton";
-import { Tooltip } from "../common/Tooltip";
 import { DragGhost } from "../common/DragGhost";
 import { VirtualizedTree } from "../common/VirtualizedTree";
+import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { DraftRow, TreeRow } from "./CollectionTreeRows";
 import { useTreeVirtualizer } from "../../lib/useTreeVirtualizer";
 import { treeIndent } from "../../lib/ui/treeIndent";
-import { menuKeyAction, type MenuItemState } from "../../lib/ui/menuNavigation";
-import { badgeColor, badgeLabel } from "./methodStyle";
+import {
+  containerKey,
+  groupTree,
+  storeIndex,
+  type ApiNodeKind,
+  type Draft,
+  type NodeRef,
+} from "../../lib/api/collectionTree";
 import { flattenCollectionTree, type CollectionTreeRow } from "../../lib/collectionTreeFlatten";
 import { DRAG_THRESHOLD, setDragCursor } from "../../lib/pointerDrag";
 import { canDrop, useApiDragStore, type ApiDrag, type ApiDropZone } from "../../state/apiDragStore";
 import { useApiTabsStore } from "../../state/apiTabsStore";
 import { useApiTreeStore } from "../../state/apiTreeStore";
 import { useApiModalStore } from "../../state/apiModalStore";
-import { useRowHoverStore } from "../../state/rowHoverStore";
 import { confirmAction } from "../../state/confirmStore";
 import { useT } from "../../state/languageStore";
 import { defaultRequestSpec } from "../../types/api";
-import type { ApiFolder, ApiProtocol, ApiRequestRow } from "../../types/api";
-
-/** Dimmed, never hidden — `opacity-0` is what made these two actions undiscoverable. */
-const ROW_ACTION = "opacity-55 group-hover:opacity-100 group-focus-within:opacity-100";
 
 /** How much of a folder row's height, top and bottom, aims *between* rows rather than into it.
  * Small enough that the middle — "into this folder" — is what you hit without trying. */
@@ -49,434 +34,11 @@ const EDGE_FRACTION = 0.28;
  * deep move is impossible: you can't drop into a folder you can't see the inside of. */
 const SPRING_LOAD_MS = 600;
 
-type ApiNodeKind = "collection" | "folder" | "request";
-
-interface NodeRef {
-  kind: ApiNodeKind;
-  id: string;
-  collectionId: string;
-  /** The container the node lives in — a folder's `parent_id`, a request's `folder_id`. */
-  parentId: string | null;
-  name: string;
-}
-
-/** An in-progress "new request"/"new folder": the inline input the explorer uses, not a modal. */
-interface Draft {
-  kind: "folder" | "request";
-  collectionId: string;
-  parentId: string | null;
-}
-
-// ---------------------------------------------------------------------------
-// Badges — shared with the sidebar's search results and the history list
-// ---------------------------------------------------------------------------
-
 /**
- * The little uppercase tag in front of every request row — a verb for HTTP, the protocol name for
- * everything else. Colour and wording come from `methodStyle` so the tree, the tab strip and the
- * URL bar can never disagree about what a POST looks like.
+ * The API sidebar's collection tree: expansion, renaming, inline drafts, drag-to-move and the
+ * context menu. The rows it draws are in `CollectionTreeRows.tsx`; the grouping it walks is
+ * `lib/api/collectionTree.ts`.
  */
-export function MethodBadge({ protocol, method }: { protocol: ApiProtocol; method: string }) {
-  return (
-    <span
-      className="w-[38px] shrink-0 truncate text-right font-mono text-badge font-bold uppercase leading-none tracking-tight"
-      style={{ color: badgeColor(protocol, method) }}
-    >
-      {badgeLabel(protocol, method)}
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Context menu — shared with the sidebar's "…" button
-// ---------------------------------------------------------------------------
-
-export interface MenuItem extends MenuItemState {
-  label: string;
-  icon: LucideIcon;
-  onClick: () => void;
-  danger?: boolean;
-  /** Draws a hairline above this item. */
-  separated?: boolean;
-}
-
-/**
- * A floating menu at a point, portalled so no scroll container can clip it. Positioned after
- * mount because its size is only known once it's rendered — the clamp is what keeps a menu opened
- * near the bottom of the window from hanging off the edge.
- *
- * It is opened two ways — right-clicking a row and pressing the row's "…" — and both have to land
- * on the same menu, which is why the button does not use `RowActions` instead. Once that button
- * became reachable by Tab, this had to answer the keyboard too: arrows, Home/End and Enter come
- * from `lib/ui/menuNavigation.ts`, the same tested reducer `RowActions` runs on, and focus moves to
- * the active item so a screen reader announces each one as it is reached.
- */
-export function ContextMenu({
-  x,
-  y,
-  items,
-  onClose,
-}: {
-  x: number;
-  y: number;
-  items: MenuItem[];
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ left: x, top: y });
-  const [activeIndex, setActiveIndex] = useState(-1);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    setPos({
-      left: Math.max(4, Math.min(x, window.innerWidth - rect.width - 4)),
-      top: Math.max(4, Math.min(y, window.innerHeight - rect.height - 4)),
-    });
-  }, [x, y]);
-
-  // Focus lands inside on open, so the menu is where the keyboard already is — and Escape can then
-  // return it to the row, which `onClose` does on the caller's side by re-rendering the tree.
-  useEffect(() => {
-    ref.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    if (activeIndex < 0) return;
-    ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]')[activeIndex]?.focus();
-  }, [activeIndex]);
-
-  useEffect(() => {
-    const onPointerDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("resize", onClose);
-    // Capture phase: the scroll that matters happens inside the sidebar, not on the window, and
-    // a menu left floating over rows that have moved on points at the wrong node.
-    window.addEventListener("scroll", onClose, true);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("resize", onClose);
-      window.removeEventListener("scroll", onClose, true);
-    };
-  }, [onClose]);
-
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    const action = menuKeyAction(event.key, items, activeIndex);
-    if (action.kind === "none") return;
-    event.preventDefault();
-    if (action.kind === "close") return onClose();
-    if (action.kind === "move") return setActiveIndex(action.index);
-    onClose();
-    items[action.index]!.onClick();
-  };
-
-  return createPortal(
-    <div
-      ref={ref}
-      role="menu"
-      // The menu itself is focusable so the first arrow key has somewhere to start from.
-      tabIndex={-1}
-      onKeyDown={onKeyDown}
-      style={{ position: "fixed", left: pos.left, top: pos.top }}
-      className="z-[9999] min-w-[172px] rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] p-1 shadow-[var(--cf-shadow)] outline-none"
-    >
-      {items.map((item, i) => (
-        <Fragment key={`${item.label}-${i}`}>
-          {item.separated && i > 0 && <div className="my-1 h-px bg-[var(--cf-border)]" role="separator" />}
-          <button
-            role="menuitem"
-            type="button"
-            // The menu owns arrow navigation; items are reached through it, not through Tab.
-            tabIndex={-1}
-            onClick={() => {
-              onClose();
-              item.onClick();
-            }}
-            className={`cf-focusable flex w-full items-center gap-2 rounded px-2 py-1 text-left text-ui hover:bg-[color-mix(in_oklab,var(--cf-accent)_16%,transparent)] ${
-              item.danger ? "text-[var(--cf-danger)]" : "text-[var(--cf-text)]"
-            }`}
-          >
-            <item.icon size={13} className="shrink-0 opacity-70" />
-            <span className="truncate">{item.label}</span>
-          </button>
-        </Fragment>
-      ))}
-    </div>,
-    document.body,
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Tree grouping
-// ---------------------------------------------------------------------------
-
-interface GroupedTree {
-  folders: Map<string, ApiFolder[]>;
-  requests: Map<string, ApiRequestRow[]>;
-}
-
-/** `\0` can't appear in a uuid, so no pair of ids can collide into one key. */
-const containerKey = (collectionId: string, parentId: string | null) =>
-  `${collectionId}\u0000${parentId ?? ""}`;
-
-function pushInto<T>(map: Map<string, T[]>, key: string, value: T) {
-  const existing = map.get(key);
-  if (existing) existing.push(value);
-  else map.set(key, [value]);
-}
-
-function groupTree(folders: ApiFolder[], requests: ApiRequestRow[]): GroupedTree {
-  const grouped: GroupedTree = { folders: new Map(), requests: new Map() };
-  for (const folder of [...folders].sort((a, b) => a.sort_order - b.sort_order)) {
-    pushInto(grouped.folders, containerKey(folder.collection_id, folder.parent_id), folder);
-  }
-  for (const request of [...requests].sort((a, b) => a.sort_order - b.sort_order)) {
-    pushInto(grouped.requests, containerKey(request.collection_id, request.folder_id), request);
-  }
-  return grouped;
-}
-
-/**
- * A gap in the list as *rendered* → the index `moveNode` wants.
- *
- * The rendered list still contains the row being dragged; the backend renumbers the destination
- * with it already removed. Every gap past its current position therefore shifts down by one, and
- * both gaps around it collapse onto the same slot — which is exactly what makes a drag that goes
- * nowhere a no-op instead of an off-by-one.
- */
-function storeIndex(gap: number, draggedAt: number): number {
-  return draggedAt >= 0 && gap > draggedAt ? gap - 1 : gap;
-}
-
-// ---------------------------------------------------------------------------
-// Rows
-// ---------------------------------------------------------------------------
-
-interface TreeRowProps {
-  node: NodeRef;
-  depth: number;
-  /** Containers only; `undefined` on a request. */
-  expanded?: boolean;
-  protocol?: ApiProtocol;
-  method?: string;
-  renaming: boolean;
-  dragging: boolean;
-  /** The pointer is aiming *into* this container, as opposed to at a gap beside it. */
-  dropInto: boolean;
-  onActivate: () => void;
-  onMenu: (x: number, y: number) => void;
-  /** Containers only: the inline "+" that starts a new request without opening the menu. */
-  onQuickAdd?: () => void;
-  onBeginDrag?: (e: React.PointerEvent<HTMLElement>) => void;
-  onRename: (name: string) => void;
-  onCancelRename: () => void;
-  /** True once, right after a drag, so the trailing click doesn't also open the request. */
-  suppressClick: () => boolean;
-}
-
-function TreeRow({
-  node,
-  depth,
-  expanded,
-  protocol,
-  method,
-  renaming,
-  dragging,
-  dropInto,
-  onActivate,
-  onMenu,
-  onQuickAdd,
-  onBeginDrag,
-  onRename,
-  onCancelRename,
-  suppressClick,
-}: TreeRowProps) {
-  const t = useT();
-  const hoverKey = `api:${node.id}`;
-  // Only this row and the one being left re-render when the pointer moves between them, which is
-  // what makes tracking hover in state affordable on a tree this size.
-  const isHovered = useRowHoverStore((s) => s.key === hoverKey);
-  const anyDrag = useApiDragStore((s) => s.drag !== null);
-  const isContainer = node.kind !== "request";
-
-  return (
-    <Tooltip label={node.name}>
-    <div
-      data-cf-apirow={node.id}
-      data-cf-apikind={node.kind}
-      data-cf-apicol={node.collectionId}
-      data-cf-apiparent={node.parentId ?? ""}
-      role="treeitem"
-      aria-expanded={isContainer ? expanded : undefined}
-      // A div rather than a button because the row carries its own "…" button, and a button
-      // inside a button is invalid — so focus and the Enter/Space activation come back by hand.
-      tabIndex={renaming ? -1 : 0}
-      onPointerDown={onBeginDrag}
-      onPointerEnter={() => useRowHoverStore.getState().enter(hoverKey)}
-      onPointerLeave={() => useRowHoverStore.getState().leave(hoverKey)}
-      // Kills the browser's own press-and-sweep text selection without costing the `click` that
-      // follows — preventing it on `pointerdown` would suppress that too.
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        if (suppressClick()) return;
-        onActivate();
-      }}
-      onKeyDown={(e) => {
-        if (renaming || e.target !== e.currentTarget) return;
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onActivate();
-        }
-      }}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        onMenu(e.clientX, e.clientY);
-      }}
-      style={{ paddingLeft: treeIndent(depth) }}
-      className={`group flex h-[var(--cf-row-height)] cursor-pointer items-center gap-1.5 rounded-md pr-1 text-body ${
-        // Nothing but the drop target lights up while a drag is in flight.
-        isHovered && !anyDrag ? "cf-row-hover" : ""
-      } ${
-        dropInto ? "bg-[var(--cf-accent-soft)] ring-1 ring-inset ring-[var(--cf-accent)]" : ""
-      } ${dragging ? "opacity-40" : ""}`}
-    >
-      {isContainer ? (
-        <>
-          {expanded ? (
-            <ChevronDown size={12} className="shrink-0 text-[var(--cf-text-muted)]" />
-          ) : (
-            <ChevronRight size={12} className="shrink-0 text-[var(--cf-text-muted)]" />
-          )}
-          {node.kind === "collection" ? (
-            <Boxes size={13} className="shrink-0 text-[var(--cf-accent)]" />
-          ) : expanded ? (
-            <FolderOpen size={13} className="shrink-0 text-[var(--cf-text-muted)]" />
-          ) : (
-            <Folder size={13} className="shrink-0 text-[var(--cf-text-muted)]" />
-          )}
-        </>
-      ) : (
-        <>
-          <span className="w-3 shrink-0" />
-          <MethodBadge protocol={protocol ?? "http"} method={method ?? "GET"} />
-        </>
-      )}
-
-      {renaming ? (
-        <input
-          autoFocus
-          defaultValue={node.name}
-          // The row above swallows presses to stop text selection and to arm the drag; the input
-          // has to opt out of both or it can never take focus or a caret.
-          onPointerDown={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              onRename(e.currentTarget.value);
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              onCancelRename();
-            }
-          }}
-          onBlur={onCancelRename}
-          className="min-w-0 flex-1 rounded-sm border border-[var(--cf-accent)] bg-[var(--cf-bg)] px-1 py-0 text-body text-[var(--cf-text)] outline-none"
-        />
-      ) : (
-        <span
-          className={`min-w-0 flex-1 truncate ${
-            node.kind === "request" ? "text-[var(--cf-text)]" : "font-medium text-[var(--cf-text)]"
-          }`}
-        >
-          {node.name || t("api.untitledRequest")}
-        </span>
-      )}
-
-      {/* Creating a request is the overwhelmingly common thing to do to a collection, and it was
-          two clicks behind the menu. Sits left of the overflow, revealed on hover like it. */}
-      {onQuickAdd && (
-        <IconButton
-          label="api.newRequest"
-          icon={Plus}
-          className={`shrink-0 ${ROW_ACTION}`}
-          onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
-          onClick={(e: React.MouseEvent) => {
-            e.stopPropagation();
-            onQuickAdd();
-          }}
-        />
-      )}
-
-      {/* Not `RowActions`: this opens the very menu the row's right-click opens, and a second,
-          differently-built menu for the same list of actions is how the two drift apart.
-          `ContextMenu` is the one menu, and it is the one that grew keyboard navigation. */}
-      <IconButton
-        label="api.moreActions"
-        icon={MoreHorizontal}
-        className={`shrink-0 ${ROW_ACTION}`}
-        onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
-        onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
-          e.stopPropagation();
-          const rect = e.currentTarget.getBoundingClientRect();
-          onMenu(rect.left, rect.bottom + 2);
-        }}
-      />
-    </div>
-    </Tooltip>
-  );
-}
-
-function DraftRow({
-  kind,
-  depth,
-  onSubmit,
-  onCancel,
-}: {
-  kind: "folder" | "request";
-  depth: number;
-  onSubmit: (name: string) => void;
-  onCancel: () => void;
-}) {
-  const t = useT();
-  return (
-    <div
-      style={{ paddingLeft: treeIndent(depth) }}
-      className="flex h-[var(--cf-row-height)] items-center gap-1.5 pr-2 text-body"
-    >
-      <span className="w-3 shrink-0" />
-      {kind === "folder" ? (
-        <Folder size={13} className="shrink-0 text-[var(--cf-text-muted)]" />
-      ) : (
-        <FilePlus size={13} className="shrink-0 text-[var(--cf-text-muted)]" />
-      )}
-      <input
-        autoFocus
-        placeholder={t(kind === "folder" ? "api.untitledFolder" : "api.untitledRequest")}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            onSubmit(e.currentTarget.value);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            onCancel();
-          }
-        }}
-        // Clicking away abandons the entry rather than committing it — a half-typed name losing
-        // focus shouldn't leave a stray request behind.
-        onBlur={onCancel}
-        className="min-w-0 flex-1 rounded-sm border border-[var(--cf-accent)] bg-[var(--cf-bg)] px-1 py-0 text-body text-[var(--cf-text)] outline-none"
-      />
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// The tree
-// ---------------------------------------------------------------------------
 
 export function CollectionTree() {
   const t = useT();
@@ -508,11 +70,9 @@ export function CollectionTree() {
 
   // The drag's hit-test runs on every pointer move and needs the same grouping the render used;
   // a ref keeps it reading the current one without rebuilding the maps per move.
-  const groupedRef = useRef(grouped);
-  groupedRef.current = grouped;
+  const groupedRef = useLatestRef(grouped);
   const suppressClickRef = useRef(false);
-  const renamingRef = useRef<NodeRef | null>(renaming);
-  renamingRef.current = renaming;
+  const renamingRef = useLatestRef<NodeRef | null>(renaming);
   const ghostRef = useRef<HTMLDivElement | null>(null);
 
   const childFolders = (collectionId: string, parentId: string | null) =>

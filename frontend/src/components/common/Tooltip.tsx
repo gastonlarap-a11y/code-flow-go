@@ -94,6 +94,9 @@ export function Tooltip({
   // replaces; overwriting it left the other popover unanchored and pinned to the viewport corner.
   const ownAnchor = (children.props.style as CSSProperties | undefined)?.anchorName;
 
+  // The rule reads the handlers below as render-time ref access; they only run on pointer and
+  // focus events, after the commit — `cloneElement` just hands them to the child.
+  // eslint-disable-next-line react/refs
   const trigger = cloneElement(children, {
     style: {
       ...(children.props.style as object),

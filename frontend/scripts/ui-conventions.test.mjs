@@ -12,9 +12,9 @@ import { componentFiles, handPickedHovers, nativeTitles, pixelTextSizes, readSou
  * onto them one area at a time rather than by find-and-replace. A rule enforced only by review is a
  * rule that comes back: this makes a migrated file stay migrated, and CI is where that is noticed.
  *
- * The type-scale and title rules have **no exemption list any more** — each phase deleted its own
- * entries and phase D deleted the last. The hover rule is newer and still has its backlog; the
- * title rule keeps one allowlist entry, which is not a backlog — see below.
+ * **There is no backlog any more.** Each phase deleted its own entries: phase D emptied the type
+ * scale's, and the change after 3.11 emptied the hover wash's. The title rule keeps one allowlist
+ * entry, which is not a backlog — see below.
  *
  * This lives in `scripts/` and reads the files as text, like `i18n-parity` and `density-css` do:
  * `node:fs` has no place in `src/`, which is compiled without Node types on purpose.
@@ -71,65 +71,20 @@ test("no control is labelled with a native title attribute", () => {
 });
 
 /**
- * The hover wash's backlog — and unlike `NATIVE_TITLE_ALLOWED`, a backlog, the shape the type scale's
- * exemption list had until phase D emptied it.
+ * The hover wash. It had drifted to five black/white pairs (0.02/0.03 up to 0.05/0.08) across 39
+ * files; 3.11 introduced `hover:bg-overlay-hover` with a backlog of the 33 files it had not reached,
+ * and the next change emptied it. Like the type scale, it now holds everywhere with no exceptions.
  *
- * `hover:bg-overlay-hover` arrived with the information-architecture pass (UX-REDESIGN Part IV),
- * which migrated the files it touched and no others: the redesign moves an area at a time, never by
- * find-and-replace (§II.2). Every other file still carrying a `hover:bg-black/[0.0N]` pair is listed
- * here. A PR that migrates one deletes its entry; nothing may be added.
+ * `layout/WindowControls.tsx`'s `hover:bg-black/10` is not this pattern and is left alone on
+ * purpose: those are the Windows caption buttons, which imitate the OS's own chrome (see
+ * `NATIVE_TITLE_ALLOWED` above for the same reasoning).
  */
-const HAND_PICKED_HOVER_BACKLOG = new Set([
-  "ai/ActivityModal.tsx",
-  "ai/ActivityPanel.tsx",
-  "ai/ChatModelPicker.tsx",
-  "ai/FindingCard.tsx",
-  "ai/LinkSessionsSection.tsx",
-  "ai/PrCommentCard.tsx",
-  "api/EnvironmentModal.tsx",
-  "api/GraphqlPanel.tsx",
-  "api/HistoryList.tsx",
-  "api/KeyValueTable.tsx",
-  "api/ResponsePanel.tsx",
-  "api/RunnerModal.tsx",
-  "api/stream/shared.tsx",
-  "common/ProviderTabs.tsx",
-  "editor/AnchorsPanel.tsx",
-  "editor/CodeSnapModal.tsx",
-  "editor/DebugPanel.tsx",
-  "editor/SearchPanel.tsx",
-  "git/ChangesPanel.tsx",
-  "git/GraphView.tsx",
-  "home/HomeView.tsx",
-  "layout/CommitDiffModal.tsx",
-  "layout/HeaderContext.tsx",
-  "layout/WorkspaceMenu.tsx",
-  "layout/sidebar/GitSection.tsx",
-  "layout/sidebar/ProjectRow.tsx",
-  "layout/sidebar/PullRequestsSection.tsx",
-  "settings/ProvidersSection.tsx",
-  "settings/ReviewContextEditor.tsx",
-  "settings/ShortcutsSettings.tsx",
-  "settings/SkillsSettings.tsx",
-  "settings/ThemeSettings.tsx",
-  "terminal/TerminalDock.tsx",
-]);
-
 test("no component picks its own hover wash", () => {
   const offenders = [];
   for (const file of files) {
-    if (HAND_PICKED_HOVER_BACKLOG.has(file)) continue;
     for (const hit of handPickedHovers(readSource(ROOT, file))) offenders.push(`${file}:${hit.line} ${hit.value}`);
   }
   assert.deepEqual(offenders, [], "use hover:bg-overlay-hover (index.css):\n" + offenders.join("\n"));
-});
-
-/** A backlog entry whose file is clean is a migration that forgot to say so. */
-test("the hover backlog lists only files that still need it", () => {
-  const done = [...HAND_PICKED_HOVER_BACKLOG].filter(
-    (file) => !files.includes(file) || handPickedHovers(readSource(ROOT, file)).length === 0,
-  );
-  assert.deepEqual(done, [], `migrated or gone — delete from the backlog: ${done.join(", ")}`);
 });
 
 /** An allowlist naming a file that no longer exists is an exception nobody is taking any more. */

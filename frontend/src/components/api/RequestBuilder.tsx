@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLatestRef } from "../../lib/ui/useLatestRef";
 import { ChevronRight, Download, Loader2, Save, Send } from "lucide-react";
 import { Select } from "../common/Select";
 import { Button } from "../common/Button";
 import { Tooltip } from "../common/Tooltip";
 import { IconButton } from "../common/IconButton";
-import { Tabs, tabPanelProps } from "../common/Tabs";
+import { Tabs } from "../common/Tabs";
+import { tabPanelProps } from "../common/tabIds";
 import { ResizeHandle } from "../common/ResizeHandle";
 import { StopSquare } from "../../lib/ui/icons";
 import { KeyValueTable } from "./KeyValueTable";
@@ -22,12 +24,24 @@ import { registerTabActions, type TabActions } from "./tabActions";
 import { buildImplicitHeaders, resolveRequest, sendResolved } from "../../lib/api/send";
 import { runPostResponseScript, runPreRequestScript, type SandboxScopes } from "../../lib/api/sandbox";
 import { looksLikeCurl, parseCurl } from "../../lib/api/importers";
+import {
+  applyParamsToUrl,
+  breadcrumbFor,
+  downloadNameFor,
+  failureResponse,
+  folderOptions,
+  formatBytes,
+  forHistory,
+  newId,
+  syncParamsFromUrl,
+  syncPathVarsFromUrl,
+} from "../../lib/api/requestEditor";
 import { PROTOCOL_NAMES, switchProtocol } from "../../lib/api/protocol";
 import { apiCancelHttp, apiSaveFile } from "../../lib/ipc/apiCommands";
 import { useApiSettingsStore } from "../../state/apiSettingsStore";
 import { useApiCookieStore } from "../../state/apiCookieStore";
 import { useApiHistoryStore } from "../../state/apiHistoryStore";
-import { getAuthChainForTab, getVariableContext, useApiStore } from "../../state/apiStore";
+import { getAuthChainForTab, getVariableContext, useApiStore, useVariableContext } from "../../state/apiStore";
 import { useApiEnvironmentStore } from "../../state/apiEnvironmentStore";
 import { useApiTabsStore } from "../../state/apiTabsStore";
 import { useApiTreeStore } from "../../state/apiTreeStore";
@@ -37,8 +51,6 @@ import { useT } from "../../state/languageStore";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
 import { API_PROTOCOLS, emptyKeyValue, HTTP_METHODS, STREAMING_PROTOCOLS } from "../../types/api";
 import type {
-  ApiCollection,
-  ApiFolder,
   ApiProtocol,
   ApiResponse,
   ApiRequestSpec,
@@ -66,207 +78,9 @@ type PanelId = "params" | "auth" | "headers" | "body" | "pre" | "tests" | "setti
 const MIN_RESPONSE_HEIGHT = 140;
 const MAX_RESPONSE_HEIGHT = 900;
 const IMPLICIT_HEADER_DEBOUNCE_MS = 250;
-/** How much of a body the history snapshot keeps. */
-const HISTORY_BODY_LIMIT = 200_000;
 
 const INPUT_SHELL =
   "rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] focus-within:border-[var(--cf-accent)]";
-
-function newId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-// ---------------------------------------------------------------------------
-// URL ↔ table
-// ---------------------------------------------------------------------------
-
-function splitUrl(url: string): { base: string; query: string; fragment: string } {
-  const hashAt = url.indexOf("#");
-  const fragment = hashAt < 0 ? "" : url.slice(hashAt);
-  const head = hashAt < 0 ? url : url.slice(0, hashAt);
-  const queryAt = head.indexOf("?");
-  return {
-    base: queryAt < 0 ? head : head.slice(0, queryAt),
-    query: queryAt < 0 ? "" : head.slice(queryAt + 1),
-    fragment,
-  };
-}
-
-/** Left exactly as typed — `resolveRequest` is what decides whether to percent-encode, per the
- *  request's `encodeUrl` setting, and decoding here would mean doing it twice. */
-function parseQuery(query: string): [string, string][] {
-  if (query === "") return [];
-  return query
-    .split("&")
-    .filter((piece) => piece !== "")
-    .map((piece): [string, string] => {
-      const eq = piece.indexOf("=");
-      return eq < 0 ? [piece, ""] : [piece.slice(0, eq), piece.slice(eq + 1)];
-    });
-}
-
-/**
- * Rebuilds the params table from the query string the user just typed.
- *
- * Enabled rows are matched to query pairs by position, so editing a key in the URL keeps that
- * row's description and id instead of replacing it with a stranger. Disabled rows have no
- * counterpart in the URL at all and are put back at the index they held, so unchecking a row
- * doesn't make it leap to the bottom of the table on the next keystroke.
- */
-function syncParamsFromUrl(url: string, existing: KeyValue[]): KeyValue[] {
-  const pairs = parseQuery(splitUrl(url).query);
-  const held = existing
-    .map((row, index) => ({ row, index }))
-    .filter((entry) => !entry.row.enabled);
-  const pool = existing.filter((row) => row.enabled);
-  const rows = pairs.map(([key, value], index) => {
-    const previous = pool[index];
-    return previous
-      ? { ...previous, key, value }
-      : { ...emptyKeyValue(newId("kv")), key, value };
-  });
-  for (const { row, index } of held) rows.splice(Math.min(index, rows.length), 0, row);
-  return rows;
-}
-
-function applyParamsToUrl(url: string, rows: KeyValue[]): string {
-  const { base, fragment } = splitUrl(url);
-  const query = rows
-    .filter((row) => row.enabled && row.key !== "")
-    .map((row) => `${row.key}=${row.value}`)
-    .join("&");
-  return query === "" ? base + fragment : `${base}?${query}${fragment}`;
-}
-
-/** The same pattern and the same region `send.ts` substitutes over, so the table lists exactly
- *  what will be replaced — and `:8080` never matches, because a name can't start with a digit. */
-const PATH_VAR = /:([A-Za-z_][A-Za-z0-9_-]*)/g;
-
-function syncPathVarsFromUrl(url: string, existing: KeyValue[]): KeyValue[] {
-  const schemeEnd = url.indexOf("://");
-  const tail = schemeEnd < 0 ? url : url.slice(schemeEnd + 3);
-  const names: string[] = [];
-  for (const match of tail.matchAll(PATH_VAR)) {
-    const name = match[1];
-    if (name !== undefined && !names.includes(name)) names.push(name);
-  }
-  if (names.length === 0 && existing.length === 0) return existing;
-  return names.map((name) => {
-    const previous = existing.find((row) => row.key === name);
-    return previous ?? { ...emptyKeyValue(newId("kv")), key: name };
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Tree lookups
-// ---------------------------------------------------------------------------
-
-function breadcrumbFor(
-  collections: ApiCollection[],
-  folders: ApiFolder[],
-  collectionId: string | null,
-  folderId: string | null,
-): string[] {
-  const parts: string[] = [];
-  const seen = new Set<string>();
-  let current = folderId;
-  while (current !== null && !seen.has(current)) {
-    seen.add(current);
-    const folder = folders.find((item) => item.id === current);
-    if (!folder) break;
-    parts.unshift(folder.name);
-    current = folder.parent_id;
-  }
-  const collection = collections.find((item) => item.id === collectionId);
-  if (collection) parts.unshift(collection.name);
-  return parts;
-}
-
-/** Every folder of one collection, flattened with a `parent / child` label. */
-function folderOptions(folders: ApiFolder[], collectionId: string): { value: string; label: string }[] {
-  const out: { value: string; label: string }[] = [];
-  const walk = (parent: string | null, prefix: string) => {
-    const children = folders
-      .filter((folder) => folder.collection_id === collectionId && folder.parent_id === parent)
-      .sort((a, b) => a.sort_order - b.sort_order);
-    for (const folder of children) {
-      const label = prefix + folder.name;
-      out.push({ value: folder.id, label });
-      walk(folder.id, `${label} / `);
-    }
-  };
-  walk(null, "");
-  return out;
-}
-
-// ---------------------------------------------------------------------------
-// Responses
-// ---------------------------------------------------------------------------
-
-function failureResponse(
-  message: string,
-  request: ResolvedRequest | null,
-  durationMs: number,
-  tests: TestResult[],
-  consoleLines: ConsoleLine[],
-): ApiResponse {
-  return {
-    status: 0,
-    status_text: "",
-    http_version: "",
-    headers: [],
-    body_text: "",
-    body_base64: null,
-    size_bytes: 0,
-    duration_ms: durationMs,
-    timings: {
-      dns_ms: -1,
-      connect_ms: -1,
-      tls_ms: -1,
-      first_byte_ms: -1,
-      download_ms: -1,
-      total_ms: durationMs,
-    },
-    redirects: [],
-    set_cookies: [],
-    sent: {
-      method: request?.method ?? "",
-      url: request?.url ?? "",
-      headers: request?.headers ?? [],
-      body_preview: "",
-    },
-    tests,
-    consoleLines,
-    visualizer: null,
-    error: message,
-  };
-}
-
-/** History exists to replay a request, not to archive its payload — a 50 MB body in every
- *  snapshot would turn `codeflow.db` into a log file. */
-function forHistory(response: ApiResponse): ApiResponse {
-  return {
-    ...response,
-    body_text: response.body_text.slice(0, HISTORY_BODY_LIMIT),
-    body_base64: null,
-  };
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function downloadNameFor(url: string): string {
-  try {
-    const last = new URL(url).pathname.split("/").filter(Boolean).pop();
-    if (last) return last;
-  } catch {
-    // A URL still holding unresolved variables doesn't parse; the generic name is the point.
-  }
-  return "response.txt";
-}
 
 const URL_PLACEHOLDERS: Record<ApiProtocol, TranslationKey> = {
   http: "api.urlPlaceholder",
@@ -306,8 +120,6 @@ export function RequestBuilder({ tabId }: { tabId: string }) {
   const tab = useApiTabsStore((s) => s.openTabs.find((item) => item.id === tabId) ?? null);
   const collections = useApiTreeStore((s) => s.collections);
   const folders = useApiTreeStore((s) => s.folders);
-  const environments = useApiEnvironmentStore((s) => s.environments);
-  const activeEnvironmentId = useApiEnvironmentStore((s) => s.activeEnvironmentId);
   const sending = useApiRuntimeStore((s) => s.sending[tabId] ?? false);
   const responseHeight = useLayoutStore((s) => s.sizes.apiResponseHeight);
   const setSize = useLayoutStore((s) => s.setSize);
@@ -319,19 +131,12 @@ export function RequestBuilder({ tabId }: { tabId: string }) {
   const [implicitHeaders, setImplicitHeaders] = useState<KeyValue[]>([]);
   const [showImplicit, setShowImplicit] = useState(false);
   const trackRef = useRef<string | null>(null);
-  const actionsRef = useRef<TabActions>({ save: () => {}, send: () => {} });
 
   const collectionId = tab?.collectionId ?? null;
   const spec = tab?.draft ?? null;
   const protocol = spec?.protocol ?? "http";
 
-  // `getVariableContext()` builds a fresh object on every call, so it can never be a selector —
-  // useSyncExternalStore would see a new snapshot on every render and spin. It is rebuilt only
-  // when one of the things it reads actually changes.
-  const variableContext = useMemo(
-    () => getVariableContext(collectionId),
-    [collectionId, collections, environments, activeEnvironmentId],
-  );
+  const variableContext = useVariableContext(collectionId);
 
   const update = (patch: Partial<ApiRequestSpec>) => useApiTabsStore.getState().updateDraft(tabId, patch);
 
@@ -563,10 +368,10 @@ export function RequestBuilder({ tabId }: { tabId: string }) {
     if (trackId) void apiCancelHttp(trackId).catch(() => {});
   };
 
-  // `ApiView` owns ⌘S/⌘Enter, but only this component can carry them out. The ref is rewritten on
-  // every render and the registration is not, so the shortcut always runs against the current
+  // `ApiView` owns ⌘S/⌘Enter, but only this component can carry them out. The ref is refreshed on
+  // every commit and the registration is not, so the shortcut always runs against the current
   // draft without re-registering on every keystroke.
-  actionsRef.current = {
+  const actionsRef = useLatestRef<TabActions>({
     save: () => void save(),
     send: () => {
       // The streaming and gRPC protocols have no Send: their panels own the connection, and
@@ -575,14 +380,14 @@ export function RequestBuilder({ tabId }: { tabId: string }) {
       if (STREAMING_PROTOCOLS.includes(protocol) || protocol === "grpc") return;
       void runSend(false);
     },
-  };
+  });
   useEffect(
     () =>
       registerTabActions(tabId, {
         save: () => actionsRef.current.save(),
         send: () => actionsRef.current.send(),
       }),
-    [tabId],
+    [tabId, actionsRef],
   );
 
   // ---------- URL ----------

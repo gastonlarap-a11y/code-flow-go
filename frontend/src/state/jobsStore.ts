@@ -92,7 +92,10 @@ const PR_ACTION_LABEL_KEY: Record<string, keyof typeof translations.en> = {
  * initial load and by a decision recorded this session, so a row reads the same either way. */
 function toJob(projectId: string, row: JobHistoryEntry): Job {
   const meta = safeParseMeta(row.meta);
-  const prLabel = typeof meta.prTitle === "string" ? `#${meta.prId} ${meta.prTitle}` : row.label;
+  // Both halves are checked: the row's meta is JSON written by an earlier version, and a title
+  // without its number used to read "#undefined <title>".
+  const prId = typeof meta.prId === "number" || typeof meta.prId === "string" ? meta.prId : null;
+  const prLabel = typeof meta.prTitle === "string" && prId !== null ? `#${prId} ${meta.prTitle}` : row.label;
   const label =
     row.custom_label ??
     (row.kind === "analyze-changes"
