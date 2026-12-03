@@ -71,6 +71,7 @@ func TestFindOnPathLocatesARealExecutable(t *testing.T) {
 	binary := filepath.Join(dir, "codeflow-fake-cli")
 	require.NoError(t, os.WriteFile(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700))
 
+	ai.IsolateSearch(t)
 	t.Setenv("PATH", dir)
 
 	resolved, found := ai.FindOnPath("codeflow-fake-cli")
@@ -86,6 +87,7 @@ func TestFindOnPathIgnoresANonExecutable(t *testing.T) {
 	}
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "claude"), []byte("not a program"), 0o600))
+	ai.IsolateSearch(t)
 	t.Setenv("PATH", dir)
 
 	_, found := ai.FindOnPath("claude")
@@ -94,6 +96,7 @@ func TestFindOnPathIgnoresANonExecutable(t *testing.T) {
 }
 
 func TestFindOnPathReportsAMissingBinary(t *testing.T) {
+	ai.IsolateSearch(t)
 	t.Setenv("PATH", t.TempDir())
 
 	resolved, found := ai.FindOnPath("a-cli-nobody-installed")
@@ -191,6 +194,7 @@ func TestProbeForASubprocessEngine(t *testing.T) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "claude")
 	require.NoError(t, os.WriteFile(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700))
+	ai.IsolateSearch(t)
 	t.Setenv("PATH", dir)
 
 	status := ai.NewCatalogue(nil, nil).Probe(t.Context(), "claude", "")
@@ -202,6 +206,7 @@ func TestProbeForASubprocessEngine(t *testing.T) {
 }
 
 func TestProbeForAMissingBinary(t *testing.T) {
+	ai.IsolateSearch(t)
 	t.Setenv("PATH", t.TempDir())
 
 	status := ai.NewCatalogue(nil, nil).Probe(t.Context(), "claude", "")
