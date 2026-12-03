@@ -15,6 +15,34 @@ export interface FileTreeFile {
 
 export type FileTreeNode = FileTreeDir | FileTreeFile;
 
+/** How `backend/git/status.go` writes a rename for display: "old → new". */
+const RENAME_ARROW = " → ";
+
+/**
+ * The two sides of a status row's path. Every row but a rename has only `to`. The one place the
+ * renderer reads the arrow — the tree, the selection and the row actions all go through here.
+ */
+export function renameSides(displayPath: string): { from?: string; to: string } {
+  const arrow = displayPath.indexOf(RENAME_ARROW);
+  if (arrow < 0) return { to: displayPath };
+  return { from: displayPath.slice(0, arrow), to: displayPath.slice(arrow + RENAME_ARROW.length) };
+}
+
+const dirOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
+const baseOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+/**
+ * What a row is filed under, and what it says. A rename lives where it is now; its label keeps
+ * where it came from — just the old name for a rename in place, the old full path for a move,
+ * because the old folder is not on screen to say it.
+ */
+function placement(displayPath: string): { path: string; label?: string } {
+  const { from, to } = renameSides(displayPath);
+  if (from === undefined) return { path: to };
+  const origin = dirOf(from) === dirOf(to) ? baseOf(from) : from;
+  return { path: to, label: `${origin}${RENAME_ARROW}${baseOf(to)}` };
+}
+
 function sortDir(dir: FileTreeDir) {
   dir.children.sort((a, b) => {
     if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
@@ -43,7 +71,10 @@ function sortDir(dir: FileTreeDir) {
 export function buildFileTree(entries: FileStatusEntry[]): FileTreeNode[] {
   const root: FileTreeDir = { type: "dir", name: "", path: "", children: [] };
   for (const entry of entries) {
-    const parts = entry.path.split("/").filter(Boolean);
+    // Split the real path, never the display string: "src/a.ts → src/b.ts" split on "/" made a
+    // folder called "a.ts → src".
+    const { path: filed, label } = placement(entry.path);
+    const parts = filed.split("/").filter(Boolean);
     let current = root;
     for (let i = 0; i < parts.length - 1; i++) {
       const name = parts[i]!;
@@ -55,7 +86,7 @@ export function buildFileTree(entries: FileStatusEntry[]): FileTreeNode[] {
       }
       current = dir;
     }
-    const name = parts[parts.length - 1] ?? entry.path;
+    const name = label ?? parts[parts.length - 1] ?? entry.path;
     current.children.push({ type: "file", name, entry });
   }
   sortDir(root);

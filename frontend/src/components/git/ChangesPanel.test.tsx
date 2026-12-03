@@ -9,6 +9,7 @@ vi.mock("../../lib/ipc/commands", () => ({
   getStatus: vi.fn(),
   getWorkingDiff: vi.fn(() => Promise.resolve([])),
   getStagedDiff: vi.fn(() => Promise.resolve([])),
+  unstageFile: vi.fn(() => Promise.resolve()),
   stagePaths: vi.fn(() => Promise.resolve()),
   unstagePaths: vi.fn(() => Promise.resolve()),
   discardPaths: vi.fn(() => Promise.resolve()),
@@ -110,5 +111,30 @@ describe("ChangesPanel", () => {
     fireEvent.click(screen.getByText("b.ts"), toggleClick);
     fireEvent.click(screen.getByRole("button", { name: t("changes.clearSelection") }));
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("unstages a staged rename by both of its paths, not by its display string", async () => {
+    const renamed = {
+      ...status,
+      staged: [{ path: "src/old.ts → src/new.ts", status: "renamed" }],
+    } as unknown as RepoStatusInfo; // only the lists the panel reads
+    api.getStatus.mockResolvedValue(renamed);
+    usePreferencesStore.setState({ changesViewMode: "list" });
+    useRepoStore.setState({ status: renamed });
+    render(<ChangesPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: t("changes.unstage") }));
+
+    await waitFor(() => expect(api.unstagePaths).toHaveBeenCalledWith(REPO, ["src/old.ts", "src/new.ts"]));
+    expect(api.unstageFile).not.toHaveBeenCalled();
+  });
+
+  it("unstages an ordinary staged file through the single-file command", async () => {
+    render(<ChangesPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: t("changes.unstage") }));
+
+    await waitFor(() => expect(api.unstageFile).toHaveBeenCalledWith(REPO, "x.ts"));
+    expect(api.unstagePaths).not.toHaveBeenCalled();
   });
 });

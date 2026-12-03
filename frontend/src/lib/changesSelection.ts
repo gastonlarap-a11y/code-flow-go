@@ -1,5 +1,5 @@
 import type { FileStatusEntry } from "../types/domain";
-import type { FileTreeDir, FileTreeNode } from "./buildFileTree";
+import { renameSides, type FileTreeDir, type FileTreeNode } from "./buildFileTree";
 
 // The Changes panel's multi-selection and folder actions, kept pure so the rules are tested apart
 // from the panel: what a click with which modifier selects, which files a folder stands for, and
@@ -34,17 +34,13 @@ export function clickModifiers(
   return { range: event.shiftKey, toggle: mac ? event.metaKey : event.ctrlKey };
 }
 
-/** How `backend/git/status.go` writes a rename for display. */
-const RENAME_ARROW = " → ";
-
 /**
  * The real paths behind one row: a rename's display string "old → new" is both sides, because
  * staging only the new name records an add and leaves the old one as a deletion.
  */
 export function pathspecsOf(displayPath: string): string[] {
-  const arrow = displayPath.indexOf(RENAME_ARROW);
-  if (arrow < 0) return [displayPath];
-  return [displayPath.slice(0, arrow), displayPath.slice(arrow + RENAME_ARROW.length)];
+  const { from, to } = renameSides(displayPath);
+  return from === undefined ? [to] : [from, to];
 }
 
 /** Every real path behind a set of rows, each once. */

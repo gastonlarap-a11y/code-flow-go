@@ -75,3 +75,25 @@ describe("nesting", () => {
     ]);
   });
 });
+
+describe("renames", () => {
+  test("a rename in place sits in its folder as 'old → new', not under a folder named after the arrow", () => {
+    // Split on "/" as a plain path, "src/a.ts → src/b.ts" made a folder called "a.ts → src".
+    const tree = buildFileTree([entry("src/a.ts → src/b.ts")]);
+
+    expect(shape(tree)).toEqual([{ src: ["a.ts → b.ts"] }]);
+  });
+
+  test("a move is filed where the file is now and keeps the whole old path in its label", () => {
+    const tree = buildFileTree([entry("lib/a.ts → src/util/a.ts")]);
+
+    expect(shape(tree)).toEqual([{ src: [{ util: ["lib/a.ts → a.ts"] }] }]);
+  });
+
+  test("the row keeps the display path, so its actions still reach both sides", () => {
+    const tree = buildFileTree([entry("src/a.ts → src/b.ts")]);
+    const file = dir(tree).children[0]!;
+
+    expect(file.type === "file" && file.entry.path).toBe("src/a.ts → src/b.ts");
+  });
+});

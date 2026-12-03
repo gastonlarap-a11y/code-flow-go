@@ -201,7 +201,9 @@ export function ChangesPanel() {
 
   // Open the file in the app's own Editor tab (at the first changed line) instead of handing it
   // to the OS default app — the point is to inspect the change in place, not to leave the app.
-  const openFile = (relPath: string, staged: boolean) => {
+  const openFile = (displayPath: string, staged: boolean) => {
+    // A rename opens its new name — the old one is gone from disk.
+    const relPath = pathspecsOf(displayPath).at(-1) ?? displayPath;
     const pool = staged ? stagedDiff : workingDiff;
     const files = pool.filter((f) => (f.new_path ?? f.old_path) === relPath);
     openInEditor(relPath, firstChangedLine(files));
@@ -226,12 +228,26 @@ export function ChangesPanel() {
     disabled: pending !== null && pending.path !== key,
   });
 
+  /**
+   * One row's stage and unstage. A rename's row is "old → new" for display, which is no path git
+   * knows — sent as-is, `git reset` failed on it. Its two real paths go through the list commands
+   * together, so unstaging puts back the deletion and the addition as one move undone.
+   */
+  const unstageRow = (displayPath: string) => {
+    const paths = pathspecsOf(displayPath);
+    return paths.length > 1 ? unstagePaths(paths) : unstageFile(displayPath);
+  };
+  const stageRow = (displayPath: string) => {
+    const paths = pathspecsOf(displayPath);
+    return paths.length > 1 ? stagePaths(paths) : stageFile(displayPath);
+  };
+
   const buildStagedActions = (entry: FileStatusEntry): FileAction[] => [
     { icon: Code2, labelKey: "changes.openInEditor", onClick: () => openFile(entry.path, true) },
     {
       icon: Minus,
       labelKey: "changes.unstage",
-      onClick: () => void runAction(entry.path, "unstage", () => unstageFile(entry.path)),
+      onClick: () => void runAction(entry.path, "unstage", () => unstageRow(entry.path)),
       ...pendingFor(entry.path, "unstage"),
     },
   ];
@@ -241,7 +257,7 @@ export function ChangesPanel() {
     {
       icon: Plus,
       labelKey: "changes.stage",
-      onClick: () => void runAction(entry.path, "stage", () => stageFile(entry.path)),
+      onClick: () => void runAction(entry.path, "stage", () => stageRow(entry.path)),
       ...pendingFor(entry.path, "stage"),
     },
     {
