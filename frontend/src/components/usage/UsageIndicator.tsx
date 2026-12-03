@@ -21,12 +21,12 @@ import {
 import type { UsageProvider, UsageWindow } from "../../types/domain";
 
 /**
- * What the app and its agents are consuming, in the corner (USAGE-010).
+ * What the app and its agents are consuming, at the right end of the status bar (USAGE-010).
  *
- * **A pill, not a status bar.** The window's bottom strip was removed on purpose in the redesign
- * (`App.tsx`, `HeaderGitActions.tsx` both say so) and its pieces were redistributed; putting a
- * permanent band back would undo that decision to show four numbers most people glance at twice a
- * day. So: a dot and a number at rest, the whole breakdown on hover or on click.
+ * **A pill in the bar, not a band of its own.** It floated in the window's bottom-right corner while
+ * the app had no bottom bar; now that the status bar is back (`StatusBar.tsx`) it is one of its
+ * items, and the corner pill would have sat on top of it. Still a dot and a number at rest, the
+ * whole breakdown on hover or on click — opening upward, since there is no room below.
  *
  * Two cadences and a focus check, because a background app measuring itself every four seconds is
  * the sort of thing people uninstall a tool over.
@@ -86,18 +86,24 @@ export function UsageIndicator() {
 
   return (
     <div
-      className="pointer-events-auto fixed bottom-3 right-3 z-30 flex flex-col items-end gap-1.5"
+      className="relative flex items-center"
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
-      {open && <UsagePanel ref={panel} />}
+      {/* Padding, not margin, between the panel and the pill: the gap has to belong to this
+          element, or crossing it on the way up to the panel would count as leaving and close it. */}
+      {open && (
+        <div className="absolute right-0 bottom-full z-30 pb-1.5">
+          <UsagePanel ref={panel} />
+        </div>
+      )}
 
       <button
         type="button"
         onClick={() => setOpen((was) => !was)}
         aria-expanded={open}
         aria-label={t("usage.title")}
-        className="cf-focusable flex items-center gap-1.5 rounded-full border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] px-2 py-1 text-badge text-[var(--cf-text-muted)] shadow-[var(--cf-shadow-near)] hover:text-[var(--cf-text)]"
+        className="cf-focusable flex h-6 items-center gap-1.5 rounded-full px-2 text-badge text-[var(--cf-text-muted)] hover:bg-overlay-hover hover:text-[var(--cf-text)]"
       >
         <span
           aria-hidden

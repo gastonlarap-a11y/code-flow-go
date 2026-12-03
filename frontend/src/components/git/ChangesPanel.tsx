@@ -1,39 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ChevronDown,
-  ChevronRight,
   Clock,
   Code2,
   FileText,
-  Folder,
   FolderTree,
-  GitCommitHorizontal,
   List,
   ListMinus,
   ListPlus,
   Minus,
   Plus,
-  RotateCcw,
   ShieldCheck,
   Sparkles,
   Ticket as TicketIcon,
   Trash2,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { useRepoStore } from "../../state/repoStore";
 import { useLayoutStore } from "../../state/layoutStore";
 import { DiffView } from "./DiffView";
 import { EmptyState } from "../common/EmptyState";
 import { SkeletonRows } from "../common/Skeleton";
 import { ResizeHandle } from "../common/ResizeHandle";
-import { CollapsibleSection } from "../common/CollapsibleSection";
 import { generateCommitMessage, scanStagedSecrets } from "../../lib/ipc/commands";
 import { diffToText } from "../../lib/diffText";
 import { parseClaudeError, type ClaudeErrorInfo } from "../../lib/claudeError";
 import { confirmAction } from "../../state/confirmStore";
-import { fileStatusLabelKey } from "../../lib/fileStatus";
-import { buildFileTree, type FileTreeNode } from "../../lib/buildFileTree";
-import { TREE_INDENT } from "../../lib/ui/treeIndent";
+import { buildFileTree, type FileTreeDir } from "../../lib/buildFileTree";
+import {
+  filesUnder,
+  nextSelection,
+  pathspecsOf,
+  pathspecsOfAll,
+  prunedSelection,
+  visibleFileOrder,
+  type ChangesSection,
+  type ChangesSelection,
+  type ClickModifiers,
+} from "../../lib/changesSelection";
 import { useT } from "../../state/languageStore";
 import { ConflictsBanner } from "./ConflictsBanner";
 import { SecretScanModal } from "./SecretScanModal";
@@ -44,14 +46,22 @@ import { useTicketStore } from "../../state/ticketStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { IconButton } from "../common/IconButton";
 import { Button } from "../common/Button";
-import { Tooltip } from "../common/Tooltip";
 import { CARD } from "../common/panelChrome";
 import { usePreferencesStore } from "../../state/preferencesStore";
-import type { TranslationKey } from "../../lib/i18n/translations";
 import type { FileDiffInfo, FileStatusEntry, SecretHit } from "../../types/domain";
+import type { FileAction } from "./changesActions";
+import { FileRow } from "./FileRow";
+import { ChangesFileTree } from "./ChangesFileTree";
+import { ChangesSelectionBar } from "./ChangesSelectionBar";
+import { UnpushedCommitsSection } from "./UnpushedCommitsSection";
 
 const LIST_MIN = 220;
 const LIST_MAX = 520;
+
+type PendingKind = "stage" | "unstage" | "discard" | "all";
+
+/** The pending key of the selection bar's actions; folders use `dir:<section>:<path>`. */
+const SELECTION_KEY = "__selection__";
 
 /** 1-based line of the first change in a file's diff, so opening it in the editor lands on the
  * change instead of at the top of the file. A deleted line has no counterpart on the new side —
@@ -68,178 +78,7 @@ function firstChangedLine(files: FileDiffInfo[]): number | undefined {
   return undefined;
 }
 
-function UnpushedCommitsSection() {
-  const unpushedCommits = useRepoStore((s) => s.unpushedCommits);
-  const undoCommit = useRepoStore((s) => s.undoCommit);
-  const busy = useRepoStore((s) => s.busy);
-  const t = useT();
-
-  if (unpushedCommits.length === 0) return null;
-
-  return (
-    <div className="mb-3">
-      <CollapsibleSection
-        icon={GitCommitHorizontal}
-        title={t("changes.unpushedCommits", { n: unpushedCommits.length })}
-        defaultOpen
-      >
-        <p className="mb-1.5 px-1 text-badge text-[var(--cf-text-muted)]">{t("changes.unpushedHint")}</p>
-        <div className="space-y-0.5">
-          {unpushedCommits.map((c, i) => (
-            <div
-              key={c.id}
-              className="flex items-center gap-2 rounded-md px-1.5 py-1 text-ui hover:bg-overlay-hover"
-            >
-              <span className="flex-1 min-w-0 truncate">{c.summary}</span>
-              <span className="shrink-0 font-mono text-badge text-[var(--cf-text-muted)]">{c.short_id}</span>
-              {/* Only the newest commit can be undone, and the label says so on the others rather
-                  than leaving a dead control with no explanation. */}
-              <IconButton
-                label={i === 0 ? "changes.undoThis" : "changes.undoAboveFirst"}
-                icon={RotateCcw}
-                variant="danger"
-                disabled={i !== 0 || busy}
-                onClick={async () => {
-                  if (await confirmAction(t("changes.undoConfirm", { summary: c.summary }))) {
-                    void undoCommit(c.id);
-                  }
-                }}
-                className="shrink-0"
-              />
-            </div>
-          ))}
-        </div>
-      </CollapsibleSection>
-    </div>
-  );
-}
-
-interface FileAction {
-  icon: LucideIcon;
-  /** Names the control for both the tooltip and the `aria-label` — `IconButton` requires it. */
-  labelKey: TranslationKey;
-  onClick: () => void;
-  danger?: boolean;
-  /** This specific action is the one currently in flight — swaps its icon for a spinner. */
-  pending?: boolean;
-  /** A *different* action (on this row or another) is in flight — dims and blocks clicks
-   * so two git-index-mutating actions can never race each other. */
-  disabled?: boolean;
-}
-
-function FileRow({
-  entry,
-  selected,
-  onSelect,
-  actions,
-  depth = 0,
-  displayName,
-}: {
-  entry: FileStatusEntry;
-  selected: boolean;
-  onSelect: () => void;
-  actions: FileAction[];
-  /** Tree mode nests files under their directory, so indent by depth instead of showing
-   * the full path — and show just the filename, since the path is implied by the nesting. */
-  depth?: number;
-  displayName?: string;
-}) {
-  const t = useT();
-  return (
-    <div
-      onClick={onSelect}
-      // `TREE_INDENT`, not a literal 14: the step is shared with the two other trees. The row's
-      // own `px-2` stays the base — `treeIndent` adds a gutter this panel already has.
-      style={depth ? { paddingLeft: depth * TREE_INDENT } : undefined}
-      className={`group flex items-center gap-2 rounded-md px-2 py-1 text-body cursor-pointer ${
-        selected ? "bg-[var(--cf-accent-soft)]" : "hover:bg-overlay-hover"
-      }`}
-    >
-      {/* The status letter is the one thing on this row that needs decoding, so its meaning is a
-          tooltip rather than an OS `title` nobody sees on a keyboard. */}
-      <Tooltip label={t(fileStatusLabelKey(entry.status))}>
-        <span className="w-4 shrink-0 text-center text-badge uppercase text-[var(--cf-text-muted)]">
-          {entry.status[0]}
-        </span>
-      </Tooltip>
-      <span className="flex-1 min-w-0 truncate font-mono text-ui">{displayName ?? entry.path}</span>
-      {/* Dimmed, never hidden. Staging a file was invisible until the pointer happened to rest on
-          its exact row — which is no affordance at all for a keyboard or a touch user. */}
-      <span className="flex shrink-0 items-center gap-0.5 opacity-55 group-hover:opacity-100 group-focus-within:opacity-100">
-        {actions.map((action) => (
-          <IconButton
-            key={action.labelKey}
-            label={action.labelKey}
-            icon={action.icon}
-            pending={action.pending ?? false}
-            disabled={action.disabled}
-            variant={action.danger ? "danger" : "ghost"}
-            onClick={(e: React.MouseEvent) => {
-              e.stopPropagation();
-              action.onClick();
-            }}
-          />
-        ))}
-      </span>
-    </div>
-  );
-}
-
-function FileTreeSection({
-  entries,
-  isSelected,
-  onSelectEntry,
-  buildActions,
-}: {
-  entries: FileStatusEntry[];
-  isSelected: (entry: FileStatusEntry) => boolean;
-  onSelectEntry: (entry: FileStatusEntry) => void;
-  buildActions: (entry: FileStatusEntry) => FileAction[];
-}) {
-  const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
-  const tree = useMemo(() => buildFileTree(entries), [entries]);
-
-  const toggleDir = (path: string) =>
-    setCollapsedDirs((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-
-  const renderNode = (node: FileTreeNode, depth: number): React.ReactNode => {
-    if (node.type === "file") {
-      return (
-        <FileRow
-          key={node.entry.path}
-          entry={node.entry}
-          selected={isSelected(node.entry)}
-          onSelect={() => onSelectEntry(node.entry)}
-          actions={buildActions(node.entry)}
-          depth={depth}
-          displayName={node.name}
-        />
-      );
-    }
-    const collapsed = collapsedDirs.has(node.path);
-    return (
-      <div key={node.path}>
-        <div
-          onClick={() => toggleDir(node.path)}
-          style={{ paddingLeft: depth * TREE_INDENT }}
-          className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-ui text-[var(--cf-text-muted)] hover:bg-overlay-hover"
-        >
-          {collapsed ? <ChevronRight size={12} className="shrink-0" /> : <ChevronDown size={12} className="shrink-0" />}
-          <Folder size={12} className="shrink-0" />
-          <span className="truncate">{node.name}</span>
-        </div>
-        {!collapsed && node.children.map((child) => renderNode(child, depth + 1))}
-      </div>
-    );
-  };
-
-  return <>{tree.map((node) => renderNode(node, 0))}</>;
-}
+const NO_ENTRIES: FileStatusEntry[] = [];
 
 export function ChangesPanel() {
   const repoPath = useRepoStore((s) => s.repoPath);
@@ -252,6 +91,9 @@ export function ChangesPanel() {
   const unstageAll = useRepoStore((s) => s.unstageAll);
   const discardFile = useRepoStore((s) => s.discardFile);
   const discardAll = useRepoStore((s) => s.discardAll);
+  const stagePaths = useRepoStore((s) => s.stagePaths);
+  const unstagePaths = useRepoStore((s) => s.unstagePaths);
+  const discardPaths = useRepoStore((s) => s.discardPaths);
   const commitChanges = useRepoStore((s) => s.commitChanges);
   const busy = useRepoStore((s) => s.busy);
   const merging = useRepoStore((s) => s.merging);
@@ -262,7 +104,6 @@ export function ChangesPanel() {
   const setSize = useLayoutStore((s) => s.setSize);
   const commitSize = useLayoutStore((s) => s.commitSize);
 
-  const [selected, setSelected] = useState<{ path: string; staged: boolean } | null>(null);
   // Persisted, not local: this panel remounts on every view change, and a choice made on purpose
   // used to last until the next click elsewhere.
   const viewMode = usePreferencesStore((s) => s.changesViewMode);
@@ -289,16 +130,14 @@ export function ChangesPanel() {
     if (projectId && branch) void useTicketStore.getState().loadBranchReview(projectId, branch);
   }, [projectId, branch]);
 
-  const [pending, setPending] = useState<{ path: string; kind: "stage" | "unstage" | "discard" | "all" } | null>(
-    null,
-  );
+  const [pending, setPending] = useState<{ path: string; kind: PendingKind } | null>(null);
   const t = useT();
 
   // Feedback for the row action buttons is otherwise invisible until refreshStatus() comes
   // back (stage/unstage/discard all trigger a full status+diff refresh) — set the pending
   // state synchronously on click so the button shows a spinner immediately, and block the
   // other git-mutating buttons meanwhile so two of them can never race the same index.
-  const runAction = async (path: string, kind: "stage" | "unstage" | "discard" | "all", fn: () => Promise<void>) => {
+  const runAction = async (path: string, kind: PendingKind, fn: () => Promise<void>) => {
     setPending({ path, kind });
     try {
       await fn();
@@ -307,20 +146,64 @@ export function ChangesPanel() {
     }
   };
 
+  const stagedEntries = status?.staged ?? NO_ENTRIES;
   const unstagedAndUntracked = useMemo(
     () => [...(status?.unstaged ?? []), ...(status?.untracked ?? [])],
     [status],
   );
+  const entriesOf = (section: ChangesSection) => (section === "staged" ? stagedEntries : unstagedAndUntracked);
+
+  const stagedTree = useMemo(() => buildFileTree(stagedEntries), [stagedEntries]);
+  const unstagedTree = useMemo(() => buildFileTree(unstagedAndUntracked), [unstagedAndUntracked]);
+  const treeOf = (section: ChangesSection) => (section === "staged" ? stagedTree : unstagedTree);
+
+  // Closed folders per list. Held here rather than in the tree: a Shift-click range runs in the
+  // order the files are shown, and only the panel sees both the tree and the clicks.
+  const [collapsed, setCollapsed] = useState<Record<ChangesSection, ReadonlySet<string>>>({
+    staged: new Set(),
+    unstaged: new Set(),
+  });
+  const toggleDir = (section: ChangesSection, path: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev[section]);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return { ...prev, [section]: next };
+    });
+
+  // The selection as picked, and as it stands: files that left their list (staged, discarded,
+  // committed) leave it on the next render, with no effect writing it back.
+  const [picked, setPicked] = useState<ChangesSelection | null>(null);
+  const selection = useMemo(() => {
+    if (!picked) return null;
+    const listed = new Set((picked.section === "staged" ? stagedEntries : unstagedAndUntracked).map((e) => e.path));
+    return prunedSelection(picked, listed);
+  }, [picked, stagedEntries, unstagedAndUntracked]);
+
+  const isSelected = (section: ChangesSection, path: string) =>
+    selection?.section === section && selection.paths.includes(path);
+
+  const selectEntry = (section: ChangesSection, path: string, modifiers: ClickModifiers) => {
+    const order =
+      viewMode === "tree"
+        ? visibleFileOrder(treeOf(section), collapsed[section])
+        : entriesOf(section).map((e) => e.path);
+    setPicked(nextSelection(selection, section, path, modifiers, order));
+  };
 
   const selectedDiff = useMemo(() => {
-    if (!selected) return [];
-    const pool = selected.staged ? stagedDiff : workingDiff;
-    return pool.filter((f) => (f.new_path ?? f.old_path) === selected.path);
-  }, [selected, stagedDiff, workingDiff]);
+    if (!selection) return [];
+    const pool = selection.section === "staged" ? stagedDiff : workingDiff;
+    // A rename's row is "old → new", the diff's key is the new side.
+    const wanted = new Set(pathspecsOf(selection.focus));
+    return pool.filter((f) => wanted.has(f.new_path ?? f.old_path ?? ""));
+  }, [selection, stagedDiff, workingDiff]);
 
   // Open the file in the app's own Editor tab (at the first changed line) instead of handing it
   // to the OS default app — the point is to inspect the change in place, not to leave the app.
-  const openFile = (relPath: string, staged: boolean) => {
+  const openFile = (displayPath: string, staged: boolean) => {
+    // A rename opens its new name — the old one is gone from disk.
+    const relPath = pathspecsOf(displayPath).at(-1) ?? displayPath;
     const pool = staged ? stagedDiff : workingDiff;
     const files = pool.filter((f) => (f.new_path ?? f.old_path) === relPath);
     openInEditor(relPath, firstChangedLine(files));
@@ -339,49 +222,155 @@ export function ChangesPanel() {
     );
   }
 
-  const buildStagedActions = (entry: FileStatusEntry): FileAction[] => {
-    const isPending = pending?.path === entry.path;
-    const blocked = pending !== null && !isPending;
+  /** The state every other button takes while `key`'s action runs. */
+  const pendingFor = (key: string, kind: PendingKind) => ({
+    pending: pending?.path === key && pending.kind === kind,
+    disabled: pending !== null && pending.path !== key,
+  });
+
+  /**
+   * One row's stage and unstage. A rename's row is "old → new" for display, which is no path git
+   * knows — sent as-is, `git reset` failed on it. Its two real paths go through the list commands
+   * together, so unstaging puts back the deletion and the addition as one move undone.
+   */
+  const unstageRow = (displayPath: string) => {
+    const paths = pathspecsOf(displayPath);
+    return paths.length > 1 ? unstagePaths(paths) : unstageFile(displayPath);
+  };
+  const stageRow = (displayPath: string) => {
+    const paths = pathspecsOf(displayPath);
+    return paths.length > 1 ? stagePaths(paths) : stageFile(displayPath);
+  };
+
+  const buildStagedActions = (entry: FileStatusEntry): FileAction[] => [
+    { icon: Code2, labelKey: "changes.openInEditor", onClick: () => openFile(entry.path, true) },
+    {
+      icon: Minus,
+      labelKey: "changes.unstage",
+      onClick: () => void runAction(entry.path, "unstage", () => unstageRow(entry.path)),
+      ...pendingFor(entry.path, "unstage"),
+    },
+  ];
+
+  const buildUnstagedActions = (entry: FileStatusEntry): FileAction[] => [
+    { icon: Code2, labelKey: "changes.openInEditor", onClick: () => openFile(entry.path, false) },
+    {
+      icon: Plus,
+      labelKey: "changes.stage",
+      onClick: () => void runAction(entry.path, "stage", () => stageRow(entry.path)),
+      ...pendingFor(entry.path, "stage"),
+    },
+    {
+      // A trash can, not a circular arrow: discarding throws the change away (and deletes the
+      // file outright when it's untracked) — the arrow reads as "reload/restart" and undersells it.
+      icon: Trash2,
+      labelKey: "changes.discardChanges",
+      danger: true,
+      onClick: async () => {
+        if (await confirmAction(t("changes.discardConfirm", { path: entry.path }))) {
+          void runAction(entry.path, "discard", () => discardFile(entry.path));
+        }
+      },
+      ...pendingFor(entry.path, "discard"),
+    },
+  ];
+
+  /**
+   * The actions for a set of rows at once — a folder's files, or the selection. Unstaged rows can
+   * also be discarded, which always asks first and says how many files: for an untracked file it
+   * is a deletion, and there is no undo.
+   */
+  const buildBulkActions = (
+    section: ChangesSection,
+    key: string,
+    displayPaths: readonly string[],
+    labels: { stage: FileAction["labelKey"]; unstage: FileAction["labelKey"]; discard: FileAction["labelKey"] },
+    confirmText: string,
+  ): FileAction[] => {
+    const paths = pathspecsOfAll(displayPaths);
+    const labelParams = { n: displayPaths.length };
+    if (section === "staged") {
+      return [
+        {
+          icon: Minus,
+          labelKey: labels.unstage,
+          labelParams,
+          onClick: () => void runAction(key, "unstage", () => unstagePaths(paths)),
+          ...pendingFor(key, "unstage"),
+        },
+      ];
+    }
     return [
-      { icon: Code2, labelKey: "changes.openInEditor", onClick: () => openFile(entry.path, true) },
       {
-        icon: Minus,
-        labelKey: "changes.unstage",
-        onClick: () => runAction(entry.path, "unstage", () => unstageFile(entry.path)),
-        pending: isPending && pending?.kind === "unstage",
-        disabled: blocked,
+        icon: Plus,
+        labelKey: labels.stage,
+        labelParams,
+        onClick: () => void runAction(key, "stage", () => stagePaths(paths)),
+        ...pendingFor(key, "stage"),
+      },
+      {
+        icon: Trash2,
+        labelKey: labels.discard,
+        labelParams,
+        danger: true,
+        onClick: async () => {
+          if (await confirmAction(confirmText, true, t(labels.discard, labelParams))) {
+            void runAction(key, "discard", () => discardPaths(paths));
+          }
+        },
+        ...pendingFor(key, "discard"),
       },
     ];
   };
 
-  const buildUnstagedActions = (entry: FileStatusEntry): FileAction[] => {
-    const isPending = pending?.path === entry.path;
-    const blocked = pending !== null && !isPending;
-    return [
-      { icon: Code2, labelKey: "changes.openInEditor", onClick: () => openFile(entry.path, false) },
-      {
-        icon: Plus,
-        labelKey: "changes.stage",
-        onClick: () => runAction(entry.path, "stage", () => stageFile(entry.path)),
-        pending: isPending && pending?.kind === "stage",
-        disabled: blocked,
-      },
-      {
-        // A trash can, not a circular arrow: discarding throws the change away (and deletes the
-        // file outright when it's untracked) — the arrow reads as "reload/restart" and undersells it.
-        icon: Trash2,
-        labelKey: "changes.discardChanges",
-        danger: true,
-        onClick: async () => {
-          if (await confirmAction(t("changes.discardConfirm", { path: entry.path }))) {
-            void runAction(entry.path, "discard", () => discardFile(entry.path));
-          }
-        },
-        pending: isPending && pending?.kind === "discard",
-        disabled: blocked,
-      },
-    ];
+  const buildDirActions = (section: ChangesSection) => (dir: FileTreeDir) => {
+    const files = filesUnder(dir).map((e) => e.path);
+    return buildBulkActions(
+      section,
+      `dir:${section}:${dir.path}`,
+      files,
+      { stage: "changes.stageFolder", unstage: "changes.unstageFolder", discard: "changes.discardFolder" },
+      t("changes.discardFolderConfirm", { n: files.length, path: dir.path }),
+    );
   };
+
+  const selectionBar = (section: ChangesSection) =>
+    selection?.section === section && selection.paths.length > 1 ? (
+      <ChangesSelectionBar
+        count={selection.paths.length}
+        actions={buildBulkActions(
+          section,
+          SELECTION_KEY,
+          selection.paths,
+          { stage: "changes.stageSelected", unstage: "changes.unstageSelected", discard: "changes.discardSelected" },
+          t("changes.discardSelectedConfirm", { n: selection.paths.length }),
+        )}
+        onClear={() => setPicked(null)}
+      />
+    ) : null;
+
+  const renderList = (section: ChangesSection, buildActions: (entry: FileStatusEntry) => FileAction[]) =>
+    viewMode === "tree" ? (
+      <ChangesFileTree
+        tree={treeOf(section)}
+        collapsed={collapsed[section]}
+        onToggleDir={(path) => toggleDir(section, path)}
+        isSelected={(entry) => isSelected(section, entry.path)}
+        onSelectEntry={(entry, modifiers) => selectEntry(section, entry.path, modifiers)}
+        buildActions={buildActions}
+        buildDirActions={buildDirActions(section)}
+      />
+    ) : (
+      entriesOf(section).map((entry) => (
+        <FileRow
+          key={entry.path}
+          entry={entry}
+          selected={isSelected(section, entry.path)}
+          onSelect={(modifiers) => selectEntry(section, entry.path, modifiers)}
+          actions={buildActions(entry)}
+        />
+      ))
+    );
 
   const generateWithAi = async () => {
     setAiError(null);
@@ -475,30 +464,13 @@ export function ChangesPanel() {
                 <IconButton
                   label="changes.unstageAll"
                   icon={ListMinus}
-                  pending={pending?.path === "__unstage_all__"}
-                  disabled={pending !== null && pending.path !== "__unstage_all__"}
+                  {...pendingFor("__unstage_all__", "all")}
                   onClick={() => runAction("__unstage_all__", "all", () => unstageAll())}
                 />
               )}
             </div>
-            {viewMode === "tree" ? (
-              <FileTreeSection
-                entries={status.staged}
-                isSelected={(entry) => selected?.path === entry.path && !!selected.staged}
-                onSelectEntry={(entry) => setSelected({ path: entry.path, staged: true })}
-                buildActions={(entry) => buildStagedActions(entry)}
-              />
-            ) : (
-              status.staged.map((entry) => (
-                <FileRow
-                  key={entry.path}
-                  entry={entry}
-                  selected={selected?.path === entry.path && selected.staged}
-                  onSelect={() => setSelected({ path: entry.path, staged: true })}
-                  actions={buildStagedActions(entry)}
-                />
-              ))
-            )}
+            {selectionBar("staged")}
+            {renderList("staged", buildStagedActions)}
           </div>
 
           <div>
@@ -525,8 +497,7 @@ export function ChangesPanel() {
                     label="changes.discardAll"
                     icon={Trash2}
                     variant="danger"
-                    pending={pending?.path === "__discard_all__"}
-                    disabled={pending !== null && pending.path !== "__discard_all__"}
+                    {...pendingFor("__discard_all__", "all")}
                     onClick={() => {
                       void confirmAction(
                         t("changes.discardAllConfirm", { n: unstagedAndUntracked.length }),
@@ -534,9 +505,6 @@ export function ChangesPanel() {
                         t("changes.discardAll"),
                       ).then((ok) => {
                         if (!ok) return;
-                        // The selected file may be one of the ones about to vanish — drop the
-                        // selection rather than leaving the diff pane on a file that no longer differs.
-                        if (selected && !selected.staged) setSelected(null);
                         void runAction("__discard_all__", "all", () => discardAll());
                       });
                     }}
@@ -546,31 +514,14 @@ export function ChangesPanel() {
                   <IconButton
                     label="changes.stageAll"
                     icon={ListPlus}
-                    pending={pending?.path === "__stage_all__"}
-                    disabled={pending !== null && pending.path !== "__stage_all__"}
+                    {...pendingFor("__stage_all__", "all")}
                     onClick={() => runAction("__stage_all__", "all", () => stageAll())}
                   />
                 )}
               </div>
             </div>
-            {viewMode === "tree" ? (
-              <FileTreeSection
-                entries={unstagedAndUntracked}
-                isSelected={(entry) => selected?.path === entry.path && !selected.staged}
-                onSelectEntry={(entry) => setSelected({ path: entry.path, staged: false })}
-                buildActions={(entry) => buildUnstagedActions(entry)}
-              />
-            ) : (
-              unstagedAndUntracked.map((entry) => (
-                <FileRow
-                  key={entry.path}
-                  entry={entry}
-                  selected={selected?.path === entry.path && !selected.staged}
-                  onSelect={() => setSelected({ path: entry.path, staged: false })}
-                  actions={buildUnstagedActions(entry)}
-                />
-              ))
-            )}
+            {selectionBar("unstaged")}
+            {renderList("unstaged", buildUnstagedActions)}
           </div>
         </div>
 
@@ -630,7 +581,7 @@ export function ChangesPanel() {
       />
 
       <div className={`min-h-0 flex-1 overflow-hidden ${CARD}`}>
-        {selected ? (
+        {selection ? (
           <DiffView files={selectedDiff} />
         ) : (
           <EmptyState icon={FileText} title={t("changes.selectFile")} subtitle={t("changes.selectFileHint")} />

@@ -11,7 +11,9 @@ import { Button } from "../common/Button";
 import { IconButton } from "../common/IconButton";
 
 /**
- * Fetch, and then either publish or pull/push — moved up from the status bar unchanged in behaviour.
+ * Fetch, and then either publish or pull/push — in the status bar. They went up to the header in the
+ * 2.x redesign and came back down with the rest of its controls (UX-REDESIGN IV.7); the behaviour
+ * never changed, and neither did the compact form described below, which the bar still needs.
  *
  * Availability still comes from `lib/gitActions`, so these buttons and the keyboard shortcuts that
  * do the same thing cannot disagree about when there is nothing to do, and the tooltips still carry

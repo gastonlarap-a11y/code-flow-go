@@ -321,6 +321,19 @@ func Register(r *bridge.Registry, deps Deps) {
 	withRepo("discard_all_changes", func(ctx context.Context, repo string, _ bridge.Params) (any, error) {
 		return nil, DiscardAllChanges(ctx, repo)
 	})
+	// A folder's files or a multi-selection in one call (GIT-040/041): new since the port.
+	withPaths := func(name string, run func(context.Context, string, []string) error) {
+		withRepo(name, func(ctx context.Context, repo string, p bridge.Params) (any, error) {
+			paths, err := bridge.Arg[[]string](p, "paths")
+			if err != nil {
+				return nil, err
+			}
+			return nil, run(ctx, repo, paths)
+		})
+	}
+	withPaths("stage_paths", StagePaths)
+	withPaths("unstage_paths", UnstagePaths)
+	withPaths("discard_paths", DiscardPaths)
 	withRepo("commit", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
 		message, err := bridge.Arg[string](p, "message")
 		if err != nil {

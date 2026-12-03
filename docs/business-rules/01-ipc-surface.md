@@ -128,7 +128,7 @@ it is not where the code is.
 `Injected` lists the shell-supplied dependencies of the 2.x core; it was never part of the payload
 and in Go it is the feature package's `Deps` struct.
 
-### Where the 255 are registered
+### Where the 274 are registered
 
 Derived from the registry, not transcribed: every name below was found as a literal registration in
 exactly one non-test file under `backend/`, with zero ambiguity, and the total reconciles with
@@ -136,7 +136,7 @@ exactly one non-test file under `backend/`, with zero ambiguity, and the total r
 
 | Go file | Commands | Owning document |
 |---|---:|---|
-| `backend/git/commands.go` | 47 | `04-git.md` |
+| `backend/git/commands.go` | 50 | `04-git.md` |
 | `backend/apiclient/commands.go` | 29 | `08-api-client.md` |
 | `backend/workspaces/commands.go` | 27 | `09-workspace-scoped.md` |
 | `backend/providers/commands.go` | 18 | `06-providers.md`, `07-review-pipeline.md` |
@@ -149,22 +149,31 @@ exactly one non-test file under `backend/`, with zero ambiguity, and the total r
 | `backend/apiclient/streamcommands.go` | 9 | `08-api-client.md` |
 | `backend/codemap/commands.go` | 8 | `18-code-map.md` |
 | `backend/review/commands.go` | 7 | `07-review-pipeline.md` |
+| `backend/archify/commands.go` | 7 | `20-archify-diagrams.md` |
 | `backend/activity/commands.go` | 7 | `09-workspace-scoped.md` |
+| `backend/repomap/commands.go` | 6 | `19-repo-map.md` |
+| `backend/update/commands.go` | 4 | `02-bootstrap-platform.md` |
 | `backend/terminal/commands.go` | 4 | `11-files-search-terminal.md` |
-| `backend/update/commands.go` | 3 | `02-bootstrap-platform.md` |
 | `backend/apiclient/httpcommands.go` | 3 | `08-api-client.md` |
 | `backend/review/commands_run.go` | 2 | `07-review-pipeline.md` |
 | `backend/review/commands_publish.go` | 2 | `07-review-pipeline.md` |
+| `backend/usage/commands.go` | 1 | `17-usage.md` |
+| `backend/requirements/commands.go` | 1 | `21-requirements.md` |
 | `backend/platform/commands.go` | 1 | `02-bootstrap-platform.md` |
 | `backend/diagram/commands.go` | 1 | `16-diagrams.md` |
-| **registered** | **244** | |
+| **registered** | **263** | |
 | deferred — never registered, answer `unknown command` | 11 | `12-debugging.md`, `08-api-client.md` |
-| **called by the renderer** | **255** | |
+| **called by the renderer** | **274** | |
 
-**Some of these did not come from 2.x.** `diagram_list_documents` (`16-diagrams.md`),
-`usage_snapshot` (`17-usage.md`) and the eight `codemap_*` (`18-code-map.md`) are commands this
-repository added on its own, after the port shipped; there is no C# file under any of them, and
-their rows carry no `<sub>` provenance because there is none to carry. `backend/app/contract_test.go` keeps the two groups apart in the same way:
+Recounted from `bridge.Registry.Names()` after the folder-staging commands landed; the nine secret
+commands (`security`) and the five `default_*_template` (`ai`) are registered in a loop, so a grep
+for literal names misses them.
+
+**Some of these did not come from 2.x.** The 28 names in `newSincePort` — the diagram editor, the
+usage indicator, `update_relaunch`, the code map and repo map, Archify, Requirements and the three
+path-list staging commands — are commands this repository added on its own, after the port
+shipped; there is no C# file under any of them, and their rows carry no `<sub>` provenance because
+there is none to carry. `backend/app/contract_test.go` keeps the two groups apart in the same way:
 `portedCommandCount` is closed at 246 and `newSincePort` lists what came after.
 
 Four regroupings are worth naming, because they are the reason a reader looking for a command in
@@ -553,6 +562,18 @@ commands run the `diagram` task, held to reading (ARCHIFY-001), and are stopped 
 Git, Node.js, Go and Archify, in that order, each found or not, with the version it printed and
 whether that version will do. The AI engines are not here: `check_ai_provider` already answers them.
 No database: it survives a failed storage stage.
+
+### `backend/git/commands.go` — a folder or a selection in one call → [04-git](04-git.md)
+<sub>2.x: none — added here, after the port; the ported commands above take one path each.</sub>
+
+| Command | Caller parameters | Returns | Injected | TS wrapper |
+|---|---|---|---|---|
+| `stage_paths` | `repoPath: string, paths: string[]` | `Result&lt;(), string&gt;` | — | `stagePaths` |
+| `unstage_paths` | `repoPath: string, paths: string[]` | `Result&lt;(), string&gt;` | — | `unstagePaths` |
+| `discard_paths` | `repoPath: string, paths: string[]` | `Result&lt;(), string&gt;` | — | `discardPaths` |
+
+Real paths only: the renderer splits a rename's "old → new" into both sides first (GIT-040).
+`discard_paths` is discard-all limited to the list (GIT-041).
 
 ### `backend/terminal/commands.go` — 4 commands → [11-files-search-terminal](11-files-search-terminal.md)
 <sub>2.x: `src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub>

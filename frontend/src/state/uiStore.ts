@@ -27,15 +27,6 @@ export type { SettingsSectionId };
 export type PaletteScope = "all" | "workspaces" | "projects" | "branches" | "files" | "commands";
 
 interface UiState {
-  /**
-   * Whether the navigation sidebar is a 48px icon rail rather than a labelled list.
-   *
-   * Collapsed is narrower, never absent: navigation is the one surface that must not be able to
-   * disappear, or the only way left to reach a module is a shortcut you have to already know. What
-   * v1 called `sidebarCollapsed` unmounted the whole aside, because that aside was content rather
-   * than navigation — that content is `contextPanelOpen` now.
-   */
-  navRailCollapsed: boolean;
   /** Whether the second column — the active module's context — is shown at all. This is what
    * `Mod+B` toggles, and the reason it is a separate flag: hiding the projects/branches/PRs pane to
    * gain width is the thing people actually want, and it used to take the navigation with it. */
@@ -75,7 +66,6 @@ interface UiState {
    * sidebar and a shortcut, none of which own the modal, so it lives here and is rendered once
    * at the app root. */
   prLinkModalOpen: boolean;
-  toggleNavRail: () => void;
   toggleContextPanel: () => void;
   setActiveView: (view: MainView) => void;
   openSettings: (section: SettingsSectionId, hostingProvider?: VcsProvider) => void;
@@ -98,7 +88,6 @@ interface UiState {
 }
 
 export const useUiStore = create<UiState>((set) => ({
-  navRailCollapsed: false,
   contextPanelOpen: true,
   // Home rather than the commit graph: the graph answers "what happened in this repository", which
   // is a question you only have once you have chosen one.
@@ -114,7 +103,6 @@ export const useUiStore = create<UiState>((set) => ({
   commandPaletteQuery: "",
   shortcutsModalOpen: false,
   prLinkModalOpen: false,
-  toggleNavRail: () => set((s) => ({ navRailCollapsed: !s.navRailCollapsed })),
   toggleContextPanel: () => set((s) => ({ contextPanelOpen: !s.contextPanelOpen })),
   setActiveView: (view) => set({ activeView: view, settingsOpen: false }),
   // Cleared rather than carried over when no provider is named: keeping the last one meant that

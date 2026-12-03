@@ -71,6 +71,90 @@ func UnstageAll(ctx context.Context, repo string) error {
 	return nil
 }
 
+// StagePaths stages a set of paths in one go (GIT-040): the files of a folder, or a selection.
+//
+// `add -A` scoped to the paths, not plain `add`: a path that was deleted is recorded as a deletion
+// and a folder picks up its new, modified and deleted files alike — which is what StageFile gets
+// from its missing-file fallback, without stat-ing each path first. `--literal-pathspecs` because
+// these are file names the user sees, and `app/[id].tsx` must not be read as a glob.
+func StagePaths(ctx context.Context, repo string, paths []string) error {
+	return runOnPaths(ctx, repo, "git add", []string{"add", "-A"}, paths)
+}
+
+// UnstagePaths removes a set of paths from the index, leaving the working tree alone (GIT-040).
+func UnstagePaths(ctx context.Context, repo string, paths []string) error {
+	return runOnPaths(ctx, repo, "git reset", []string{"reset", "-q"}, paths)
+}
+
+// pathBatchBytes caps how many bytes of paths go into one git invocation. Windows refuses a
+// command line over 32 767 characters, and a folder of a few hundred deeply nested files reaches
+// that; 8 KiB leaves room for the runner's own flags and the repository path.
+const pathBatchBytes = 8 << 10
+
+// runOnPaths runs `git --literal-pathspecs <command> -- <paths>` in as many batches as the paths
+// need. Staging and unstaging are idempotent, so a failure part-way leaves nothing a retry would
+// not finish.
+func runOnPaths(ctx context.Context, repo, what string, command, paths []string) error {
+	if err := validatePaths(paths); err != nil {
+		return err
+	}
+	runner := NewRunner(repo)
+	for _, batch := range batchPaths(paths, pathBatchBytes) {
+		args := append(append([]string{"--literal-pathspecs"}, command...), "--")
+		result, err := runner.RunWrite(ctx, append(args, batch...)...)
+		if err != nil {
+			return err
+		}
+		if result.Failed() {
+			return fmt.Errorf("%s failed: %s", what, result.Detail())
+		}
+	}
+	return nil
+}
+
+// validatePaths refuses what no row of the Changes panel can produce: nothing at all, an empty
+// name, an absolute path or one climbing out with `..`. Git would reject most of these itself; the
+// point is a message that names the bad path instead of git's.
+func validatePaths(paths []string) error {
+	if len(paths) == 0 {
+		return fmt.Errorf("no paths given")
+	}
+	for _, path := range paths {
+		if path == "" {
+			return fmt.Errorf("empty path")
+		}
+		if filepath.IsAbs(path) || strings.HasPrefix(path, "/") {
+			return fmt.Errorf("%s: path must be relative to the repository", path)
+		}
+		for segment := range strings.SplitSeq(filepath.ToSlash(path), "/") {
+			if segment == ".." {
+				return fmt.Errorf("%s: path must stay inside the repository", path)
+			}
+		}
+	}
+	return nil
+}
+
+// batchPaths splits paths into runs whose combined length stays under limit. A single path longer
+// than limit still gets a batch of its own: refusing it would make that file unstageable.
+func batchPaths(paths []string, limit int) [][]string {
+	batches := make([][]string, 0, 1)
+	var current []string
+	size := 0
+	for _, path := range paths {
+		if len(current) > 0 && size+len(path)+1 > limit {
+			batches = append(batches, current)
+			current, size = nil, 0
+		}
+		current = append(current, path)
+		size += len(path) + 1
+	}
+	if len(current) > 0 {
+		batches = append(batches, current)
+	}
+	return batches
+}
+
 // DiscardFileChanges throws away a file's working-tree changes.
 //
 // It restores from the **index**, not from HEAD. That is libgit2's behaviour and it matters: a
@@ -99,6 +183,30 @@ func DiscardFileChanges(ctx context.Context, repo, filePath string) error {
 //   - Untracked files are deleted individually and their empty parents removed, which `git
 //     checkout` does not do at all.
 func DiscardAllChanges(ctx context.Context, repo string) error {
+	return discardFromStatus(ctx, repo, func(string) bool { return true })
+}
+
+// DiscardPaths throws away the working-tree changes of a set of paths: a folder's files, or a
+// selection (GIT-041).
+//
+// The same walk as DiscardAllChanges, filtered — not DiscardFileChanges in a loop, which runs
+// `git checkout` and so fails on an untracked file. Going through the status also means only a
+// path git itself reports as changed is ever restored or deleted: a stray name in the request
+// matches nothing and touches nothing.
+func DiscardPaths(ctx context.Context, repo string, paths []string) error {
+	if err := validatePaths(paths); err != nil {
+		return err
+	}
+	wanted := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		wanted[path] = true
+	}
+	return discardFromStatus(ctx, repo, func(path string) bool { return wanted[path] })
+}
+
+// discardFromStatus is the discard walk shared by DiscardAllChanges and DiscardPaths; include
+// picks which of the status's paths it applies to.
+func discardFromStatus(ctx context.Context, repo string, include func(string) bool) error {
 	status, err := Status(ctx, repo)
 	if err != nil {
 		return err
@@ -108,15 +216,16 @@ func DiscardAllChanges(ctx context.Context, repo string) error {
 	for _, entry := range status.Unstaged {
 		// A rename's path is "old → new" for display; discarding one is the rename itself, which
 		// lives in the index and is therefore not a working-tree change to throw away.
-		if strings.Contains(entry.Path, " → ") {
+		if strings.Contains(entry.Path, " → ") || !include(entry.Path) {
 			continue
 		}
 		tracked = append(tracked, entry.Path)
 	}
 
-	if len(tracked) > 0 {
-		args := append([]string{"checkout", "--"}, tracked...)
-		result, err := NewRunner(repo).RunWrite(ctx, args...)
+	runner := NewRunner(repo)
+	for _, batch := range batchPaths(tracked, pathBatchBytes) {
+		args := append([]string{"--literal-pathspecs", "checkout", "--"}, batch...)
+		result, err := runner.RunWrite(ctx, args...)
 		if err != nil {
 			return err
 		}
@@ -126,6 +235,9 @@ func DiscardAllChanges(ctx context.Context, repo string) error {
 	}
 
 	for _, entry := range status.Untracked {
+		if !include(entry.Path) {
+			continue
+		}
 		full := filepath.Join(repo, filepath.FromSlash(entry.Path))
 		if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
 			// The first failure aborts and names the path, as 2.x did: continuing would leave the

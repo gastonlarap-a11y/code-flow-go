@@ -1,6 +1,7 @@
 package git_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,6 +60,167 @@ func TestStageAllAndUnstageAll(t *testing.T) {
 	require.NoError(t, git.UnstageAll(ctx(t), repo.Path))
 	assert.Empty(t, statusOf(t, repo).Staged)
 	assert.Len(t, statusOf(t, repo).Untracked, 2)
+}
+
+// A folder's row in the Changes panel sends every file under it: new, modified and deleted alike.
+// `add -A` is what lets the deletion through without the per-file missing-path fallback.
+func TestStagePathsTakesAFoldersNewModifiedAndDeletedFiles(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.write("pkg/kept.go", "package pkg\n")
+	repo.write("pkg/gone.go", "package pkg\n")
+	repo.write("other.txt", "untouched\n")
+	repo.commit("initial")
+
+	repo.write("pkg/kept.go", "package pkg // edited\n")
+	repo.remove("pkg/gone.go")
+	repo.write("pkg/sub/new.go", "package sub\n")
+	repo.write("other.txt", "edited too\n")
+
+	require.NoError(t, git.StagePaths(ctx(t), repo.Path,
+		[]string{"pkg/kept.go", "pkg/gone.go", "pkg/sub/new.go"}))
+
+	status := statusOf(t, repo)
+	assert.ElementsMatch(t, []string{"pkg/kept.go", "pkg/gone.go", "pkg/sub/new.go"}, paths(status.Staged))
+	assert.Equal(t, []string{"other.txt"}, paths(status.Unstaged), "outside the selection stays unstaged")
+}
+
+// A rename's two sides are sent separately (the renderer splits "old → new"); staging both is what
+// lets git pair them into one rename instead of a delete and an add.
+func TestStagePathsRecordsARenameFromBothSides(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.write("old.txt", "same content for rename detection\n")
+	repo.commit("initial")
+	repo.git("mv", "old.txt", "new.txt")
+	repo.git("reset", "-q")
+
+	require.NoError(t, git.StagePaths(ctx(t), repo.Path, []string{"old.txt", "new.txt"}))
+
+	staged := statusOf(t, repo).Staged
+	require.Len(t, staged, 1)
+	assert.Equal(t, "renamed", staged[0].Status)
+}
+
+// File names are names, not patterns: `[id].tsx` is a Next.js route, and as a glob it would match
+// `i.tsx` and `d.tsx` instead of itself.
+func TestStagePathsReadsNamesLiterally(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.seed()
+	repo.write("app/[id].tsx", "route\n")
+	repo.write("app/i.tsx", "not this one\n")
+
+	require.NoError(t, git.StagePaths(ctx(t), repo.Path, []string{"app/[id].tsx"}))
+
+	assert.Equal(t, []string{"app/[id].tsx"}, paths(statusOf(t, repo).Staged))
+}
+
+// More paths than fit one command line on Windows: they go in batches, and every one is staged.
+func TestStagePathsBatchesALongList(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.seed()
+	long := strings.Repeat("deeply-nested-folder-name/", 4)
+	files := make([]string, 0, 200)
+	for i := range 200 {
+		file := fmt.Sprintf("%sfile-%03d.txt", long, i)
+		repo.write(file, "x\n")
+		files = append(files, file)
+	}
+
+	require.NoError(t, git.StagePaths(ctx(t), repo.Path, files))
+	assert.Len(t, statusOf(t, repo).Staged, 200)
+
+	require.NoError(t, git.UnstagePaths(ctx(t), repo.Path, files))
+	assert.Empty(t, statusOf(t, repo).Staged)
+}
+
+func TestUnstagePathsLeavesTheRestStaged(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.seed()
+	repo.write("a.txt", "a\n")
+	repo.write("b.txt", "b\n")
+	repo.write("c.txt", "c\n")
+	repo.git("add", "-A")
+
+	require.NoError(t, git.UnstagePaths(ctx(t), repo.Path, []string{"a.txt", "b.txt"}))
+
+	assert.Equal(t, []string{"c.txt"}, paths(statusOf(t, repo).Staged))
+}
+
+func TestPathCommandsRefuseWhatNoRowCanSend(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.seed()
+
+	cases := []struct {
+		name  string
+		paths []string
+		want  string
+	}{
+		{"no paths", []string{}, "no paths"},
+		{"an empty name", []string{"a.txt", ""}, "empty path"},
+		{"an absolute path", []string{"/etc/hosts"}, "relative to the repository"},
+		{"climbing out", []string{"pkg/../../secret"}, "inside the repository"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for name, run := range map[string]func() error{
+				"stage":   func() error { return git.StagePaths(ctx(t), repo.Path, tc.paths) },
+				"unstage": func() error { return git.UnstagePaths(ctx(t), repo.Path, tc.paths) },
+				"discard": func() error { return git.DiscardPaths(ctx(t), repo.Path, tc.paths) },
+			} {
+				err := run()
+				require.Error(t, err, name)
+				assert.Contains(t, err.Error(), tc.want, name)
+			}
+		})
+	}
+}
+
+// A folder's Discard: tracked files go back to the index, untracked ones are deleted with their
+// empty parents — and only inside the selection.
+func TestDiscardPathsOnlyTouchesTheSelection(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.write("pkg/a.go", "original\n")
+	repo.write("keep.txt", "original\n")
+	repo.commit("initial")
+
+	repo.write("pkg/a.go", "edited\n")
+	repo.write("pkg/sub/new.go", "package sub\n")
+	repo.write("keep.txt", "edited\n")
+	repo.write("untracked-outside.txt", "stays\n")
+
+	require.NoError(t, git.DiscardPaths(ctx(t), repo.Path, []string{"pkg/a.go", "pkg/sub/new.go"}))
+
+	content, err := os.ReadFile(filepath.Join(repo.Path, "pkg", "a.go"))
+	require.NoError(t, err)
+	assert.Equal(t, "original\n", string(content))
+	assert.NoDirExists(t, filepath.Join(repo.Path, "pkg", "sub"))
+
+	status := statusOf(t, repo)
+	assert.Equal(t, []string{"keep.txt"}, paths(status.Unstaged))
+	assert.Equal(t, []string{"untracked-outside.txt"}, paths(status.Untracked))
+}
+
+// Same rules as Discard all: what the user staged stays, and so does a conflict.
+func TestDiscardPathsLeavesStagedAndConflictedPathsAlone(t *testing.T) {
+	t.Run("staged", func(t *testing.T) {
+		repo := newTestRepo(t)
+		repo.write("a.txt", "committed\n")
+		repo.commit("initial")
+		repo.write("a.txt", "staged\n")
+		repo.git("add", "a.txt")
+
+		require.NoError(t, git.DiscardPaths(ctx(t), repo.Path, []string{"a.txt"}))
+
+		content, err := os.ReadFile(filepath.Join(repo.Path, "a.txt"))
+		require.NoError(t, err)
+		assert.Equal(t, "staged\n", string(content))
+	})
+	t.Run("conflicted", func(t *testing.T) {
+		repo := conflictedRepo(t)
+
+		require.NoError(t, git.DiscardPaths(ctx(t), repo.Path, []string{"shared.txt"}))
+
+		assert.Equal(t, []string{"shared.txt"}, paths(statusOf(t, repo).Conflicted))
+	})
 }
 
 // Discard restores from the **index**, not from HEAD. A file staged and then modified again goes

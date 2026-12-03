@@ -257,14 +257,16 @@ Window geometry/decoration is configured per platform, base config plus a macOS 
 | | `shell/src/main.ts` (Windows/Linux) | its macOS branch (override) |
 |---|---|---|
 | size | 1440×900, min 1024×640 | same |
-| `decorations` | `false` — fully custom title bar, drawn by `TitleBar.tsx` | `true` — native decorations |
+| `decorations` | `false` — fully custom title bar — today `CommandHeader.tsx` with `WindowControls.tsx` | `true` — native decorations |
 | `titleBarStyle` | — | `"Overlay"` |
 | `hiddenTitle` | — | `true` |
 | `trafficLightPosition` | — | `{x: 20, y: 22}` |
 
 On macOS the traffic lights are real AppKit buttons drawn *over* the webview at that
-position (running roughly x=20 to x=74); `TitleBar.tsx`'s `MacControlsSpacer` reserves a
-62px gap so the custom title bar's own controls don't collide with them. Keeping native
+position (running roughly x=20 to x=74); `WindowControls.tsx`'s `MacControlsSpacer` reserves an
+84px gap so the top strip's search box doesn't collide with them. The top strip
+(`CommandHeader.tsx`) holds only that spacer, the search box and — on Windows — the caption
+buttons; every other control is in the status bar at the bottom (UX-REDESIGN IV.7). Keeping native
 decorations on macOS (rather than the fully custom bar used on Windows/Linux) is also what
 gives the window a working green button/native fullscreen — the precondition for the
 `hide_to_background` fullscreen-exit dance documented above ever being reachable.
@@ -283,7 +285,7 @@ These eleven frontend files call the bridge modules directly instead of going th
 `invoke`d command, which means their replacement in an Electron shell lives outside the C#
 core entirely — in the Electron main/preload layer, not in any ported command handler.
 
-1. **`components/layout/TitleBar.tsx`** — `getCurrentWindow()` from `frontend/src/lib/bridge/shell.ts`,
+1. **`components/layout/WindowControls.tsx`** (was `TitleBar.tsx`) — `getCurrentWindow()` from `frontend/src/lib/bridge/shell.ts`,
    held as a module-level singleton. Calls `win.minimize()`, `win.toggleMaximize()`,
    `win.close()` from the Windows/Linux custom title bar's control buttons (`WindowsControls`,
    rendered only when `!isMac`; macOS instead reserves space for the native traffic lights and
@@ -356,7 +358,7 @@ core entirely — in the Electron main/preload layer, not in any ported command 
    in a module-level `cached` variable; on failure (the OS plugin is unavailable outside the
    Electron shell, e.g. plain `vite dev` in a browser) it falls back to a `navigator.platform`
    regex check for macOS specifically, defaulting to `"unknown"` otherwise. Every other
-   modifier-key label, title-bar layout branch (`isMac` in `TitleBar.tsx`), and
+   modifier-key label, title-bar layout branch (`isMac` in `CommandHeader.tsx`), and
    platform-specific shortcut in the app reads this resolved value. **Requirement**: a
    synchronous, memoized platform read (`"macos" | "windows" | "linux" | "unknown"`) available
    to the renderer from process start.
@@ -477,7 +479,7 @@ the tray's quitting flag is `false`: `api.prevent_close()` +
 **Edge cases**: none — this is a total interception; there is no window-close path that
 bypasses it except by the flag already being `true` when the event fires.
 **Frontend dependency**: the custom title bar's close button (`WindowsControls` in
-`TitleBar.tsx`, via `win.close()`) relies on this to hide rather than terminate.
+`WindowControls.tsx`, via `win.close()`) relies on this to hide rather than terminate.
 **Markers**: none
 
 ### BOOT-008 `QuittingFlag` has exactly four setters, all pairing `mark_quitting()` with `app.exit(0)`
@@ -625,11 +627,12 @@ macOS override: same size/min, `decorations: true`, `titleBarStyle: "Overlay"`,
 `hiddenTitle: true`, `trafficLightPosition: {x: 20, y: 22}`.
 **Inputs / outputs**: n/a — static config, merged by the shell's platform-override
 mechanism.
-**Edge cases**: none in the config itself; `TitleBar.tsx`'s `MacControlsSpacer` (62px) exists
-specifically to avoid the custom title bar's own controls colliding with the native traffic
-lights drawn at that position.
-**Frontend dependency**: `TitleBar.tsx` (both the Windows/Linux custom buttons and the macOS
-spacer) branches on `usePlatform()` to decide which of these two layouts to render.
+**Edge cases**: none in the config itself; `WindowControls.tsx`'s `MacControlsSpacer` (84px) exists
+specifically to avoid the top strip's search box colliding with the native traffic lights drawn at
+that position.
+**Frontend dependency**: `CommandHeader.tsx` (the Windows/Linux custom buttons and the macOS
+spacer, both from `WindowControls.tsx`) branches on `usePlatform()` to decide which of these two
+layouts to render.
 **Markers**: none
 
 ### BOOT-018b The sidecar reads its IPC token from stdin, not from its command line
@@ -751,7 +754,7 @@ version `2`.
 every plugin here maps to at least one of the nine bypass files.
 **Markers**: none
 
-### BOOT-020 `TitleBar.tsx` drives the current window directly for Windows/Linux chrome
+### BOOT-020 `WindowControls.tsx` drives the current window directly for Windows/Linux chrome
 **Implementation**: `frontend/src/components/layout/WindowControls.tsx`
 **Behaviour**: `getCurrentWindow()` (`frontend/src/lib/bridge/shell.ts`), held module-level; `minimize()`,
 `toggleMaximize()`, `close()` wired to the Windows/Linux-only `WindowsControls` buttons.
@@ -837,7 +840,7 @@ variable; on failure, falls back to a `navigator.platform` regex check for macOS
 **Edge cases**: the fallback path only distinguishes macOS from everything else — a
 non-Electron, non-Mac browser context (plain `vite dev`) always resolves to `"unknown"`, never
 `"windows"` or `"linux"`.
-**Frontend dependency**: `TitleBar.tsx`'s `isMac` branch, `useShortcutHint`, and every other
+**Frontend dependency**: `CommandHeader.tsx`'s `isMac` branch, `useShortcutHint`, and every other
 platform-conditioned UI/shortcut decision in the app (outside this file set).
 **Markers**: none
 
@@ -1105,7 +1108,7 @@ browser (`pnpm dev` with no Electron) has no bridge, and a store that only ever 
 must not be able to fail startup. The banner is not dismissible and its detail is `select-text` with
 a copy button: this is a state the app stays in until it is restarted, and the reason has to still be
 on screen when the user gets round to reporting it.
-**Frontend dependency**: `App.tsx` mounts `SidecarBanner` directly under `TitleBar`, above every
+**Frontend dependency**: `App.tsx` mounts `SidecarBanner` directly under `CommandHeader`, above every
 panel that the outage makes inert.
 **Markers**: none
 

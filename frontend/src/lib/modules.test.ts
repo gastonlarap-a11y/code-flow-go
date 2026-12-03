@@ -8,6 +8,8 @@ import {
   groupOf,
   moduleById,
 } from "./modules";
+import { en } from "./i18n/en";
+import { es } from "./i18n/es";
 
 describe("module registry", () => {
   it("lists Home first and ungrouped, and every other reachable module under a heading", () => {
@@ -43,5 +45,17 @@ describe("module registry", () => {
     expect(availableInGroup("code", false).map((m) => m.id)).toEqual(["editor", "workitems"]);
     // Still resolving keeps everything listed, so the navigation does not flicker.
     expect(availableInGroup("code", null).map((m) => m.id)).toContain("graph");
+  });
+
+  // The rail is 72px wide and the word sits under a 18px icon at 11px: ten characters is what fits
+  // before it truncates, in the wider of the two languages.
+  it("keeps every rail label to one short word in both languages", () => {
+    for (const module of APP_MODULES) {
+      for (const [locale, strings] of [["en", en], ["es", es]] as const) {
+        const word = strings[module.shortLabelKey];
+        expect(word.length, `${locale} ${module.id}: "${word}"`).toBeLessThanOrEqual(10);
+        expect(word, `${locale} ${module.id}`).not.toContain(" ");
+      }
+    }
   });
 });
