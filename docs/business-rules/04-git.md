@@ -51,6 +51,7 @@ progress (see GIT-034).
 | `worktree_list` | The repository's worktrees with ahead/behind and uncommitted counts (GIT-051). New since the port. |
 | `worktree_remove` | Removes a worktree, refusing uncommitted work without `force`; deletes only an `agent/` branch (GIT-052). New since the port. |
 | `worktree_merge` | Merges an agent's branch into any local branch, without touching the user's checkout unless it is that branch (GIT-053). New since the port. |
+| `worktree_diff` | What merging an agent's branch into a local branch would bring in (GIT-054). New since the port. |
 | `commit` | Writes the index as a tree and commits it onto HEAD, signed per the GIT-028 precedence (explicit author → workspace identity → configured signature). |
 | `reset_to_commit` | Moves HEAD (and the current branch) to a commit with soft/mixed/hard semantics (GIT-002). |
 | `list_remotes` | Lists configured remotes and their URLs. |
@@ -649,6 +650,17 @@ Merging back is the ordinary `merge_branch` with the agent's branch, run on the 
 In cases 3–5 no working tree is read or written, so the user's checkout, its uncommitted changes and its branch are untouched — the fast-forward does not go through the ported `reset --hard`.
 **Edge cases**: every `update-ref` passes the old value, so a branch moved meanwhile fails the merge instead of being overwritten. A conflict outside the checked-out branch is resolved by checking `target` out and merging there (case 1). `merge-tree --write-tree` needs git 2.38 or later; an older git answers with an error that says so. A `target` that is not a local branch is refused.
 **Test coverage**: `worktree_test.go` (`TestMergeWorktreeIntoABranchThatIsNotCheckedOut`) — the base a worktree starts from, fast-forward and up-to-date, a two-parent merge commit with its message and tree, a conflict that writes nothing, the checked-out branch delegating, the refusals, and ahead/behind against a chosen branch. Every case checks that the user's checkout is untouched.
+**Markers**: none
+
+### GIT-054 What a merge into a chosen branch would bring in
+**Implementation**: `backend/git/worktree.go` (`WorktreeDiff`) · `worktree_diff`
+**Behaviour**: New since the port. `worktree_diff { repoPath, branch, target }` answers `git diff
+<target>...<branch>` (with the same full-file arguments and parser as `get_commit_diff`): the
+branch against its merge base with target — the agent's own changes, not what target gained since.
+**Edge cases**: `target` must be a local branch (the same refusal as GIT-053); `branch` resolves
+local first, as `merge_branch` does. Read-only.
+**Test coverage**: `worktree_test.go` — only the agent's file shows when target moved on; an unknown
+target is refused.
 **Markers**: none
 
 ## Test coverage

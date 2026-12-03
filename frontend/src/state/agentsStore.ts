@@ -19,6 +19,9 @@ import {
   type AgentPreset,
 } from "../lib/agents/presets";
 import { AGENTS_SETTING, parseAgents, serializeAgents, type AgentSessionRecord } from "../lib/agents/persist";
+import { takesRepoContext } from "../lib/agents/context";
+import { attentionKind, NOTIFY_SETTING, notifyEnabled, type AttentionKind } from "../lib/agents/attention";
+import { host } from "../lib/bridge/host";
 import type { AgentLayout } from "../lib/agents/layout";
 import { useUiStore } from "./uiStore";
 import { useToastStore } from "./toastStore";
@@ -39,6 +42,9 @@ export interface LaunchRequest {
    * `base` — the repository's checked-out branch when empty (GIT-050).
    */
   worktree?: { repoPath: string; name: string; base?: string | undefined } | undefined;
+  /** Hand it the code map and the workspace's MCP servers, when its command takes them (AGT-018). */
+  repoContext?: boolean | undefined;
+  workspaceId?: string | null | undefined;
   title?: string | undefined;
 }
 
@@ -52,9 +58,12 @@ interface AgentsState {
   /** Keys whose input is mirrored to each other (AGT-014). */
   syncKeys: string[];
   userPresets: AgentPreset[];
+  /** System notifications when a console needs the user and the window is not in front (AGT-012). */
+  notify: boolean;
   ready: boolean;
 
   init: () => Promise<void>;
+  setNotify: (on: boolean) => Promise<void>;
   launch: (request: LaunchRequest) => Promise<string>;
   /** Starts a stopped console again, with its preset's resume command. */
   start: (key: string) => Promise<void>;
@@ -109,6 +118,10 @@ function sendInOrder(sessionId: string, data: string) {
 
 let persistTimer: ReturnType<typeof setTimeout> | undefined;
 let listening = false;
+/** The console the last system notification was about: shown when the window comes back. */
+let notifiedKey: string | null = null;
+/** Why notifications cannot be shown, said once in the console rather than on every state change. */
+let notifyFailure: string | null = null;
 
 const newKey = () => `agent-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -138,6 +151,25 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
     useToastStore.getState().pushToast(translate("agents.toastAttention", { title: session.title }), "info");
   };
 
+  /**
+   * The same, as a system notification, when the window is not in front — the case where neither
+   * the toast nor the badge can be seen. Clicking it brings the window back (Go), and the focus
+   * listener in `init` then shows this console.
+   */
+  const notifySystem = (sessionId: string, kind: AttentionKind) => {
+    const session = get().sessions.find((s) => s.sessionId === sessionId);
+    if (!session || !get().notify || document.hasFocus()) return;
+    notifiedKey = session.key;
+    const body = translate(kind === "attention" ? "agents.notifyAttention" : "agents.notifyDone");
+    host.notify(translate("agents.notifyTitle", { title: session.title }), body).catch((error: unknown) => {
+      // No bundle (server mode, `go run`) or turned off in System Settings: the toast and the badge
+      // still say it in-app. Reported once, not on every state change.
+      const reason = String(error);
+      if (reason !== notifyFailure) console.warn(`[agents] system notification not shown: ${reason}`);
+      notifyFailure = reason;
+    });
+  };
+
   return {
     sessions: [],
     statuses: {},
@@ -146,7 +178,13 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
     maximizedKey: null,
     syncKeys: [],
     userPresets: [],
+    notify: true,
     ready: false,
+
+    setNotify: async (on) => {
+      set({ notify: on });
+      await setSetting(NOTIFY_SETTING, on ? "true" : "false");
+    },
 
     init: async () => {
       if (!listening) {
@@ -157,6 +195,15 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
           const before = get().statuses[status.id]?.state;
           set((s) => ({ statuses: { ...s.statuses, [status.id]: status } }));
           if (status.state === "attention" && before !== "attention") announceAttention(status.id);
+          const kind = attentionKind(before, status.state);
+          if (kind) notifySystem(status.id, kind);
+        });
+        window.addEventListener("focus", () => {
+          const key = notifiedKey;
+          notifiedKey = null;
+          if (!key || !get().sessions.some((s) => s.key === key)) return;
+          set({ focusedKey: key });
+          useUiStore.getState().setActiveView("agents");
         });
         await onTerminalExit(({ id }) => {
           set((s) => ({ sessions: s.sessions.map((session) => (session.sessionId === id ? { ...session, sessionId: null } : session)) }));
@@ -164,9 +211,10 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         });
       }
 
-      const [rawLayout, rawPresets, live] = await Promise.all([
+      const [rawLayout, rawPresets, rawNotify, live] = await Promise.all([
         getSetting(AGENTS_SETTING).catch(() => null),
         getSetting(PRESETS_SETTING).catch(() => null),
+        getSetting(NOTIFY_SETTING).catch(() => null),
         listTerminals().catch(() => [] as TerminalStatus[]),
       ]);
       const saved = parseAgents(rawLayout);
@@ -180,13 +228,14 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         sessions: s.sessions.length > 0 ? s.sessions : saved.sessions.map((record) => ({ ...record, sessionId: alive(record.sessionId) })),
         layout: saved.layout,
         userPresets: parseUserPresets(rawPresets),
+        notify: notifyEnabled(rawNotify),
         statuses: { ...statuses, ...s.statuses },
         focusedKey: s.focusedKey ?? saved.sessions[0]?.key ?? null,
         ready: true,
       }));
     },
 
-    launch: async ({ preset, cwd, projectId, worktree, title }) => {
+    launch: async ({ preset, cwd, projectId, worktree, title, repoContext, workspaceId }) => {
       let runIn = cwd;
       let worktreeRef: AgentSession["worktree"] = null;
       if (worktree) {
@@ -195,7 +244,8 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         worktreeRef = { path: created.path, branch: created.branch, repoPath: worktree.repoPath, base: worktree.base || null };
       }
 
-      const sessionId = await openAgentTerminal({ cwd: runIn, command: preset.command, shellIntegration: true });
+      const context = { repoContext: !!repoContext && takesRepoContext(preset.command), workspaceId: workspaceId ?? null };
+      const sessionId = await openAgentTerminal({ cwd: runIn, command: preset.command, shellIntegration: true, ...context });
       const key = newKey();
       const session: AgentSession = {
         key,
@@ -206,6 +256,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         cwd: runIn,
         projectId,
         worktree: worktreeRef,
+        ...context,
       };
       // A console maximized when another is launched gives the screen to the new one: focused but
       // hidden behind the old one would read as nothing having opened.
@@ -218,7 +269,13 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       const session = get().sessions.find((s) => s.key === key);
       if (!session || session.sessionId) return;
       const command = resumeCommandOf(presetById(session.presetId), session.command);
-      const sessionId = await openAgentTerminal({ cwd: session.cwd, command, shellIntegration: true });
+      const sessionId = await openAgentTerminal({
+        cwd: session.cwd,
+        command,
+        shellIntegration: true,
+        repoContext: session.repoContext,
+        workspaceId: session.workspaceId,
+      });
       update(key, { sessionId });
       persist();
     },

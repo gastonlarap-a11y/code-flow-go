@@ -255,6 +255,18 @@ func Register(r *bridge.Registry, deps Deps) {
 		}
 		return ListWorktrees(ctx, repo, deps.WorktreeRoot, against)
 	})
+	// What the merge would bring in, reviewed before it (GIT-054).
+	withRepo("worktree_diff", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
+		branch, err := bridge.Arg[string](p, "branch")
+		if err != nil {
+			return nil, err
+		}
+		target, err := bridge.Arg[string](p, "target")
+		if err != nil {
+			return nil, err
+		}
+		return WorktreeDiff(ctx, repo, branch, target)
+	})
 	// Into any local branch, not only the checked-out one (GIT-053).
 	withRepo("worktree_merge", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
 		branch, err := bridge.Arg[string](p, "branch")

@@ -134,6 +134,7 @@ var newSincePort = []string{
 	"worktree_list",
 	"worktree_remove",
 	"worktree_merge",
+	"worktree_diff",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

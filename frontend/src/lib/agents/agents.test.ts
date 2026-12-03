@@ -103,9 +103,18 @@ describe("persistence", () => {
     command: "claude",
     cwd: "/w/repo-wt",
     projectId: "p1",
+    workspaceId: "ws1",
     worktree: { path: "/w/repo-wt", branch: "agent/fix", repoPath: "/w/repo", base: "develop" },
+    repoContext: true,
     sessionId: "go-1",
   };
+
+  it("reads a console saved before the repository map as one without it", () => {
+    const { repoContext: _r, workspaceId: _w, ...old } = record;
+    const parsed = parseAgents(JSON.stringify({ version: 1, layout: "grid", sessions: [old] })).sessions[0]!;
+    expect(parsed.repoContext).toBe(false);
+    expect(parsed.workspaceId).toBeNull();
+  });
 
   it("reads a worktree stored before its base was kept as having none", () => {
     const { base: _dropped, ...old } = record.worktree!;

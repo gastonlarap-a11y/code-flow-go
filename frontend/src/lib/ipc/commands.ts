@@ -343,6 +343,9 @@ export interface OpenAgentTerminalOptions {
   shellIntegration: boolean;
   cols?: number;
   rows?: number;
+  /** Hand a `claude`/`codex` command the code map and the workspace's MCP servers (AGT-018). */
+  repoContext?: boolean;
+  workspaceId?: string | null;
 }
 
 /** A session that runs a command, with the shell integration on request (AGT-006). */
@@ -353,7 +356,13 @@ export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
     shell_integration: opts.shellIntegration,
     cols: opts.cols ?? 0,
     rows: opts.rows ?? 0,
+    repo_context: opts.repoContext ?? false,
+    workspace_id: opts.workspaceId ?? "",
   });
+
+/** What merging an agent's branch into `target` would bring in (GIT-054). */
+export const worktreeDiff = (repoPath: string, branch: string, target: string) =>
+  invoke<FileDiffInfo[]>("worktree_diff", { repoPath, branch, target });
 
 /** What a session has printed, to rebuild a pane that was unmounted (AGT-002). */
 export const terminalSnapshot = (id: string) => invoke<TerminalSnapshot>("terminal_snapshot", { id });

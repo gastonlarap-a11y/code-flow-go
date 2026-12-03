@@ -16,6 +16,7 @@ const FIELD =
 export function PresetsDialog({ onClose }: { onClose: () => void }) {
   const t = useT();
   const saved = useAgentsStore((s) => s.userPresets);
+  const notify = useAgentsStore((s) => s.notify);
   const [presets, setPresets] = useState<AgentPreset[]>(saved);
   const [label, setLabel] = useState("");
   const [command, setCommand] = useState("");
@@ -61,6 +62,13 @@ export function PresetsDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="flex flex-col gap-4 text-ui">
+        <label className="flex items-center gap-2">
+          <Checkbox
+            checked={notify}
+            onChange={(on) => void useAgentsStore.getState().setNotify(on).catch((e: unknown) => pushErrorToast(String(e)))}
+          />
+          {t("agents.notifySetting")}
+        </label>
         <ul className="flex flex-col gap-1">
           {BUILTIN_PRESETS.map((p) => (
             <li key={p.id} className="flex items-center gap-2 text-[var(--cf-text-muted)]">

@@ -32,6 +32,7 @@ type HostService struct {
 	desktop *Desktop
 	state   app.State
 	paths   platform.Paths
+	notify  notifier
 }
 
 // NewHostService builds the service. The Desktop is attached later by Install, because main needs
@@ -41,7 +42,11 @@ func NewHostService(state app.State, paths platform.Paths) *HostService {
 }
 
 // attach is called by Desktop.Install.
-func (h *HostService) attach(d *Desktop) { h.desktop = d }
+// The notifier's click handler is set here, once, before any notification can be clicked.
+func (h *HostService) attach(d *Desktop) {
+	h.desktop = d
+	h.notify.onClick = d.ShowMain
+}
 
 // DialogFilter is one entry of the renderer's `{ name, extensions }[]`.
 type DialogFilter struct {

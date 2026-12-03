@@ -26,7 +26,11 @@ export interface AgentSessionRecord {
   command: string;
   cwd: string;
   projectId: string | null;
+  /** The workspace it was launched in, whose MCP servers it is handed; null when none. */
+  workspaceId: string | null;
   worktree: AgentWorktreeRef | null;
+  /** Whether it is handed the code map and the workspace's MCP servers (AGT-018). */
+  repoContext: boolean;
   /**
    * The Go session it ran in last, or null when stopped. Only a hint: it is kept on restore when Go
    * still lists that session alive — the renderer reloaded under a running app — and dropped
@@ -88,7 +92,10 @@ function toSession(entry: unknown): AgentSessionRecord | null {
     command: e.command,
     cwd: e.cwd,
     projectId,
+    workspaceId: typeof e.workspaceId === "string" && e.workspaceId !== "" ? e.workspaceId : null,
     worktree: toWorktree(e.worktree),
+    // Saved before 3.15: off, which is how those consoles ran.
+    repoContext: e.repoContext === true,
     sessionId,
   };
 }

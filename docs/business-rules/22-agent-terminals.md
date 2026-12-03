@@ -20,9 +20,9 @@ an xterm only for the panes on screen.
 - `backend/terminal/` — sessions, the output batching (`emit.go`), the retained output (`ring.go`),
   the escape-sequence scanner (`scan.go`), the state each session is in (`state.go`) and the shell
   integration (`shellinit.go`, `shellinit/`)
-- `backend/git/worktree.go` — a worktree per agent (`04-git.md`, GIT-050..053)
+- `backend/git/worktree.go` — a worktree per agent (`04-git.md`, GIT-050..054)
 - `frontend/src/components/agents/`, `frontend/src/lib/agents/`, `frontend/src/state/agentsStore.ts`
-  — the view, its rules (AGT-010..017)
+  — the view, its rules (AGT-010..018)
 
 ---
 
@@ -128,7 +128,7 @@ worse tool than none.
 
 ### AGT-006 A session can be opened to run a command
 **Implementation**: `backend/terminal/registry.go` (`OpenWith`) · `open_agent_terminal`
-**Behaviour**: `open_agent_terminal { cwd, command?, shell_integration?, cols?, rows? }` opens a
+**Behaviour**: `open_agent_terminal { cwd, command?, shell_integration?, cols?, rows?, repo_context?, workspace_id? }` (the last two: AGT-018) opens a
 shell, sized from the start when `cols` and `rows` are given, and types `command` as its first
 line. With the shell integration it waits for the first prompt mark (OSC 133;A) and then for the
 output to stay quiet 100 ms — the mark comes from precmd, before the prompt is drawn and the line
@@ -188,15 +188,27 @@ its retained output (AGT-002) when shown again. The list on the left is every co
 what needs the user first (attention, waiting, running, idle, stopped).
 
 ### AGT-012 Attention
-**Implementation**: `frontend/src/state/agentsStore.ts` (`attentionCount`, `announceAttention`)
+**Implementation**: `frontend/src/state/agentsStore.ts` (`attentionCount`, `announceAttention`,
+`notifySystem`) · `frontend/src/lib/agents/attention.ts` · `backend/desktop/notify.go`
+(`HostService.Notify`) · setting `agents_notify`
 **Behaviour**: a console in `attention` or `waiting_input` counts toward the rail's badge on
 *Agents* and the "Next waiting (n)" button, which cycles focus through them. The *transition* into
 `attention` — not its repetition — raises a toast, and only while the user is on another view.
-**Not done**: no OS notification; the toast and the badge are the whole signal.
+**System notification**: while the window does not have focus, a console that starts asking
+(`attention`, from any other state) or finishes a turn (`running` → `waiting_input`) raises a
+system notification, "«title» needs you". Clicking it brings the window back, and the window's
+focus then opens *Agents* on that console. On by default; the presets dialog turns it off
+(`agents_notify` = `"false"`).
+**Edge cases**: Wails' notification service is started on first use, not as an application
+service: it refuses to start without a bundle identifier (`go run`, server mode), which as a
+service would stop the app starting. Then, or when the user denied the permission, `Notify` answers
+the reason and the renderer logs it once; the toast and the badge are unchanged. macOS asks for
+the permission the first time.
 
 ### AGT-013 Restoring the layout
 **Implementation**: `frontend/src/lib/agents/persist.ts` · setting `agents_layout` (version 1)
-**Behaviour**: the consoles (title, preset, command, cwd, project, worktree) and the layout are
+**Behaviour**: the consoles (title, preset, command, cwd, project, workspace, worktree, whether it
+gets the repository's map) and the layout are
 saved, debounced 300 ms after each change. On the next start they come back **stopped**: nothing
 is launched without the user. Starting one runs its preset's resume command when it has one,
 otherwise its command. Scrollback is not saved.
@@ -248,5 +260,33 @@ against the chosen branch (`worktree_list` `against`). The merge is `worktree_me
 into the checked-out branch it is the ordinary merge and a conflict opens Changes; into any other
 it never touches the working copy, and a conflict writes nothing and tells the user to check that
 branch out and merge from there.
+Before merging, the dialog shows what the merge would bring in (`worktree_diff`, GIT-054) with
+the app's diff viewer, recomputed when the target changes.
 **Why**: with only "the current branch" at both ends, switching branch between launching and
 merging silently put the agent's work on another branch.
+
+### AGT-018 The repository's map for an agent
+**Implementation**: `backend/terminal/context.go` (`planContext`, `withContext`) ·
+`backend/app/agentcontext.go` · `frontend/src/lib/agents/context.ts` · `NewAgentDialog.tsx`
+**Behaviour**: a console whose command starts `claude` or `codex` (by its first word, a path or
+`.exe` included) can be launched with "Give it the repository's map", on by default. It is then
+handed, as MCP servers: CodeFlow's code map for the console's folder — this binary as
+`codemap-mcp --root <cwd>` (CODEMAP-015), the worktree when it has one — and the enabled MCP
+servers of the workspace it was launched in. The agent asks them when it needs to; nothing is put
+in its prompt. The choice is saved with the console and holds when it is started again.
+- **Claude Code**: `--mcp-config <file>` right after the program's name. The file is
+  `{base}/agents/mcp-<first 8 hex of sha256(cwd)>.json`, mode 0600, rewritten on each launch.
+  Without `--strict-mcp-config`, so the user's own servers stay.
+- **Codex**: one `-c 'mcp_servers.<name>={command=…,args=[…]}'` per server, before any subcommand.
+  A server with an environment is left out: on a command line its credentials would be visible to
+  every process. The dialog says so.
+- Any other command runs unchanged.
+**Edge cases**: a workspace server named `codemap` is left out, so it cannot replace the map
+unseen. With this binary's path unknown, only the workspace's servers are handed. Arguments are
+single-quoted for the POSIX shells consoles run in (resolveShell). SEC-007 holds: nothing is added
+to the process's environment.
+**Why the map rather than a prompt**: the repository-map pattern (aider, RepoMapper, codetree)
+lets the agent ask "who calls this, what breaks" when it needs to, instead of paying for the whole
+map in every conversation.
+**Not done**: OpenCode and Antigravity — neither takes a server on its command line; OpenCode's
+`OPENCODE_CONFIG_CONTENT` would mean adding to the environment.

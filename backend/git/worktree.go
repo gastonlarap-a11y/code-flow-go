@@ -284,6 +284,30 @@ func MergeWorktree(ctx context.Context, repo, root, branch, target string, autho
 	return noConflicts(MergeMerged), nil
 }
 
+// WorktreeDiff is what merging branch into target would bring in (GIT-054): `git diff
+// <target>...<branch>`, the branch against its merge base with target — the agent's own changes,
+// not the ones target gained since.
+func WorktreeDiff(ctx context.Context, repo, branch, target string) ([]FileDiff, error) {
+	runner := NewRunner(repo)
+	if _, err := localBranchCommit(ctx, runner, target); err != nil {
+		return nil, err
+	}
+	theirs, err := resolveMergeSource(ctx, runner, branch)
+	if err != nil {
+		return nil, err
+	}
+	args := append([]string{"diff"}, fullFileArgs...)
+	args = append(args, "refs/heads/"+target+"..."+theirs)
+	result, err := runner.Run(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	if result.Failed() {
+		return nil, fmt.Errorf("git diff failed: %s", result.Detail())
+	}
+	return parseUnifiedDiff(result.Stdout), nil
+}
+
 // localBranchCommit resolves a local branch, refusing anything else: a merge target is a branch the
 // user owns, never a remote-tracking ref or a commit.
 func localBranchCommit(ctx context.Context, runner Runner, branch string) (string, error) {

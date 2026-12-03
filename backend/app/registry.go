@@ -381,7 +381,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 	if terminals == nil {
 		terminals = terminal.NewRegistry(deps.Emitter)
 	}
-	terminal.Register(registry, terminals)
+	terminal.Register(registry, terminals, agentContext{executable: currentExecutable(), store: workspaceStore, paths: deps.Paths})
 
 	// The diagram editor walks a folder and nothing else — no database, no credential, no emitter —
 	// so it registers here with the rest of what survives a failed storage stage, and takes no deps

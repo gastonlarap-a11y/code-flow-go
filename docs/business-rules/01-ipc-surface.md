@@ -585,6 +585,7 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `worktree_list` | `repoPath: string, against?: string` | `Result&lt;Worktree[], string&gt;` | — | `worktreeList` |
 | `worktree_remove` | `repoPath: string, path: string, force?: bool, deleteBranch?: bool` | `Result&lt;(), string&gt;` | — | `worktreeRemove` |
 | `worktree_merge` | `repoPath: string, branch: string, target: string` | `Result&lt;MergeOutcome, string&gt;` | — | `worktreeMerge` |
+| `worktree_diff` | `repoPath: string, branch: string, target: string` | `Result&lt;FileDiff[], string&gt;` | — | `worktreeDiff` |
 
 Merging an agent's branch back is the ordinary `merge_branch`, conflicts included (GIT-052).
 
@@ -597,7 +598,7 @@ Merging an agent's branch back is the ordinary `merge_branch`, conflicts include
 | `write_terminal`<br><sub>`src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub> | `id: string`<br>`data: string` | `Result&lt;(), string&gt;` | State | `writeTerminal` |
 | `resize_terminal`<br><sub>`src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub> | `id: string`<br>`cols: ushort`<br>`rows: ushort` | `Result&lt;(), string&gt;` | State | `resizeTerminal` |
 | `close_terminal`<br><sub>`src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub> | `id: string` | `Result&lt;(), string&gt;` | State | `closeTerminal` |
-| `open_agent_terminal`<br><sub>not from 2.x (AGT-006)</sub> | `cwd: string`<br>`command?: string`<br>`shell_integration?: bool`<br>`cols?: int`<br>`rows?: int` | `Result&lt;string, string&gt;` | — | `openAgentTerminal` |
+| `open_agent_terminal`<br><sub>not from 2.x (AGT-006)</sub> | `cwd: string`<br>`command?: string`<br>`shell_integration?: bool`<br>`cols?: int`<br>`rows?: int`<br>`repo_context?: bool` (AGT-018)<br>`workspace_id?: string` | `Result&lt;string, string&gt;` | — | `openAgentTerminal` |
 | `terminal_snapshot`<br><sub>not from 2.x (AGT-002)</sub> | `id: string` | `Result&lt;{ data, end, cols, rows }, string&gt;` | — | `terminalSnapshot` |
 | `terminal_ack`<br><sub>not from 2.x (AGT-007)</sub> | `id: string, offset: number` | `Result&lt;(), string&gt;` | — | `terminalAck` |
 | `list_terminals`<br><sub>not from 2.x (AGT-004)</sub> | — | `Result&lt;TerminalStatus[], string&gt;` | — | `listTerminals` |

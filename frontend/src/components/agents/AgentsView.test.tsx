@@ -29,7 +29,9 @@ const session = (key: string, title: string, sessionId: string | null) => ({
   command: "",
   cwd: `/w/${key}`,
   projectId: null,
+  workspaceId: null,
   worktree: null,
+  repoContext: false,
   sessionId,
 });
 const status = (id: string, state: TerminalStatus["state"]) =>
@@ -65,7 +67,13 @@ describe("AgentsView", () => {
     expect(screen.getByRole("region", { name: "Reviewer" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: t("agents.startAll", { n: 2 }) }));
-    expect(api.openAgentTerminal).toHaveBeenCalledWith({ cwd: "/w/a", command: "", shellIntegration: true });
+    expect(api.openAgentTerminal).toHaveBeenCalledWith({
+      cwd: "/w/a",
+      command: "",
+      shellIntegration: true,
+      repoContext: false,
+      workspaceId: null,
+    });
   });
 
   it("shows one console at a time in the single layout, and switches from the list", () => {

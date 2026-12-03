@@ -9,6 +9,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { branchChoices, type BranchChoices } from "../../lib/agents/branches";
+import { contextCliOf } from "../../lib/agents/context";
 import { listBranches } from "../../lib/ipc/commands";
 import type { Project } from "../../types/domain";
 
@@ -32,6 +33,10 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
   const [useWorktree, setUseWorktree] = useState(preset?.worktree ?? false);
   const [name, setName] = useState(() => worktreeNameFor(preset?.id ?? "agent", new Date()));
   const [title, setTitle] = useState("");
+  // On by default where it applies: it costs nothing until the agent asks the map something.
+  const [repoContext, setRepoContext] = useState(true);
+  const contextCli = preset ? contextCliOf(preset.command) : null;
+  const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,6 +82,8 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
         projectId: project.id,
         worktree: useWorktree ? { repoPath: project.local_path, name, base: chosenBase || undefined } : undefined,
         title: title || undefined,
+        repoContext: !!contextCli && repoContext,
+        workspaceId,
       });
       onClose();
     } catch (e) {
@@ -123,6 +130,17 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
             options={projects.map((p) => ({ value: p.id, label: p.name }))}
           />
         </label>
+        {contextCli && (
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
+              <Checkbox checked={repoContext} onChange={setRepoContext} />
+              {t("agents.repoContext")}
+            </label>
+            <span className="text-badge text-[var(--cf-text-muted)]">
+              {t(contextCli === "codex" ? "agents.repoContextHintCodex" : "agents.repoContextHint")}
+            </span>
+          </div>
+        )}
         <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
           <Checkbox checked={useWorktree} onChange={setUseWorktree} />
           {t("agents.useWorktree")}

@@ -284,6 +284,24 @@ func TestMergeWorktreeIntoABranchThatIsNotCheckedOut(t *testing.T) {
 		require.ErrorContains(t, err, "no local branch 'no-such-branch'")
 	})
 
+	t.Run("the diff is the agent's own changes, not what the target gained since", func(t *testing.T) {
+		repo, _, wt := mergeFixture(t)
+		repo.git("checkout", "-q", "develop")
+		repo.write("other.txt", "develop moved on\n")
+		repo.git("add", "other.txt")
+		repo.git("commit", "-q", "-m", "develop work")
+		repo.git("checkout", "-q", "main")
+
+		files, err := git.WorktreeDiff(ctx(t), repo.Path, wt.Branch, "develop")
+		require.NoError(t, err)
+		require.Len(t, files, 1)
+		require.NotNil(t, files[0].NewPath)
+		assert.Equal(t, "agent.txt", *files[0].NewPath)
+
+		_, err = git.WorktreeDiff(ctx(t), repo.Path, wt.Branch, "no-such-branch")
+		require.ErrorContains(t, err, "no local branch 'no-such-branch'")
+	})
+
 	t.Run("ahead and behind are counted against the chosen branch", func(t *testing.T) {
 		repo, root, wt := mergeFixture(t)
 		repo.write("m.txt", "main only\n")

@@ -3,7 +3,8 @@ import { FolderOpen, GitMerge, Trash2 } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
 import { Select } from "../common/Select";
-import { getStatus, listBranches, openInVsCode, worktreeList, worktreeMerge, worktreeRemove } from "../../lib/ipc/commands";
+import { DiffView } from "../git/DiffView";
+import { getStatus, listBranches, openInVsCode, worktreeDiff, worktreeList, worktreeMerge, worktreeRemove } from "../../lib/ipc/commands";
 import { branchChoices, defaultMergeTarget, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
 import { confirmAction } from "../../state/confirmStore";
@@ -11,12 +12,19 @@ import { useToastStore } from "../../state/toastStore";
 import { useUiStore } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
-import type { RepoStatusInfo, Worktree } from "../../types/domain";
+import type { FileDiffInfo, RepoStatusInfo, Worktree } from "../../types/domain";
 
 type Load =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; worktree: Worktree | null; status: RepoStatusInfo | null; choices: BranchChoices };
+  | {
+      kind: "ready";
+      worktree: Worktree | null;
+      status: RepoStatusInfo | null;
+      choices: BranchChoices;
+      /** What merging into the chosen target would bring in (GIT-054); the error when it failed. */
+      diff: FileDiffInfo[] | string;
+    };
 
 /**
  * An agent's worktree: what it did, and the two ways out — merge its branch into a branch the user
@@ -40,12 +48,14 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
       try {
         const branches = mergeChoices(branchChoices(await listBranches(worktree.repoPath)), worktree.branch);
         const against = picked ?? defaultMergeTarget(worktree.base, branches) ?? undefined;
-        const [all, status] = await Promise.all([
+        const [all, status, diff] = await Promise.all([
           worktreeList(worktree.repoPath, against),
           getStatus(worktree.path).catch(() => null),
+          // A diff that fails costs the preview, not the merge: said in its place, below.
+          against ? worktreeDiff(worktree.repoPath, worktree.branch, against).catch((e: unknown) => String(e)) : [],
         ]);
         if (alive) {
-          setLoad({ kind: "ready", worktree: all.find((w) => w.branch === worktree.branch) ?? null, status, choices: branches });
+          setLoad({ kind: "ready", worktree: all.find((w) => w.branch === worktree.branch) ?? null, status, choices: branches, diff });
         }
       } catch (e) {
         if (alive) setLoad({ kind: "error", message: String(e) });
@@ -124,7 +134,7 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
       titleText={worktree.branch}
       subtitle={worktree.path}
       icon={GitMerge}
-      size="lg"
+      size="3xl"
       scroll
       onClose={onClose}
       dismissible={!busy}
@@ -171,6 +181,22 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
             <dd className="tabular-nums">{info.changed}</dd>
           </dl>
           {info.ahead === 0 && <p className="text-[var(--cf-text-muted)]">{t("agents.nothingToMerge", { target })}</p>}
+          {load.kind === "ready" && info.ahead > 0 && (
+            <section className="flex flex-col gap-1">
+              <h3 className="text-[var(--cf-text-muted)]">{t("agents.diffTitle")}</h3>
+              {typeof load.diff === "string" ? (
+                <p role="alert" className="text-[var(--cf-danger)]">
+                  {load.diff}
+                </p>
+              ) : load.diff.length === 0 ? (
+                <p className="text-[var(--cf-text-muted)]">{t("agents.diffEmpty", { target })}</p>
+              ) : (
+                <div className="h-96 overflow-hidden rounded-md border border-[var(--cf-border)]">
+                  <DiffView files={load.diff} />
+                </div>
+              )}
+            </section>
+          )}
           {changedFiles.length > 0 && (
             <ul className="max-h-60 overflow-auto rounded-md border border-[var(--cf-border)] p-2 font-mono text-badge">
               {changedFiles.map((path) => (
