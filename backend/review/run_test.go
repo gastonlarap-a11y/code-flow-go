@@ -80,8 +80,10 @@ func (f *fakeActivity) RecordJob(_ context.Context, job activity.NewJob) (activi
 }
 
 type fakeReviewer struct {
-	reply    string
-	err      error
+	reply string
+	err   error
+	// previous is what a re-review answers about the earlier findings (REVIEW-045).
+	previous map[string]findings.PreviousVerdict
 	requests []ai.ReviewRequest
 }
 
@@ -90,7 +92,7 @@ func (f *fakeReviewer) Review(_ context.Context, _ string, request ai.ReviewRequ
 	if f.err != nil {
 		return ai.Result{}, f.err
 	}
-	return ai.Result{Text: f.reply}, nil
+	return ai.Result{Text: f.reply, Previous: f.previous}, nil
 }
 
 func (f *fakeReviewer) last(t *testing.T) ai.ReviewRequest {

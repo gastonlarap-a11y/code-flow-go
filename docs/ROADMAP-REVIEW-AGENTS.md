@@ -120,8 +120,14 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 
 ### A3. Contexto mejor
 
-> **Estado: puntos 1, 3, 5 y 6 implementados** — reglas `REVIEW-043` y `REVIEW-044`. Pendientes:
-> 2 (radio de impacto) y 4 (re-juicio estructurado).
+> **Estado: puntos 1, 3, 4, 5 y 6 implementados** — reglas `REVIEW-043`, `REVIEW-044` y
+> `REVIEW-045`. Pendiente: 2 (radio de impacto), que se hace junto con la pasada entre archivos de
+> A4, que es quien lo consume.
+> Re-juicio (4): cambia **una** rama de `REVIEW-028` (regla portada), con nombre y documentada: un
+> hallazgo abierto que el modelo no repite queda abierto si respondió `persists`; sin veredicto,
+> todo sigue igual. Además el modelo ve el `category` y el `file` anteriores, que es lo que evita
+> que el mismo problema reaparezca como nuevo con otro slug. Un `persists` de un hallazgo que el
+> grounding o el verificador acaban de tirar no se respeta.
 > Pre-escaneo (6): conjunto propio y corto de patrones, anclados al formato de cada proveedor.
 > **No se hizo el spike de gitleaks** (no se midió su peso en el binario): se descartó por diseño —
 > su API de librería no promete estabilidad y la regla aquí es precisión antes que cobertura. Queda

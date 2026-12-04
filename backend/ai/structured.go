@@ -65,8 +65,12 @@ func (o Operations) judgingPrompt(ctx context.Context, template, directive strin
 		}
 	default:
 		contract := Prompt(PromptOutputFindingsJSON)
-		if kind == findings.KindTicket {
+		switch kind {
+		case findings.KindTicket:
 			contract += Prompt(PromptOutputTicketJSON)
+		case findings.KindRereview:
+			contract += Prompt(PromptOutputPreviousJSON)
+		case findings.KindReview:
 		}
 		parts = append(parts, contract, "JSON SCHEMA:\n"+findings.Schema(kind))
 		structured = true
@@ -86,6 +90,9 @@ type judging struct {
 	calibration findings.Calibration
 	// detected are the findings read off the change in code, joined to the answer (REVIEW-044).
 	detected findings.Detected
+	// earlier are the open findings of the previous review this answer gives a verdict on
+	// (REVIEW-045). Empty for a first review.
+	earlier []findings.Earlier
 	// verify puts the serious findings to a second reviewer (REVIEW-042). Only a pull-request
 	// review asks for it.
 	verify bool
@@ -121,11 +128,12 @@ func (o Operations) runJudging(ctx context.Context, runID string, config Config,
 					return result, nil
 				}
 			}
-			text, verifying, err := o.settle(ctx, runID, config, inv, report, how)
+			settled, verifying, err := o.settle(ctx, runID, config, inv, report, how)
 			if err != nil {
 				return Result{}, err
 			}
-			result.Text = text
+			result.Text = findings.Render(settled, how.level, how.kind)
+			result.Previous = findings.Rejudged(report, settled, how.level, how.earlier)
 			result.Trace = append(trace, verifying...)
 			return result, nil
 		}
@@ -172,17 +180,18 @@ func (o Operations) giveUp(runID string, report findings.Report, problems []stri
 	return salvaged, true
 }
 
-// settle turns a readable report into the markdown that is shown: grounded against the code it
-// names (REVIEW-041), its serious findings put to a second reviewer (REVIEW-042), then rendered.
+// settle turns a readable report into the one that is shown: grounded against the code it names
+// (REVIEW-041), joined by what the change itself shows (REVIEW-044), held to the repository's
+// record (REVIEW-043), and its serious findings put to a second reviewer (REVIEW-042).
 //
 // The order is the design. Grounding first, because it is free and a finding it drops is one the
-// verifier is not paid to read. Verification second, on what survived and will clear the level's
-// bar. Rendering last, so the ratings, the gate and the numbering describe what is actually shown.
-// What each step did is said twice: in the report's notes for whoever reads the review, and in the
-// run's log for whoever watches it happen.
+// verifier is not paid to read. Verification last, on what survived and will clear the level's
+// bar. The caller renders afterwards, so the ratings, the gate and the numbering describe what is
+// actually shown. What each step did is said twice: in the report's notes for whoever reads the
+// review, and in the run's log for whoever watches it happen.
 //
 // The only error is a cancellation. A verifier that fails leaves the findings as they were.
-func (o Operations) settle(ctx context.Context, runID string, config Config, inv Invocation, report findings.Report, how judging) (text string, trace []string, err error) {
+func (o Operations) settle(ctx context.Context, runID string, config Config, inv Invocation, report findings.Report, how judging) (settled findings.Report, trace []string, err error) {
 	report, grounding := findings.Ground(report, how.sources, how.level)
 	report.Notes = append(report.Notes, grounding.Notes()...)
 	if summary := grounding.Summary(); summary != "" {
@@ -206,10 +215,10 @@ func (o Operations) settle(ctx context.Context, runID string, config Config, inv
 	if how.verify {
 		report, trace, err = o.verify(ctx, runID, config, inv, report, how)
 		if err != nil {
-			return "", nil, err
+			return findings.Report{}, nil, err
 		}
 	}
-	return findings.Render(report, how.level, how.kind), trace, nil
+	return report, trace, nil
 }
 
 // rejectedTheSchemaFlag reports whether a CLI refused the structured-output flag itself — Claude's

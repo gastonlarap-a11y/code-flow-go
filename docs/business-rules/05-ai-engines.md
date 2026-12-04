@@ -1273,7 +1273,11 @@ contract is `13-cross-language-contracts.md` `XLANG-001`.
 written after `PROJECT REVIEW CONTEXT` and before `DIFF:`, one block per section as
 `\n{HEADING}\n({purpose})\n{body}\n`; a section with a blank body is skipped. What the sections are
 and where they come from is `REVIEW-043`. `ReviewRequest.Calibration` is applied to the validated
-answer, after grounding and before verification.
+answer, after grounding and before verification. `ReviewRequest.Detected` joins it between the two
+(`REVIEW-044`). `ReviewRequest.Earlier` makes the run a re-review (`REVIEW-045`): the list is
+written as `PREVIOUS FINDINGS STILL OPEN:` immediately before `DIFF:`, `OUTPUT_CONTRACT_PREVIOUS`
+follows the findings contract, the schema is `findings.Schema(KindRereview)`, and the verdicts come
+back in `Result.Previous`.
 
 **Changed in 1.9.x — it returns the run, and no longer stamps it.** The footer is written by
 `ReviewRun` instead, for two reasons. It has to be the **last thing in the text**, and it was not:

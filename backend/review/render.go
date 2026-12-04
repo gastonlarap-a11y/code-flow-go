@@ -3,6 +3,8 @@ package review
 import (
 	"fmt"
 	"strings"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 )
 
 // What a re-review adds to the body it shows (REVIEW-030, REVIEW-040) and the renumbering that
@@ -81,7 +83,10 @@ func ResolvedHistorySection(findings []MemoryFinding) string {
 // "2 persisten" and nothing anywhere said which two.
 //
 // Empty when the body already covers every open finding, so a first review stays clean.
-func PersistingSection(findings, restated []MemoryFinding) string {
+//
+// `judged` are the re-review's own verdicts (REVIEW-045): a finding kept open by one is in a file
+// that did change, so it says what the model saw instead of claiming the file stood still.
+func PersistingSection(all, restated []MemoryFinding, judged map[string]findings.PreviousVerdict) string {
 	// Matched by identity rather than by position: `Reconcile` happens to emit the restated ones
 	// first, and a section that depended on that would break silently the day it stopped.
 	written := make(map[string]bool, len(restated))
@@ -89,8 +94,8 @@ func PersistingSection(findings, restated []MemoryFinding) string {
 		written[identityOf(f)] = true
 	}
 
-	silent := make([]MemoryFinding, 0, len(findings))
-	for _, f := range findings {
+	silent := make([]MemoryFinding, 0, len(all))
+	for _, f := range all {
 		if f.IsActive() && !written[identityOf(f)] {
 			silent = append(silent, f)
 		}
@@ -102,6 +107,15 @@ func PersistingSection(findings, restated []MemoryFinding) string {
 	section := &strings.Builder{}
 	section.WriteString("\n\n### 📌 Siguen abiertos de revisiones anteriores\n\n")
 	for _, f := range silent {
+		if verdict, kept := judged[f.ID]; kept && verdict.Status == findings.StatusPersists {
+			fmt.Fprintf(section, "- `%s` · %s — %s, introducido iter %d; el archivo cambió y el problema sigue",
+				f.Categoria, fileOrDash(f.Archivo), f.ID, f.IntroducidoEnIter)
+			if reason := strings.Join(strings.Fields(verdict.Reason), " "); reason != "" {
+				fmt.Fprintf(section, ": %s", reason)
+			}
+			section.WriteString("\n")
+			continue
+		}
 		fmt.Fprintf(section, "- `%s` · %s — %s, introducido iter %d; sin cambios en ese archivo desde entonces\n",
 			f.Categoria, fileOrDash(f.Archivo), f.ID, f.IntroducidoEnIter)
 	}

@@ -3,7 +3,28 @@ package review
 import (
 	"strconv"
 	"strings"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 )
+
+// earlierFindings is what a re-review is asked to answer for: the open findings this run is able
+// to judge — in a file it diffs, at a depth that looks for them (REVIEW-045). The others are left
+// out on purpose: asking about a file the model is not shown invites a guess.
+func earlierFindings(prev []MemoryFinding, changedFiles []string, level string) []findings.Earlier {
+	earlier := make([]findings.Earlier, 0, len(prev))
+	for _, p := range prev {
+		if len(earlier) == findings.MaxEarlier {
+			break
+		}
+		if !p.IsActive() || p.Archivo == nil || !fileWasExamined(p, changedFiles) || outOfScope(p, level) {
+			continue
+		}
+		earlier = append(earlier, findings.Earlier{
+			ID: p.ID, Category: p.Categoria, File: *p.Archivo, Lines: deref(p.Lineas), Title: p.Subtitulo,
+		})
+	}
+	return earlier
+}
 
 // Reconciliation (REVIEW-027, REVIEW-028): merging a fresh parse against the previous run.
 //
@@ -44,6 +65,20 @@ func rankOf(level *string) int {
 // `changedFiles` is nil for a full review and the diffed files for an efficient re-review; it is
 // what keeps a finding in a file this run never looked at from being reported as fixed.
 func Reconcile(prev, current []MemoryFinding, prevIter int64, changedFiles []string, level string) ([]MemoryFinding, ReviewDelta) {
+	return ReconcileJudged(prev, current, prevIter, changedFiles, level, nil)
+}
+
+// ReconcileJudged is Reconcile with the model's own verdicts on the earlier findings (REVIEW-045).
+//
+// A verdict changes exactly one decision: an open finding in a file this run examined, at a depth
+// that looks for it, that the model did not restate. Without a verdict that is "fixed", inferred
+// from silence, as it always was. With `persists` it stays open — the model looked and said so.
+// Everything else is decided as before, and a finding the model did restate is matched by identity
+// whatever its verdict says: the finding in front of the reader outranks a status line.
+func ReconcileJudged(
+	prev, current []MemoryFinding, prevIter int64, changedFiles []string, level string,
+	verdicts map[string]findings.PreviousVerdict,
+) ([]MemoryFinding, ReviewDelta) {
 	iterActual := prevIter + 1
 	delta := ReviewDelta{IterPrevia: prevIter, IterActual: iterActual}
 
@@ -132,6 +167,15 @@ func Reconcile(prev, current []MemoryFinding, prevIter int64, changedFiles []str
 			p.Estado = StateOutOfScope
 			p.Delta = new("persiste")
 			delta.FueraDeAlcance++
+			merged = append(merged, p)
+			continue
+		}
+
+		if verdicts[p.ID].Status == findings.StatusPersists {
+			// Examined, in scope, not restated — and the model answered for it: still there.
+			p.Delta = new("persiste")
+			p.Nivel = &levelOfThisRun
+			delta.Persisten++
 			merged = append(merged, p)
 			continue
 		}

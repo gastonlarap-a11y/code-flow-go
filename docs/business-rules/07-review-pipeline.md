@@ -1020,6 +1020,10 @@ at, or which `level` the current run used — see `AMBIGUOUS-REVIEW-b`.
 **Frontend dependency**: the returned `ReviewDelta` feeds `delta_banner` (`REVIEW-030`).
 **Markers**: `AMBIGUOUS-REVIEW-b`.
 
+**Changed after 3.15 — the model's own verdict outranks its silence.** One branch of pass 2: an open
+finding in an examined file, in scope, that the model did not restate stays open when the re-review
+answered `persists` for it. With no verdict the split is the one above. See `REVIEW-045`.
+
 ### REVIEW-029 `file_in_changed`: suffix-tolerant path matching
 **Implementation**: `backend/review/reconcile.go` (`FileInChanged`)
 **Behaviour**: normalizes both the finding's file and every entry of `changed` (strip a leading `/`,
@@ -1366,6 +1370,35 @@ The findings join the model's answer in `settle`: after grounding (`REVIEW-041`)
 - Both routes run it: against a clone, and from a link (on the provider's diff).
 - Not applied in `legacy` output mode or under a standard carrying its own format: there is no structured report to join.
 **Frontend dependency**: none. The findings render like any other.
+**Markers**: none
+
+### REVIEW-045 A re-review answers for each finding the last one left open
+**Implementation**: `backend/findings/rejudge.go` (`Earlier`, `PreviousVerdict`, `EarlierSection`, `Rejudged`, the `KindRereview` schema) · `backend/ai/review.go` (`ReviewRequest.Earlier`) · `backend/ai/runner.go` (`Result.Previous`) · `backend/ai/prompts/OUTPUT_CONTRACT_PREVIOUS.txt` · `backend/review/reconcile.go` (`earlierFindings`, `ReconcileJudged`) · `backend/review/render.go` (`PersistingSection`)
+**Behaviour**: written here, not ported — and it changes one decision of a ported rule, `REVIEW-028`, on purpose and by name.
+
+`REVIEW-028` learns what happened to an earlier finding from the model's silence: open, in a file this run diffed, not restated → `resuelto`. Silence is a poor witness. A model that words the same problem under another slug, or does not mention it this time, closed a finding nobody fixed — and the same problem came back as a new finding with a new thread.
+
+On a re-review (a previous run exists):
+
+1. **What is asked**: the previous run's findings that are active (`abierto`, `posteado`), have a file, are in a file this run diffs (`REVIEW-029`) and were found at a depth this run reaches (`DIVERGENCE-REVIEW-b`). At most 40. None → the run is an ordinary review.
+2. **How**: stdin gains `PREVIOUS FINDINGS STILL OPEN:` immediately before `DIFF:`, one line per finding — `- F-001 · \`category\` · file:lines — title`. The prompt gains `OUTPUT_CONTRACT_PREVIOUS`, and the schema is the review's plus a required `previous: [{id, status: "persists"|"resolved", reason}]` (built from the review schema in code, so a finding is the same object in both).
+3. **What the model is told**: a finding that still holds is reported again with the **same `category` and `file`** it is listed with — the pair `REVIEW-027` matches on, which is what stops slug drift; one entry in `previous` for every id listed; when the code needed is not in what it was given, `persists`. *Silence is never taken as a fix.*
+4. **What a verdict changes**: exactly one branch of pass 2. An open finding, examined, in scope, not restated, with `persists` → it stays open, keeps its id and thread, and counts in `persisten`. With `resolved`, or with no verdict, it is `resuelto` as before.
+5. **What the reader sees**: `PersistingSection` (`REVIEW-040`) names it with the model's reason instead of the "file did not change" line, which would be false:
+
+```
+- `race-condition` · app.go — F-001, introducido iter 1; el archivo cambió y el problema sigue: app.go:4 sigue gritando.
+```
+
+**Inputs / outputs**: `ai.Result.Previous map[id]PreviousVerdict`; `ReconcileJudged(prev, current, prevIter, changedFiles, level, verdicts)`. `Reconcile` is `ReconcileJudged` with no verdicts and behaves exactly as it did. No wire change, no stored-format change: a verdict is read and never rendered or stored.
+**Edge cases**:
+- A finding the model **did** restate is matched by identity whatever its verdict says: the finding in front of the reader outranks a status line.
+- A `persists` for a finding the model restated and a later step then removed — grounding, the verifier, the repository's record, the level's bar — is **not** carried: it is the claim that was just rejected. That finding is reconciled as with no verdict.
+- A verdict never re-opens what a person dismissed (`falso_positivo`, `ignorado`), never overrides out-of-scope, and never touches a file this run did not diff: those branches are decided before it is looked at.
+- Lenient reading: an id not asked about, a status outside the two, a second verdict for one id are each ignored, never a validation problem — a verdict is optional help and not worth a repair round.
+- `legacy` output mode and a standard carrying its own format still get the list on stdin (and so the same-slug hint) but return no verdicts; reconciliation is then exactly `REVIEW-028`.
+- A review by link has no memory (`REVIEW-010`) and is never a re-review.
+**Frontend dependency**: none.
 **Markers**: none
 
 ## Test coverage

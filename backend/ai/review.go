@@ -70,7 +70,11 @@ type ReviewRequest struct {
 	Calibration findings.Calibration
 	// Detected are the findings the caller read off the change itself, without a model
 	// (REVIEW-044). They join the model's answer after it is grounded.
-	Detected  findings.Detected
+	Detected findings.Detected
+	// Earlier are the findings the previous review of this pull request left open, in the files
+	// this run looks at (REVIEW-045). With any, the run is a re-review: the model is shown them and
+	// answers for each one.
+	Earlier   []findings.Earlier
 	MCPConfig string
 	// AgentOverride routes this run through an agent's own provider and model instead of the
 	// per-task cascade.
@@ -103,8 +107,13 @@ func (o Operations) Review(ctx context.Context, runID string, request ReviewRequ
 	config := o.configFor(ctx, TaskReview, request.Agent)
 	config.AllowedTools = ReviewTools(request.Level, request.Explorable)
 
+	kind := findings.KindReview
+	if len(request.Earlier) > 0 {
+		kind = findings.KindRereview
+	}
+
 	prompt, structured := o.judgingPrompt(ctx, template,
-		ReviewLevelDirective(request.Level, request.Explorable), findings.KindReview)
+		ReviewLevelDirective(request.Level, request.Explorable), kind)
 	return o.runJudging(ctx, runID, config, Invocation{
 		Prompt:       prompt,
 		StdinContent: reviewPayload(request),
@@ -115,7 +124,8 @@ func (o Operations) Review(ctx context.Context, runID string, request ReviewRequ
 		ReadOnly: true,
 	}, judging{
 		structured:  structured,
-		kind:        findings.KindReview,
+		kind:        kind,
+		earlier:     request.Earlier,
 		level:       findings.ParseLevel(request.Level),
 		sources:     request.Sources,
 		calibration: request.Calibration,
@@ -151,6 +161,13 @@ func reviewPayload(request ReviewRequest) string {
 			continue
 		}
 		fmt.Fprintf(payload, "\n%s\n(%s)\n%s\n", section.Heading, section.Purpose, body)
+	}
+
+	if list := findings.EarlierSection(request.Earlier); list != "" {
+		// Last before the change, so it is what the model has in mind while it reads it.
+		payload.WriteString("\nPREVIOUS FINDINGS STILL OPEN:\n")
+		payload.WriteString("(What the last review of this pull request found and nobody has closed. If one still holds, report it again with the same category and file.)\n")
+		payload.WriteString(list)
 	}
 
 	payload.WriteString("\nDIFF:\n")

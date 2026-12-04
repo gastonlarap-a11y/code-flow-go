@@ -213,6 +213,47 @@ func TestDetectedFindingsAreShownWithTheModels(t *testing.T) {
 	assert.Contains(t, result.Text, "Hay 2 caso(s) más de `leftover-debug`")
 }
 
+// REVIEW-045: with earlier findings to answer for, the run is a re-review — another schema, one
+// more block of contract, the list on stdin, and the verdicts back beside the markdown.
+func TestAReReviewIsAskedForAVerdictOnEachEarlierFinding(t *testing.T) {
+	answer := `{"reviewed":"1 archivo: src/app.ts.","findings":[],"good":[],"notes":[],"previous":[` +
+		`{"id":"F-001","status":"persists","reason":"src/app.ts:2 sigue leyendo user.id."},` +
+		`{"id":"F-404","status":"resolved","reason":"nadie preguntó"}]}`
+	operations, engine := scriptedOperations(t, nil, answer)
+
+	request := verifiableRequest("completo")
+	request.Earlier = []findings.Earlier{
+		{ID: "F-001", Category: "null-dereference", File: "src/app.ts", Lines: "2", Title: "user puede ser null"},
+	}
+	result, err := operations.Review(t.Context(), "run-1", request)
+	require.NoError(t, err)
+
+	assert.Equal(t, map[string]findings.PreviousVerdict{
+		"F-001": {ID: "F-001", Status: "persists", Reason: "src/app.ts:2 sigue leyendo user.id."},
+	}, result.Previous)
+	assert.Contains(t, result.Text, "✅ 1 archivo: src/app.ts.")
+	assert.NotContains(t, result.Text, "F-001", "the verdict is beside the markdown, not in it")
+
+	sent := engine.sent(t, 0)
+	assert.Contains(t, sent, "## EARLIER FINDINGS (this is a re-review)")
+	assert.Contains(t, sent, `"previous"`, "the schema asks for the verdicts")
+	assert.Contains(t, sent, "\nPREVIOUS FINDINGS STILL OPEN:\n(What the last review of this pull request found")
+	assert.Contains(t, sent, "- F-001 · `null-dereference` · src/app.ts:2 — user puede ser null\n\nDIFF:\n")
+}
+
+func TestAFirstReviewIsNotAskedAboutEarlierFindings(t *testing.T) {
+	operations, engine := scriptedOperations(t, nil, validAnswer)
+
+	result, err := operations.Review(t.Context(), "run-1", reviewRequest)
+	require.NoError(t, err)
+
+	assert.Empty(t, result.Previous)
+	sent := engine.sent(t, 0)
+	assert.NotContains(t, sent, "EARLIER FINDINGS")
+	assert.NotContains(t, sent, `"previous"`)
+	assert.NotContains(t, sent, "PREVIOUS FINDINGS STILL OPEN")
+}
+
 // The verifier inherits the review's engine and is overridden by its own two keys.
 func TestTheVerifierRunsWhereTheReviewDidUnlessToldOtherwise(t *testing.T) {
 	reviewed := ai.Config{Provider: "claude", Model: "opus", Binary: "/bin/claude"}
