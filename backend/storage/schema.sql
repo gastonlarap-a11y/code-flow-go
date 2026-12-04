@@ -398,3 +398,25 @@ CREATE TABLE IF NOT EXISTS ai_usage_ceiling (
     observed_at     TEXT NOT NULL,
     PRIMARY KEY (provider, plan, window_kind)
 );
+
+-- What the user has asked agents to do (TASK-001): a goal, the console working on it, and where
+-- it stands on the board.
+--
+-- `status` holds only what has to outlive the console — `pending`, `active`, `review`, `done`.
+-- Whether an active task is running or waiting on the person is read from its console while it
+-- lives and is never stored: a column that goes stale the moment the app closes would lie on the
+-- next launch. `console_key` is the renderer's own key for the console (AGT-013), not a foreign
+-- key: consoles live in a setting, and a task outlives the console it ran in.
+CREATE TABLE IF NOT EXISTS agent_tasks (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    project_id   TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    title        TEXT NOT NULL,
+    goal         TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT 'pending',
+    console_key  TEXT NOT NULL DEFAULT '',
+    result       TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace ON agent_tasks (workspace_id, created_at);

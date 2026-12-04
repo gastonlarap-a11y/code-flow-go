@@ -1190,6 +1190,27 @@ export interface Worktree {
   prunable: boolean;
 }
 
+/**
+ * Something the user asked an agent to do (23-agent-tasks.md). `status` is what is stored; whether
+ * an `active` task is running or waiting on the person is read from its console.
+ */
+export interface AgentTask {
+  /** "" for a task not saved yet. */
+  id: string;
+  workspace_id: string;
+  /** null once the project is gone. */
+  project_id: string | null;
+  title: string;
+  goal: string;
+  status: "pending" | "active" | "review" | "done";
+  /** The agents view's key for the console working on it; "" before it is started. */
+  console_key: string;
+  /** What the agent said when it called the task done. */
+  result: string;
+  created_at: string;
+  updated_at: string;
+}
+
 /** A session's retained output and the stream offset it ends at (AGT-002). */
 export interface TerminalSnapshot {
   data: string;

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/activity"
+	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
 	"github.com/gastonlarap-a11y/code-flow/backend/apiclient"
 	"github.com/gastonlarap-a11y/code-flow/backend/archify"
@@ -612,6 +613,10 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		// pipeline that produces them — running a review, reconciling, posting — is Phase 5 and
 		// will add its own Register.
 		review.RegisterStore(registry, review.Deps{Store: review.NewStore(deps.DB, clock)})
+
+		// What the user asked agents to do (23-agent-tasks.md). Stored only: a task's live half is
+		// its console's, which the terminal registry owns.
+		agenttasks.Register(registry, agenttasks.Deps{Store: agenttasks.NewStore(deps.DB, clock)})
 
 		// The providers read and write the project row and file a decision in the project's
 		// history, so they need the database.

@@ -1,0 +1,148 @@
+import { useMemo, useState } from "react";
+import { Check, ListTodo, Pencil, Play, Plus, RotateCcw, SquareTerminal, Trash2 } from "lucide-react";
+import { Button } from "../common/Button";
+import { EmptyState } from "../common/EmptyState";
+import { IconButton } from "../common/IconButton";
+import { TaskDialog } from "./TaskDialog";
+import { useAgentsStore } from "../../state/agentsStore";
+import { useAgentTasksStore } from "../../state/agentTasksStore";
+import { useWorkspaceStore } from "../../state/workspaceStore";
+import { confirmAction } from "../../state/confirmStore";
+import { pushErrorToast } from "../../state/toastStore";
+import { useT } from "../../state/languageStore";
+import { COLUMN_LABEL, columnOf, draftTask, TASK_COLUMNS, waitingReason, type TaskColumn, type TaskConsole } from "../../lib/agents/tasks";
+import type { AgentTask } from "../../types/domain";
+
+/** The token each column is marked with: the same ones the consoles' state dots use. */
+const COLUMN_COLOR: Record<TaskColumn, string> = {
+  pending: "var(--cf-text-muted)",
+  running: "var(--cf-success)",
+  needs_you: "var(--cf-warning)",
+  review: "var(--cf-info)",
+  done: "var(--cf-text-muted)",
+};
+
+/**
+ * The board (23-agent-tasks.md): what agents were asked to do, in five columns — waiting to be
+ * started, running, waiting on the person, ready for review, done.
+ *
+ * A card moves by itself between the middle three: its console says when the agent is working,
+ * when it needs the person and when it called the task done. Only the ends are the user's.
+ */
+export function TaskBoard({ onOpenConsole }: { onOpenConsole: (key: string) => void }) {
+  const t = useT();
+  const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
+  const projects = useWorkspaceStore((s) => (s.activeWorkspaceId ? (s.projectsByWorkspace[s.activeWorkspaceId] ?? []) : []));
+  // A new task starts on the project the user is in, which is rarely the first of the list.
+  const activeProjectId = useWorkspaceStore((s) => s.activeProject()?.id);
+  const tasks = useAgentTasksStore((s) => s.tasks);
+  const loading = useAgentTasksStore((s) => s.loading);
+  const error = useAgentTasksStore((s) => s.error);
+  const sessions = useAgentsStore((s) => s.sessions);
+  const statuses = useAgentsStore((s) => s.statuses);
+  const [editing, setEditing] = useState<AgentTask | null>(null);
+
+  const consoleOf = (task: AgentTask): TaskConsole | undefined => {
+    const session = task.console_key ? sessions.find((s) => s.key === task.console_key) : undefined;
+    if (!session) return undefined;
+    return { sessionId: session.sessionId, status: session.sessionId ? statuses[session.sessionId] : undefined };
+  };
+
+  const columns = useMemo(() => {
+    const byColumn: Record<TaskColumn, AgentTask[]> = { pending: [], running: [], needs_you: [], review: [], done: [] };
+    for (const task of tasks) byColumn[columnOf(task, consoleOf(task))].push(task);
+    return byColumn;
+    // consoleOf reads `sessions` and `statuses`, which are dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, sessions, statuses]);
+
+  const act = async (action: () => Promise<unknown>) => {
+    try {
+      await action();
+    } catch (e) {
+      pushErrorToast(String(e));
+    }
+  };
+  const { save, remove } = useAgentTasksStore.getState();
+  const moveTo = (task: AgentTask, status: AgentTask["status"]) => act(() => save({ ...task, status }));
+  const removeTask = async (task: AgentTask) => {
+    if (!(await confirmAction(t("tasks.confirmDelete", { title: task.title })))) return;
+    await act(() => remove(task.id));
+  };
+
+  if (!workspaceId) {
+    return <EmptyState icon={ListTodo} title={t("tasks.noWorkspace")} />;
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-2 border-b border-[var(--cf-border)] px-3 py-2">
+        <Button variant="primary" size="sm" icon={Plus} onClick={() => setEditing(draftTask(workspaceId, activeProjectId ?? projects[0]?.id ?? null))}>
+          {t("tasks.new")}
+        </Button>
+        <span className="text-badge text-[var(--cf-text-muted)]">{t("tasks.hint")}</span>
+      </div>
+
+      {error && (
+        <p role="alert" className="px-3 py-2 text-ui text-[var(--cf-danger)]">
+          {error}
+        </p>
+      )}
+
+      {tasks.length === 0 && !loading && !error ? (
+        <EmptyState icon={ListTodo} title={t("tasks.empty")} subtitle={t("tasks.emptyHint")} />
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-5 gap-2 overflow-auto p-3">
+          {TASK_COLUMNS.map((column) => (
+            <section key={column} aria-label={t(COLUMN_LABEL[column])} className="flex min-h-0 min-w-0 flex-col rounded-lg bg-[var(--cf-overlay-hover)]">
+              <h2 className="flex shrink-0 items-center gap-2 px-3 py-2 text-ui font-semibold">
+                <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: COLUMN_COLOR[column] }} />
+                {t(COLUMN_LABEL[column])}
+                <span className="text-badge font-normal tabular-nums text-[var(--cf-text-muted)]">{columns[column].length}</span>
+              </h2>
+              <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto px-2 pb-2">
+                {columns[column].map((task) => {
+                  const linked = consoleOf(task);
+                  const project = projects.find((p) => p.id === task.project_id);
+                  const said = linked?.status?.note || task.result;
+                  return (
+                    <li key={task.id} className="rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] p-2">
+                      <p className="text-ui font-medium break-words">{task.title}</p>
+                      <p className="truncate text-badge text-[var(--cf-text-muted)]">{project?.name ?? t("tasks.noProjectLeft")}</p>
+                      {column === "needs_you" && (
+                        <p className="mt-1 text-badge text-[var(--cf-warning)]">{t(waitingReason(linked))}</p>
+                      )}
+                      {said && column !== "pending" && <p className="mt-1 line-clamp-3 text-badge break-words">{said}</p>}
+                      <div className="mt-2 flex items-center gap-0.5">
+                        {column === "pending" && <IconButton label="tasks.start" icon={Play} onClick={() => setEditing(task)} />}
+                        {linked && (
+                          <IconButton label="tasks.openConsole" icon={SquareTerminal} onClick={() => onOpenConsole(task.console_key)} />
+                        )}
+                        {(column === "needs_you" || column === "review" || column === "running") && (
+                          <IconButton label="tasks.markDone" icon={Check} onClick={() => void moveTo(task, "done")} />
+                        )}
+                        {(column === "done" || column === "review") && (
+                          <IconButton
+                            label="tasks.reopen"
+                            icon={RotateCcw}
+                            // With a console it goes back to work; without one it waits to be started again.
+                            onClick={() => void moveTo(task, linked ? "active" : "pending")}
+                          />
+                        )}
+                        <div className="flex-1" />
+                        <IconButton label="tasks.edit" icon={Pencil} onClick={() => setEditing(task)} />
+                        <IconButton label="tasks.delete" icon={Trash2} onClick={() => void removeTask(task)} />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {editing && <TaskDialog task={editing} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}

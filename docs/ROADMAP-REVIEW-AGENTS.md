@@ -306,16 +306,23 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 
 ### B2. Tareas y tablero
 
-> **Estado: en curso, en dos PR.** Hecho (punto 5, `AGT-022`): el agente declara su estado con
+> **Estado: tablero y declaraciones hechos; headless pendiente.** Hecho (punto 5, `AGT-022`): el agente declara su estado con
 > `task_done`, `ask_user` y `notify`, tres herramientas del servidor MCP que toda consola con el
 > mapa ya recibe — sirven a Claude y a Codex. Cada consola de agentes tiene su carpeta y la
 > recibe en `CODEFLOW_AGENT_DIR`; una declaración es un evento más en esa carpeta. El estado gana
 > `declared` y `note`; la lista muestra lo que el agente dijo. Verificado con Claude Code real:
 > `task_done` → «Listo para revisar» con su resumen; `ask_user` → «te necesita» con la pregunta,
 > y se mantiene al terminar el turno.
-> **Pendiente**: puntos 1–4 y 6 — tabla `agent_tasks`, tablero, gobernador y ejecución headless
-> con tokens y costo. Validado 2026-12-04: sin dependencias nuevas (SDK oficial de MCP ya en uso,
-> sin las tres capacidades deprecadas).
+> Hecho también (puntos 1, 4 y 6, `23-agent-tasks.md`): tabla `agent_tasks`, tres comandos y el
+> **Tablero** dentro de Agentes. Se guarda solo lo que debe sobrevivir a la consola (`pending`,
+> `active`, `review`, `done`); «En curso» y «Te necesita» se leen de la consola en vivo. La tarjeta
+> pasa sola a Revisión cuando el agente llama `task_done` y vuelve a En curso si se le responde.
+> Iniciar una tarea lanza una consola (worktree propio por defecto) con el objetivo como primer
+> prompt. El aviso del sistema al necesitar a la persona ya lo da la consola (AGT-012).
+> **Pendiente**: puntos 2 y 3 — ejecución headless con tokens y costo por tarea, y gobernador —
+> y ACP para Gemini/OpenCode; van como cambio aparte. Validado 2026-12-04: sin dependencias
+> nuevas (SDK oficial de MCP ya en uso, sin las tres capacidades deprecadas; la tabla usa el
+> `storage` propio).
 
 1. Paquete nuevo `backend/agenttasks/`: tabla `agent_tasks` (objetivo, proyecto, preset, modelo,
    worktree, rama, estado, `engine_session_id`, tokens, costo, timestamps) + `agent_task_turns`.

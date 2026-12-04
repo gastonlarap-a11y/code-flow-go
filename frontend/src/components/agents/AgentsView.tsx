@@ -5,11 +5,16 @@ import {
   Grid2x2,
   LayoutGrid,
   LayoutPanelLeft,
+  ListTodo,
   Play,
   Plus,
   RectangleHorizontal,
   SlidersHorizontal,
+  SquareTerminal,
 } from "lucide-react";
+import { useAgentTasksStore } from "../../state/agentTasksStore";
+import { Tabs } from "../common/Tabs";
+import { TaskBoard } from "./TaskBoard";
 import { useAgentsStore, needsUser, type AgentSession } from "../../state/agentsStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
@@ -54,6 +59,10 @@ export function AgentsView() {
   const [dialog, setDialog] = useState<
     { kind: "none" } | { kind: "new" } | { kind: "presets" } | { kind: "worktree"; key: string }
   >({ kind: "none" });
+  // Consoles or the task board (23-agent-tasks.md); a console's pane is rebuilt from its snapshot
+  // when it comes back on screen (AGT-002), so switching away costs it nothing.
+  const [mode, setMode] = useState<"consoles" | "board">("consoles");
+  const activeTasks = useAgentTasksStore((s) => s.tasks.filter((task) => task.status === "active" || task.status === "review").length);
   const [onlyAttention, setOnlyAttention] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -98,16 +107,31 @@ export function AgentsView() {
       <div role="toolbar" aria-label={t("agents.title")} className="flex h-10 shrink-0 items-center gap-1.5 border-b border-[var(--cf-border)] px-3">
         <LayoutPanelLeft size={15} className="text-[var(--cf-group-tools)]" aria-hidden />
         <h1 className="mr-2 text-ui font-semibold">{t("agents.title")}</h1>
+        <Tabs
+          options={[
+            { id: "consoles", labelKey: "agents.tab.consoles", icon: SquareTerminal },
+            { id: "board", labelKey: "agents.tab.board", icon: ListTodo, ...(activeTasks > 0 ? { badge: activeTasks } : {}) },
+          ]}
+          activeId={mode}
+          onSelect={setMode}
+          layoutId="agents-mode"
+          label={t("agents.title")}
+        />
+        <div className="mx-2 h-5 w-px bg-[var(--cf-border)]" aria-hidden />
         <Button variant="primary" size="sm" icon={Plus} onClick={() => setDialog({ kind: "new" })}>
           {t("agents.new")}
         </Button>
         <IconButton label="agents.presetsTitle" icon={SlidersHorizontal} onClick={() => setDialog({ kind: "presets" })} />
-        <div className="mx-2 h-5 w-px bg-[var(--cf-border)]" aria-hidden />
-        <div role="radiogroup" aria-label={t("agents.layout")} className="flex items-center gap-0.5">
-          {LAYOUTS.map((l) => (
-            <IconButton key={l.id} label={l.label} icon={l.icon} active={layout === l.id} role="radio" aria-checked={layout === l.id} onClick={() => setLayout(l.id)} />
-          ))}
-        </div>
+        {mode === "consoles" && (
+          <>
+            <div className="mx-2 h-5 w-px bg-[var(--cf-border)]" aria-hidden />
+            <div role="radiogroup" aria-label={t("agents.layout")} className="flex items-center gap-0.5">
+              {LAYOUTS.map((l) => (
+                <IconButton key={l.id} label={l.label} icon={l.icon} active={layout === l.id} role="radio" aria-checked={layout === l.id} onClick={() => setLayout(l.id)} />
+              ))}
+            </div>
+          </>
+        )}
         <div className="flex-1" />
         {waiting.length > 0 && (
           <Button size="sm" icon={BellRing} onClick={goToNextWaiting}>
@@ -121,7 +145,15 @@ export function AgentsView() {
         )}
       </div>
 
-      {sessions.length === 0 ? (
+      {mode === "board" ? (
+        <TaskBoard
+          onOpenConsole={(key) => {
+            if (!shown.includes(key)) useAgentsStore.setState({ maximizedKey: null });
+            focus(key);
+            setMode("consoles");
+          }}
+        />
+      ) : sessions.length === 0 ? (
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <EmptyState icon={LayoutPanelLeft} title={t("agents.empty")} />
         </div>

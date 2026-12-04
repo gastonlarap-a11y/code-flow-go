@@ -159,6 +159,12 @@ var newSincePort = []string{
 	// "Fix with AI" made in a worktree of the finding's branch instead of the working tree
 	// (05-ai-engines.md AI-062).
 	"resolve_finding_in_worktree",
+
+	// What the user asked agents to do, and where each stands on the board (23-agent-tasks.md
+	// TASK-002).
+	"list_agent_tasks",
+	"save_agent_task",
+	"delete_agent_task",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does
