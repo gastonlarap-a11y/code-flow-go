@@ -623,3 +623,39 @@ sending wrote them into the console as one line. That console was a plain shell 
 the findings had in backticks as commands — which is what the inert rule above was written for.
 **Not verified**: the inert message in the running app (unit test only). Stopping a review from
 the dialog. Windows.
+
+### AGT-026 Handing an agent's work over as a draft pull request
+**Implementation**: `frontend/src/components/agents/WorktreeDialog.tsx` (`deliver`) ·
+`frontend/src/components/layout/CreatePrModal.tsx` (`AgentWorkDelivery`)
+**Behaviour**: written here, not ported. The worktree dialog had two ways out — merge the branch
+here, or throw it away (GIT-053). "Draft PR" is the third: the work is offered for review on the
+project's host instead. It opens the ordinary pull-request form on the agent's work:
+
+- **Source** is the agent's branch and **target** the branch chosen in the dialog; both can still
+  be changed. "Draft" starts ticked — the work is offered, not declared ready — and can be unticked.
+- **The branch is pushed first.** It lives in a worktree and has usually never left the machine,
+  so creating runs `git push -u origin <branch>` in the worktree (`git_push` with `setUpstream`),
+  then `create_pull_request`. The form says so under the branches. If the source was changed to
+  another branch, nothing is pushed: that is the ordinary form again.
+- "Generate with AI" drafts the title and description from the two branches, as it always did.
+- No new command: `git_push`, `generate_pr_description` and `create_pull_request` are the ported
+  ones.
+
+**Edge cases**:
+- Only what is committed travels. With uncommitted files in the worktree, their count is said and
+  confirmed before the form opens.
+- A push that fails opens no pull request; its error is shown and the form stays.
+- Offered only for a console launched in a project (the host is the project's), and only when the
+  branch is ahead of the target.
+- Cancelling the form returns to the worktree dialog. Once the pull request exists the dialog
+  closes and **the worktree stays**: its branch is the pull request's, and the agent can still be
+  sent back to it.
+- A project with no linked host is refused by `create_pull_request` as for any other branch — after
+  the push, which has by then happened.
+**Measured** (2026-12-04, macOS, the server-mode build, a GitHub project): a worktree with one
+commit and one uncommitted file, target changed to `main` — the count of uncommitted files was
+asked about first; the form opened on the agent's branch into `main` with "Draft" ticked and the
+push said; creating pushed the branch and opened a draft pull request, the dialog closed and the
+worktree was still there. The pull request was closed and its branch deleted afterwards.
+**Not verified**: a failing push in the running app (component test only). "Generate with AI" on
+an agent's branch. Azure DevOps. Windows.
