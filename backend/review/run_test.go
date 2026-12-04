@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/activity"
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 	"github.com/gastonlarap-a11y/code-flow/backend/platform"
 	"github.com/gastonlarap-a11y/code-flow/backend/providers"
 	"github.com/gastonlarap-a11y/code-flow/backend/review"
@@ -234,6 +236,18 @@ func TestTheModelIsGivenTheChangeAndTheCodeAroundIt(t *testing.T) {
 	assert.Equal(t, repo, request.WorkingDir, "the real clone")
 	assert.True(t, request.Explorable, "a project-backed review has a checkout")
 	assert.Equal(t, "ultra", request.Level)
+
+	// REVIEW-041: what the findings will be held against is the changed file as it now reads, with
+	// the declaration the change sits in.
+	var changedFiles int
+	for _, source := range request.Sources {
+		changedFiles++
+		assert.NotEmpty(t, source.Changed, "where the change sits")
+		assert.True(t, slices.ContainsFunc(source.Lines, func(line findings.SourceLine) bool {
+			return strings.Contains(line.Text, `return "HOLA"`)
+		}), "the new side, searchable")
+	}
+	assert.Equal(t, 1, changedFiles)
 }
 
 // GitHub's pull request can live in a fork, where its head is on nobody's origin: one targeted
@@ -427,6 +441,12 @@ func TestALinkReviewWritesItsOwnWorkspaceAndNeverSaves(t *testing.T) {
 	require.NotEmpty(t, request.Contexts)
 	assert.Equal(t, "Modo de revisión", request.Contexts[0].Name, "the warning comes first")
 	assert.Contains(t, request.Contexts[0].Content, "SIN un clon local")
+
+	// REVIEW-041: with no clone the provider's diff is all there is to check a finding against —
+	// and all the model was shown.
+	require.Contains(t, request.Sources, "app.go")
+	assert.Equal(t, []findings.SourceLine{{Number: 1, Text: "dos"}}, request.Sources["app.go"].Lines)
+	assert.Equal(t, []string{"uno"}, request.Sources["app.go"].Removed)
 
 	// The two files a person can open are where the run happened.
 	summary, err := os.ReadFile(filepath.Join(request.WorkingDir, "PULL_REQUEST.md"))

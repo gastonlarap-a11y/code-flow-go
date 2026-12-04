@@ -74,12 +74,23 @@ func (o Operations) judgingPrompt(ctx context.Context, template, directive strin
 	return strings.Join(parts, "\n\n"), structured
 }
 
-// runJudging runs one judging invocation and, when it was asked for JSON, validates, repairs and
-// renders the answer. The Result's Text is always markdown the parsers read.
-func (o Operations) runJudging(ctx context.Context, runID string, config Config, inv Invocation, structured bool, kind findings.Kind, level findings.Level) (Result, error) {
-	if !structured {
+// judging is how one judging run's answer is read: whether it is JSON at all, which schema it is
+// held to, which bar its findings must clear, and the code they are checked against.
+type judging struct {
+	structured bool
+	kind       findings.Kind
+	level      findings.Level
+	// sources is nil for a run with no parsed diff to check against; grounding is then skipped.
+	sources findings.Sources
+}
+
+// runJudging runs one judging invocation and, when it was asked for JSON, validates, repairs,
+// grounds and renders the answer. The Result's Text is always markdown the parsers read.
+func (o Operations) runJudging(ctx context.Context, runID string, config Config, inv Invocation, how judging) (Result, error) {
+	if !how.structured {
 		return o.invokeWith(ctx, runID, config, inv, true)
 	}
+	kind := how.kind
 
 	// The engine's own structured output where it has one (AI-061): Claude and Codex then answer
 	// the object and nothing else, which spares most repair rounds.
@@ -100,13 +111,13 @@ func (o Operations) runJudging(ctx context.Context, runID string, config Config,
 	for round := 1; ; round++ {
 		report, problems := findings.Decode(result.Text, kind)
 		if len(problems) == 0 {
-			result.Text = findings.Render(report, level, kind)
+			result.Text = o.render(runID, report, how)
 			result.Trace = trace
 			return result, nil
 		}
 
 		if round > maxRepairRounds {
-			result.Text = o.giveUp(runID, result.Text, report, problems, kind, level)
+			result.Text = o.giveUp(runID, result.Text, report, problems, how)
 			result.Trace = trace
 			return result, nil
 		}
@@ -135,7 +146,7 @@ func (o Operations) runJudging(ctx context.Context, runID string, config Config,
 // giveUp is the answer after the last repair failed: the valid part of the report when there is
 // one, the raw text otherwise. Never an error — the model did review the change, and a person can
 // still read what it said.
-func (o Operations) giveUp(runID, raw string, report findings.Report, problems []string, kind findings.Kind, level findings.Level) string {
+func (o Operations) giveUp(runID, raw string, report findings.Report, problems []string, how judging) string {
 	if strings.TrimSpace(report.Reviewed) == "" && len(report.Findings) == 0 && len(report.Criteria) == 0 {
 		o.runs.Note(runID, fmt.Sprintf(
 			"CodeFlow: la respuesta no es JSON válido tras %d reparaciones; se muestra tal cual.", maxRepairRounds))
@@ -149,7 +160,22 @@ func (o Operations) giveUp(runID, raw string, report findings.Report, problems [
 		salvaged.Notes = append(salvaged.Notes, fmt.Sprintf(
 			"%d elemento(s) de la respuesta no cumplían el formato y se descartaron.", dropped))
 	}
-	return findings.Render(salvaged, level, kind)
+	return o.render(runID, salvaged, how)
+}
+
+// render grounds a valid report against the code it names, then writes its markdown (REVIEW-041).
+//
+// Grounding runs here — after validation, before the level's bar — so that it sees every finding
+// the model wrote and the bar is applied to the confidence grounding leaves. What it did is said
+// twice: in the report's notes for whoever reads the review, and in the run's log for whoever
+// watches it happen.
+func (o Operations) render(runID string, report findings.Report, how judging) string {
+	report, grounding := findings.Ground(report, how.sources, how.level)
+	report.Notes = append(report.Notes, grounding.Notes()...)
+	if summary := grounding.Summary(); summary != "" {
+		o.runs.Note(runID, summary)
+	}
+	return findings.Render(report, how.level, how.kind)
 }
 
 // rejectedTheSchemaFlag reports whether a CLI refused the structured-output flag itself — Claude's

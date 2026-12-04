@@ -123,6 +123,7 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 		Template:    config.Template,
 		Level:       request.Level,
 		Explorable:  true,
+		Sources:     groundingSources(files),
 		MCPConfig:   d.mcpConfig(project.WorkspaceID, config.MCPs),
 		Agent:       request.Agent,
 	})

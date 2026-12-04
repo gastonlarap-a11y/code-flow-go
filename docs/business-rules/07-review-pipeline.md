@@ -1247,6 +1247,44 @@ the three severity emoji so no parser reads it as a finding, and every field reg
 marker before reaching it.
 **Markers**: none
 
+### REVIEW-041 Every finding is held against the code it names before anyone reads it
+**Implementation**: `backend/findings/ground.go` (`Ground`, `Sources`, `Grounding`) · `backend/git/reviewsource.go` (`ReviewSources`, `ParseDiffText`) · `backend/review/sources.go` (`groundingSources`) · `backend/ai/structured.go` (`render`) · the `evidence` field of both schemas and its rule in `OUTPUT_CONTRACT_FINDINGS.txt`
+**Behaviour**: written here, not ported. A structured answer (AI-060) carries, per finding, `evidence`: one line of code quoted from the file as it reads after the change. After the answer validates and **before** the level's bar is applied (AI-022), each finding whose file is part of the change is checked in code — no model call:
+
+| What is found | What happens |
+|---|---|
+| The quote is on a line inside the cited range, or within 2 lines of it | Nothing |
+| The quote is in the file, but not there | The finding is **moved** to the nearest line that holds it, keeping its span |
+| The quote is not on the new side, but is a line the change removed, or a line of another changed file | Nothing: it is real code — a finding about a removal, or one reasoning from a caller |
+| The quote is nowhere | Confidence − 30. A finding that had cleared the level's bar and no longer does is **discarded**; one that still clears it is shown, and named in a note |
+| `Mayor`, `Menor` or `Info`, with a line range wholly outside every declaration the change sits in (± 3 lines) | **Discarded** as pre-existing |
+
+The quote is compared with all whitespace removed and as a substring, taking the longest line of a multi-line `evidence`, after dropping a copied `> 12: ` gutter or a trailing ellipsis, and trying it again without a leading `+`/`-`. Under 8 characters it is not searched for at all.
+
+What is checked against is the parsed diff and nothing else: a project review's diff carries whole-file context (`GIT-033`), so the whole new side of every changed file is searchable; a link review has the provider's hunks, which is also everything the model was shown. "The declarations the change sits in" are `GIT-033`'s blocks.
+
+What grounding did is said, in Spanish, in the report's `🗒️ Notas`:
+
+```
+2 hallazgo(s) se descartaron al contrastarlos con el código: `null-dereference` en auth/session.go:5 (la línea citada como evidencia no existe en el archivo); `dead-code` en auth/session.go:10 (señala código que el cambio no tocó).
+1 hallazgo(s) citan una línea que no se encontró en el archivo y se muestran con la confianza rebajada: `race-condition` en auth/cache.go:31.
+```
+
+and in the run's activity log: `CodeFlow: contraste con el código — 1 reubicado(s), 1 con confianza rebajada, 2 descartado(s).` A relocation is not a note: a finding now on the right line is simply right.
+
+**Why**: a model reviewing a diff can cite a line that is not there, name the right problem on the wrong line, or report code the change never touched — and the first of those is the false positive a reader trusts least and checks last. The location matters beyond reading, too: it is what anchors the published comment (`REVIEW-033`), and a finding off by ten lines lands on the wrong line of the pull request. Asking the model to quote before it concludes also changes what it writes: a problem it cannot point at is one it has not seen.
+**Inputs / outputs**: `(Report, Sources, Level) -> (Report, Grounding)`. No wire change and no change to the markdown contract: `evidence` is read and never rendered (XLANG-001 has no field for it), so storage, reconciliation, posting and the renderer are untouched.
+**Edge cases**:
+- A finding about a file the change does not include is left alone: a caller the change breaks is a legitimate finding and there is nothing to hold it against.
+- `Blocker` and `Crítico` are never discarded as pre-existing. A serious problem the change exposes in a line it did not edit is what a review is for; dropping one silently costs more than showing a doubtful one.
+- A finding with no line range (about the file as a whole) is neither moved nor called pre-existing.
+- An empty or too-short `evidence` is not held against the finding — it is simply unchecked. So an answer from a model that ignores the field degrades to exactly the pre-grounding behaviour.
+- The penalty is applied before the bar, and a discard is attributed to grounding only when the finding had cleared the bar: one already under it is counted by the bar's own note (AI-060), not twice.
+- A path is matched as the diff shows it, forgiving backticks, a leading `./` or `/`, and the diff's own `a/` / `b/`.
+- Not applied where there is no parsed diff or no structured answer: `AnalyzeChanges`, `ReviewAgainstTicket`, the `legacy` output mode, and a standard carrying its own format. Those two operations' schemas still ask for `evidence`, because they share the output contract; nothing reads it there yet.
+**Frontend dependency**: none. The notes arrive inside the review markdown like any other.
+**Markers**: none
+
 ## Test coverage
 
 Neither file in this document's scope carries a ` function — confirmed by grep

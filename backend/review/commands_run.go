@@ -164,8 +164,10 @@ func (d PipelineDeps) RunFromLink(ctx context.Context, request LinkRunRequest) (
 		Template:    config.Template,
 		Level:       request.Level,
 		Explorable:  false,
-		MCPConfig:   d.mcpConfig(request.WorkspaceID, config.MCPs),
-		Agent:       request.Agent,
+		// Parsed from the same text the prompt was shaped from: what the model could have quoted.
+		Sources:   groundingSources(git.ParseDiffText(diff)),
+		MCPConfig: d.mcpConfig(request.WorkspaceID, config.MCPs),
+		Agent:     request.Agent,
 	})
 	if err != nil {
 		return "", err

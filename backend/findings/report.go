@@ -48,7 +48,11 @@ type Finding struct {
 	Why        string   `json:"why"`
 	Suggestion string   `json:"suggestion"`
 	Example    *Example `json:"example"`
-	Confidence int      `json:"confidence"`
+	// Evidence is one line of code quoted from the file, which Ground looks for (REVIEW-041). It
+	// is never rendered: the markdown contract has no field for it, and it has done its work by
+	// the time there is markdown.
+	Evidence   string `json:"evidence"`
+	Confidence int    `json:"confidence"`
 }
 
 // Example is a short fix, in the file's language.

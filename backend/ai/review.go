@@ -50,7 +50,10 @@ type ReviewRequest struct {
 	// Explorable is false for a review with no checkout, which changes what `ultra` is allowed to
 	// ask for.
 	Explorable bool
-	MCPConfig  string
+	// Sources are the changed files each finding is held against before it is shown (REVIEW-041).
+	// Nil skips the check: a caller with no parsed diff has nothing to check against.
+	Sources   findings.Sources
+	MCPConfig string
 	// AgentOverride routes this run through an agent's own provider and model instead of the
 	// per-task cascade.
 	Agent *AgentOverride
@@ -92,7 +95,12 @@ func (o Operations) Review(ctx context.Context, runID string, request ReviewRequ
 		// A review reads and judges; it never writes. That is what makes it safe to repeat after a
 		// transient network failure — and to run again to repair its answer.
 		ReadOnly: true,
-	}, structured, findings.KindReview, findings.ParseLevel(request.Level))
+	}, judging{
+		structured: structured,
+		kind:       findings.KindReview,
+		level:      findings.ParseLevel(request.Level),
+		sources:    request.Sources,
+	})
 }
 
 // reviewPayload is what the model reads on stdin (AI-023).

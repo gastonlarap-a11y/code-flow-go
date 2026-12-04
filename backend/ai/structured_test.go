@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 	"github.com/gastonlarap-a11y/code-flow/backend/review"
 	"github.com/gastonlarap-a11y/code-flow/backend/tickets"
 )
@@ -188,6 +189,42 @@ func TestATicketReviewRendersItsVerdict(t *testing.T) {
 	require.Len(t, verdict.Criteria, 1)
 	assert.Equal(t, "completa", verdict.Coverage.Coverage)
 	assert.Contains(t, engine.sent(t, 0), "`relevance`: decide it FIRST")
+}
+
+// REVIEW-041: a finding is held against the code before the level's bar is applied to it.
+func TestFindingsAreGroundedBeforeTheyAreRendered(t *testing.T) {
+	const answer = `{"reviewed":"1 archivo: src/app.ts.","findings":[` +
+		`{"severity":"Mayor","type":"Bug","category":"off-by-one","title":"El bucle se salta el último elemento",` +
+		`"file":"src/app.ts","line_start":9,"line_end":9,"why":"w","suggestion":"s","example":null,` +
+		`"evidence":"for (let i = 0; i < items.length - 1; i++) {","confidence":80},` +
+		`{"severity":"Mayor","type":"Bug","category":"null-dereference","title":"user puede ser null",` +
+		`"file":"src/app.ts","line_start":3,"line_end":3,"why":"w","suggestion":"s","example":null,` +
+		`"evidence":"const name = session.user.profile.name;","confidence":70}],"good":[],"notes":[]}`
+	operations, engine := scriptedOperations(t, nil, answer)
+
+	request := reviewRequest
+	request.Sources = findings.Sources{"src/app.ts": {
+		Lines: []findings.SourceLine{
+			{Number: 1, Text: "export function total(items: Item[]) {"},
+			{Number: 2, Text: "  let sum = 0;"},
+			{Number: 3, Text: "  for (let i = 0; i < items.length - 1; i++) {"},
+			{Number: 4, Text: "    sum += items[i].price;"},
+			{Number: 5, Text: "  }"},
+		},
+		Changed: []findings.LineRange{{Start: 1, End: 5}},
+		Removed: []string{},
+	}}
+	result, err := operations.Review(t.Context(), "run-1", request)
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, engine.calls(), "grounding is code: it costs no model call")
+	parsed := review.ParseFindings(result.Text)
+	require.Len(t, parsed, 1)
+	assert.Equal(t, "off-by-one", parsed[0].Categoria)
+	assert.Contains(t, result.Text, "📍 Ubicación: src/app.ts:3\n", "moved to the line it quotes")
+	assert.Contains(t, result.Text, "1 hallazgo(s) se descartaron al contrastarlos con el código: "+
+		"`null-dereference` en src/app.ts:3 (la línea citada como evidencia no existe en el archivo).")
+	assert.Contains(t, engine.sent(t, 0), "`evidence`", "and the model is told what the field is for")
 }
 
 func TestAnAnalysisFiltersNothing(t *testing.T) {
