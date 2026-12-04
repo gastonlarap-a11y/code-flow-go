@@ -1314,7 +1314,7 @@ and in the run's activity log: `CodeFlow: contraste con el código — 1 reubica
 - A schema flag the CLI is too old to know is retried without it, as for the review itself (AI-061).
 - Switched off by the setting `review_verification` = `off` — the kill switch, without a release. Not run for `AnalyzeChanges` (no level), for `ReviewAgainstTicket`, in `legacy` output mode, or under a standard carrying its own format: there is no structured report to verify.
 - Cost: one run over at most 12 findings and their snippets, a fraction of the review's own payload. With a checkout it can open files, which is where its cost can grow; the brief tells it to read what it was given first.
-**Frontend dependency**: none yet. A Settings row for the verifier's engine and for the switch belongs with the reviewer's interface work.
+**Frontend dependency**: Settings → Review → standard carries the switch (`ReviewVerificationSetting`, the `review_verification` key; anything but `off` is on). The verifier's own engine and model have no row yet — the two keys are read, and set by hand.
 **Markers**: none
 
 ### REVIEW-043 A reviewer is briefed: the repository's rules, the conversation so far, what was dismissed before
@@ -1399,6 +1399,23 @@ On a re-review (a previous run exists):
 - `legacy` output mode and a standard carrying its own format still get the list on stdin (and so the same-slug hint) but return no verdicts; reconciliation is then exactly `REVIEW-028`.
 - A review by link has no memory (`REVIEW-010`) and is never a re-review.
 **Frontend dependency**: none.
+**Markers**: none
+
+### REVIEW-046 A finding is set aside from its own card
+**Implementation**: `frontend/src/components/ai/useFindingMarks.ts` (`useFindingMarks`, `statesOf`, `isDismissed`) · `frontend/src/components/ai/FindingCard.tsx` (`estado`, `onMark`) · `frontend/src/components/ai/PrReviewPanel.tsx`
+**Behaviour**: written here, not ported. Marking a finding `falso_positivo` or `ignorado` used to be possible only in Settings → review memory, three screens away from where the finding is read. The card of a pull-request finding now carries the two actions, and *Reabrir* once one is set.
+
+- The command is the existing `mark_review_finding(runId, findingId, estado)` — no new command. `runId` is the review job's id, which a saved run reuses (`REVIEW-023`).
+- The states are read once per review with `get_review_run`; a card whose finding is set aside is dimmed, carries a chip saying which mark, and offers only *Reabrir*.
+- A mark is **written first and shown second**. The next review of the repository reads it (`REVIEW-043`), so a card that said "false positive" over a write that failed would promise something that will not happen; a failure is a toast and the card does not change.
+- Setting a finding aside also unticks it for publishing. Taking the mark back does not re-tick it: whether to post it is then a decision again.
+- The two buttons say what they mean on hover — *false positive*: not a real problem, and later reviews of this repository will take it into account; *ignore*: real, but not being fixed in this pull request.
+
+**Edge cases**:
+- No saved run, no actions: a review reached by a link is never stored (`REVIEW-010`), and a pre-commit analysis has no run. The card offers nothing rather than a button that cannot work.
+- There is no "this PR / whole repository" choice. A false positive already counts towards the repository's record by itself, and a second switch would be a second way to say the same thing.
+- A stored column that does not parse reads as "nothing marked".
+**Frontend dependency**: this rule is the frontend.
 **Markers**: none
 
 ## Test coverage

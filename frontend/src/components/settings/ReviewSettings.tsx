@@ -4,6 +4,7 @@ import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
 import { ReviewContextEditor } from "./ReviewContextEditor";
 import { ReviewMemoriesSettings } from "./ReviewMemoriesSettings";
 import { ReviewOutputModeSetting } from "./ReviewOutputModeSetting";
+import { ReviewVerificationSetting } from "./ReviewVerificationSetting";
 import { Tabs } from "../common/Tabs";
 import { tabPanelProps } from "../common/tabIds";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -53,6 +54,8 @@ export function ReviewSettings() {
 
       <div {...tabPanelProps("cf-review-tab", tab)}>
       {(tab === "standard" || tab === "ticket") && <ReviewOutputModeSetting />}
+      {/* Only a pull-request review is verified (REVIEW-042), so the switch sits with its standard. */}
+      {tab === "standard" && <ReviewVerificationSetting />}
       {tab === "standard" && (
         <WorkspacePromptEditor
           kind="review_standard"

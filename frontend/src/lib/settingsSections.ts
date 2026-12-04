@@ -184,6 +184,7 @@ export const SETTINGS_SECTIONS = [
       "settings.reviewTabContext",
       "settings.reviewTabMemories",
       "settings.reviewOutputMode",
+      "settings.reviewVerification",
     ],
   },
   {

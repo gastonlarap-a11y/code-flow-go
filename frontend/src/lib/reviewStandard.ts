@@ -15,3 +15,13 @@ export const REVIEW_OUTPUT_MODE_KEY = "review_output_mode";
 export function parseReviewOutputMode(stored: string | null): ReviewOutputMode {
   return stored?.trim().toLowerCase() === "legacy" ? "legacy" : "structured";
 }
+
+/** The values of the `review_verification` setting (REVIEW-042); anything but `off` is on, which
+ * is how `ai.Router.VerifiesReviews` reads it. */
+export type ReviewVerification = "on" | "off";
+
+export const REVIEW_VERIFICATION_KEY = "review_verification";
+
+export function parseReviewVerification(stored: string | null): ReviewVerification {
+  return stored?.trim().toLowerCase() === "off" ? "off" : "on";
+}

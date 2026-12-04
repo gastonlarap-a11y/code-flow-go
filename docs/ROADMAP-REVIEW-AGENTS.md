@@ -175,6 +175,13 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
    lanzar.
 
 ### A5. Experiencia del revisor (nuestro estilo)
+
+> **Estado: en curso.** Hecho: punto 2 — descartar desde la tarjeta (`REVIEW-046`), sin selector de
+> alcance: un falso positivo ya cuenta para todo el repo por sí solo (`REVIEW-043`) — y el
+> interruptor de verificación en Ajustes → Revisión (pendiente de A2).
+> Pendiente: 1 (hallazgos en línea sobre el diff), 3 (chat sobre un hallazgo), 4 (sugerencia
+> aplicable, que necesita el campo `replacement`), 5 (arreglar en worktree) y la fila de
+> motor/modelo del verificador.
 1. **Hallazgos en línea sobre el diff** del PR (decoraciones de Monaco + tarjeta al margen).
 2. **Descartar desde la tarjeta** (`FindingCard.tsx`): falso positivo / ignorar / deuda técnica,
    con alcance "este PR" o "todo el repo" (`mark_review_finding` ya existe).

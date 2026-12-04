@@ -28,6 +28,7 @@ import {
 } from "../../lib/parseAnalysis";
 import { Checkbox } from "../common/Checkbox";
 import { FindingCard, QualityGateBadges, ReviewAfterword, SeverityCountBadges } from "./FindingCard";
+import { useFindingMarks, type FindingMark } from "./useFindingMarks";
 import { PrCommentCard, PrCommentsSkeleton } from "./PrCommentCard";
 import { useUiStore } from "../../state/uiStore";
 import { usePrStore } from "../../state/prStore";
@@ -120,6 +121,22 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
       else next.add(id);
       return next;
     });
+
+  // Marking a finding from its card (REVIEW-046). Only a saved review can be marked: one reached by
+  // a link was never stored, so there is no run for the mark to live in.
+  const marks = useFindingMarks(!linkOnly && job?.status === "done" ? job.id : null);
+  const markFinding = async (findingId: string, estado: FindingMark) => {
+    await marks.mark(findingId, estado);
+    // A finding set aside is not one to post; taking the mark back does not re-tick it, because
+    // whether to post it is then a decision again.
+    if (estado !== "abierto") {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(findingId);
+        return next;
+      });
+    }
+  };
 
   const [fixpackCopied, copyFixpack] = useCopy();
   const runReview = () => reviewPr(target, pr.id);
@@ -351,6 +368,8 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
                         projectId={projectId}
                         prSourceBranch={pr.source_branch}
                         resolutionKey={job ? `job:${job.id}:${finding.id}` : undefined}
+                        estado={marks.states[finding.id]}
+                        onMark={marks.canMark ? (estado) => void markFinding(finding.id, estado) : undefined}
                       />
                     </div>
                   </div>
