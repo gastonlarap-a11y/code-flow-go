@@ -81,6 +81,21 @@ export function useFindingMarks(runId: string | null) {
   return { states, mark, canMark: saved };
 }
 
+/**
+ * The findings that will be posted: the ticked ones a person has not set aside.
+ *
+ * The stored mark decides, not only the tick. The ticks are the panel's own state and start over
+ * every time it mounts — switching to the chat and back is enough — while a mark is saved with the
+ * review. Found by publishing for real: a finding ignored a minute earlier was posted.
+ */
+export function postable<T extends { id: string }>(
+  findings: readonly T[],
+  ticked: ReadonlySet<string>,
+  states: FindingStates,
+): T[] {
+  return findings.filter((finding) => ticked.has(finding.id) && !isDismissed(states[finding.id]));
+}
+
 /** Whether a stored state means "a person set this finding aside". */
 export function isDismissed(estado: string | undefined): estado is "falso_positivo" | "ignorado" {
   return estado === "falso_positivo" || estado === "ignorado";

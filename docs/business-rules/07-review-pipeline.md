@@ -1411,6 +1411,7 @@ On a re-review (a previous run exists):
 - The states are read once per review with `get_review_run`; a card whose finding is set aside is dimmed, carries a chip saying which mark, and offers only *Reabrir*.
 - A mark is **written first and shown second**. The next review of the repository reads it (`REVIEW-043`), so a card that said "false positive" over a write that failed would promise something that will not happen; a failure is a toast and the card does not change.
 - Setting a finding aside also unticks it for publishing. Taking the mark back does not re-tick it: whether to post it is then a decision again.
+- **The stored mark decides what is posted, not only the tick** (`postable`). The ticks are the panel's own state and start over whenever it mounts again — switching to the chat and back is enough — so a finding that is set aside is left out of a publish whatever its tick says, and its box is shown unticked and disabled.
 - The two buttons say what they mean on hover — *false positive*: not a real problem, and later reviews of this repository will take it into account; *ignore*: real, but not being fixed in this pull request.
 
 **Edge cases**:

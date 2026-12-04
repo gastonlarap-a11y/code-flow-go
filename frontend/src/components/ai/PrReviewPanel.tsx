@@ -33,7 +33,7 @@ import { ReviewDiffModal } from "./ReviewDiffModal";
 import { useAiPanelStore } from "../../state/aiPanelStore";
 import { Checkbox } from "../common/Checkbox";
 import { FindingCard, QualityGateBadges, ReviewAfterword, SeverityCountBadges } from "./FindingCard";
-import { useFindingMarks, type FindingMark } from "./useFindingMarks";
+import { isDismissed, postable, useFindingMarks, type FindingMark } from "./useFindingMarks";
 import { PrCommentCard, PrCommentsSkeleton } from "./PrCommentCard";
 import { useUiStore } from "../../state/uiStore";
 import { usePrStore } from "../../state/prStore";
@@ -172,7 +172,7 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
   const runReview = () => reviewPr(target, pr.id);
   const publish = async () => {
     if (!parsed || !job) return;
-    const chosen = findings.filter((f) => selectedIds.has(f.id));
+    const chosen = postable(findings, selectedIds, marks.states);
     if (chosen.length === 0 && !postSummary) return;
     const confirmKey = pr.provider === "github" ? "chat.confirmPostGithub" : "chat.confirmPost";
     if (!(await confirmAction(t(confirmKey, { id: pr.id, n: chosen.length }), false))) return;
@@ -395,7 +395,13 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
                   <div key={finding.id} className="flex items-start gap-2">
                     <Tooltip label={t("pr.selectToPost")}>
                       <span className="mt-2 shrink-0">
-                        <Checkbox checked={selectedIds.has(finding.id)} onChange={() => toggleSelected(finding.id)} />
+                        {/* A finding set aside is not posted whatever its tick says, so the box
+                            shows that and cannot be ticked until the mark is taken back. */}
+                        <Checkbox
+                          checked={selectedIds.has(finding.id) && !isDismissed(marks.states[finding.id])}
+                          disabled={isDismissed(marks.states[finding.id])}
+                          onChange={() => toggleSelected(finding.id)}
+                        />
                       </span>
                     </Tooltip>
                     {/* As in the pre-commit analysis: a critical finding opens with its detail, so

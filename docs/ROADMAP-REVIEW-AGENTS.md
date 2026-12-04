@@ -195,6 +195,12 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 > Hecho: punto 1 — «Ver en el diff» abre el cambio que la revisión juzgó con cada tarjeta bajo su
 > línea (`REVIEW-049`, comando `get_review_run_diff`). Sobre la vista unificada propia, no Monaco:
 > la app no tenía visor de diff de PR y las filas del unificado admiten notas sin zonas de vista.
+> **Verificado en la app real el 2026-12-04** (motor WKWebView contra el build en modo servidor, PR
+> de prueba en borrador cerrado después): «Ver en el diff» muestra cada tarjeta bajo su línea, sin
+> violaciones de CSP; ignorar desde el diff deja el chip y «Reabrir»; «Preguntar» cierra el diff y
+> deja el hallazgo citado en el chat sin enviarlo; una revisión real produjo un `replacement` de la
+> línea exacta y GitHub aceptó el comentario con su bloque `suggestion`. Esa prueba destapó que un
+> hallazgo ignorado se publicaba igual tras cambiar de pestaña; corregido (`postable`).
 > Pendiente: 5 (arreglar en worktree).
 1. **Hallazgos en línea sobre el diff** del PR (decoraciones de Monaco + tarjeta al margen).
 2. **Descartar desde la tarjeta** (`FindingCard.tsx`): falso positivo / ignorar / deuda técnica,

@@ -6,7 +6,7 @@ import { formatFindingAsQuestion, locationLabel, type AnalysisFinding } from "..
 import { useAiPanelStore } from "../../state/aiPanelStore";
 import { translate } from "../../state/languageStore";
 import { FindingCard } from "./FindingCard";
-import { isDismissed, statesOf } from "./useFindingMarks";
+import { isDismissed, postable, statesOf } from "./useFindingMarks";
 
 // The card's "fix with AI" hook reaches Go through this module; nothing here should.
 vi.mock("../../lib/ipc/commands", () => ({
@@ -109,6 +109,19 @@ describe("asking about a finding", () => {
     expect(first.tab).toBe("chat");
     expect(first.chatDraft?.text).toBe("sobre F-001");
     expect(second.chatDraft?.request).not.toBe(first.chatDraft?.request);
+  });
+});
+
+// Found by publishing for real: the ticks start over when the panel mounts again, the marks do not.
+describe("choosing what is posted", () => {
+  it("never posts a finding a person set aside, whatever its tick says", () => {
+    const all = [{ id: "F-001" }, { id: "F-002" }, { id: "F-003" }, { id: "F-004" }];
+    const everyTick = new Set(all.map((f) => f.id));
+
+    const chosen = postable(all, everyTick, { "F-001": "abierto", "F-002": "ignorado", "F-003": "falso_positivo" });
+
+    expect(chosen.map((f) => f.id)).toEqual(["F-001", "F-004"]);
+    expect(postable(all, new Set(["F-004"]), {}).map((f) => f.id)).toEqual(["F-004"]);
   });
 });
 
