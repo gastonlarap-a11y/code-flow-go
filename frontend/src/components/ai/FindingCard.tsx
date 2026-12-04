@@ -94,7 +94,9 @@ export function ResolveWithAiButton({
             <Check size={11} />
             {t("finding.resolved")}
           </span>
-          <p className="text-ui leading-relaxed text-[var(--cf-text)]">{resolution}</p>
+          {/* `pre-line`: a fix made in a worktree answers in paragraphs — what was done, where it
+              is, what the project's command said. */}
+          <p className="select-text whitespace-pre-line text-ui leading-relaxed text-[var(--cf-text)]">{resolution}</p>
           {onClear && (
             <IconButton
               label="finding.dismissResolution"
@@ -363,7 +365,7 @@ export function FindingCard({
                 resolving={resolving}
                 resolution={resolution}
                 runId={runId}
-                onClick={() => void resolve(formatFindingAsFixPrompt(finding))}
+                onClick={() => void resolve(formatFindingAsFixPrompt(finding), `${finding.id} ${finding.category}`)}
                 onClear={clearResolution}
               />
             )}

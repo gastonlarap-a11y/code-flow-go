@@ -201,7 +201,12 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 > deja el hallazgo citado en el chat sin enviarlo; una revisión real produjo un `replacement` de la
 > línea exacta y GitHub aceptó el comentario con su bloque `suggestion`. Esa prueba destapó que un
 > hallazgo ignorado se publicaba igual tras cambiar de pestaña; corregido (`postable`).
-> Pendiente: 5 (arreglar en worktree).
+> Hecho: punto 5 — «Resolver con IA» sobre un hallazgo de PR, cuando el checkout está en otra rama,
+> se hace en un worktree de la rama del PR (`AI-062`, `GIT-055`, comando
+> `resolve_finding_in_worktree`): comando de verificación por proyecto, un único turno de
+> reparación, y el resultado como un commit en una rama `agent/fix-…` que se fusiona o descarta
+> desde Agentes. Ya no mueve el checkout ni se niega por tener cambios sin commitear.
+> **A5 completo.** Sin verificar en la app real: el punto 5 (solo tests).
 1. **Hallazgos en línea sobre el diff** del PR (decoraciones de Monaco + tarjeta al margen).
 2. **Descartar desde la tarjeta** (`FindingCard.tsx`): falso positivo / ignorar / deuda técnica,
    con alcance "este PR" o "todo el repo" (`mark_review_finding` ya existe).

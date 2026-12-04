@@ -1654,6 +1654,31 @@ An HTTP endpoint that answers **400** to a body carrying the field is asked once
 **Frontend dependency**: `TaskRouting` (`settings.taskReadOnlyRequired` / `settings.taskReadOnlyInherited`), `ChatModelPicker`.
 **Markers**: none. The first task to use it is `diagram` (`20-archify-diagrams.md`).
 
+### AI-062 A fix for another branch is made in a worktree, checked, and left as one commit
+**Implementation**: `backend/ai/fixworktree.go` (`Operations.FixInWorktree`, `Router.FixVerifyCommand`, `runVerification`) · `backend/ai/commands.go` (`resolve_finding_in_worktree`) · `backend/app/registry.go` (`gitFixWorktrees`) · `frontend/src/components/ai/useResolveWithAi.ts` · `frontend/src/lib/worktreeFix.ts` · `frontend/src/components/settings/FixVerifyCommandSetting.tsx`
+**Behaviour**: written here, not ported. "Fix with AI" on a pull-request finding or comment used to need the checkout on the pull request's branch: it offered to switch there, and refused when there were uncommitted changes. Now, when the checkout is on another branch, the fix is made in a worktree and the checkout is not touched. On the pull request's own branch nothing changes: `resolve_finding_with_ai` edits the working tree, with its checkpoint (`AI-052`).
+
+`resolve_finding_in_worktree(projectId, findingPrompt, branch, label?, runId?) -> WorktreeFix`:
+
+1. A worktree `fix-<branch>-<time>` is opened on a new branch `agent/fix-…` (`GIT-050`) from `origin/<branch>`, or from the local `<branch>` when the remote one cannot be resolved.
+2. The fix runs there exactly as `resolve_finding_with_ai` runs it — same task routing (`fix`), same prompt, same tools.
+3. If the project has a verification command (setting `fix_verify_command:<projectId>`, Settings → Review), it is run in the worktree through the platform's shell, bounded to 10 minutes. A failure buys the engine **one** more turn, given the command and the last 4 000 characters of its output and told to fix the code and not the check; the command is then run once more. Never a second repair.
+4. Whatever changed is committed (`GIT-055`) as `fix(review): <label>`.
+
+| Outcome | Answer |
+|---|---|
+| Changed and committed | `branch`, `path`, `committed: true` |
+| Still failing its check after the repair | The same, with `verification.passed: false` and the output — committed all the same: it is on a branch of its own, where reading it costs nothing |
+| Nothing changed (the problem was already gone) | The worktree and its branch are removed; `branch` and `path` are empty |
+| The commit failed | `path` set, `committed: false`, `commit_error` with git's message; the change stays in the worktree |
+| The run failed or was stopped | The worktree is removed and the run's error is returned |
+
+Nothing is merged or pushed. The worktree is one of the agents view's own, so it is listed, compared and merged or removed there (`GIT-051`–`GIT-054`).
+**Inputs / outputs**: `WorktreeFix { text, branch, path, committed, commit_error, verification: { command, passed, repaired, output } | null }`. `verification` is `null` when the project has no command.
+**Edge cases**: no checkpoint is taken — nothing of the person's is written to. The verification command is the project owner's own, typed for that repository, and runs with `proc`'s environment, which carries no credential (`SEC-007`). A non-agentic provider is refused as in `resolve_finding_with_ai`, and the worktree is removed.
+**Frontend dependency**: the card asks before starting ("your checkout is not on …; the fix will be made in a separate copy"), and afterwards says where the change is and how the command judged it.
+**Markers**: none
+
 ## Test coverage
 
 45 ` functions across six files (`src/CodeFlow.App/Ai/AiOperations.cs`, `src/CodeFlow.App/Ai/Engines/Claude.cs`, `src/CodeFlow.App/Ai/Engines/Codex.cs`, `src/CodeFlow.App/Ai/Engines/Gemini.cs`,

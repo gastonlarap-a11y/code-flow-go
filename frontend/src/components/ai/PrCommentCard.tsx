@@ -118,7 +118,7 @@ export function PrCommentCard({
               resolving={resolving}
               resolution={resolution}
               runId={runId}
-              onClick={() => void resolve(buildFixPrompt(thread))}
+              onClick={() => void resolve(buildFixPrompt(thread), "address a pull request comment")}
               onClear={clearResolution}
             />
           )}

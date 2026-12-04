@@ -151,6 +151,10 @@ var newSincePort = []string{
 	// The change a saved review judged, for reading its findings in line (07-review-pipeline.md
 	// REVIEW-049).
 	"get_review_run_diff",
+
+	// "Fix with AI" made in a worktree of the finding's branch instead of the working tree
+	// (05-ai-engines.md AI-062).
+	"resolve_finding_in_worktree",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

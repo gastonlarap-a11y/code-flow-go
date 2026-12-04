@@ -38,6 +38,8 @@ type Deps struct {
 	Prompts ProjectPrompts
 	// Diffs reshapes a diff for a prompt (GIT-031). Nil leaves only the marked cut of last resort.
 	Diffs PromptDiffs
+	// FixWorktrees is where a fix is made apart from the working tree (AI-062). Nil refuses it.
+	FixWorktrees FixWorktrees
 }
 
 // PromptDiffs reshapes a textual diff for a model: every file kept, each trimmed on line boundaries
@@ -222,6 +224,41 @@ func Register(r *bridge.Registry, deps Deps) {
 			_, _ = deps.Checkpoints.RemoveCheckpointIfUnchanged(ctx, workingDir, checkpointID)
 		}
 		return text, err
+	})
+
+	// The same fix, made in a worktree of the finding's branch instead of the working tree
+	// (AI-062). No checkpoint: nothing of the person's is written to.
+	r.Add("resolve_finding_in_worktree", func(ctx context.Context, p bridge.Params) (any, error) {
+		projectID, err := bridge.Arg[string](p, "projectId")
+		if err != nil {
+			return nil, err
+		}
+		findingPrompt, err := bridge.Arg[string](p, "findingPrompt")
+		if err != nil {
+			return nil, err
+		}
+		branch, err := bridge.Arg[string](p, "branch")
+		if err != nil {
+			return nil, err
+		}
+		label, err := bridge.ArgOr(p, "label", "")
+		if err != nil {
+			return nil, err
+		}
+		runID, err := bridge.ArgOr(p, "runId", "")
+		if err != nil {
+			return nil, err
+		}
+		if deps.Projects == nil {
+			return nil, errors.New("no project store available")
+		}
+		repo, err := deps.Projects.ProjectPath(ctx, projectID)
+		if err != nil {
+			return nil, err
+		}
+		return deps.Operations.FixInWorktree(ctx, deps.FixWorktrees, WorktreeFixRequest{
+			RunID: runID, ProjectID: projectID, Repo: repo, FindingPrompt: findingPrompt, Branch: branch, Label: label,
+		})
 	})
 
 	r.Add("send_chat_message", func(ctx context.Context, p bridge.Params) (any, error) {

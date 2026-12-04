@@ -674,6 +674,38 @@ export const reviewChanges = (args: {
 export const resolveFindingWithAi = (projectId: string, findingPrompt: string, runId?: string) =>
   invoke<string>("resolve_finding_with_ai", { projectId, findingPrompt, runId });
 
+/** How the project's own command judged a fix (AI-062). */
+export interface FixVerification {
+  command: string;
+  passed: boolean;
+  /** The first attempt failed the command and the engine was given one turn to correct it. */
+  repaired: boolean;
+  /** The end of the command's last output; empty when it passed. */
+  output: string;
+}
+
+/** What a fix made in a worktree came to (AI-062). */
+export interface WorktreeFix {
+  text: string;
+  /** Both empty when the engine changed nothing and the worktree was removed. */
+  branch: string;
+  path: string;
+  /** False with a `path`: the commit failed and the change is still there; `commit_error` says why. */
+  committed: boolean;
+  commit_error: string;
+  /** `null` when the project has no verification command. */
+  verification: FixVerification | null;
+}
+
+/** "Fix with AI" in a worktree of `branch`: the working tree is never written to. */
+export const resolveFindingInWorktree = (
+  projectId: string,
+  findingPrompt: string,
+  branch: string,
+  label: string,
+  runId?: string,
+) => invoke<WorktreeFix>("resolve_finding_in_worktree", { projectId, findingPrompt, branch, label, runId });
+
 export interface ChatReply {
   text: string;
   session_id: string | null;

@@ -22,6 +22,10 @@ export type ReviewVerification = "on" | "off";
 
 export const REVIEW_VERIFICATION_KEY = "review_verification";
 
+/** The setting holding a project's fix-verification command (AI-062). Mirrors
+ * `settingFixVerifyCommand` in `backend/ai/fixworktree.go`. */
+export const fixVerifyCommandKey = (projectId: string) => `fix_verify_command:${projectId}`;
+
 export function parseReviewVerification(stored: string | null): ReviewVerification {
   return stored?.trim().toLowerCase() === "off" ? "off" : "on";
 }

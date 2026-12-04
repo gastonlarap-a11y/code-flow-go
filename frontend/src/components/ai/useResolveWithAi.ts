@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { resolveFindingWithAi } from "../../lib/ipc/commands";
+import { resolveFindingInWorktree, resolveFindingWithAi } from "../../lib/ipc/commands";
+import { describeWorktreeFix } from "../../lib/worktreeFix";
 import { isCancellation, newRunId, useAiRunStore } from "../../state/aiRunStore";
 import { useRepoStore } from "../../state/repoStore";
 import { useResolutionsStore } from "../../state/resolutionsStore";
@@ -8,11 +9,10 @@ import { pushErrorToast } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 
 /** Shared by `FindingCard` and `PrCommentCard` — applies a fix via Claude for whatever
- * instruction text `resolve()` is given. For a PR finding/comment (`prSourceBranch` set),
- * makes sure the local checkout is actually on the PR's branch first: blocks with an error if
- * there are uncommitted changes (switching branches would risk them), otherwise confirms and
- * checks out that branch (local if it already exists, remote-tracking otherwise) before
- * asking Claude to apply the fix.
+ * instruction text `resolve()` is given. For a PR finding/comment (`prSourceBranch` set) while
+ * the checkout is on another branch, the fix is made in a worktree of the PR's branch and ends as
+ * a commit on a branch of its own (AI-062); on the PR's branch itself it edits the working tree,
+ * as it does for an analysis of local changes.
  *
  * When `resolutionKey` is given the outcome is remembered in the persistent
  * [`useResolutionsStore`] keyed by it, so it survives unmounting the card (switching repos,
@@ -43,30 +43,14 @@ export function useResolveWithAi(
     else setLocalResolution(null);
   };
 
-  const resolve = async (promptText: string) => {
-    if (prSourceBranch) {
-      const { status, branches, checkoutBranch, checkoutRemoteBranch } = useRepoStore.getState();
-      if (status?.current_branch !== prSourceBranch) {
-        const dirty =
-          !!status &&
-          (status.staged.length > 0 || status.unstaged.length > 0 || status.untracked.length > 0 || status.conflicted.length > 0);
-        if (dirty) {
-          pushErrorToast(t("finding.dirtyBranchSwitch"));
-          return;
-        }
-        if (!(await confirmAction(t("finding.confirmBranchSwitch", { branch: prSourceBranch }), false))) return;
-        try {
-          const hasLocal = branches.some((b) => b.name === prSourceBranch && !b.is_remote);
-          if (hasLocal) await checkoutBranch(prSourceBranch);
-          else await checkoutRemoteBranch(`origin/${prSourceBranch}`);
-        } catch (e) {
-          pushErrorToast(t("finding.branchSwitchFailed", { error: String(e) }));
-          return;
-        }
-      }
-    }
-
+  const resolve = async (promptText: string, label = "") => {
     if (!projectId) return;
+    // The checkout is on another branch than the one the finding is about: the fix is made in a
+    // worktree of that branch and the checkout is left exactly as it is (AI-062). This used to
+    // move the checkout there, and refused outright when there was work in progress.
+    const apart = prSourceBranch && useRepoStore.getState().status?.current_branch !== prSourceBranch ? prSourceBranch : null;
+    if (apart && !(await confirmAction(t("finding.confirmWorktree", { branch: apart }), false))) return;
+
     // A fix writes to the working tree, so it's the run that most needs to be watchable and
     // stoppable — the id ties both to this particular fix.
     const id = newRunId("fix");
@@ -74,8 +58,11 @@ export function useResolveWithAi(
     useAiRunStore.getState().start(id);
     setResolving(true);
     try {
-      const result = await resolveFindingWithAi(projectId, promptText, id);
-      record(result);
+      if (apart) {
+        record(describeWorktreeFix(await resolveFindingInWorktree(projectId, promptText, apart, label, id), t));
+      } else {
+        record(await resolveFindingWithAi(projectId, promptText, id));
+      }
     } catch (e) {
       // Stopping is a decision, not a failure — no error toast for it.
       if (!isCancellation(e)) pushErrorToast(String(e));

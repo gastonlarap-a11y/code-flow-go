@@ -102,6 +102,26 @@ func (gitConflicts) ConflictVersions(ctx context.Context, repo, relPath string) 
 // The comparison is reshaped for a prompt before it leaves here (`GIT-031`): trimmed to what sits
 // around each change, with what was excluded or omitted named. A model drafting a description from
 // a flattened diff cut at a fixed length describes the first files and nothing from the rest.
+// gitFixWorktrees is the place apart a fix is made in (AI-062): the agents view's own worktrees,
+// so one made here is listed, compared and merged there like any other.
+type gitFixWorktrees struct{ root string }
+
+func (w gitFixWorktrees) Open(ctx context.Context, repo, name, base string) (string, string, error) {
+	worktree, err := git.AddWorktree(ctx, repo, w.root, name, base)
+	if err != nil {
+		return "", "", err
+	}
+	return worktree.Path, worktree.Branch, nil
+}
+
+func (gitFixWorktrees) Commit(ctx context.Context, path, message string) (bool, error) {
+	return git.CommitWorktree(ctx, path, message)
+}
+
+func (w gitFixWorktrees) Discard(ctx context.Context, repo, path string) error {
+	return git.RemoveWorktree(ctx, repo, w.root, path, true, true)
+}
+
 type gitBranches struct{}
 
 func (gitBranches) BranchDiff(ctx context.Context, repo, source, target string) (string, error) {
@@ -490,17 +510,18 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 	httpClient := platform.NewSharedHTTPClient()
 	aiRouter := ai.NewRouter(aiSettings)
 	ai.Register(registry, ai.Deps{
-		Router:      aiRouter,
-		Catalogue:   ai.NewCatalogue(httpClient, credentials),
-		Runs:        runs,
-		Operations:  ai.NewOperations(aiRouter, runs, httpClient, credentials),
-		Conflicts:   gitConflicts{},
-		Projects:    aiProjects,
-		Turns:       aiTurns,
-		Checkpoints: aiCheckpoints{},
-		Branches:    gitBranches{},
-		Prompts:     aiPrompts,
-		Diffs:       gitBranches{},
+		Router:       aiRouter,
+		Catalogue:    ai.NewCatalogue(httpClient, credentials),
+		Runs:         runs,
+		Operations:   ai.NewOperations(aiRouter, runs, httpClient, credentials),
+		Conflicts:    gitConflicts{},
+		Projects:     aiProjects,
+		Turns:        aiTurns,
+		Checkpoints:  aiCheckpoints{},
+		Branches:     gitBranches{},
+		Prompts:      aiPrompts,
+		Diffs:        gitBranches{},
+		FixWorktrees: gitFixWorktrees{root: deps.Paths.Worktrees()},
 	})
 
 	// The code map reads a folder and runs the user's own go and node — no database, no credential —
