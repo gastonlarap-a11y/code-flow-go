@@ -88,6 +88,19 @@ func ChangedFilesBetween(ctx context.Context, repo, from, to string) ([]string, 
 // without touching the filesystem, and `GIT-031` trims it back down before any of it reaches a
 // model.
 func BranchDiffFiles(ctx context.Context, repo, base, head string) ([]FileDiff, error) {
+	return branchDiff(ctx, repo, base, head, wholeFileContext)
+}
+
+// BranchDiffForReading is the same change with only `context` lines around each hunk: what a
+// person scrolls through, where BranchDiffFiles is what a prompt is cut from.
+func BranchDiffForReading(ctx context.Context, repo, base, head string, context int) ([]FileDiff, error) {
+	return branchDiff(ctx, repo, base, head, context)
+}
+
+// wholeFileContext is more lines than any file has, which is how git is asked for all of it.
+const wholeFileContext = 1000000
+
+func branchDiff(ctx context.Context, repo, base, head string, context int) ([]FileDiff, error) {
 	baseSHA, err := ResolveSHA(ctx, repo, base)
 	if err != nil {
 		return nil, err
@@ -97,7 +110,7 @@ func BranchDiffFiles(ctx context.Context, repo, base, head string) ([]FileDiff, 
 		return nil, err
 	}
 
-	result, err := NewRunner(repo).Run(ctx, "diff", "--no-color", "-U1000000", baseSHA+"..."+headSHA)
+	result, err := NewRunner(repo).Run(ctx, "diff", "--no-color", fmt.Sprintf("-U%d", context), baseSHA+"..."+headSHA)
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  FileDiff,
   GitMerge,
   Link2,
   RefreshCw,
@@ -26,7 +27,9 @@ import {
   formatFindingAsQuestion,
   formatSummaryComment,
   SHORT_SUMMARY_MAX,
+  type AnalysisFinding,
 } from "../../lib/parseAnalysis";
+import { ReviewDiffModal } from "./ReviewDiffModal";
 import { useAiPanelStore } from "../../state/aiPanelStore";
 import { Checkbox } from "../common/Checkbox";
 import { FindingCard, QualityGateBadges, ReviewAfterword, SeverityCountBadges } from "./FindingCard";
@@ -141,6 +144,30 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
   };
 
   const askInChat = useAiPanelStore((s) => s.askInChat);
+  const [diffOpen, setDiffOpen] = useState(false);
+  /** One finding's card — the same one in the list and in the diff, so an action taken in either
+   * is the same action. */
+  const findingCard = (finding: AnalysisFinding, open: boolean) => (
+    <FindingCard
+      finding={finding}
+      defaultOpen={open}
+      projectId={projectId}
+      prSourceBranch={pr.source_branch}
+      resolutionKey={job ? `job:${job.id}:${finding.id}` : undefined}
+      // The chat belongs to a project, so a review reached by a link has none to ask in.
+      onAsk={
+        projectId
+          ? () => {
+              // The chat is behind the diff: asking closes it.
+              setDiffOpen(false);
+              askInChat(formatFindingAsQuestion(finding));
+            }
+          : undefined
+      }
+      estado={marks.states[finding.id]}
+      onMark={marks.canMark ? (estado) => void markFinding(finding.id, estado) : undefined}
+    />
+  );
   const [fixpackCopied, copyFixpack] = useCopy();
   const runReview = () => reviewPr(target, pr.id);
   const publish = async () => {
@@ -353,7 +380,15 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
                   <Sparkles size={11} className="text-[var(--cf-accent)]" />
                   {t("pr.findingsHeader", { n: findings.length })}
                 </p>
-                <SeverityCountBadges findings={findings} />
+                <div className="flex items-center gap-2">
+                  {/* Only a saved run knows which change it judged (REVIEW-049). */}
+                  {marks.canMark && job && (
+                    <Button variant="ghost" size="sm" icon={FileDiff} tooltip={t("review.viewInDiffHint")} onClick={() => setDiffOpen(true)}>
+                      {t("review.viewInDiff")}
+                    </Button>
+                  )}
+                  <SeverityCountBadges findings={findings} />
+                </div>
               </div>
               <div className="space-y-2">
                 {findings.map((finding) => (
@@ -363,24 +398,23 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
                         <Checkbox checked={selectedIds.has(finding.id)} onChange={() => toggleSelected(finding.id)} />
                       </span>
                     </Tooltip>
-                    <div className="min-w-0 flex-1">
-                      <FindingCard
-                        finding={finding}
-                        // As in the pre-commit analysis: a critical finding opens with its detail,
-                        // so "Fix with AI" is visible instead of one expand away.
-                        defaultOpen={finding.severity === "critical"}
-                        projectId={projectId}
-                        prSourceBranch={pr.source_branch}
-                        resolutionKey={job ? `job:${job.id}:${finding.id}` : undefined}
-                        // The chat belongs to a project, so a review reached by a link has none to ask in.
-                        onAsk={projectId ? () => askInChat(formatFindingAsQuestion(finding)) : undefined}
-                        estado={marks.states[finding.id]}
-                        onMark={marks.canMark ? (estado) => void markFinding(finding.id, estado) : undefined}
-                      />
-                    </div>
+                    {/* As in the pre-commit analysis: a critical finding opens with its detail, so
+                        "Fix with AI" is visible instead of one expand away. */}
+                    <div className="min-w-0 flex-1">{findingCard(finding, finding.severity === "critical")}</div>
                   </div>
                 ))}
               </div>
+              {diffOpen && job && (
+                <ReviewDiffModal
+                  runId={job.id}
+                  title={t("review.diffTitle", { id: pr.id, title: pr.title })}
+                  findings={findings}
+                  // Closed, every one: in a diff the code is the context, and an open card per
+                  // finding would push it off the screen.
+                  renderFinding={(finding) => findingCard(finding, false)}
+                  onClose={() => setDiffOpen(false)}
+                />
+              )}
             </div>
             {parsed && <ReviewAfterword strengths={parsed.strengths} notes={parsed.notes} />}
           </div>

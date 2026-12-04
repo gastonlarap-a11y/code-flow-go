@@ -541,10 +541,11 @@ func TestTheRunCommandsAreRegisteredAndNameAMissingParameter(t *testing.T) {
 	r := bridge.NewRegistry()
 	review.RegisterPipeline(r, deps)
 	r.Seal()
-	assert.Equal(t, []string{"review_pr_from_link", "review_pull_request"}, r.Names())
+	assert.Equal(t, []string{"get_review_run_diff", "review_pr_from_link", "review_pull_request"}, r.Names())
 
 	svc := bridge.NewService(r, nil)
 	for method, params := range map[string]string{
+		"get_review_run_diff": `{}`,
 		"review_pull_request": `{"projectId":"p1","prId":7}`,
 		"review_pr_from_link": `{"url":"https://github.com/acme/widget/pull/7"}`,
 	} {

@@ -1458,6 +1458,32 @@ A surviving replacement is rendered in the example's place under the fence langu
 **Frontend dependency**: the card labels the block *Cambio propuesto: reemplaza archivo:líneas*.
 **Markers**: none
 
+### REVIEW-049 A saved review's findings are read in the change it judged
+**Implementation**: `backend/review/rundiff.go` (`PipelineDeps.RunDiff`) · `backend/review/commands_run.go` (`get_review_run_diff`) · `backend/git/reviewrefs.go` (`BranchDiffForReading`) · `frontend/src/lib/findingPlacement.ts` (`placeFindings`) · `frontend/src/components/ai/ReviewDiffModal.tsx` · `frontend/src/components/git/DiffView.tsx` (`notes`)
+**Behaviour**: written here, not ported. The findings list of a saved pull-request review carries *Ver en el diff*. It opens the pull request's diff with each finding's card written under the line it is about.
+
+**The command** — `get_review_run_diff(id) -> FileDiffInfo[] | null`:
+- The diff is `target_branch...head_sha` from the run's `meta`, read from the project's clone with 8 lines of context. No host is asked and nothing is fetched: it is the change the run judged, not the pull request as it is now.
+- A run's `meta` gains `target_branch` (additive) for this.
+- `null`, never an error, when the run does not exist, or its `meta` has no `head_sha` or no `target_branch` — every run saved before this rule. The renderer says so and asks for a new review.
+- A real failure (the branch or the commit is no longer in the clone) is an error and is shown as its message.
+
+**Placement** (`placeFindings`), by the finding's file and new-side lines:
+
+| The finding | Goes |
+|---|---|
+| Its range has a line the diff shows | Under the **last** shown line of the range — a note reads after its code |
+| Its file is in the diff, none of its lines is | Under the file's header, headed "outside the lines the diff shows"; it is not moved to a line it is not about |
+| No location, or a file the diff does not include | In a list above the diff, with its location |
+
+The cards are the panel's own (`REVIEW-046`, `REVIEW-047`, `REVIEW-048` all work from here), closed by default. *Preguntar* closes the diff, since the chat is behind it.
+
+**Edge cases**:
+- A diff carrying notes is shown unified only: the split view is Monaco's and has no rows to write between.
+- A review reached by a link has no saved run and so no button.
+**Frontend dependency**: `getReviewRunDiff` in `lib/ipc/commands.ts`.
+**Markers**: none
+
 ## Test coverage
 
 Neither file in this document's scope carries a ` function — confirmed by grep

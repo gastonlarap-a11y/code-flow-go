@@ -1,4 +1,4 @@
-import { memo, Suspense, useMemo, useRef, useState } from "react";
+import { Fragment, memo, Suspense, useMemo, useRef, useState, type ReactNode } from "react";
 import { lazyRetry } from "../../lib/lazyRetry";
 import { Columns2, FileDiff, Rows3 } from "lucide-react";
 import { IconButton } from "../common/IconButton";
@@ -80,9 +80,20 @@ function ChangeMap({
   );
 }
 
-function DiffViewImpl({ files }: { files: FileDiffInfo[] }) {
+/** What a caller writes into the diff: under a file's header, and under one of its lines. */
+export interface DiffNotes {
+  /** Under the header of the file known by `path` (its new side, or the old one for a deletion). */
+  file?: (path: string) => ReactNode;
+  /** Under the line that is `newLine` on the new side of `path`. */
+  line?: (path: string, newLine: number) => ReactNode;
+}
+
+function DiffViewImpl({ files, notes }: { files: FileDiffInfo[]; notes?: DiffNotes | undefined }) {
   const t = useT();
-  const [mode, setMode] = useState<ViewMode>("unified");
+  const [chosenMode, setMode] = useState<ViewMode>("unified");
+  // Notes are written between the rows of the unified view. Monaco's split view has no rows to
+  // write between, so a diff that carries notes is read unified and offers no other way.
+  const mode: ViewMode = notes ? "unified" : chosenMode;
   const scrollRef = useRef<HTMLDivElement>(null);
 
   if (files.length === 0) {
@@ -146,10 +157,13 @@ function DiffViewImpl({ files }: { files: FileDiffInfo[] }) {
   return (
     <div className="flex h-full">
       <div ref={scrollRef} className="min-w-0 flex-1 overflow-auto">
-        <div className="flex items-center justify-end border-b border-[var(--cf-border)] px-3 py-1.5">{modeToggle}</div>
+        {!notes && (
+          <div className="flex items-center justify-end border-b border-[var(--cf-border)] px-3 py-1.5">{modeToggle}</div>
+        )}
         <div className="divide-y divide-[var(--cf-border)]">
           {files.map((file, i) => {
             const color = statusColor(file.status);
+            const path = file.new_path ?? file.old_path ?? "";
             return (
               <div key={i}>
                 <div
@@ -164,6 +178,7 @@ function DiffViewImpl({ files }: { files: FileDiffInfo[] }) {
                   </span>
                   <span className="truncate font-mono text-[var(--cf-text)]">{file.new_path ?? file.old_path}</span>
                 </div>
+                {notes?.file?.(path)}
                 {file.hunks.map((hunk, hIdx) => (
                   // `select-text` re-enables selection here (the app-wide `body { user-select: none }`
                   // otherwise makes this custom-rendered diff feel like an image). The line-number
@@ -172,18 +187,21 @@ function DiffViewImpl({ files }: { files: FileDiffInfo[] }) {
                   <div key={hIdx} className="select-text font-mono text-ui leading-5">
                     <div className="bg-[var(--cf-accent-soft)] px-3 py-1 text-[var(--cf-accent)]">{hunk.header}</div>
                     {hunk.lines.map((line, lIdx) => (
-                      <div key={lIdx} className={`flex gap-3 px-3 ${lineClasses(line.origin)}`}>
-                        <span className="w-8 shrink-0 select-none text-right text-[var(--cf-text-muted)]">
-                          {line.old_lineno ?? ""}
-                        </span>
-                        <span className="w-8 shrink-0 select-none text-right text-[var(--cf-text-muted)]">
-                          {line.new_lineno ?? ""}
-                        </span>
-                        <span className="whitespace-pre-wrap break-all">
-                          {line.origin === "+" || line.origin === "-" ? line.origin : " "}
-                          {line.content}
-                        </span>
-                      </div>
+                      <Fragment key={lIdx}>
+                        <div className={`flex gap-3 px-3 ${lineClasses(line.origin)}`}>
+                          <span className="w-8 shrink-0 select-none text-right text-[var(--cf-text-muted)]">
+                            {line.old_lineno ?? ""}
+                          </span>
+                          <span className="w-8 shrink-0 select-none text-right text-[var(--cf-text-muted)]">
+                            {line.new_lineno ?? ""}
+                          </span>
+                          <span className="whitespace-pre-wrap break-all">
+                            {line.origin === "+" || line.origin === "-" ? line.origin : " "}
+                            {line.content}
+                          </span>
+                        </div>
+                        {line.new_lineno !== null && notes?.line?.(path, line.new_lineno)}
+                      </Fragment>
                     ))}
                   </div>
                 ))}

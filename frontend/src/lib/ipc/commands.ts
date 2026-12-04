@@ -478,6 +478,10 @@ export const listReviewRuns = (workspaceId: string) =>
 
 export const getReviewRun = (id: string) => invoke<ReviewRunDetail | null>("get_review_run", { id });
 
+/** The change a saved review judged, read from the project's clone (REVIEW-049). `null` when the
+ * run cannot say what it looked at — it is gone, or older than the version that records it. */
+export const getReviewRunDiff = (id: string) => invoke<FileDiffInfo[] | null>("get_review_run_diff", { id });
+
 /** `estado` is "falso_positivo" | "ignorado" to mark, or "abierto" to clear the mark. */
 export const markReviewFinding = (runId: string, findingId: string, estado: string, motivo?: string) =>
   invoke<void>("mark_review_finding", { runId, findingId, estado, motivo: motivo ?? null });

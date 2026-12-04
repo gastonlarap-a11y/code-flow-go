@@ -147,6 +147,10 @@ var newSincePort = []string{
 	"worktree_remove",
 	"worktree_merge",
 	"worktree_diff",
+
+	// The change a saved review judged, for reading its findings in line (07-review-pipeline.md
+	// REVIEW-049).
+	"get_review_run_diff",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

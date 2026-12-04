@@ -43,6 +43,20 @@ func RegisterPipeline(r *bridge.Registry, deps PipelineDeps) {
 		})
 	})
 
+	// Answers `FileDiffInfo[] | null` (REVIEW-049): null when the run cannot say what it judged,
+	// which the renderer shows as "review again to see it here" rather than as an error.
+	r.Add("get_review_run_diff", func(ctx context.Context, p bridge.Params) (any, error) {
+		id, err := bridge.Arg[string](p, "id")
+		if err != nil {
+			return nil, err
+		}
+		files, known, err := deps.RunDiff(ctx, id)
+		if err != nil || !known {
+			return nil, err
+		}
+		return files, nil
+	})
+
 	r.Add("review_pr_from_link", func(ctx context.Context, p bridge.Params) (any, error) {
 		url, err := bridge.Arg[string](p, "url")
 		if err != nil {

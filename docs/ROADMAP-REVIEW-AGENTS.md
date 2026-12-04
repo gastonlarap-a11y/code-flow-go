@@ -192,7 +192,10 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 > conservado solo si el grounding demuestra que encaja; en GitHub sale como bloque `suggestion`, en
 > Azure DevOps como bloque normal que dice qué líneas reemplaza (`REVIEW-048`).
 > La fila de motor/modelo del verificador también está (enrutamiento por tarea).
-> Pendiente: 1 (hallazgos en línea sobre el diff) y 5 (arreglar en worktree).
+> Hecho: punto 1 — «Ver en el diff» abre el cambio que la revisión juzgó con cada tarjeta bajo su
+> línea (`REVIEW-049`, comando `get_review_run_diff`). Sobre la vista unificada propia, no Monaco:
+> la app no tenía visor de diff de PR y las filas del unificado admiten notas sin zonas de vista.
+> Pendiente: 5 (arreglar en worktree).
 1. **Hallazgos en línea sobre el diff** del PR (decoraciones de Monaco + tarjeta al margen).
 2. **Descartar desde la tarjeta** (`FindingCard.tsx`): falso positivo / ignorar / deuda técnica,
    con alcance "este PR" o "todo el repo" (`mark_review_finding` ya existe).

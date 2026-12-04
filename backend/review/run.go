@@ -258,10 +258,12 @@ func (d PipelineDeps) persist(
 
 	iter := prior + 1
 	meta, _ := json.Marshal(map[string]any{
-		"iter":      iter,
-		"head_sha":  currentHead(ctx, project.LocalPath, pull),
-		"pr_title":  pull.Title,
-		"timestamp": time.Now().Format(time.RFC3339),
+		"iter":     iter,
+		"head_sha": currentHead(ctx, project.LocalPath, pull),
+		// What the head was compared against, so the same diff can be shown again (REVIEW-049).
+		"target_branch": pull.TargetBranch,
+		"pr_title":      pull.Title,
+		"timestamp":     time.Now().Format(time.RFC3339),
 	})
 
 	// The write's failure is swallowed on purpose, and this is the one place in the pipeline where
