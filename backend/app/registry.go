@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/activity"
 	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
@@ -73,6 +74,22 @@ type Deps struct {
 	// AIRuns owns the AI operations in flight. Same rule as the two above: nil builds one, and
 	// main passes its own because shutdown has to stop them.
 	AIRuns *ai.RunRegistry
+}
+
+// turnSnapshotTimeout bounds one snapshot: it hashes what changed since HEAD, and a checkout where
+// that takes longer than this is one whose next turn would find the last still running.
+const turnSnapshotTimeout = 2 * time.Minute
+
+// snapshotTurn records the checkout a console sits in as its agent begins a turn (AGT-027).
+//
+// Its own context: the turn belongs to no command's call. The error is dropped on purpose — a
+// console in a folder that is no repository has nothing to snapshot, and for any other failure
+// the cost is one turn missing from a list, which is not a reason to disturb the agent or the
+// person: there is nobody at this point to tell.
+func snapshotTurn(cwd string) {
+	ctx, cancel := context.WithTimeout(context.Background(), turnSnapshotTimeout)
+	defer cancel()
+	_, _ = git.SnapshotTurn(ctx, cwd)
 }
 
 // gitCheckpointer lets a repo-wide replace take the same snapshot an AI run does.
@@ -467,6 +484,8 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		terminals = terminal.NewRegistry(deps.Emitter)
 	}
 	terminal.Register(registry, terminals, agentContext{executable: currentExecutable(), store: workspaceStore, paths: deps.Paths})
+	// What the checkout looked like as each turn of an agent began, to go back to (AGT-027).
+	terminals.OnAgentTurn(snapshotTurn)
 
 	// The diagram editor walks a folder and nothing else — no database, no credential, no emitter —
 	// so it registers here with the rest of what survives a failed storage stage, and takes no deps

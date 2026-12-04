@@ -5,6 +5,7 @@ import type {
   ActivityLogEntry,
   AgentCommandPreview,
   AgentTask,
+  AgentTurn,
   AgentWorkReport,
   ArchifyAiKind,
   ArchifyClassDiagram,
@@ -373,6 +374,19 @@ export const planAgentCommand = (cwd: string, command: string, workspaceId: stri
  */
 export const checkAgentWork = (repoPath: string, branch: string, target: string, projectId: string | null) =>
   invoke<AgentWorkReport>("check_agent_work", { repoPath, branch, target, projectId: projectId ?? "" });
+
+/**
+ * What a checkout looked like as each turn of the agent in it began, newest first (AGT-027). Each
+ * carries the paths that going back to it would change right now.
+ */
+export const listAgentTurns = (repoPath: string) => invoke<AgentTurn[]>("list_agent_turns", { repoPath });
+
+/**
+ * Puts files back as they were when a turn began: the named paths, or every path that differs when
+ * none is named. Returns what it wrote. Nothing is committed, reset or checked out.
+ */
+export const restoreAgentTurn = (repoPath: string, turnId: string, paths: string[] = []) =>
+  invoke<string[]>("restore_agent_turn", { repoPath, turnId, paths });
 
 /** A workspace's agent tasks, oldest first (TASK-002). */
 export const listAgentTasks = (workspaceId: string) => invoke<AgentTask[]>("list_agent_tasks", { workspaceId });

@@ -100,6 +100,8 @@ type Registry struct {
 	integration integrationDir
 	// hooks is where agent consoles report their state from (AGT-021); the zero value is off.
 	hooks hookTransport
+	// onTurn is told the folder of a console whose agent began a turn (AGT-027); nil is off.
+	onTurn func(cwd string)
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -125,6 +127,21 @@ func (r *Registry) EnableAgentHooks(executable, root string) {
 	}
 	_ = os.RemoveAll(root)
 	r.hooks = hookTransport{executable: executable, root: root}
+}
+
+// OnAgentTurn has fn told each time an agent says a turn began in one of the consoles (AGT-027),
+// with the folder the console was opened in. Call it once, before any session is opened.
+//
+// fn runs on a goroutine of its own: what it does — a snapshot of that folder — may take longer
+// than a console's state can wait.
+func (r *Registry) OnAgentTurn(fn func(cwd string)) { r.onTurn = fn }
+
+func (r *Registry) turnBegan(cwd string) {
+	if r.onTurn == nil || cwd == "" {
+		return
+	}
+	notify := r.onTurn
+	safego.Go("agent-turn", func() { notify(cwd) })
 }
 
 type session struct {
@@ -294,7 +311,7 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 		}
 	})
 
-	safego.Go("terminal-emit", func() { r.emitLoop(id, current, states, output, deferred, hookDir) })
+	safego.Go("terminal-emit", func() { r.emitLoop(id, current, states, output, deferred, hookDir, opts.Cwd) })
 
 	return id, nil
 }
@@ -307,7 +324,9 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 //
 // hookDir, when not empty, is the folder the session's agent reports its state into (AGT-021). It
 // is read here, on a ticker, for the same reason everything else arrives here: one owner.
-func (r *Registry) emitLoop(id string, current *session, states *tracker, output <-chan chunk, command, hookDir string) {
+//
+// cwd is the folder the session was opened in, for whoever is told its agent began a turn.
+func (r *Registry) emitLoop(id string, current *session, states *tracker, output <-chan chunk, command, hookDir, cwd string) {
 	defer close(current.done)
 
 	var hookTick <-chan time.Time
@@ -441,6 +460,9 @@ loop:
 			reported := false
 			for _, event := range drainHookEvents(hookDir) {
 				reported = states.hook(event) || reported
+				if event.Name == "UserPromptSubmit" {
+					r.turnBegan(cwd)
+				}
 			}
 			if reported {
 				publish()

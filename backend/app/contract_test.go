@@ -172,6 +172,11 @@ var newSincePort = []string{
 
 	// The AI's review of what an agent changed in its worktree (22-agent-terminals.md AGT-025).
 	"review_agent_work",
+
+	// What a checkout looked like as each of an agent's turns began, and going back to one, a
+	// file at a time (22-agent-terminals.md AGT-027).
+	"list_agent_turns",
+	"restore_agent_turn",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

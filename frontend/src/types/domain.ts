@@ -1228,6 +1228,15 @@ export interface AgentWorkReport {
   flags: AgentWorkFlag[];
 }
 
+/** A checkout as one turn of its agent began (AGT-027). */
+export interface AgentTurn {
+  id: string;
+  /** Seconds since the epoch. */
+  created_at: number;
+  /** The paths going back to it would change right now. */
+  changed_paths: string[];
+}
+
 /** A session's retained output and the stream offset it ends at (AGT-002). */
 export interface TerminalSnapshot {
   data: string;

@@ -358,6 +358,23 @@ func Register(r *bridge.Registry, deps Deps) {
 		return nil, DeleteCheckpoint(ctx, repo, checkpointID)
 	})
 
+	// What a checkout looked like as each of an agent's turns began (AGT-027). Taken by the agent
+	// consoles themselves; the renderer lists them and goes back to one.
+	withRepo("list_agent_turns", func(ctx context.Context, repo string, _ bridge.Params) (any, error) {
+		return ListTurns(ctx, repo)
+	})
+	withRepo("restore_agent_turn", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
+		turnID, err := bridge.Arg[string](p, "turnId")
+		if err != nil {
+			return nil, err
+		}
+		paths, err := bridge.ArgOr(p, "paths", []string{})
+		if err != nil {
+			return nil, err
+		}
+		return RestoreTurn(ctx, repo, turnID, paths)
+	})
+
 	// ---- staging and committing --------------------------------------------------------------
 
 	withRepo("stage_file", func(ctx context.Context, repo string, p bridge.Params) (any, error) {

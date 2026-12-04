@@ -440,11 +440,22 @@ sleep 60
 	recorder := newCollector()
 	registry := terminal.NewRegistry(recorder)
 	registry.EnableAgentHooks("/Applications/CodeFlow.app/Contents/MacOS/CodeFlow", hooksRoot)
+	turns := make(chan string, 4)
+	registry.OnAgentTurn(func(cwd string) { turns <- cwd })
 	t.Cleanup(registry.CloseAll)
 
 	command := agent + " --continue"
-	id, err := registry.OpenWith(t.Context(), terminal.Options{Cwd: t.TempDir(), Command: command, Agent: true})
+	cwd := t.TempDir()
+	id, err := registry.OpenWith(t.Context(), terminal.Options{Cwd: cwd, Command: command, Agent: true})
 	require.NoError(t, err)
+
+	// AGT-027: the prompt the agent reported is a turn beginning, told once, with the console's folder.
+	select {
+	case began := <-turns:
+		assert.Equal(t, cwd, began)
+	case <-time.After(10 * time.Second):
+		t.Fatalf("no turn was reported; got: %q", recorder.text())
+	}
 
 	require.True(t, waitFor(t, 10*time.Second, func() bool {
 		status, ok := recorder.lastState(id)

@@ -350,8 +350,13 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > checkout del agente, sin dejar fila en el historial; sus hallazgos vuelven al agente en el mensaje.
 > Hecho (punto 4, `AGT-026`): entregar el trabajo como PR en borrador — push de la rama del
 > worktree y el formulario de PR de siempre, sin comandos nuevos.
-> **Pendiente**: checkpoints por turno (5). Validado 2026-12-04: sin dependencias nuevas
-> (reutiliza `git`, `shared/proc` y el comando de verificación de AI-062).
+> Hecho (punto 5, `AGT-027`): una instantánea del checkout al empezar cada turno, en
+> `refs/worktree/codeflow/turns/` (refs propias del worktree: no gastan los checkpoints del repo y
+> se van con el worktree), con restauración por archivo desde el diálogo. **B3 completa.**
+> Validado 2026-12-04: sin dependencias nuevas (reutiliza `git`, `shared/proc`, el comando de
+> verificación de AI-062 y la instantánea de GIT-022).
+> Desde aquí lo que queda del plan va en una sola rama y un único PR al final (decisión del
+> 2026-12-04).
 
 1. Pestaña **Cambios** de la tarea: diff del worktree (`WorktreeDiff`) con comentarios por línea;
    "Enviar revisión" los entrega como el siguiente turno.

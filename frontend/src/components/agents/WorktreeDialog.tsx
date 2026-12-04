@@ -7,6 +7,7 @@ import { Select } from "../common/Select";
 import { DiffView, type DiffNotes } from "../git/DiffView";
 import { WorkCheckPanel } from "./WorkCheckPanel";
 import { WorkReviewPanel } from "./WorkReviewPanel";
+import { TurnsPanel } from "./TurnsPanel";
 import { LineCommentNote } from "./LineCommentNote";
 import { Checkbox } from "../common/Checkbox";
 import { commentAt, FLAG_LABEL, flagsAt, withComment, type LineComment } from "../../lib/agents/workCheck";
@@ -56,6 +57,8 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
   // What the AI's review found (AGT-025), kept with its target for the same reason as the check.
   const [review, setReview] = useState<{ target: string; found: ParsedAnalysis } | null>(null);
   const [delivering, setDelivering] = useState(false);
+  // Bumped when files of the worktree were written from here (AGT-027), to read it again.
+  const [reloads, setReloads] = useState(0);
   // A pull request is opened on a project's host: a console launched outside any project has none.
   const project = useWorkspaceStore((s) =>
     session.projectId ? (Object.values(s.projectsByWorkspace).flat().find((p) => p.id === session.projectId) ?? null) : null,
@@ -90,7 +93,7 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
     return () => {
       alive = false;
     };
-  }, [worktree, picked]);
+  }, [worktree, picked, reloads]);
 
   if (!worktree) return null;
   const info = load.kind === "ready" ? load.worktree : null;
@@ -276,6 +279,7 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
             <dd className="tabular-nums">{info.changed}</dd>
           </dl>
           {info.ahead === 0 && <p className="text-[var(--cf-text-muted)]">{t("agents.nothingToMerge", { target })}</p>}
+          <TurnsPanel path={worktree.path} onRestored={() => setReloads((n) => n + 1)} />
           <WorkReviewPanel
             session={session}
             target={target}

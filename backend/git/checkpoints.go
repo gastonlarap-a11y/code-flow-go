@@ -184,13 +184,17 @@ func RestoreCheckpoint(ctx context.Context, repo, checkpointID string) ([]string
 	if err != nil {
 		return nil, err
 	}
+	return paths, writeBack(ctx, runner, repo, commit, paths)
+}
 
+// writeBack puts each path back as commit's tree has it, deleting the ones that tree does not have.
+func writeBack(ctx context.Context, runner Runner, root, commit string, paths []string) error {
 	for _, relative := range paths {
-		target := filepath.Join(repo, filepath.FromSlash(relative))
+		target := filepath.Join(root, filepath.FromSlash(relative))
 
 		content, found, err := blobAt(ctx, runner, commit, relative)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !found {
 			// Absent from the snapshot: the run created it, so undoing means removing it. The
@@ -208,13 +212,13 @@ func RestoreCheckpoint(ctx context.Context, repo, checkpointID string) ([]string
 		// because a truncating write does not change it, and one the snapshot has to recreate comes
 		// back non-executable.
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // G301: see above
-			return nil, fmt.Errorf("%s: %w", relative, err)
+			return fmt.Errorf("%s: %w", relative, err)
 		}
 		if err := os.WriteFile(target, content, 0o644); err != nil { //nolint:gosec // G306: see above
-			return nil, fmt.Errorf("%s: %w", relative, err)
+			return fmt.Errorf("%s: %w", relative, err)
 		}
 	}
-	return paths, nil
+	return nil
 }
 
 // DeleteCheckpoint forgets a checkpoint (GIT-025).

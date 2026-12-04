@@ -659,3 +659,53 @@ push said; creating pushed the branch and opened a draft pull request, the dialo
 worktree was still there. The pull request was closed and its branch deleted afterwards.
 **Not verified**: a failing push in the running app (component test only). "Generate with AI" on
 an agent's branch. Azure DevOps. Windows.
+
+### AGT-027 Where each of an agent's turns began
+**Implementation**: `backend/git/turns.go` (`SnapshotTurn`, `ListTurns`, `RestoreTurn`) ·
+`backend/terminal/registry.go` (`OnAgentTurn`) · `backend/app/registry.go` (`snapshotTurn`) ·
+`frontend/src/components/agents/TurnsPanel.tsx`
+**Behaviour**: written here, not ported. An agent that went wrong three turns ago leaves two bad
+choices: discard everything, or untangle it by hand. So the checkout is snapshotted as each turn
+begins, and any file can be put back as it was then.
+
+**When**: a console whose agent reports `UserPromptSubmit` (AGT-021 — today, Claude Code) has the
+folder it was opened in snapshotted, off the console's own loop. It is the same snapshot an AI run
+is protected by (GIT-022): a commit built through a temporary index, so HEAD, the branch and the
+staging area never move, and untracked files are in it while ignored ones are not. A turn that
+begins with the checkout exactly as the last snapshot left it adds none.
+
+**Where**: `refs/worktree/codeflow/turns/<id>`. `refs/worktree/` is git's per-worktree namespace:
+another worktree of the repository does not see these refs, they take none of the repository's
+twenty undo slots (GIT-023), and `git worktree remove` deletes them with the worktree. A checkout
+keeps its last 30. The id begins with the nanosecond it was taken at, which is what orders them.
+
+| Command | Does |
+|---|---|
+| `list_agent_turns(repoPath)` | The checkout's turns, newest first: `id`, `created_at` (seconds), and `changed_paths` — what going back to it would change **now**, computed on each call |
+| `restore_agent_turn(repoPath, turnId, paths?)` | Writes those paths back as the snapshot has them — all that differ when `paths` is empty — and returns what it wrote |
+
+Restoring is GIT-024's: blobs written straight into the working tree, a file the snapshot does not
+have deleted. No checkout, no reset: what the agent committed since stays committed, and the
+restored files read as an uncommitted change on top.
+
+The worktree dialog lists the turns that have something to go back to, each with its time and its
+files; "Restore" puts one file back and "Restore all" every one, after a confirmation that says how
+many files and from when. The dialog then reads the worktree again.
+
+**Edge cases**:
+- `repoPath` may be a folder below the checkout's top; paths are always the checkout's.
+- A path named in `paths` that does not differ from the snapshot is ignored, not refused — nothing
+  is written that git did not list, so a path outside the checkout cannot be reached.
+- A folder that is no repository: `not a git repository` from the commands; the snapshot on a
+  turn's start is skipped silently, as is one that fails — the cost is a turn missing from the list.
+- The snapshot is taken up to ~200 ms after the prompt (the hook tick) plus the time to hash what
+  changed since HEAD. An agent that writes a file faster than that has it in the snapshot.
+- An agent with no hooks (Codex, Gemini, a plain shell) reports no turn and gets no snapshots.
+
+**Measured** (2026-12-04, macOS, the server build driven in a browser): a console in its own
+worktree that reported two turns, with edits between them, got two refs under
+`refs/worktree/codeflow/turns/` and none in the repository's own list; the dialog showed both with
+2 and 1 files; restoring the one file the first turn created deleted it, the list and the
+uncommitted count were read again, and discarding the worktree took the refs with it.
+**Not verified**: a real Claude Code session's prompts (the turns were reported by hand, through
+the console's hook folder). Windows.

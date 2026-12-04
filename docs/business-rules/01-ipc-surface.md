@@ -592,6 +592,8 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `resolve_finding_in_worktree` | `projectId: string, findingPrompt: string, branch: string, label?: string, runId?: string` | `Result&lt;WorktreeFix, string&gt;` — `05-ai-engines.md` AI-062 | — | `resolveFindingInWorktree` |
 | `check_agent_work` | `repoPath: string, branch: string, target: string, projectId?: string` | `Result&lt;AgentWorkReport, string&gt;` — `22-agent-terminals.md` AGT-023 | — | `checkAgentWork` |
 | `review_agent_work` | `repoPath: string, branch: string, target: string, projectId: string, runId: string` | `Result&lt;string, string&gt;` — the review markdown; `22-agent-terminals.md` AGT-025 | — | `reviewAgentWork` |
+| `list_agent_turns` | `repoPath: string` | `Result&lt;AgentTurn[], string&gt;` — `22-agent-terminals.md` AGT-027 | — | `listAgentTurns` |
+| `restore_agent_turn` | `repoPath: string, turnId: string, paths?: string[]` | `Result&lt;string[], string&gt;` — the paths written; `22-agent-terminals.md` AGT-027 | — | `restoreAgentTurn` |
 | `list_agent_tasks` | `workspaceId: string` | `Result&lt;AgentTask[], string&gt;` — `23-agent-tasks.md` TASK-002 | — | `listAgentTasks` |
 | `save_agent_task` | `task: AgentTask` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-002 | — | `saveAgentTask` |
 | `delete_agent_task` | `id: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-002 | — | `deleteAgentTask` |
