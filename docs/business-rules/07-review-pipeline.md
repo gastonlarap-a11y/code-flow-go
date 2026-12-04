@@ -1252,7 +1252,7 @@ marker before reaching it.
 **Markers**: none
 
 ### REVIEW-041 Every finding is held against the code it names before anyone reads it
-**Implementation**: `backend/findings/ground.go` (`Ground`, `Sources`, `Grounding`) · `backend/git/reviewsource.go` (`ReviewSources`, `ParseDiffText`) · `backend/review/sources.go` (`groundingSources`) · `backend/ai/structured.go` (`render`) · the `evidence` field of both schemas and its rule in `OUTPUT_CONTRACT_FINDINGS.txt`
+**Implementation**: `backend/findings/ground.go` (`Ground`, `Sources`, `Grounding`) · `backend/git/reviewsource.go` (`ReviewSources`, `ParseDiffText`) · `backend/review/sources.go` (`GroundingSources`) · `backend/ai/structured.go` (`render`) · the `evidence` field of both schemas and its rule in `OUTPUT_CONTRACT_FINDINGS.txt`
 **Behaviour**: written here, not ported. A structured answer (AI-060) carries, per finding, `evidence`: one line of code quoted from the file as it reads after the change. After the answer validates and **before** the level's bar is applied (AI-022), each finding whose file is part of the change is checked in code — no model call:
 
 | What is found | What happens |
@@ -1285,7 +1285,8 @@ and in the run's activity log: `CodeFlow: contraste con el código — 1 reubica
 - An empty or too-short `evidence` is not held against the finding — it is simply unchecked. So an answer from a model that ignores the field degrades to exactly the pre-grounding behaviour.
 - The penalty is applied before the bar, and a discard is attributed to grounding only when the finding had cleared the bar: one already under it is counted by the bar's own note (AI-060), not twice.
 - A path is matched as the diff shows it, forgiving backticks, a leading `./` or `/`, and the diff's own `a/` / `b/`.
-- Not applied where there is no parsed diff or no structured answer: `AnalyzeChanges`, `ReviewAgainstTicket`, the `legacy` output mode, and a standard carrying its own format. Those two operations' schemas still ask for `evidence`, because they share the output contract; nothing reads it there yet.
+- The analysis of local changes and the review against a work item are grounded the same way (`AnalyzeChanges`, `ReviewAgainstTicket`; `backend/tickets/review.go` builds their sources from the diff it already parsed). An analysis has no level, so nothing is discarded for falling under a bar: an unfounded quote costs its 30 points and is named, and only a minor finding about untouched code is left out. A ticket review's **criteria** are never grounded — one is regularly met by code the diff does not touch.
+- Not applied where there is no structured answer: the `legacy` output mode, and a standard carrying its own format.
 **Frontend dependency**: none. The notes arrive inside the review markdown like any other.
 **Markers**: none
 

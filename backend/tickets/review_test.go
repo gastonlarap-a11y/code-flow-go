@@ -227,6 +227,9 @@ func TestTheTicketAxisPicksTheOtherOrchestration(t *testing.T) {
 	assert.Contains(t, block.CriteriaMarkdown, "exportar la factura en PDF")
 	assert.Contains(t, block.Description, "desde el detalle del pago")
 
+	// REVIEW-041: its findings are held against the files the diff changes.
+	assert.NotEmpty(t, fixture.reviewer.judged.Sources)
+
 	// And it landed in its own table rather than in `review_runs`.
 	stored, err := fixture.store.ReviewsForBranch(t.Context(), "p1", "feature/1234-exportar")
 	require.NoError(t, err)

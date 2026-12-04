@@ -75,6 +75,10 @@ interface PrState {
    * shortcut launch at the same level. */
   reviewLevel: ReviewLevel;
   posting: boolean;
+  /** The pull request whose review is being planned (REVIEW-052), as `target:prId`, or null. Set
+   * between the click and the job's start, so the button can say it was heard — and so a second
+   * click does not plan the same review twice. */
+  planningPr: string | null;
   posted: boolean;
   /** Which PR action (approve / request_changes / close) is in flight, so its button can show a
    * spinner and the others disable while it runs. `null` when idle. */
@@ -146,6 +150,7 @@ export const usePrStore = create<PrState>((set, get) => ({
   selectedPr: null,
   reviewLevel: "completo",
   posting: false,
+  planningPr: null,
   posted: false,
   prActionBusy: null,
 
@@ -246,7 +251,13 @@ export const usePrStore = create<PrState>((set, get) => ({
     }
     // Planned first (REVIEW-052): a review that will be read in parts, or that there is a reason
     // to doubt, is confirmed before it costs anything. It never rejects.
+    // The plan takes a moment — the host is asked for the pull request and the diff is read — and
+    // until the job exists nothing on screen says the click was heard. `planningPr` is that.
+    const planning = decisionKey(target, prId);
+    if (get().planningPr === planning) return;
+    set({ planningPr: planning });
     void confirmReviewPlan(target.projectId, prId, activeLevel).then((go) => {
+      if (get().planningPr === planning) set({ planningPr: null });
       if (go) start();
     });
   },

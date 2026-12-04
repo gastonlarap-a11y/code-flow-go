@@ -88,7 +88,10 @@ type AnalyzeRequest struct {
 	BaseRef    string
 	WorkingDir string
 	// Template is the workspace's `analyze_template`, blank meaning the built-in one.
-	Template  string
+	Template string
+	// Sources are the changed files each finding is held against before it is shown (REVIEW-041).
+	// Nil skips the check.
+	Sources   findings.Sources
 	MCPConfig string
 	Agent     *AgentOverride
 }
@@ -123,7 +126,7 @@ func (o Operations) AnalyzeChanges(ctx context.Context, runID string, request An
 		WorkingDir:   request.WorkingDir,
 		MCPConfig:    request.MCPConfig,
 		ReadOnly:     true,
-	}, judging{structured: structured, kind: findings.KindReview, level: findings.LevelAll})
+	}, judging{structured: structured, kind: findings.KindReview, level: findings.LevelAll, sources: request.Sources})
 }
 
 // TicketBlock is the work item as the review is told about it (WI-017).
@@ -152,7 +155,11 @@ type TicketReviewRequest struct {
 	BaseRef    string
 	WorkingDir string
 	// Template is the workspace's `ticket_review_standard`, blank meaning the built-in one.
-	Template  string
+	Template string
+	// Sources are the changed files each finding is held against (REVIEW-041). The criteria are
+	// not findings and are never checked against them: one is regularly met by code the diff does
+	// not touch.
+	Sources   findings.Sources
 	Level     string
 	MCPConfig string
 	Agent     *AgentOverride
@@ -186,7 +193,7 @@ func (o Operations) ReviewAgainstTicket(ctx context.Context, runID string, reque
 		WorkingDir:   request.WorkingDir,
 		MCPConfig:    request.MCPConfig,
 		ReadOnly:     true,
-	}, judging{structured: structured, kind: findings.KindTicket, level: findings.ParseLevel(request.Level)})
+	}, judging{structured: structured, kind: findings.KindTicket, level: findings.ParseLevel(request.Level), sources: request.Sources})
 }
 
 // ticketReviewPayload is what the model reads on stdin, in the order the prompt describes it: the

@@ -12,7 +12,9 @@ import (
 
 	"github.com/gastonlarap-a11y/code-flow/backend/activity"
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/code-flow/backend/review"
 	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
 )
 
@@ -82,8 +84,9 @@ func (d Deps) ReviewChanges(ctx context.Context, request ReviewRequest) (string,
 	return d.analyze(ctx, project, request)
 }
 
-// diffFor is the "which diff" axis (WI-023, GIT-039), already reshaped for a prompt.
-func (d Deps) diffFor(ctx context.Context, repoPath string, request ReviewRequest) (string, error) {
+// diffFor is the "which diff" axis (WI-023, GIT-039), already reshaped for a prompt, and the
+// changed files the answer's findings are held against (REVIEW-041).
+func (d Deps) diffFor(ctx context.Context, repoPath string, request ReviewRequest) (string, findings.Sources, error) {
 	var files []git.FileDiff
 	var err error
 
@@ -93,11 +96,11 @@ func (d Deps) diffFor(ctx context.Context, repoPath string, request ReviewReques
 		files, err = git.WorkingDiff(ctx, repoPath)
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	diff, _ := git.ShapeForPrompt(files, git.PromptBudgetChars, nil)
-	return diff, nil
+	return diff, review.GroundingSources(files), nil
 }
 
 // analyze is the no-ticket half: `AI-024`'s body, handed a scope (AI-051).
@@ -110,7 +113,7 @@ func (d Deps) analyze(
 	project workspaces.Project,
 	request ReviewRequest,
 ) (string, error) {
-	diff, err := d.diffFor(ctx, project.LocalPath, request)
+	diff, sources, err := d.diffFor(ctx, project.LocalPath, request)
 	if err != nil {
 		return "", err
 	}
@@ -127,6 +130,7 @@ func (d Deps) analyze(
 		BaseRef:    request.BaseRef,
 		WorkingDir: project.LocalPath,
 		Template:   config.Template,
+		Sources:    sources,
 		MCPConfig:  config.MCPConfig,
 		Agent:      request.Agent,
 	})
@@ -161,7 +165,7 @@ func (d Deps) reviewAgainstTicket(
 		return "", err
 	}
 
-	diff, err := d.diffFor(ctx, project.LocalPath, request)
+	diff, sources, err := d.diffFor(ctx, project.LocalPath, request)
 	if err != nil {
 		return "", err
 	}
@@ -192,6 +196,7 @@ func (d Deps) reviewAgainstTicket(
 		BaseRef:    request.BaseRef,
 		WorkingDir: project.LocalPath,
 		Template:   config.Template,
+		Sources:    sources,
 		Level:      request.Level,
 		MCPConfig:  config.MCPConfig,
 		Agent:      request.Agent,

@@ -102,6 +102,9 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
 
   const [logExpanded, setLogExpanded] = useState(false);
   const loading = job?.status === "running";
+  // Between the click and the job's start the review is being planned (REVIEW-052). Only the
+  // button says so: the review already on screen stays readable, and stays if the plan is declined.
+  const planning = usePrStore((s) => s.planningPr === `${bucket}:${pr.id}`);
   const error = job?.status === "error" ? job.error : null;
   const reviewText = job?.status === "done" ? job.result : null;
   const parsed = useMemo(() => (reviewText ? parseAnalysis(reviewText) : null), [reviewText]);
@@ -536,7 +539,7 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
                 variant="primary"
                 size="sm"
                 icon={Sparkles}
-                pending={loading}
+                pending={loading || planning}
                 className="min-w-0 flex-1"
                 onClick={runReview}
               >
