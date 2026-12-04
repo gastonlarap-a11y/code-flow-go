@@ -14,8 +14,7 @@ export interface Customer {
 /** Total of an order, after the customer's discount. */
 export function orderTotal(items: LineItem[], customer: Customer): number {
   let total = 0;
-  // Planted bug: `<=` reads one element past the end of the array.
-  for (let i = 0; i <= items.length; i++) {
+  for (let i = 0; i < items.length; i++) {
     total += items[i].unitPrice * items[i].quantity;
   }
   debugger;
