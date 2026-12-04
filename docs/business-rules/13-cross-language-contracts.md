@@ -42,6 +42,9 @@ byte-identical — which it must be, because `ReviewMemory` reconciles a ticket 
 pull-request review with one parser, and two dialects would make re-review report every finding as
 new. Found by the Phase 9 inventory audit (`tools/inventory`), as `Ai/PromptsTests`.
 
+A structured answer's `evidence` field (`REVIEW-041`) is not part of this contract: it is consumed
+in Go before the markdown exists and no parser on either side ever sees it.
+
 **Since 3.15 the producer is code, not a prompt** (AI-060). A structured run's markdown is written by
 `backend/findings.Render`; its golden files (`backend/findings/testdata/*.golden.md`) are asserted
 byte-for-byte in Go, parsed by `ParseFindings` and `ParseVerdict` there, and by `parseAnalysis` and

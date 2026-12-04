@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/activity"
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 	"github.com/gastonlarap-a11y/code-flow/backend/platform"
 	"github.com/gastonlarap-a11y/code-flow/backend/providers"
 	"github.com/gastonlarap-a11y/code-flow/backend/review"
@@ -78,8 +80,10 @@ func (f *fakeActivity) RecordJob(_ context.Context, job activity.NewJob) (activi
 }
 
 type fakeReviewer struct {
-	reply    string
-	err      error
+	reply string
+	err   error
+	// previous is what a re-review answers about the earlier findings (REVIEW-045).
+	previous map[string]findings.PreviousVerdict
 	requests []ai.ReviewRequest
 }
 
@@ -88,7 +92,7 @@ func (f *fakeReviewer) Review(_ context.Context, _ string, request ai.ReviewRequ
 	if f.err != nil {
 		return ai.Result{}, f.err
 	}
-	return ai.Result{Text: f.reply}, nil
+	return ai.Result{Text: f.reply, Previous: f.previous}, nil
 }
 
 func (f *fakeReviewer) last(t *testing.T) ai.ReviewRequest {
@@ -234,6 +238,18 @@ func TestTheModelIsGivenTheChangeAndTheCodeAroundIt(t *testing.T) {
 	assert.Equal(t, repo, request.WorkingDir, "the real clone")
 	assert.True(t, request.Explorable, "a project-backed review has a checkout")
 	assert.Equal(t, "ultra", request.Level)
+
+	// REVIEW-041: what the findings will be held against is the changed file as it now reads, with
+	// the declaration the change sits in.
+	var changedFiles int
+	for _, source := range request.Sources {
+		changedFiles++
+		assert.NotEmpty(t, source.Changed, "where the change sits")
+		assert.True(t, slices.ContainsFunc(source.Lines, func(line findings.SourceLine) bool {
+			return strings.Contains(line.Text, `return "HOLA"`)
+		}), "the new side, searchable")
+	}
+	assert.Equal(t, 1, changedFiles)
 }
 
 // GitHub's pull request can live in a fork, where its head is on nobody's origin: one targeted
@@ -428,6 +444,12 @@ func TestALinkReviewWritesItsOwnWorkspaceAndNeverSaves(t *testing.T) {
 	assert.Equal(t, "Modo de revisión", request.Contexts[0].Name, "the warning comes first")
 	assert.Contains(t, request.Contexts[0].Content, "SIN un clon local")
 
+	// REVIEW-041: with no clone the provider's diff is all there is to check a finding against —
+	// and all the model was shown.
+	require.Contains(t, request.Sources, "app.go")
+	assert.Equal(t, []findings.SourceLine{{Number: 1, Text: "dos"}}, request.Sources["app.go"].Lines)
+	assert.Equal(t, []string{"uno"}, request.Sources["app.go"].Removed)
+
 	// The two files a person can open are where the run happened.
 	summary, err := os.ReadFile(filepath.Join(request.WorkingDir, "PULL_REQUEST.md"))
 	require.NoError(t, err)
@@ -519,10 +541,12 @@ func TestTheRunCommandsAreRegisteredAndNameAMissingParameter(t *testing.T) {
 	r := bridge.NewRegistry()
 	review.RegisterPipeline(r, deps)
 	r.Seal()
-	assert.Equal(t, []string{"review_pr_from_link", "review_pull_request"}, r.Names())
+	assert.Equal(t, []string{"get_review_run_diff", "preview_pr_review", "review_pr_from_link", "review_pull_request"}, r.Names())
 
 	svc := bridge.NewService(r, nil)
 	for method, params := range map[string]string{
+		"get_review_run_diff": `{}`,
+		"preview_pr_review":   `{"projectId":"p1","prId":7}`,
 		"review_pull_request": `{"projectId":"p1","prId":7}`,
 		"review_pr_from_link": `{"url":"https://github.com/acme/widget/pull/7"}`,
 	} {

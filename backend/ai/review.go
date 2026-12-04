@@ -31,6 +31,14 @@ type ReviewContext struct {
 	Content string
 }
 
+// BriefingSection is one self-explaining block of the payload: a heading the model can cite, one
+// line saying what the block is for, and the block.
+type BriefingSection struct {
+	Heading string
+	Purpose string
+	Body    string
+}
+
 // ReviewRequest is everything one pull-request review needs.
 type ReviewRequest struct {
 	Title       string
@@ -50,7 +58,31 @@ type ReviewRequest struct {
 	// Explorable is false for a review with no checkout, which changes what `ultra` is allowed to
 	// ask for.
 	Explorable bool
-	MCPConfig  string
+	// Sources are the changed files each finding is held against before it is shown (REVIEW-041).
+	// Nil skips the check: a caller with no parsed diff has nothing to check against.
+	Sources findings.Sources
+	// Briefing is what the reviewer should know before reading the change, beyond the workspace's
+	// standing contexts: the repository's own conventions, what people have already said on the
+	// pull request, what this repository has dismissed before (REVIEW-043). Each section explains
+	// itself; they reach the model in this order, ahead of the diff.
+	Briefing []BriefingSection
+	// Calibration raises the bar for categories this repository keeps dismissing (REVIEW-043).
+	Calibration findings.Calibration
+	// Detected are the findings the caller read off the change itself, without a model
+	// (REVIEW-044). They join the model's answer after it is grounded.
+	Detected findings.Detected
+	// Earlier are the findings the previous review of this pull request left open, in the files
+	// this run looks at (REVIEW-045). With any, the run is a re-review: the model is shown them and
+	// answers for each one.
+	Earlier []findings.Earlier
+	// Outline is the declarations this change touches and where each is used (REVIEW-051), or "".
+	// A single review reads it beside the diff; a review in parts hands it to the reviewer that
+	// reads across them.
+	Outline string
+	// Parts splits the change among several reviewers (REVIEW-050). Fewer than two is one review
+	// of Diff, as it always was; with two or more, Diff is not read — each part carries its own.
+	Parts     []ReviewPart
+	MCPConfig string
 	// AgentOverride routes this run through an agent's own provider and model instead of the
 	// per-task cascade.
 	Agent *AgentOverride
@@ -82,8 +114,18 @@ func (o Operations) Review(ctx context.Context, runID string, request ReviewRequ
 	config := o.configFor(ctx, TaskReview, request.Agent)
 	config.AllowedTools = ReviewTools(request.Level, request.Explorable)
 
+	kind := findings.KindReview
+	if len(request.Earlier) > 0 {
+		kind = findings.KindRereview
+	}
+
 	prompt, structured := o.judgingPrompt(ctx, template,
-		ReviewLevelDirective(request.Level, request.Explorable), findings.KindReview)
+		ReviewLevelDirective(request.Level, request.Explorable), kind)
+	// In parts only when the answers are JSON: joining reports is done on reports, and a standard
+	// that brings its own markdown format has none to join.
+	if structured && len(request.Parts) > 1 {
+		return o.reviewInParts(ctx, runID, request, config, template)
+	}
 	return o.runJudging(ctx, runID, config, Invocation{
 		Prompt:       prompt,
 		StdinContent: reviewPayload(request),
@@ -92,7 +134,17 @@ func (o Operations) Review(ctx context.Context, runID string, request ReviewRequ
 		// A review reads and judges; it never writes. That is what makes it safe to repeat after a
 		// transient network failure — and to run again to repair its answer.
 		ReadOnly: true,
-	}, structured, findings.KindReview, findings.ParseLevel(request.Level))
+	}, judging{
+		structured:  structured,
+		kind:        kind,
+		earlier:     request.Earlier,
+		level:       findings.ParseLevel(request.Level),
+		sources:     request.Sources,
+		calibration: request.Calibration,
+		detected:    request.Detected,
+		verify:      true,
+		explorable:  request.Explorable,
+	})
 }
 
 // reviewPayload is what the model reads on stdin (AI-023).
@@ -113,6 +165,34 @@ func reviewPayload(request ReviewRequest) string {
 	if block := renderContexts(request.Contexts); block != "" {
 		payload.WriteString("\nPROJECT REVIEW CONTEXT:\n")
 		payload.WriteString(block)
+	}
+
+	for _, section := range request.Briefing {
+		body := strings.TrimSpace(section.Body)
+		if body == "" {
+			continue
+		}
+		fmt.Fprintf(payload, "\n%s\n(%s)\n%s\n", section.Heading, section.Purpose, body)
+	}
+
+	if outline := strings.TrimSpace(request.Outline); outline != "" {
+		payload.WriteString("\nCHANGED DECLARATIONS:\n")
+		payload.WriteString("(The declarations this change touches and where else each is used, read from an index of the local checkout, which may be on another branch. A use in a file this pull request does not change is where a changed signature or contract can break something the DIFF does not show.)\n")
+		payload.WriteString(outline)
+		payload.WriteString("\n")
+	}
+
+	if list := findings.DetectedSection(request.Detected); list != "" {
+		payload.WriteString("\nALREADY REPORTED:\n")
+		payload.WriteString("(CodeFlow found these by reading the change and reports them itself. Do not report them again under any category; a different problem on the same lines is still yours to report.)\n")
+		payload.WriteString(list)
+	}
+
+	if list := findings.EarlierSection(request.Earlier); list != "" {
+		// Last before the change, so it is what the model has in mind while it reads it.
+		payload.WriteString("\nPREVIOUS FINDINGS STILL OPEN:\n")
+		payload.WriteString("(What the last review of this pull request found and nobody has closed. If one still holds, report it again with the same category and file.)\n")
+		payload.WriteString(list)
 	}
 
 	payload.WriteString("\nDIFF:\n")
@@ -151,21 +231,32 @@ func renderContexts(contexts []ReviewContext) string {
 // An unrecognised level is `completo`, never an error: the level arrives from the renderer as a
 // string, and a review that refuses to run because of a typo in it is worse than one that runs at
 // the middle depth.
+//
+// The bar it states is not written in the prompt file: `{{REPORTED}}` and `{{IGNORED}}` are filled
+// from the level's contract, the same one the answer is filtered by (`findings.Contract`). The
+// model is told exactly the bar that will be applied to it, by construction.
 func ReviewLevelDirective(level string, explorable bool) string {
-	switch strings.ToLower(strings.TrimSpace(level)) {
-	case "basico", "básico":
-		return Prompt(PromptReviewLevelBasico)
-	case "ultra":
+	parsed := findings.ParseLevel(level)
+
+	name := PromptReviewLevelCompleto
+	switch parsed {
+	case findings.LevelBasico:
+		name = PromptReviewLevelBasico
+	case findings.LevelUltra:
 		// A link review has no checkout, and `ultra` used to tell it to read the method around
 		// every change anyway — an instruction that reached the model on argv while stdin told it
 		// the opposite. Neither read as wrong on its own.
+		name = PromptReviewLevelUltra
 		if !explorable {
-			return Prompt(PromptReviewLevelUltraNoClone)
+			name = PromptReviewLevelUltraNoClone
 		}
-		return Prompt(PromptReviewLevelUltra)
-	default:
-		return Prompt(PromptReviewLevelCompleto)
 	}
+
+	contract, _ := parsed.Contract()
+	return strings.NewReplacer(
+		"{{REPORTED}}", contract.Reported(),
+		"{{IGNORED}}", contract.Ignored(),
+	).Replace(Prompt(name))
 }
 
 // ReviewTools is what a review is allowed to do, by depth (REVIEW-039).

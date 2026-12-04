@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdicts"],
+  "properties": {
+    "verdicts": {
+      "type": "array",
+      "description": "One verdict per finding you were given, each id exactly once.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "verdict", "reason"],
+        "properties": {
+          "id": { "type": "string", "description": "The finding's id as given, e.g. V-1." },
+          "verdict": { "type": "string", "enum": ["confirmed", "refuted"] },
+          "reason": { "type": "string", "description": "One sentence. For refuted, the line or symbol that proves it. In Spanish." }
+        }
+      }
+    }
+  }
+}

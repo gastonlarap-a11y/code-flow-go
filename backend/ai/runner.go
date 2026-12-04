@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 	"github.com/gastonlarap-a11y/code-flow/backend/platform"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
@@ -53,6 +54,9 @@ type Result struct {
 	SessionID string
 	// Trace is the activity log, for a run that asked to keep one.
 	Trace []string
+	// Previous is a re-review's verdict on the earlier findings it was asked about, by their id
+	// (REVIEW-045). Nil for every other run.
+	Previous map[string]findings.PreviousVerdict
 }
 
 // Interpreter turns a finished process into a reply, or into the error the user sees.

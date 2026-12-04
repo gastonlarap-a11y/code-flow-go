@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 	"github.com/gastonlarap-a11y/code-flow/backend/git"
 	"github.com/gastonlarap-a11y/code-flow/backend/providers"
 	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
@@ -101,10 +102,14 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 	// Only for a re-review, and only when the previous head is known: this is what tells
 	// reconciliation which files this run actually looked at.
 	var changedFiles []string
+	var earlier []findings.Earlier
 	if hasPrevious {
 		if previousHead := AnalysedHead(previous.Meta); previousHead != "" {
 			changedFiles, _ = git.ChangedFilesBetween(ctx, project.LocalPath, previousHead, headRef)
 		}
+		// What the last review left open, where this one can judge it: the model answers for each
+		// instead of its silence being read as a fix (REVIEW-045).
+		earlier = earlierFindings(DecodeFindings(previous.Findings), changedFiles, request.Level)
 	}
 
 	files, err := git.BranchDiffFiles(ctx, project.LocalPath, pull.TargetBranch, headRef)
@@ -112,8 +117,23 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 		return "", err
 	}
 	diff, coverage := git.ShapeForPrompt(files, git.PromptBudgetChars, nil)
+	briefing, calibration := d.briefing(ctx, host, project.ID, project.LocalPath, headRef, request.PRID)
+
+	// A large change is read in parts (REVIEW-050). The whole diff is still shaped above: it is
+	// what the run stores, and what one reviewer reads when the answers cannot be joined.
+	plan := PlanReview(files, findings.ParseLevel(request.Level), pull.Status)
+	var parts []ai.ReviewPart
+	if len(plan.Parts) > 1 {
+		parts, coverage = reviewParts(plan, files)
+	}
 
 	result, runErr := d.AI.Review(ctx, request.JobID, ai.ReviewRequest{
+		Briefing:    briefing,
+		Calibration: calibration,
+		Detected:    Prescan(files),
+		Earlier:     earlier,
+		Outline:     d.outline(ctx, project.LocalPath, files),
+		Parts:       parts,
 		Title:       pull.Title,
 		Description: pull.Description,
 		Contexts:    reviewContexts(config.Contexts, request.Agent, false),
@@ -123,6 +143,7 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 		Template:    config.Template,
 		Level:       request.Level,
 		Explorable:  true,
+		Sources:     groundingSources(files),
 		MCPConfig:   d.mcpConfig(project.WorkspaceID, config.MCPs),
 		Agent:       request.Agent,
 	})
@@ -135,7 +156,7 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 		return "", runErr
 	}
 
-	text := d.persist(ctx, request, project, pull, result.Text, diff, changedFiles, coverage, started)
+	text := d.persist(ctx, request, project, pull, result, diff, changedFiles, coverage, started, len(parts))
 	d.fileJob(ctx, request, project.ID, pull, "done", &text, nil)
 	return text, nil
 }
@@ -210,45 +231,50 @@ func (d PipelineDeps) persist(
 	request RunRequest,
 	project workspaces.Project,
 	pull providers.PullRequestSummary,
-	reviewText, diff string,
+	result ai.Result,
+	diff string,
 	changedFiles []string,
 	coverage git.DiffCoverage,
 	started time.Time,
+	parts int,
 ) string {
 	prior, _ := d.Store.CountRuns(ctx, request.ProjectID, request.PRID)
-	parsed := ParseFindings(reviewText)
+	parsed := ParseFindings(result.Text)
 
-	findings := parsed
+	memory := parsed
 	var delta *ReviewDelta
-	text := reviewText
+	text := result.Text
 
 	if prior > 0 {
 		previous, _ := d.Store.LatestRun(ctx, request.ProjectID, request.PRID)
-		merged, computed := Reconcile(DecodeFindings(previous.Findings), parsed, prior, changedFiles, request.Level)
-		findings, delta = merged, &computed
+		merged, computed := ReconcileJudged(
+			DecodeFindings(previous.Findings), parsed, prior, changedFiles, request.Level, result.Previous)
+		memory, delta = merged, &computed
 		text = RenumberHeaders(text, merged[:min(len(parsed), len(merged))])
 	} else {
-		for i := range findings {
+		for i := range memory {
 			// A first review's findings are all introduced by it. The parser leaves 0 as "not
 			// assigned"; nothing downstream should ever see that sentinel in a stored row.
-			findings[i].IntroducidoEnIter = 1
+			memory[i].IntroducidoEnIter = 1
 		}
 	}
 
 	// Order matters: the history is appended, **then** the banner is prepended, and the footer is
 	// stamped last of all — the renderer's footer pattern is anchored to the end of the text.
-	text += PersistingSection(findings, parsed) + ResolvedHistorySection(findings)
+	text += PersistingSection(memory, parsed, result.Previous) + ResolvedHistorySection(memory)
 	if delta != nil {
 		text = DeltaBanner(*delta) + text
 	}
-	text += d.footer(request.Level, started, &coverage, delta, findings)
+	text += d.footer(request.Level, started, &coverage, delta, memory, parts)
 
 	iter := prior + 1
 	meta, _ := json.Marshal(map[string]any{
-		"iter":      iter,
-		"head_sha":  currentHead(ctx, project.LocalPath, pull),
-		"pr_title":  pull.Title,
-		"timestamp": time.Now().Format(time.RFC3339),
+		"iter":     iter,
+		"head_sha": currentHead(ctx, project.LocalPath, pull),
+		// What the head was compared against, so the same diff can be shown again (REVIEW-049).
+		"target_branch": pull.TargetBranch,
+		"pr_title":      pull.Title,
+		"timestamp":     time.Now().Format(time.RFC3339),
 	})
 
 	// The write's failure is swallowed on purpose, and this is the one place in the pipeline where
@@ -263,7 +289,7 @@ func (d PipelineDeps) persist(
 		Meta:        string(meta),
 		ReviewMD:    text,
 		Diff:        diff,
-		Findings:    EncodeFindings(findings),
+		Findings:    EncodeFindings(memory),
 	})
 	return text
 }

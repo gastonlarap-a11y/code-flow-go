@@ -29,6 +29,30 @@ func TestAddWorktree(t *testing.T) {
 	assert.Empty(t, repo.git("status", "--porcelain"), "the repository's own status is untouched")
 }
 
+// GIT-055: what a piece of work left in its worktree becomes one commit on its branch.
+func TestCommitWorktreeRecordsEverythingOnTheWorktreesBranch(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.seed()
+	wt, err := git.AddWorktree(ctx(t), repo.Path, t.TempDir(), "fix-price", "")
+	require.NoError(t, err)
+
+	committed, err := git.CommitWorktree(ctx(t), wt.Path, "fix(review): nothing yet")
+	require.NoError(t, err)
+	assert.False(t, committed, "nothing changed, nothing recorded")
+
+	require.NoError(t, os.WriteFile(filepath.Join(wt.Path, "README.md"), []byte("edited\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(wt.Path, "new.txt"), []byte("untracked\n"), 0o600))
+
+	committed, err = git.CommitWorktree(ctx(t), wt.Path, "fix(review): F-002 null-dereference")
+	require.NoError(t, err)
+	assert.True(t, committed)
+
+	assert.Equal(t, "fix(review): F-002 null-dereference", strings.TrimSpace(repo.git("log", "-1", "--format=%s", "agent/fix-price")))
+	assert.Contains(t, repo.git("show", "--stat", "--format=", "agent/fix-price"), "new.txt", "untracked files are part of the work")
+	assert.Empty(t, repo.git("status", "--porcelain"), "the repository's own checkout is untouched")
+	assert.NotEqual(t, repo.git("rev-parse", "HEAD"), repo.git("rev-parse", "agent/fix-price"))
+}
+
 func TestAddWorktreeRefusals(t *testing.T) {
 	repo := newTestRepo(t)
 	repo.seed()

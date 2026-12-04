@@ -48,6 +48,12 @@ type PipelineDeps struct {
 	Activity Activity
 	// Paths is where the MCP config and a link review's working directory live.
 	Paths platform.Paths
+	// Maps reads the repository's file index, for what a change touches and who uses it
+	// (REVIEW-051). Nil leaves that out of the review and nothing else.
+	Maps Maps
+	// Verifies says whether reviews are verified, for the preview's estimate (REVIEW-052). Nil
+	// counts the verifier in.
+	Verifies func(ctx context.Context) bool
 
 	// Today is the date a reply carries, in the posting machine's own local time. A seam rather
 	// than a call to time.Now, so a test can pin what the comment says.

@@ -668,6 +668,19 @@ local first, as `merge_branch` does. Read-only.
 target is refused.
 **Markers**: none
 
+### GIT-055 What a piece of work left in its worktree becomes one commit
+**Implementation**: `backend/git/worktree.go` (`CommitWorktree`)
+**Behaviour**: New since the port, and not a command: it is called by a fix made in a worktree
+(`05-ai-engines.md` AI-062). `git add --all` then `git commit -m <message>` in the worktree, on its
+own branch. The whole tree, untracked files included — the worktree exists for one piece of work.
+The author is whoever git's configuration names there, and the repository's hooks run.
+**Edge cases**: nothing changed → no commit, and the answer says so. A failing `add` or `commit`
+(no identity, a hook that refuses) is an error carrying git's own message; the change stays in the
+worktree. The repository's own checkout is never touched.
+**Test coverage**: `worktree_test.go` — nothing to record; tracked and untracked changes recorded on
+the worktree's branch with the given subject; the main checkout's status and HEAD unchanged.
+**Markers**: none
+
 ## Test coverage
 
 | extracted case | Source | Fixture | Kind |

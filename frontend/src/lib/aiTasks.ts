@@ -11,6 +11,21 @@ export interface AiTaskDef {
   /** Must read the repository without being able to change it (AI-057), which only these engines
    * can be held to; the backend refuses any other. */
   readOnlyEngines?: readonly string[];
+  /** The task whose engine and model this one runs on while its own row is left alone — instead of
+   * the global default. Mirrors a fallback the backend applies; never a second rule made up here. */
+  inherits?: string;
+}
+
+/** The provider a task runs on: its own choice, else its parent's, else the global default. */
+export function effectiveTaskProvider(
+  key: string,
+  taskProviders: Record<string, string | null | undefined>,
+  defaultProvider: string,
+): string {
+  const own = taskProviders[key]?.trim();
+  if (own) return own;
+  const parent = AI_TASKS.find((task) => task.key === key)?.inherits;
+  return parent ? effectiveTaskProvider(parent, taskProviders, defaultProvider) : defaultProvider;
 }
 
 /** The engines a read-only repository run can use: Claude bounded by its tool list, Codex by its
@@ -24,6 +39,9 @@ export const AI_TASKS: AiTaskDef[] = [
   { key: "commit", labelKey: "task.commit", hintKey: "task.commitHint" },
   { key: "analyze", labelKey: "task.analyze", hintKey: "task.analyzeHint" },
   { key: "review", labelKey: "task.review", hintKey: "task.reviewHint" },
+  // The second pass of a review (REVIEW-042). Not in the backend's `AllTasks`: it falls back to the
+  // review's engine and model (`Router.VerifierConfig`), which is what `inherits` says.
+  { key: "review_verify", labelKey: "task.reviewVerify", hintKey: "task.reviewVerifyHint", inherits: "review" },
   { key: "ticket_review", labelKey: "task.ticketReview", hintKey: "task.ticketReviewHint" },
   { key: "pr_description", labelKey: "task.prDescription", hintKey: "task.prDescriptionHint" },
   { key: "fix", labelKey: "task.fix", hintKey: "task.fixHint", agenticOnly: true },

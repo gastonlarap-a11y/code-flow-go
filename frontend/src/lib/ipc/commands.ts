@@ -478,6 +478,33 @@ export const listReviewRuns = (workspaceId: string) =>
 
 export const getReviewRun = (id: string) => invoke<ReviewRunDetail | null>("get_review_run", { id });
 
+/** The change a saved review judged, read from the project's clone (REVIEW-049). `null` when the
+ * run cannot say what it looked at — it is gone, or older than the version that records it. */
+export const getReviewRunDiff = (id: string) => invoke<FileDiffInfo[] | null>("get_review_run_diff", { id });
+
+/** Why a review is confirmed before it runs (REVIEW-052). */
+export type ReviewNotice = "nothing_to_review" | "docs_only" | "large" | "draft" | "closed";
+
+/** How a pull request would be reviewed, without reviewing it (REVIEW-052). */
+export interface ReviewPreview {
+  files: number;
+  reviewable_files: number;
+  /** Added and removed lines of the reviewable files. */
+  lines: number;
+  /** The split among reviewers; empty when one reads the change whole. */
+  parts: { label: string; files: string[] }[];
+  /** A reviewer reads across the parts, which needs the repository's index. */
+  cross_file: boolean;
+  /** An estimate of the model calls. */
+  calls: number;
+  notices: ReviewNotice[];
+  /** The pull request has not moved since its last review: running again calls no model. */
+  unchanged: boolean;
+}
+
+export const previewPrReview = (projectId: string, prId: number, level: string) =>
+  invoke<ReviewPreview>("preview_pr_review", { projectId, prId, level });
+
 /** `estado` is "falso_positivo" | "ignorado" to mark, or "abierto" to clear the mark. */
 export const markReviewFinding = (runId: string, findingId: string, estado: string, motivo?: string) =>
   invoke<void>("mark_review_finding", { runId, findingId, estado, motivo: motivo ?? null });
@@ -669,6 +696,38 @@ export const reviewChanges = (args: {
 
 export const resolveFindingWithAi = (projectId: string, findingPrompt: string, runId?: string) =>
   invoke<string>("resolve_finding_with_ai", { projectId, findingPrompt, runId });
+
+/** How the project's own command judged a fix (AI-062). */
+export interface FixVerification {
+  command: string;
+  passed: boolean;
+  /** The first attempt failed the command and the engine was given one turn to correct it. */
+  repaired: boolean;
+  /** The end of the command's last output; empty when it passed. */
+  output: string;
+}
+
+/** What a fix made in a worktree came to (AI-062). */
+export interface WorktreeFix {
+  text: string;
+  /** Both empty when the engine changed nothing and the worktree was removed. */
+  branch: string;
+  path: string;
+  /** False with a `path`: the commit failed and the change is still there; `commit_error` says why. */
+  committed: boolean;
+  commit_error: string;
+  /** `null` when the project has no verification command. */
+  verification: FixVerification | null;
+}
+
+/** "Fix with AI" in a worktree of `branch`: the working tree is never written to. */
+export const resolveFindingInWorktree = (
+  projectId: string,
+  findingPrompt: string,
+  branch: string,
+  label: string,
+  runId?: string,
+) => invoke<WorktreeFix>("resolve_finding_in_worktree", { projectId, findingPrompt, branch, label, runId });
 
 export interface ChatReply {
   text: string;

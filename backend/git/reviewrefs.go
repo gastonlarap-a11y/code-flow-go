@@ -88,6 +88,19 @@ func ChangedFilesBetween(ctx context.Context, repo, from, to string) ([]string, 
 // without touching the filesystem, and `GIT-031` trims it back down before any of it reaches a
 // model.
 func BranchDiffFiles(ctx context.Context, repo, base, head string) ([]FileDiff, error) {
+	return branchDiff(ctx, repo, base, head, wholeFileContext)
+}
+
+// BranchDiffForReading is the same change with only `context` lines around each hunk: what a
+// person scrolls through, where BranchDiffFiles is what a prompt is cut from.
+func BranchDiffForReading(ctx context.Context, repo, base, head string, context int) ([]FileDiff, error) {
+	return branchDiff(ctx, repo, base, head, context)
+}
+
+// wholeFileContext is more lines than any file has, which is how git is asked for all of it.
+const wholeFileContext = 1000000
+
+func branchDiff(ctx context.Context, repo, base, head string, context int) ([]FileDiff, error) {
 	baseSHA, err := ResolveSHA(ctx, repo, base)
 	if err != nil {
 		return nil, err
@@ -97,7 +110,7 @@ func BranchDiffFiles(ctx context.Context, repo, base, head string) ([]FileDiff, 
 		return nil, err
 	}
 
-	result, err := NewRunner(repo).Run(ctx, "diff", "--no-color", "-U1000000", baseSHA+"..."+headSHA)
+	result, err := NewRunner(repo).Run(ctx, "diff", "--no-color", fmt.Sprintf("-U%d", context), baseSHA+"..."+headSHA)
 	if err != nil {
 		return nil, err
 	}
@@ -105,6 +118,26 @@ func BranchDiffFiles(ctx context.Context, repo, base, head string) ([]FileDiff, 
 		return nil, fmt.Errorf("git diff failed: %s", result.Detail())
 	}
 	return parseUnifiedDiff(result.Stdout), nil
+}
+
+// FileAtRef reads one file as a ref has it, and reports whether it is there.
+//
+// At the ref and not from the working tree on purpose: a review judges a pull request's head, and
+// the user's checkout is usually on another branch. A path the ref does not hold answers
+// `found == false` with no error — "this repository has no such file" is an ordinary answer.
+func FileAtRef(ctx context.Context, repo, ref, path string) (content string, found bool, err error) {
+	sha, err := ResolveSHA(ctx, repo, ref)
+	if err != nil {
+		return "", false, err
+	}
+	result, err := NewRunner(repo).Run(ctx, "show", sha+":"+path)
+	if err != nil {
+		return "", false, err
+	}
+	if result.Failed() {
+		return "", false, nil
+	}
+	return result.Stdout, true, nil
 }
 
 // PullRequestHeadRefspec is the one fetch a GitHub review makes for itself.

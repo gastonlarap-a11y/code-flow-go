@@ -87,6 +87,7 @@ func TestThePersistingSectionNamesWhatTheBodyDoesNot(t *testing.T) {
 	section := review.PersistingSection(
 		[]review.MemoryFinding{restated, silent, closed},
 		[]review.MemoryFinding{restated},
+		nil,
 	)
 
 	assert.Equal(t, strings.Join([]string{
@@ -102,7 +103,7 @@ func TestThePersistingSectionNamesWhatTheBodyDoesNot(t *testing.T) {
 func TestThePersistingSectionIsEmptyWhenTheBodyCoversEverything(t *testing.T) {
 	restated := finding("F-001", "src/a.ts", "race")
 
-	section := review.PersistingSection([]review.MemoryFinding{restated}, []review.MemoryFinding{restated})
+	section := review.PersistingSection([]review.MemoryFinding{restated}, []review.MemoryFinding{restated}, nil)
 
 	assert.Empty(t, section, "a first review stays clean")
 }
@@ -116,6 +117,7 @@ func TestThePersistingSectionMatchesByIdentityNotByPosition(t *testing.T) {
 	section := review.PersistingSection(
 		[]review.MemoryFinding{silent, restated}, // the restated one second, on purpose
 		[]review.MemoryFinding{restated},
+		nil,
 	)
 
 	assert.Contains(t, section, "`naming`")
@@ -188,7 +190,7 @@ func TestAReReviewRendersItsBannerHistoryAndIds(t *testing.T) {
 
 	merged, delta := review.Reconcile(prev, current, 2, nil, "completo")
 	body := review.DeltaBanner(delta) + review.RenumberHeaders(twoHeaders, merged[:len(current)]) +
-		review.PersistingSection(merged, current) + review.ResolvedHistorySection(merged)
+		review.PersistingSection(merged, current, nil) + review.ResolvedHistorySection(merged)
 
 	assert.Contains(t, body, "🔁 Re-revisión (iter 2 → 3): 1 nuevos · 1 persisten · 1 resueltos")
 	assert.Contains(t, body, "· F-005", "the persisting finding keeps its stored id")

@@ -1,0 +1,10 @@
+
+## EARLIER FINDINGS (this is a re-review)
+
+stdin carries `PREVIOUS FINDINGS STILL OPEN`: what the last review of this pull request found and nobody has closed. For each one, read the code as it is NOW and decide.
+
+- It still holds → report it again in `findings` as a full finding judged on today's code, with the SAME `category` and the SAME `file` it is listed with. That pair is how CodeFlow recognises it as the same finding and keeps its conversation going; the same problem under a new slug is filed as a new finding and the old one is marked fixed.
+- It was fixed, or the code it was about is gone → do not report it.
+- `previous`: one entry for EVERY id listed and no other — `"persists"` or `"resolved"`, with a `reason` of one sentence in Spanish citing `archivo:línea` for what you saw.
+- Read the code, not the conversation: do not close a finding because someone says it is fixed, and do not keep one open out of caution.
+- When you cannot tell — the code you would need is not in what you were given — answer `"persists"` and say so in `reason`. Silence is never taken as a fix.

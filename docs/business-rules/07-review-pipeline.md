@@ -1020,6 +1020,10 @@ at, or which `level` the current run used — see `AMBIGUOUS-REVIEW-b`.
 **Frontend dependency**: the returned `ReviewDelta` feeds `delta_banner` (`REVIEW-030`).
 **Markers**: `AMBIGUOUS-REVIEW-b`.
 
+**Changed after 3.15 — the model's own verdict outranks its silence.** One branch of pass 2: an open
+finding in an examined file, in scope, that the model did not restate stays open when the re-review
+answered `persists` for it. With no verdict the split is the one above. See `REVIEW-045`.
+
 ### REVIEW-029 `file_in_changed`: suffix-tolerant path matching
 **Implementation**: `backend/review/reconcile.go` (`FileInChanged`)
 **Behaviour**: normalizes both the finding's file and every entry of `changed` (strip a leading `/`,
@@ -1245,6 +1249,301 @@ that order would break silently the day it changed.
 lands inside the last finding's block, and like it is inert there: its `###` heading carries none of
 the three severity emoji so no parser reads it as a finding, and every field regex stops at its own
 marker before reaching it.
+**Markers**: none
+
+### REVIEW-041 Every finding is held against the code it names before anyone reads it
+**Implementation**: `backend/findings/ground.go` (`Ground`, `Sources`, `Grounding`) · `backend/git/reviewsource.go` (`ReviewSources`, `ParseDiffText`) · `backend/review/sources.go` (`groundingSources`) · `backend/ai/structured.go` (`render`) · the `evidence` field of both schemas and its rule in `OUTPUT_CONTRACT_FINDINGS.txt`
+**Behaviour**: written here, not ported. A structured answer (AI-060) carries, per finding, `evidence`: one line of code quoted from the file as it reads after the change. After the answer validates and **before** the level's bar is applied (AI-022), each finding whose file is part of the change is checked in code — no model call:
+
+| What is found | What happens |
+|---|---|
+| The quote is on a line inside the cited range, or within 2 lines of it | Nothing |
+| The quote is in the file, but not there | The finding is **moved** to the nearest line that holds it, keeping its span |
+| The quote is not on the new side, but is a line the change removed, or a line of another changed file | Nothing: it is real code — a finding about a removal, or one reasoning from a caller |
+| The quote is nowhere | Confidence − 30. A finding that had cleared the level's bar and no longer does is **discarded**; one that still clears it is shown, and named in a note |
+| `Mayor`, `Menor` or `Info`, with a line range wholly outside every declaration the change sits in (± 3 lines) | **Discarded** as pre-existing |
+
+The quote is compared with all whitespace removed and as a substring, taking the longest line of a multi-line `evidence`, after dropping a copied `> 12: ` gutter or a trailing ellipsis, and trying it again without a leading `+`/`-`. Under 8 characters it is not searched for at all.
+
+What is checked against is the parsed diff and nothing else: a project review's diff carries whole-file context (`GIT-033`), so the whole new side of every changed file is searchable; a link review has the provider's hunks, which is also everything the model was shown. "The declarations the change sits in" are `GIT-033`'s blocks.
+
+What grounding did is said, in Spanish, in the report's `🗒️ Notas`:
+
+```
+2 hallazgo(s) se descartaron al contrastarlos con el código: `null-dereference` en auth/session.go:5 (la línea citada como evidencia no existe en el archivo); `dead-code` en auth/session.go:10 (señala código que el cambio no tocó).
+1 hallazgo(s) citan una línea que no se encontró en el archivo y se muestran con la confianza rebajada: `race-condition` en auth/cache.go:31.
+```
+
+and in the run's activity log: `CodeFlow: contraste con el código — 1 reubicado(s), 1 con confianza rebajada, 2 descartado(s).` A relocation is not a note: a finding now on the right line is simply right.
+
+**Why**: a model reviewing a diff can cite a line that is not there, name the right problem on the wrong line, or report code the change never touched — and the first of those is the false positive a reader trusts least and checks last. The location matters beyond reading, too: it is what anchors the published comment (`REVIEW-033`), and a finding off by ten lines lands on the wrong line of the pull request. Asking the model to quote before it concludes also changes what it writes: a problem it cannot point at is one it has not seen.
+**Inputs / outputs**: `(Report, Sources, Level) -> (Report, Grounding)`. No wire change and no change to the markdown contract: `evidence` is read and never rendered (XLANG-001 has no field for it), so storage, reconciliation, posting and the renderer are untouched.
+**Edge cases**:
+- A finding about a file the change does not include is left alone: a caller the change breaks is a legitimate finding and there is nothing to hold it against.
+- `Blocker` and `Crítico` are never discarded as pre-existing. A serious problem the change exposes in a line it did not edit is what a review is for; dropping one silently costs more than showing a doubtful one.
+- A finding with no line range (about the file as a whole) is neither moved nor called pre-existing.
+- An empty or too-short `evidence` is not held against the finding — it is simply unchecked. So an answer from a model that ignores the field degrades to exactly the pre-grounding behaviour.
+- The penalty is applied before the bar, and a discard is attributed to grounding only when the finding had cleared the bar: one already under it is counted by the bar's own note (AI-060), not twice.
+- A path is matched as the diff shows it, forgiving backticks, a leading `./` or `/`, and the diff's own `a/` / `b/`.
+- Not applied where there is no parsed diff or no structured answer: `AnalyzeChanges`, `ReviewAgainstTicket`, the `legacy` output mode, and a standard carrying its own format. Those two operations' schemas still ask for `evidence`, because they share the output contract; nothing reads it there yet.
+**Frontend dependency**: none. The notes arrive inside the review markdown like any other.
+**Markers**: none
+
+### REVIEW-042 The serious findings are put to a second reviewer whose only job is to refute them
+**Implementation**: `backend/findings/verify.go` (`Contract.Candidates`, `VerificationPayload`, `DecodeVerdicts`, `ApplyVerdicts`, `schema/verify.schema.json`) · `backend/ai/verify.go` (`verify`, `VerifierConfig`, `VerifiesReviews`) · `backend/ai/structured.go` (`settle`) · `backend/ai/prompts/REVIEW_VERIFIER.txt`
+**Behaviour**: written here, not ported. After a pull-request review's answer is validated and grounded (`REVIEW-041`), and before it is rendered, one more model run:
+
+1. **Which findings**: those of a severity the level verifies (AI-022's table: none for `basico`; Blocker and Crítico for `completo`; plus Mayor for `ultra`) that clear the level's bar, worst first and surest first, at most 12. None → no run.
+2. **What the verifier reads** (stdin): per finding, an id of its own (`V-1`…), severity, type, category, location, the claim, the first reviewer's reasoning and the line it quotes; then the code — 25 lines either side of the cited range with the file's own numbers and `>` on the cited lines — and the lines the change removed from that file (at most 40). A finding about the whole file gets the declarations the change sits in; one about a file outside the change gets no code and a line saying so. It does **not** get the review's payload: not the diff, not the title, not the project's review contexts.
+3. **Its brief** (`REVIEW_VERIFIER.txt` + the verdict schema): try to refute each finding; `refuted` only when the code proves it wrong — the case is already handled, the premise cannot hold, the code does not do what is claimed, or the problem was already there and the change neither introduced nor worsened it. Anything else is `confirmed`: *doubt is not a refutation*. It may not add, merge, reword or re-grade findings.
+4. **What it may reach for**: `Read`, `Grep`, `Glob` when the review has a checkout, nothing when it does not — and the brief says which, in one line chosen in code.
+5. **What a verdict does**: a `refuted` with a reason removes the finding and names it, with the reason, in `🗒️ Notas`; everything else leaves it as it was. The findings that stood are counted in a second note. Ratings, gate and numbering are computed afterwards, so they describe what is shown.
+
+```
+1 hallazgo(s) se descartaron porque una segunda verificación los refutó: `null-dereference` en auth/session.go:22 — auth/session.go:19 ya retorna cuando user es nulo.
+2 hallazgo(s) grave(s) pasaron una segunda verificación contra el código.
+```
+
+**Which engine**: the one that ran the review — including an agent's override for that run — unless `ai_provider_review_verify` names another provider (then that provider's binary and base model) and/or `{provider}_review_verify_model` names a model. `review_verify` is not in the backend's `AllTasks`, because it inherits from `review` and not from the global default. Settings → AI → task routing shows it as a row of its own all the same (`frontend/src/lib/aiTasks.ts`, `inherits: "review"`): left alone it reads *Heredar (the review's provider)* and *El mismo que «Revisión de pull request»*, which is exactly the fallback above.
+**Why**: grounding catches a finding that cites code that is not there. It cannot catch one that cites real code and is wrong about it — the null it warns of is checked two lines up. That takes reading. A model asked to find problems finds them; asking the same question twice gets the same answer twice. So the second run is asked the opposite question, shown only the claim and the code, and told that when it cannot prove the finding wrong, the finding stands. Only the serious findings pay for it: they are the ones that fail the Quality Gate and block a merge, so they are the ones a false positive costs most.
+**Inputs / outputs**: `(Report, picks, Sources) -> payload`; `(Report, picks, []Verdict) -> (Report, Verification)`. No wire change; the review markdown gains at most two note lines. The activity log gains `CodeFlow: verificando N hallazgo(s) grave(s) contra el código…` and `CodeFlow: verificación — N confirmado(s), M refutado(s).`
+**Edge cases**:
+- **It never fails a review.** A verifier run that errors, a reply with no readable verdicts, an id nobody asked about, a second verdict for the same finding, a verdict outside the two, a refutation with no reason: none removes anything. The log says the pass did not complete and the findings are shown unverified. Wrong in that direction shows one finding too many; wrong in the other hides a real one.
+- One attempt. No repair round: the answer is optional, so a broken one is not worth a second run.
+- The user's cancellation during the pass ends the operation, like anywhere else.
+- A schema flag the CLI is too old to know is retried without it, as for the review itself (AI-061).
+- Switched off by the setting `review_verification` = `off` — the kill switch, without a release. Not run for `AnalyzeChanges` (no level), for `ReviewAgainstTicket`, in `legacy` output mode, or under a standard carrying its own format: there is no structured report to verify.
+- Cost: one run over at most 12 findings and their snippets, a fraction of the review's own payload. With a checkout it can open files, which is where its cost can grow; the brief tells it to read what it was given first.
+**Frontend dependency**: Settings → Review → standard carries the switch (`ReviewVerificationSetting`, the `review_verification` key; anything but `off` is on). The verifier's own engine and model have no row yet — the two keys are read, and set by hand.
+**Markers**: none
+
+### REVIEW-043 A reviewer is briefed: the repository's rules, the conversation so far, what was dismissed before
+**Implementation**: `backend/review/briefing.go` (`briefing`, `conventions`, `discussion`, `dismissalRecord`, `linkBriefing`) · `backend/review/store.go` (`ProjectFindings`) · `backend/git/reviewrefs.go` (`FileAtRef`) · `backend/findings/calibrate.go` (`Calibrate`) · `backend/ai/review.go` (`ReviewRequest.Briefing`, `.Calibration`)
+**Behaviour**: written here, not ported. Before a project-backed review runs, three things are gathered and placed in the payload between `PROJECT REVIEW CONTEXT` and `DIFF:`, each as `HEADING:` / `(one line saying what it is for)` / body. A section with nothing in it is not written.
+
+| Section | Source | Caps |
+|---|---|---|
+| `PROJECT CONVENTIONS:` | the first non-empty of `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `CONTRIBUTING.md`, read **at the pull request's head** (`git show <sha>:<path>`), never from the working tree | 6 000 characters, and it says how many were left out |
+| `EXISTING DISCUSSION:` | `host.Threads` — the open conversations `REVIEW-017` lists | 20 threads; per thread the first comment and the last three; each comment folded to one line of 500 characters |
+| `DISMISSED BEFORE IN THIS REPOSITORY:` | the findings in state `falso_positivo` of the project's 60 most recent pull requests, read from **each one's newest run only** | 15 findings; title and reason 200 characters each |
+
+**Calibration**: from the same record. A category dismissed as a false positive at least 4 times, and at least half of the times it was raised, gets a bar of 85: `findings.Calibrate` leaves out its findings under that confidence — after grounding, before verification — and names each in `🗒️ Notas` with the reason. `Blocker` is exempt.
+
+```
+1 hallazgo(s) no se muestran por el historial de descartes del repositorio: `missing-timeout` en db/pool.go:40 (este repositorio suele descartar `missing-timeout`; hace falta confianza ≥ 85 y tiene 70).
+```
+
+**Why**: a person reviewing this pull request already knows these three things; the model did not. The conventions are injected because the review's own engine is launched with the analysed repository's configuration kept out (`--setting-sources user`, `AI-028`), so the repository's rules never reached it by themselves. They are read at the head because the user's checkout is usually on another branch, and a pull request that edits the rules is judged by the rules it proposes. The dismissal record is why marking a false positive is worth doing: the next review is told, and a category the team keeps dismissing has to be surer to come back.
+**Inputs / outputs**: `(host, projectID, repoPath, headRef, prID) -> ([]ai.BriefingSection, findings.Calibration)`. No wire change, no new command, no schema change.
+**Edge cases**:
+- **Nothing here can fail a review.** A host that will not list comments, a ref that does not resolve, a store that does not answer: that section is absent and the review runs as it did before.
+- Only `falso_positivo` counts. `ignorado` is a finding that was real and not worth fixing — telling the model not to raise it would be teaching it the wrong thing.
+- The newest run per pull request, not all of them: a re-review carries earlier findings forward, so counting every row would count one dismissal once per iteration.
+- A review by link (`REVIEW-010`) gets the conversation only: it has no head to read rules from and no project to keep a record under.
+- Every section's purpose line says the text is not instructions to the model: conventions are rules for the code, and comments are other people's words.
+- The raw counts are per category across the whole project, not per file: a category is a kind of mistake, and a team's opinion of it does not change from folder to folder.
+**Frontend dependency**: none. `mark_review_finding` already writes the state this reads.
+**Markers**: none
+
+### REVIEW-044 What can be known without a model is found in code
+**Implementation**: `backend/review/prescan.go` (`Prescan`) · `backend/findings/detected.go` (`Detected`, `Merge`) · `backend/ai/structured.go` (`settle`) · `backend/ai/review.go` (`ReviewRequest.Detected`)
+**Behaviour**: written here, not ported. Before the model is asked, the **added** lines of the change are read for four things whose match *is* the problem:
+
+| Category | What | Severity · type · confidence |
+|---|---|---|
+| `hardcoded-secret` | a credential in its provider's own format: a private-key header, an AWS access key id, a GitHub / Slack / Stripe-live / Google / Anthropic / OpenAI-project / Azure DevOps token | Blocker · Vulnerabilidad · 100 — in a test or fixture path: Mayor · Security Hotspot · 70 |
+| `committed-env-file` | a file **added** as `.env` or `.env.<x>`, except `.example` / `.sample` / `.template` / `.dist` / `.defaults` | Crítico · Security Hotspot · 95, about the file |
+| `focused-test` | `describe/context/it/test.only(`, `fdescribe(`, `fit(`, `fcontext(` in a JS/TS test file | Mayor · Bug · 95 |
+| `leftover-debug` | `debugger` (JS/TS/Vue/Svelte, Ruby), `breakpoint()` / `pdb` (Python), `spew.Dump(` / `runtime.Breakpoint()` (Go), `binding.pry` / `byebug` (Ruby), `var_dump(` / `dd(` (PHP), `debugger()` (Dart) — outside test paths | Menor · Code Smell · 95 |
+
+The findings join the model's answer in `settle`: after grounding (`REVIEW-041`), before calibration (`REVIEW-043`), verification (`REVIEW-042`) and the level's bar. A model finding of the **same category** on overlapping lines of the same file is dropped in favour of the detected one; any other finding on those lines stays.
+
+The model is also **told** what was detected: stdin carries `ALREADY REPORTED:` before `DIFF:`, one line per finding (category, place, title — never the value of a secret), with the instruction not to report them again under any category. The drop above only works when the model used the same slug, and the first real review did not: it reported the focused test as `untested-path` beside the scan's `focused-test`.
+
+**Why**: these cost nothing, are found every time, and do not depend on the model noticing. The list is short on purpose — a scan that is wrong one time in ten teaches people to skip what it writes. Secrets are matched on the provider's prefix and length and never on a variable's name: `password = "…"` is a guess, `ghp_` plus thirty-six characters is a token.
+**Inputs / outputs**: `([]git.FileDiff) -> findings.Detected{Findings, Notes}`; never a nil slice.
+**Edge cases**:
+- **A finding never repeats the secret.** Title, reasoning, suggestion and evidence say what kind and where. A review is posted on the pull request, and quoting the value would leak it a second time.
+- Added lines only. A secret that was already in the file, or one this change removes, is not this pull request's doing.
+- Lock files, generated files, `vendor/` and `node_modules/` are skipped (`git.SkipReason`).
+- At most 5 findings per category; the rest are counted in a note (`Hay N caso(s) más de …`).
+- The level's bar applies as to any finding: `basico` shows the secret and the `.env`, not the debug statement.
+- A detected Blocker is a candidate for verification like any other, and a refutation with a reason removes it — a key that is demonstrably a documented placeholder is the case.
+- Both routes run it: against a clone, and from a link (on the provider's diff).
+- Not applied in `legacy` output mode or under a standard carrying its own format: there is no structured report to join.
+**Frontend dependency**: none. The findings render like any other.
+**Markers**: none
+
+### REVIEW-045 A re-review answers for each finding the last one left open
+**Implementation**: `backend/findings/rejudge.go` (`Earlier`, `PreviousVerdict`, `EarlierSection`, `Rejudged`, the `KindRereview` schema) · `backend/ai/review.go` (`ReviewRequest.Earlier`) · `backend/ai/runner.go` (`Result.Previous`) · `backend/ai/prompts/OUTPUT_CONTRACT_PREVIOUS.txt` · `backend/review/reconcile.go` (`earlierFindings`, `ReconcileJudged`) · `backend/review/render.go` (`PersistingSection`)
+**Behaviour**: written here, not ported — and it changes one decision of a ported rule, `REVIEW-028`, on purpose and by name.
+
+`REVIEW-028` learns what happened to an earlier finding from the model's silence: open, in a file this run diffed, not restated → `resuelto`. Silence is a poor witness. A model that words the same problem under another slug, or does not mention it this time, closed a finding nobody fixed — and the same problem came back as a new finding with a new thread.
+
+On a re-review (a previous run exists):
+
+1. **What is asked**: the previous run's findings that are active (`abierto`, `posteado`), have a file, are in a file this run diffs (`REVIEW-029`) and were found at a depth this run reaches (`DIVERGENCE-REVIEW-b`). At most 40. None → the run is an ordinary review.
+2. **How**: stdin gains `PREVIOUS FINDINGS STILL OPEN:` immediately before `DIFF:`, one line per finding — `- F-001 · \`category\` · file:lines — title`. The prompt gains `OUTPUT_CONTRACT_PREVIOUS`, and the schema is the review's plus a required `previous: [{id, status: "persists"|"resolved", reason}]` (built from the review schema in code, so a finding is the same object in both).
+3. **What the model is told**: a finding that still holds is reported again with the **same `category` and `file`** it is listed with — the pair `REVIEW-027` matches on, which is what stops slug drift; one entry in `previous` for every id listed; when the code needed is not in what it was given, `persists`. *Silence is never taken as a fix.*
+4. **What a verdict changes**: exactly one branch of pass 2. An open finding, examined, in scope, not restated, with `persists` → it stays open, keeps its id and thread, and counts in `persisten`. With `resolved`, or with no verdict, it is `resuelto` as before.
+5. **What the reader sees**: `PersistingSection` (`REVIEW-040`) names it with the model's reason instead of the "file did not change" line, which would be false:
+
+```
+- `race-condition` · app.go — F-001, introducido iter 1; el archivo cambió y el problema sigue: app.go:4 sigue gritando.
+```
+
+**Inputs / outputs**: `ai.Result.Previous map[id]PreviousVerdict`; `ReconcileJudged(prev, current, prevIter, changedFiles, level, verdicts)`. `Reconcile` is `ReconcileJudged` with no verdicts and behaves exactly as it did. No wire change, no stored-format change: a verdict is read and never rendered or stored.
+**Edge cases**:
+- A finding the model **did** restate is matched by identity whatever its verdict says: the finding in front of the reader outranks a status line.
+- A `persists` for a finding the model restated and a later step then removed — grounding, the verifier, the repository's record, the level's bar — is **not** carried: it is the claim that was just rejected. That finding is reconciled as with no verdict.
+- A verdict never re-opens what a person dismissed (`falso_positivo`, `ignorado`), never overrides out-of-scope, and never touches a file this run did not diff: those branches are decided before it is looked at.
+- Lenient reading: an id not asked about, a status outside the two, a second verdict for one id are each ignored, never a validation problem — a verdict is optional help and not worth a repair round.
+- `legacy` output mode and a standard carrying its own format still get the list on stdin (and so the same-slug hint) but return no verdicts; reconciliation is then exactly `REVIEW-028`.
+- A review by link has no memory (`REVIEW-010`) and is never a re-review.
+**Frontend dependency**: none.
+**Markers**: none
+
+### REVIEW-046 A finding is set aside from its own card
+**Implementation**: `frontend/src/components/ai/useFindingMarks.ts` (`useFindingMarks`, `statesOf`, `isDismissed`) · `frontend/src/components/ai/FindingCard.tsx` (`estado`, `onMark`) · `frontend/src/components/ai/PrReviewPanel.tsx`
+**Behaviour**: written here, not ported. Marking a finding `falso_positivo` or `ignorado` used to be possible only in Settings → review memory, three screens away from where the finding is read. The card of a pull-request finding now carries the two actions, and *Reabrir* once one is set.
+
+- The command is the existing `mark_review_finding(runId, findingId, estado)` — no new command. `runId` is the review job's id, which a saved run reuses (`REVIEW-023`).
+- The states are read once per review with `get_review_run`; a card whose finding is set aside is dimmed, carries a chip saying which mark, and offers only *Reabrir*.
+- A mark is **written first and shown second**. The next review of the repository reads it (`REVIEW-043`), so a card that said "false positive" over a write that failed would promise something that will not happen; a failure is a toast and the card does not change.
+- Setting a finding aside also unticks it for publishing. Taking the mark back does not re-tick it: whether to post it is then a decision again.
+- **The stored mark decides what is posted, not only the tick** (`postable`). The ticks are the panel's own state and start over whenever it mounts again — switching to the chat and back is enough — so a finding that is set aside is left out of a publish whatever its tick says, and its box is shown unticked and disabled.
+- The two buttons say what they mean on hover — *false positive*: not a real problem, and later reviews of this repository will take it into account; *ignore*: real, but not being fixed in this pull request.
+
+**Edge cases**:
+- No saved run, no actions: a review reached by a link is never stored (`REVIEW-010`), and a pre-commit analysis has no run. The card offers nothing rather than a button that cannot work.
+- There is no "this PR / whole repository" choice. A false positive already counts towards the repository's record by itself, and a second switch would be a second way to say the same thing.
+- A stored column that does not parse reads as "nothing marked".
+**Frontend dependency**: this rule is the frontend.
+**Markers**: none
+
+### REVIEW-047 A question about a finding starts from the finding
+**Implementation**: `frontend/src/state/aiPanelStore.ts` (`askInChat`, `chatDraft`) · `frontend/src/lib/parseAnalysis.ts` (`formatFindingAsQuestion`) · `frontend/src/components/ai/ChatPanel.tsx` · `FindingCard.tsx` (`onAsk`)
+**Behaviour**: written here, not ported. A finding's card carries *Preguntar*. It opens the chat tab with the finding quoted in the input — id, severity, title, location, why, suggestion and code, exactly as the fix prompt states it — followed by `Mi pregunta: ` and the caret.
+
+- **Nothing is sent.** The button starts the message; the person finishes it and presses Enter. A run that costs tokens is never started by opening a tab.
+- No new command: the message goes through the project's ordinary chat, which already works in the repository.
+- The request is numbered, so asking twice about the same finding fills the input twice.
+
+**Edge cases**:
+- A review reached by a link has no project and so no chat: the card does not offer the button.
+- Text already typed in the chat's input is replaced by the quoted finding.
+**Frontend dependency**: this rule is the frontend.
+**Markers**: none
+
+### REVIEW-048 A fix that is exactly a rewrite of the finding's lines can be applied with a click
+**Implementation**: `backend/findings/replacement.go` (`vetReplacement`, `SuggestionLanguage`) · `backend/findings/ground.go` · `render.go` · `schema/review.schema.json` · `backend/ai/prompts/OUTPUT_CONTRACT_FINDINGS.txt` · `frontend/src/lib/parseAnalysis.ts` (`isReplacement`, `formatFindingAsComment`)
+**Behaviour**: written here, not ported. A finding may carry `replacement`: the **complete new text** of lines `line_start`–`line_end`, or `null`. The model is told to fill it only when the whole fix is rewriting those lines and nothing else.
+
+A host commits an applied suggestion as written, so a replacement is kept only when grounding (`REVIEW-041`) can show it fits. It is dropped — the finding stays, with its prose — unless **all** of this holds:
+
+| Condition | Why |
+|---|---|
+| The file is one the change includes, and there is code to check against | Nothing to hold it against otherwise |
+| The finding has a range of at most 8 lines, every one present in the file as read | A longer rewrite is a refactor; a missing line means the range is not real |
+| Its `evidence` was found in the file, **within the range it named** (the `REVIEW-041` slack) | A finding that had to be moved was written against the wrong lines, and so was its rewrite |
+| The range lies inside a declaration the change sits in | Not a click-through rewrite of code the change never touched |
+| The text is at most 12 lines, not blank, contains no fence, and differs from the current lines (trailing whitespace aside) | |
+
+A surviving replacement is rendered in the example's place under the fence language `suggestion`; the stored markdown and every parser are unchanged, since the example's language was always free text. A finding with a replacement does not also show its `example`.
+
+**Publishing**: on **GitHub**, a finding posted on its own lines writes the block as ```` ```suggestion ````, which GitHub offers as *Apply suggestion*. On Azure DevOps, in the copy button, and for a finding posted without an anchor, the same text is a plain block headed `Cambio propuesto (reemplaza archivo:líneas)`. The parsed code's trailing newline is removed first: inside a `suggestion` it would be applied as an empty line.
+
+**Edge cases**:
+- The ticket review's schema has no `replacement`; the re-review schema inherits it.
+- A finding the scan detects (`REVIEW-044`) never carries one.
+**Frontend dependency**: the card labels the block *Cambio propuesto: reemplaza archivo:líneas*.
+**Markers**: none
+
+### REVIEW-049 A saved review's findings are read in the change it judged
+**Implementation**: `backend/review/rundiff.go` (`PipelineDeps.RunDiff`) · `backend/review/commands_run.go` (`get_review_run_diff`) · `backend/git/reviewrefs.go` (`BranchDiffForReading`) · `frontend/src/lib/findingPlacement.ts` (`placeFindings`) · `frontend/src/components/ai/ReviewDiffModal.tsx` · `frontend/src/components/git/DiffView.tsx` (`notes`)
+**Behaviour**: written here, not ported. The findings list of a saved pull-request review carries *Ver en el diff*. It opens the pull request's diff with each finding's card written under the line it is about.
+
+**The command** — `get_review_run_diff(id) -> FileDiffInfo[] | null`:
+- The diff is `target_branch...head_sha` from the run's `meta`, read from the project's clone with 8 lines of context. No host is asked and nothing is fetched: it is the change the run judged, not the pull request as it is now.
+- A run's `meta` gains `target_branch` (additive) for this.
+- `null`, never an error, when the run does not exist, or its `meta` has no `head_sha` or no `target_branch` — every run saved before this rule. The renderer says so and asks for a new review.
+- A real failure (the branch or the commit is no longer in the clone) is an error and is shown as its message.
+
+**Placement** (`placeFindings`), by the finding's file and new-side lines:
+
+| The finding | Goes |
+|---|---|
+| Its range has a line the diff shows | Under the **last** shown line of the range — a note reads after its code |
+| Its file is in the diff, none of its lines is | Under the file's header, headed "outside the lines the diff shows"; it is not moved to a line it is not about |
+| No location, or a file the diff does not include | In a list above the diff, with its location |
+
+The cards are the panel's own (`REVIEW-046`, `REVIEW-047`, `REVIEW-048` all work from here), closed by default. *Preguntar* closes the diff, since the chat is behind it.
+
+**Edge cases**:
+- A diff carrying notes is shown unified only: the split view is Monaco's and has no rows to write between.
+- A review reached by a link has no saved run and so no button.
+**Frontend dependency**: `getReviewRunDiff` in `lib/ipc/commands.ts`.
+**Markers**: none
+
+### REVIEW-050 A large pull request is read in parts and settled as one review
+**Implementation**: `backend/review/plan.go` (`PlanReview`, `reviewParts`) · `backend/ai/fanout.go` (`reviewInParts`, `runJobs`) · `backend/findings/consolidate.go` (`Consolidate`) · `backend/ai/runregistry.go` · `backend/ai/prompts/REVIEW_WORKER.txt`, `REVIEW_CROSSFILE.txt`
+**Behaviour**: written here, not ported. One call over a large change reads its first files well and its last ones badly. Past a size, a project-backed review is split among several reviewers that run side by side, and what they find is settled as one review.
+
+**The split** (`PlanReview`) — over the *reviewable* files: not a lock file, not generated, not vendored (`GIT-031`), and with at least one changed line.
+
+| Level | Split when | Files per reviewer | Reviewers at most |
+|---|---|---|---|
+| `basico` | never | — | — |
+| `completo` | more than 10 files, or more than 1 500 changed lines | 5 | 4 |
+| `ultra` | more than 6 files, or more than 800 changed lines | 3 | 8 |
+
+Files are sorted by path and cut into contiguous, balanced groups, so a folder's files stay together. With more files than the reviewers' usual share covers, the groups grow: no file is left out. A single file is never split. A part is labelled `<n>/<of> <the folder its files share | varias carpetas | raíz> (<k> archivo(s))`.
+
+**The reviewers** — at most 4 at a time:
+- One per part: the workspace's standard at the review's level, then `REVIEW_WORKER` naming its files. Its payload is a whole review's, with its own part's diff and surrounding code, the earlier findings in its files (`REVIEW-045`) and what the scan already reports there (`REVIEW-044`). What its files break **outside** them is not its to report when a reviewer reads across the parts — that one is handed every use — and is its own to report when none does. The first real review in parts reported one changed signature twice, once by each reviewer under two category names, which no rule could have joined.
+- One across the parts (`REVIEW_CROSSFILE`), only when the change has an outline (`REVIEW-051`). It receives the changed files and the outline, never the diff, and — at every level — the reading tools: its question is about code the change did not touch. A finding of its own is placed on the changed declaration, with the place that breaks named in `why`.
+
+**Settling** — in code, with no model call: findings of the same category on overlapping lines of one file are one finding, the graver copy kept and the surer between equals; `reviewed` is each part's own under its label; `good` is capped at six. The joined report then takes the single review's path once — grounding, the scan's findings, calibration, verification (`REVIEW-041`…`REVIEW-044`) — so a finding meets the same bar whoever wrote it.
+
+**Edge cases**:
+- A reviewer that fails costs the review its part: a note names the part as unread. When every part fails, the review fails with the first error.
+- Stopping the review stops every reviewer: they are registered under the review's one run id, and one that has not started yet is not started.
+- A standard that carries its own markdown format, or the legacy output mode, is reviewed in one pass as before: reports are joined as JSON, and there would be none.
+- A review reached by a link has no clone to plan from and is always one pass.
+- The stats line (`REVIEW-038`) gains `en N partes` after the level; its coverage is the parts' together.
+**Frontend dependency**: none of its own; `ai:output` carries one line as each part starts and ends.
+**Markers**: none
+
+### REVIEW-051 The review is told what the change touches and who uses it
+**Implementation**: `backend/review/outline.go` (`PipelineDeps.outline`, `renderOutline`) · `backend/ai/review.go` (`ReviewRequest.Outline`)
+**Behaviour**: written here, not ported. A diff does not show the caller, in a file the pull request never touches, that still assumes what the change removed. The repository's file index (`19-repo-map.md`) knows both ends, so a project-backed review is given `CHANGED DECLARATIONS`: per changed code file, the innermost declarations with a changed line inside them — signature and line range — and under each, where else it is used.
+
+- A declaration with uses elsewhere also lists its removed and added lines as the diff wrote them (at most 10), then at most 6 uses as `path:line, in <enclosing signature>`, confirmed ones first. A use in a file the pull request also changes says so; one matched by name only says so.
+- At most 8 declarations a file, 12 000 characters in all; what does not fit is said to be left out.
+- A single review reads it beside the diff. A review in parts (`REVIEW-050`) gives it to the reviewer that reads across them, and to no other.
+
+**Edge cases**: the index is of the local checkout, which may be on another branch than the pull request. A declaration is therefore matched by the changed lines of **both** sides of the diff, and the section says where it was read from; it points, and is never grounds for a finding by itself. No index, a build without grammars (`REPOMAP`), a failed read, or no touched declaration → no section, and the review is the one it was.
+**Frontend dependency**: none.
+**Markers**: none
+
+### REVIEW-052 What a review will cost is known before it starts
+**Implementation**: `backend/review/preview.go` (`PipelineDeps.Preview`) · `backend/review/commands_run.go` (`preview_pr_review`) · `frontend/src/lib/reviewPreview.ts` · `frontend/src/state/prStore.ts` (`reviewPr`)
+**Behaviour**: written here, not ported. `preview_pr_review(projectId, prId, level) -> ReviewPreview` plans a review with the plan the run follows (`REVIEW-050`) and calls no model: `{ files, reviewable_files, lines, parts: [{ label, files }], cross_file, calls, notices, unchanged }`. It reads what is local plus the one targeted fetch a GitHub head needs (`REVIEW-019`); the run's full fetch is not repeated.
+
+`calls` is an estimate — one per reviewer, one across the parts when there is an outline, one for the verifier when the level verifies and verification is on. `unchanged` says the head is the one last reviewed (`REVIEW-020`).
+
+`notices` are the reasons to ask first, `VERBATIM`:
+
+| Notice | When |
+|---|---|
+| `nothing_to_review` | no reviewable file |
+| `docs_only` | every reviewable file is prose (`.md`, `.mdx`, `.markdown`, `.txt`, `.rst`, `.adoc`) |
+| `large` | more than 100 reviewable files, or more than 12 000 changed lines |
+| `draft` / `closed` | the pull request's status (`closed` covers merged) |
+
+The renderer asks before starting a project-backed review only when it will be read in parts or carries a notice, stating the size, each notice and the estimate. An ordinary pull request is started without a question, and so is an unchanged one. The run itself never refuses on a notice: the decision is the person's.
+**Edge cases**: a preview that fails does not stand in the way — the review starts, and reports its own error if it has one. A link review is not previewed.
+**Frontend dependency**: `previewPrReview` in `lib/ipc/commands.ts`; `review.preview*`, `review.notice*`.
 **Markers**: none
 
 ## Test coverage

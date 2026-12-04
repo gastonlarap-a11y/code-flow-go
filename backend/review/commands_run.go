@@ -43,6 +43,37 @@ func RegisterPipeline(r *bridge.Registry, deps PipelineDeps) {
 		})
 	})
 
+	// What the review would cost, without running it (REVIEW-052).
+	r.Add("preview_pr_review", func(ctx context.Context, p bridge.Params) (any, error) {
+		projectID, err := bridge.Arg[string](p, "projectId")
+		if err != nil {
+			return nil, err
+		}
+		prID, err := bridge.Arg[int64](p, "prId")
+		if err != nil {
+			return nil, err
+		}
+		level, err := bridge.Arg[string](p, "level")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Preview(ctx, projectID, prID, level)
+	})
+
+	// Answers `FileDiffInfo[] | null` (REVIEW-049): null when the run cannot say what it judged,
+	// which the renderer shows as "review again to see it here" rather than as an error.
+	r.Add("get_review_run_diff", func(ctx context.Context, p bridge.Params) (any, error) {
+		id, err := bridge.Arg[string](p, "id")
+		if err != nil {
+			return nil, err
+		}
+		files, known, err := deps.RunDiff(ctx, id)
+		if err != nil || !known {
+			return nil, err
+		}
+		return files, nil
+	})
+
 	r.Add("review_pr_from_link", func(ctx context.Context, p bridge.Params) (any, error) {
 		url, err := bridge.Arg[string](p, "url")
 		if err != nil {
@@ -147,6 +178,8 @@ func (d PipelineDeps) RunFromLink(ctx context.Context, request LinkRunRequest) (
 		return "", err
 	}
 
+	parsed := git.ParseDiffText(diff)
+
 	result, err := d.AI.Review(ctx, request.JobID, ai.ReviewRequest{
 		Title:       pull.Title,
 		Description: pull.Description,
@@ -164,13 +197,19 @@ func (d PipelineDeps) RunFromLink(ctx context.Context, request LinkRunRequest) (
 		Template:    config.Template,
 		Level:       request.Level,
 		Explorable:  false,
-		MCPConfig:   d.mcpConfig(request.WorkspaceID, config.MCPs),
-		Agent:       request.Agent,
+		// Parsed from the same text the prompt was shaped from: what the model could have quoted.
+		Sources:  groundingSources(parsed),
+		Detected: Prescan(parsed),
+		// The conversation is the one part of the briefing a host can give with no clone and no
+		// project: there is no head to read the conventions from and no record of dismissals.
+		Briefing:  linkBriefing(ctx, host, link.Number),
+		MCPConfig: d.mcpConfig(request.WorkspaceID, config.MCPs),
+		Agent:     request.Agent,
 	})
 	if err != nil {
 		return "", err
 	}
 
 	// The level and the duration alone: there is no coverage to report and nothing was reconciled.
-	return result.Text + d.footer(request.Level, started, nil, nil, nil), nil
+	return result.Text + d.footer(request.Level, started, nil, nil, nil, 0), nil
 }

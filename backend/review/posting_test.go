@@ -38,6 +38,10 @@ type fakeHost struct {
 	// What the host answers when a review with no clone asks it for the change.
 	diff    string
 	diffErr error
+
+	// The pull request's conversations, for the briefing a review is given (REVIEW-043).
+	threads    []providers.PrCommentThread
+	threadsErr error
 }
 
 type openedThread struct {
@@ -64,7 +68,7 @@ func (f *fakeHost) Create(context.Context, providers.NewPullRequest) (providers.
 }
 
 func (f *fakeHost) Threads(context.Context, int64) ([]providers.PrCommentThread, error) {
-	return nil, nil
+	return f.threads, f.threadsErr
 }
 
 func (f *fakeHost) Decision(context.Context, int64) (string, error) { return "none", nil }

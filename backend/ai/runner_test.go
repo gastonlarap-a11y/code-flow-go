@@ -87,7 +87,7 @@ func newRun(t *testing.T, timeout time.Duration, withTrace bool) (*ai.RunRegistr
 	recorder := &bridge.RecordingEmitter{}
 	registry := ai.NewRunRegistry(recorder, timeout)
 	run := registry.Begin("run-1", withTrace)
-	t.Cleanup(func() { registry.End("run-1") })
+	t.Cleanup(func() { registry.End(run) })
 	return registry, run, recorder
 }
 

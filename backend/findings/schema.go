@@ -14,8 +14,12 @@ var (
 
 // Schema is the JSON Schema an answer of this kind is held to.
 func Schema(kind Kind) string {
-	if kind == KindTicket {
+	switch kind {
+	case KindTicket:
 		return ticketSchema
+	case KindRereview:
+		return rereviewSchema()
+	default:
+		return reviewSchema
 	}
-	return reviewSchema
 }

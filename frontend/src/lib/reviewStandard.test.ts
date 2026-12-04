@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { carriesOwnOutputFormat, parseReviewOutputMode } from "./reviewStandard";
+import { carriesOwnOutputFormat, parseReviewOutputMode, parseReviewVerification } from "./reviewStandard";
 
 describe("carriesOwnOutputFormat", () => {
   it("recognises a pre-3.15 findings format", () => {
@@ -24,5 +24,18 @@ describe("parseReviewOutputMode", () => {
     [" Legacy ", "legacy"],
   ] as const)("%s → %s", (stored, mode) => {
     expect(parseReviewOutputMode(stored)).toBe(mode);
+  });
+});
+
+// The backend turns the pass off for `off` and nothing else (`ai.Router.VerifiesReviews`).
+describe("parseReviewVerification", () => {
+  it.each([
+    [null, "on"],
+    ["", "on"],
+    ["on", "on"],
+    ["anything", "on"],
+    [" OFF ", "off"],
+  ] as const)("%s → %s", (stored, mode) => {
+    expect(parseReviewVerification(stored)).toBe(mode);
   });
 });

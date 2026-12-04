@@ -292,6 +292,50 @@ func (s *Store) LatestRun(ctx context.Context, projectID string, prID int64) (Ru
 	return run, err
 }
 
+// maxHistoryPullRequests is how many of a project's pull requests its dismissal record reads. The
+// newest ones: what a team dismissed two hundred reviews ago says little about what it thinks now.
+const maxHistoryPullRequests = 60
+
+// ProjectFindings is every finding of a project's recent pull requests, as each one's newest
+// review left it (REVIEW-043).
+//
+// The newest run per pull request and not all of them: a re-review carries the earlier findings
+// forward with their state, so the last row is already the pull request's whole history and the
+// earlier rows would count each finding once per iteration. A row whose column does not decode is
+// skipped — one damaged review must not cost the project its record.
+func (s *Store) ProjectFindings(ctx context.Context, projectID string) ([]MemoryFinding, error) {
+	out := make([]MemoryFinding, 0, 64)
+	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
+		rows, err := db.QueryContext(ctx, `
+			SELECT r.findings
+			  FROM review_runs r
+			 WHERE r.project_id = ?
+			   AND r.rowid = (SELECT n.rowid FROM review_runs n
+			                   WHERE n.project_id = r.project_id AND n.pr_id = r.pr_id
+			                   ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1)
+			 ORDER BY r.created_at DESC, r.rowid DESC
+			 LIMIT ?`, projectID, maxHistoryPullRequests)
+		if err != nil {
+			return fmt.Errorf("read the project's findings: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			var encoded string
+			if err := rows.Scan(&encoded); err != nil {
+				return fmt.Errorf("scan a run's findings: %w", err)
+			}
+			var findings []MemoryFinding
+			if json.Unmarshal([]byte(encoded), &findings) != nil {
+				continue
+			}
+			out = append(out, findings...)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // WriteFindings replaces a run's findings column after a publish.
 //
 // The **only** write that mutates a `review_runs` row after it is inserted (`STORE-013`): the

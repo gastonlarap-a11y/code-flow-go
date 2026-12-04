@@ -1041,6 +1041,11 @@ reads, nothing arrives, the silence deadline (`AI-013`) fires and `kill_tree` cl
 **Edge cases**: A run with no cancel channel (`None`, untracked) waits forever in `cancelled()`, correctly never winning a `select!`.
 `cancel(id)` also answers `false` — rather than failing the command — when the run ended between the
 lookup and the signal, which disposes the source underneath it.
+**One id, several runs** (new since the port): the registry holds every run in flight under an id,
+not one. A review read in parts (`07-review-pipeline.md` REVIEW-050) runs its reviewers side by side
+under the review's id: `cancel(id)` stops them all, each ends on its own without removing the
+others, and a run that joins an operation already stopped is born stopped — so a reviewer that had
+not started yet does not start. Every other operation has one run at a time, and behaves as before.
 **Frontend dependency**: `cancel_ai_run` command.
 **Markers**: none
 
@@ -1206,6 +1211,23 @@ nothing (`TestAWorkspacePRTemplateReplacesTheBuiltIn`).
 **Frontend dependency**: the review level selector, whatever it is named on the frontend.
 **Markers**: `VERBATIM` (the level headers `## NIVEL DE REVISIÓN ACTIVO: {level}`)
 
+**Changed after 3.15 — one contract per level, read by the prompt and by the filter.** The bar used
+to be written twice: as numbers in each `REVIEW_LEVEL_*.txt` and as the same numbers in a switch.
+It is now one table, `findings.Contract` (`backend/findings/contract.go`):
+
+| Level | Shown (severity → least confidence) | Verified (`REVIEW-042`) |
+|---|---|---|
+| `basico` | Blocker 50 · Crítico 75 | — |
+| `completo` | Blocker 50 · Crítico 60 · Mayor 60 · Menor 60 | Blocker, Crítico |
+| `ultra` | all five at 50 | Blocker, Crítico, Mayor |
+
+The prompt files carry `{{REPORTED}}` and `{{IGNORED}}` instead of numbers, and
+`ReviewLevelDirective` fills them from the contract (`Contract.Reported`, `Contract.Ignored`), so
+the model is told exactly the bar its answer is held to. `backend/ai/verify_test.go` refuses a `≥`
+in a level prompt file. Both directives now also say that a change with no findings is a valid
+result, and `ultra` over a checkout says to read the whole declaration a change sits in and to open
+the callers when a signature, a type or a contract changes.
+
 **Changed in 3.15 — each directive names its lenses, and the bar is also applied in code.** "The first
 five lenses" pointed at a numbered list that the editable standard owns and a user may renumber; the
 directives now name them (`completo`: Correctness, Security, Performance, Contract / data integrity,
@@ -1251,6 +1273,16 @@ contract is `13-cross-language-contracts.md` `XLANG-001`.
 **Edge cases**: none beyond the level fallback.
 **Frontend dependency**: `review_pull_request`/`review_pr_from_link` commands (`src/CodeFlow.App/Review/ReviewCommands.cs`, `07-review-pipeline.md`).
 **Markers**: none
+
+**Changed after 3.15 — a briefing between the contexts and the diff.** `ReviewRequest.Briefing` is
+written after `PROJECT REVIEW CONTEXT` and before `DIFF:`, one block per section as
+`\n{HEADING}\n({purpose})\n{body}\n`; a section with a blank body is skipped. What the sections are
+and where they come from is `REVIEW-043`. `ReviewRequest.Calibration` is applied to the validated
+answer, after grounding and before verification. `ReviewRequest.Detected` joins it between the two
+(`REVIEW-044`). `ReviewRequest.Earlier` makes the run a re-review (`REVIEW-045`): the list is
+written as `PREVIOUS FINDINGS STILL OPEN:` immediately before `DIFF:`, `OUTPUT_CONTRACT_PREVIOUS`
+follows the findings contract, the schema is `findings.Schema(KindRereview)`, and the verdicts come
+back in `Result.Previous`.
 
 **Changed in 1.9.x — it returns the run, and no longer stamps it.** The footer is written by
 `ReviewRun` instead, for two reasons. It has to be the **last thing in the text**, and it was not:
@@ -1580,7 +1612,7 @@ second bounded nothing — seventeen `Bash` calls in one measured review, with z
 ### AI-060 Judging runs answer structured JSON; CodeFlow writes the markdown
 **Implementation**: `backend/ai/structured.go` (`judgingPrompt`, `runJudging`, `CarriesOwnOutputFormat`) · `backend/findings/` (`Decode`, `Validate`, `Salvage`, `Render`, `schema/*.json`) · `backend/ai/prompts/OUTPUT_CONTRACT_*.txt`, `OUTPUT_FORMAT_*_MARKDOWN.txt` · `frontend/src/components/settings/ReviewOutputModeSetting.tsx`, `OwnOutputFormatNotice.tsx`
 **Behaviour**: written here, not ported. The three judging operations — `Review` (AI-023), `AnalyzeChanges` (AI-024) and `ReviewAgainstTicket` (WI-017) — compose their prompt as **the editable standard** (lenses, taxonomy, what to discard; the user's) + **the level directive** (none for the analysis) + **an output contract** (CodeFlow's, never seeded into a row):
-- `structured` (default): `OUTPUT_CONTRACT_FINDINGS` (+ `OUTPUT_CONTRACT_TICKET` for a ticket) and the JSON Schema. The answer is decoded with unknown fields refused and validated rule by rule (enumerations, kebab-case English slug, line range, confidence 0–100; for a ticket: relevance, coverage, unique `AC-n` ids, no `cumple` without evidence). A broken answer is sent back as a **fresh run** — the same prompt, the original payload plus `YOUR PREVIOUS ANSWER WAS REJECTED` with every broken rule and the answer quoted (≤ 30 000 chars) — at most twice. `findings.Render` then writes the XLANG-001/XLANG-016 markdown, computing what used to be asked of the model: A–E ratings, Quality Gate, coverage verdict, the level's confidence bar (AI-022; the analysis has none and keeps everything), the order (severity → confidence → file → line) and the `F-NNN` numbering. Findings the bar dropped are counted in a `🗒️ Notas` line.
+- `structured` (default): `OUTPUT_CONTRACT_FINDINGS` (+ `OUTPUT_CONTRACT_TICKET` for a ticket) and the JSON Schema. The answer is decoded with unknown fields refused and validated rule by rule (enumerations, kebab-case English slug, line range, confidence 0–100; for a ticket: relevance, coverage, unique `AC-n` ids, no `cumple` without evidence). A broken answer is sent back as a **fresh run** — the same prompt, the original payload plus `YOUR PREVIOUS ANSWER WAS REJECTED` with every broken rule and the answer quoted (≤ 30 000 chars) — at most twice. A pull-request review's findings are then held against the code they name (`REVIEW-041`: `findings.Ground`, fed by each finding's `evidence` line, which is read and never rendered), and the serious ones are put to a second reviewer told to refute them (`REVIEW-042`: one more run, on the engine `VerifierConfig` resolves). `findings.Render` then writes the XLANG-001/XLANG-016 markdown, computing what used to be asked of the model: A–E ratings, Quality Gate, coverage verdict, the level's confidence bar (AI-022; the analysis has none and keeps everything), the order (severity → confidence → file → line) and the `F-NNN` numbering. Findings the bar dropped are counted in a `🗒️ Notas` line.
 - After the last failed repair: an answer that decoded keeps its valid findings and criteria (`Salvage`) with a note saying how many were dropped; one that never decoded is stored **as it came**. Never an error — the model did review the change.
 - `legacy` (`review_output_mode` setting): `OUTPUT_FORMAT_FINDINGS_MARKDOWN` (+ `OUTPUT_FORMAT_TICKET_MARKDOWN`) is appended and the answer is stored as it comes, as before 3.15. The kill switch, without a release.
 - A stored standard that still spells out its own format (`📈 CALIDAD` or `VEREDICTO DE COBERTURA` in it — every customised standard written before 3.15) gets **nothing appended** and takes the markdown path: appending a JSON contract would hand the model two formats. Detected by structure rather than digest, so an edited standard is recognised too; Settings shows `settings.legacyFormatTitle` above it. Unedited seeded rows were refreshed by their `formerDefaults` digests (v3.14.0).
@@ -1626,6 +1658,31 @@ An HTTP endpoint that answers **400** to a body carrying the field is asked once
 **Edge cases**: a nil tool list is refused rather than defaulted — the CLI's own defaults include tools that write. The settings table and the task-aware model chip (`ChatModelPicker task=…`) offer only the engines a task can run on (`canRunTask`), and a row whose inherited provider cannot run it says so, the way an agentic-only task already did.
 **Frontend dependency**: `TaskRouting` (`settings.taskReadOnlyRequired` / `settings.taskReadOnlyInherited`), `ChatModelPicker`.
 **Markers**: none. The first task to use it is `diagram` (`20-archify-diagrams.md`).
+
+### AI-062 A fix for another branch is made in a worktree, checked, and left as one commit
+**Implementation**: `backend/ai/fixworktree.go` (`Operations.FixInWorktree`, `Router.FixVerifyCommand`, `runVerification`) · `backend/ai/commands.go` (`resolve_finding_in_worktree`) · `backend/app/registry.go` (`gitFixWorktrees`) · `frontend/src/components/ai/useResolveWithAi.ts` · `frontend/src/lib/worktreeFix.ts` · `frontend/src/components/settings/FixVerifyCommandSetting.tsx`
+**Behaviour**: written here, not ported. "Fix with AI" on a pull-request finding or comment used to need the checkout on the pull request's branch: it offered to switch there, and refused when there were uncommitted changes. Now, when the checkout is on another branch, the fix is made in a worktree and the checkout is not touched. On the pull request's own branch nothing changes: `resolve_finding_with_ai` edits the working tree, with its checkpoint (`AI-052`).
+
+`resolve_finding_in_worktree(projectId, findingPrompt, branch, label?, runId?) -> WorktreeFix`:
+
+1. A worktree `fix-<branch>-<time>` is opened on a new branch `agent/fix-…` (`GIT-050`) from `origin/<branch>`, or from the local `<branch>` when the remote one cannot be resolved.
+2. The fix runs there exactly as `resolve_finding_with_ai` runs it — same task routing (`fix`), same prompt, same tools.
+3. If the project has a verification command (setting `fix_verify_command:<projectId>`, Settings → Review), it is run in the worktree through the platform's shell, bounded to 10 minutes. A failure buys the engine **one** more turn, given the command and the last 4 000 characters of its output and told to fix the code and not the check; the command is then run once more. Never a second repair.
+4. Whatever changed is committed (`GIT-055`) as `fix(review): <label>`.
+
+| Outcome | Answer |
+|---|---|
+| Changed and committed | `branch`, `path`, `committed: true` |
+| Still failing its check after the repair | The same, with `verification.passed: false` and the output — committed all the same: it is on a branch of its own, where reading it costs nothing |
+| Nothing changed (the problem was already gone) | The worktree and its branch are removed; `branch` and `path` are empty |
+| The commit failed | `path` set, `committed: false`, `commit_error` with git's message; the change stays in the worktree |
+| The run failed or was stopped | The worktree is removed and the run's error is returned |
+
+Nothing is merged or pushed. The worktree is one of the agents view's own, so it is listed, compared and merged or removed there (`GIT-051`–`GIT-054`).
+**Inputs / outputs**: `WorktreeFix { text, branch, path, committed, commit_error, verification: { command, passed, repaired, output } | null }`. `verification` is `null` when the project has no command.
+**Edge cases**: no checkpoint is taken — nothing of the person's is written to. The verification command is the project owner's own, typed for that repository, and runs with `proc`'s environment, which carries no credential (`SEC-007`). A non-agentic provider is refused as in `resolve_finding_with_ai`, and the worktree is removed.
+**Frontend dependency**: the card asks before starting ("your checkout is not on …; the fix will be made in a separate copy"), and afterwards says where the change is and how the command judged it.
+**Markers**: none
 
 ## Test coverage
 

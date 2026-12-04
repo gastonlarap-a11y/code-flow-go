@@ -319,7 +319,7 @@ export function computeQualityGatePassed(findings: AnalysisFinding[]): boolean {
  * without the "📍 Ubicación" line (redundant once the comment is anchored to that exact
  * line on the PR). Used to post a PR review as one comment thread per finding instead of one
  * giant comment. */
-export function formatFindingAsComment(finding: AnalysisFinding): string {
+export function formatFindingAsComment(finding: AnalysisFinding, options: { applicable?: boolean } = {}): string {
   const lines = [
     `### ${findingEmoji(finding)} [${findingSeverityLabel(finding)} · ${finding.type}] ${finding.category} · ${finding.id}`,
     "",
@@ -327,9 +327,34 @@ export function formatFindingAsComment(finding: AnalysisFinding): string {
   ];
   if (finding.why) lines.push("", `💭 **Por qué:** ${finding.why}`);
   if (finding.suggestion) lines.push("", `💡 **Sugerencia:** ${finding.suggestion}`);
-  if (finding.exampleCode) lines.push("", "🛠️ Ejemplo de solución:", `\`\`\`${finding.exampleLang}`, finding.exampleCode, "```");
+  if (finding.exampleCode && isReplacement(finding)) {
+    // REVIEW-048. The `suggestion` fence is an instruction to the host — "replace the lines this
+    // comment sits on with this text" — so it is written only where that is what will happen: a
+    // comment GitHub anchors to the finding's own lines. Anywhere else the same text is a plain
+    // block that says which lines it stands for, because nothing else will.
+    // The parsed code keeps the newline before its closing fence. Inside a `suggestion` that is
+    // one more line, and applying it would add an empty line to the file.
+    const code = finding.exampleCode.replace(/\n+$/, "");
+    if (options.applicable && finding.location) {
+      lines.push("", "🛠️ Cambio propuesto:", `\`\`\`${SUGGESTION_LANGUAGE}`, code, "```");
+    } else {
+      const where = finding.location ? ` (reemplaza ${locationLabel(finding.location)})` : "";
+      lines.push("", `🛠️ Cambio propuesto${where}:`, "```", code, "```");
+    }
+  } else if (finding.exampleCode) {
+    lines.push("", "🛠️ Ejemplo de solución:", `\`\`\`${finding.exampleLang}`, finding.exampleCode, "```");
+  }
   if (finding.confidence !== null) lines.push("", `🎯 Confianza: ${finding.confidence}/100`);
   return lines.join("\n");
+}
+
+/** The fence language the backend renders a vetted replacement under (`findings.SuggestionLanguage`). */
+export const SUGGESTION_LANGUAGE = "suggestion";
+
+/** Whether the finding's code is the complete new text of its own lines, checked against the file
+ * by the backend (REVIEW-048), rather than an illustration of the idea. */
+export function isReplacement(finding: AnalysisFinding): boolean {
+  return finding.exampleLang === SUGGESTION_LANGUAGE && finding.exampleCode !== "";
 }
 
 export interface ReviewCommentInput {
@@ -359,6 +384,13 @@ export function formatFindingAsFixPrompt(finding: AnalysisFinding): string {
   if (finding.suggestion) lines.push(`Sugerencia: ${finding.suggestion}`);
   if (finding.exampleCode) lines.push("Ejemplo de solución:", `\`\`\`${finding.exampleLang}`, finding.exampleCode, "```");
   return lines.join("\n");
+}
+
+/** The start of a chat message about one finding (REVIEW-047): the finding as the fix prompt
+ * states it — location included, since the chat has nothing else to tell it where — and an open
+ * line for the question. It is put in the input, never sent: the person asks, not the button. */
+export function formatFindingAsQuestion(finding: AnalysisFinding): string {
+  return `Sobre este hallazgo de la revisión:\n\n${formatFindingAsFixPrompt(finding)}\n\nMi pregunta: `;
 }
 
 /** The **fix-pack**: the review's findings as an actionable JSON artifact (schema

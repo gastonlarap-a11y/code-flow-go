@@ -65,8 +65,12 @@ func (o Operations) judgingPrompt(ctx context.Context, template, directive strin
 		}
 	default:
 		contract := Prompt(PromptOutputFindingsJSON)
-		if kind == findings.KindTicket {
+		switch kind {
+		case findings.KindTicket:
 			contract += Prompt(PromptOutputTicketJSON)
+		case findings.KindRereview:
+			contract += Prompt(PromptOutputPreviousJSON)
+		case findings.KindReview:
 		}
 		parts = append(parts, contract, "JSON SCHEMA:\n"+findings.Schema(kind))
 		structured = true
@@ -74,44 +78,78 @@ func (o Operations) judgingPrompt(ctx context.Context, template, directive strin
 	return strings.Join(parts, "\n\n"), structured
 }
 
-// runJudging runs one judging invocation and, when it was asked for JSON, validates, repairs and
-// renders the answer. The Result's Text is always markdown the parsers read.
-func (o Operations) runJudging(ctx context.Context, runID string, config Config, inv Invocation, structured bool, kind findings.Kind, level findings.Level) (Result, error) {
-	if !structured {
+// judging is how one judging run's answer is read: whether it is JSON at all, which schema it is
+// held to, which bar its findings must clear, and the code they are checked against.
+type judging struct {
+	structured bool
+	kind       findings.Kind
+	level      findings.Level
+	// sources is nil for a run with no parsed diff to check against; grounding is then skipped.
+	sources findings.Sources
+	// calibration raises the bar of the categories the repository keeps dismissing (REVIEW-043).
+	calibration findings.Calibration
+	// detected are the findings read off the change in code, joined to the answer (REVIEW-044).
+	detected findings.Detected
+	// earlier are the open findings of the previous review this answer gives a verdict on
+	// (REVIEW-045). Empty for a first review.
+	earlier []findings.Earlier
+	// verify puts the serious findings to a second reviewer (REVIEW-042). Only a pull-request
+	// review asks for it.
+	verify bool
+	// explorable says the run has a checkout, which is what lets the verifier open a file.
+	explorable bool
+}
+
+// runJudging runs one judging invocation and, when it was asked for JSON, validates, repairs,
+// grounds and renders the answer. The Result's Text is always markdown the parsers read.
+func (o Operations) runJudging(ctx context.Context, runID string, config Config, inv Invocation, how judging) (Result, error) {
+	if !how.structured {
 		return o.invokeWith(ctx, runID, config, inv, true)
 	}
+	result, report, readable, err := o.answer(ctx, runID, config, inv, how.kind)
+	if err != nil || !readable {
+		// Never JSON: shown as it came, with `result.Text` untouched.
+		return result, err
+	}
 
+	settled, verifying, err := o.settle(ctx, runID, config, inv, report, how)
+	if err != nil {
+		return Result{}, err
+	}
+	result.Text = findings.Render(settled, how.level, how.kind)
+	result.Previous = findings.Rejudged(report, settled, how.level, how.earlier)
+	result.Trace = append(result.Trace, verifying...)
+	return result, nil
+}
+
+// answer runs one structured invocation and reads its report, sending a broken answer back with
+// what broke until it decodes or the rounds run out. Readable is false when it never became JSON:
+// the result then carries the text as it came.
+//
+// Separate from what is done with the report, because a review made in parts (REVIEW-050) reads
+// several answers before it settles any of them.
+func (o Operations) answer(ctx context.Context, runID string, config Config, inv Invocation, kind findings.Kind) (result Result, report findings.Report, readable bool, err error) {
 	// The engine's own structured output where it has one (AI-061): Claude and Codex then answer
 	// the object and nothing else, which spares most repair rounds.
 	inv.OutputSchema = findings.Schema(kind)
-	result, err := o.invokeWith(ctx, runID, config, inv, true)
-	if err != nil && rejectedTheSchemaFlag(err) && ctx.Err() == nil {
-		// A CLI older than its schema flag. The prompt still carries the contract and the answer
-		// is validated either way, so the run goes on without the flag rather than failing.
-		o.runs.Note(runID, "CodeFlow: el motor no acepta el esquema de salida; se repite sin él.")
-		inv.OutputSchema = ""
-		result, err = o.invokeWith(ctx, runID, config, inv, true)
-	}
+	result, err = o.invokeStructured(ctx, runID, config, inv)
 	if err != nil {
-		return result, err
+		return result, findings.Report{}, false, err
 	}
 
 	trace := result.Trace
 	for round := 1; ; round++ {
 		report, problems := findings.Decode(result.Text, kind)
-		if len(problems) == 0 {
-			result.Text = findings.Render(report, level, kind)
+		if len(problems) == 0 || round > maxRepairRounds {
+			readable := true
+			if len(problems) > 0 {
+				report, readable = o.giveUp(runID, report, problems)
+			}
 			result.Trace = trace
-			return result, nil
-		}
-
-		if round > maxRepairRounds {
-			result.Text = o.giveUp(runID, result.Text, report, problems, kind, level)
-			result.Trace = trace
-			return result, nil
+			return result, report, readable, nil
 		}
 		if err := ctx.Err(); err != nil {
-			return Result{}, err
+			return Result{}, findings.Report{}, false, err
 		}
 
 		o.runs.Note(runID, fmt.Sprintf(
@@ -125,21 +163,22 @@ func (o Operations) runJudging(ctx context.Context, runID string, config Config,
 		repair.StdinContent = inv.StdinContent + "\n\n" + repairBrief(result.Text, problems)
 		next, err := o.invokeWith(ctx, runID, config, repair, true)
 		if err != nil {
-			return Result{}, err
+			return Result{}, findings.Report{}, false, err
 		}
 		trace = append(trace, next.Trace...)
 		result = next
 	}
 }
 
-// giveUp is the answer after the last repair failed: the valid part of the report when there is
-// one, the raw text otherwise. Never an error — the model did review the change, and a person can
-// still read what it said.
-func (o Operations) giveUp(runID, raw string, report findings.Report, problems []string, kind findings.Kind, level findings.Level) string {
+// giveUp is what is left after the last repair failed: the valid part of the report when there is
+// one. Readable is false when there is none — the answer never decoded, and the caller shows it as
+// it came. Never an error — the model did review the change, and a person can still read what it
+// said.
+func (o Operations) giveUp(runID string, report findings.Report, problems []string) (salvaged findings.Report, readable bool) {
 	if strings.TrimSpace(report.Reviewed) == "" && len(report.Findings) == 0 && len(report.Criteria) == 0 {
 		o.runs.Note(runID, fmt.Sprintf(
 			"CodeFlow: la respuesta no es JSON válido tras %d reparaciones; se muestra tal cual.", maxRepairRounds))
-		return raw
+		return findings.Report{}, false
 	}
 	salvaged, dropped := findings.Salvage(report)
 	o.runs.Note(runID, fmt.Sprintf(
@@ -149,7 +188,48 @@ func (o Operations) giveUp(runID, raw string, report findings.Report, problems [
 		salvaged.Notes = append(salvaged.Notes, fmt.Sprintf(
 			"%d elemento(s) de la respuesta no cumplían el formato y se descartaron.", dropped))
 	}
-	return findings.Render(salvaged, level, kind)
+	return salvaged, true
+}
+
+// settle turns a readable report into the one that is shown: grounded against the code it names
+// (REVIEW-041), joined by what the change itself shows (REVIEW-044), held to the repository's
+// record (REVIEW-043), and its serious findings put to a second reviewer (REVIEW-042).
+//
+// The order is the design. Grounding first, because it is free and a finding it drops is one the
+// verifier is not paid to read. Verification last, on what survived and will clear the level's
+// bar. The caller renders afterwards, so the ratings, the gate and the numbering describe what is
+// actually shown. What each step did is said twice: in the report's notes for whoever reads the
+// review, and in the run's log for whoever watches it happen.
+//
+// The only error is a cancellation. A verifier that fails leaves the findings as they were.
+func (o Operations) settle(ctx context.Context, runID string, config Config, inv Invocation, report findings.Report, how judging) (settled findings.Report, trace []string, err error) {
+	report, grounding := findings.Ground(report, how.sources, how.level)
+	report.Notes = append(report.Notes, grounding.Notes()...)
+	if summary := grounding.Summary(); summary != "" {
+		o.runs.Note(runID, summary)
+	}
+
+	// What the change itself shows joins here: after grounding, which has nothing to check in a
+	// finding that was read off the line it names, and before everything that decides what is shown.
+	report = findings.Merge(report, how.detected)
+	if summary := findings.DetectedSummary(how.detected); summary != "" {
+		o.runs.Note(runID, summary)
+	}
+
+	// The repository's own record next: free as well, and what it leaves out is not verified either.
+	report, uncalibrated := findings.Calibrate(report, how.calibration)
+	if note := findings.CalibrationNote(uncalibrated); note != "" {
+		report.Notes = append(report.Notes, note)
+		o.runs.Note(runID, fmt.Sprintf("CodeFlow: historial de descartes — %d hallazgo(s) bajo el listón del repositorio.", len(uncalibrated)))
+	}
+
+	if how.verify {
+		report, trace, err = o.verify(ctx, runID, config, inv, report, how)
+		if err != nil {
+			return findings.Report{}, nil, err
+		}
+	}
+	return report, trace, nil
 }
 
 // rejectedTheSchemaFlag reports whether a CLI refused the structured-output flag itself — Claude's

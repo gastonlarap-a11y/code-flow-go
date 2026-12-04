@@ -52,6 +52,17 @@ interface AiPanelState {
   showAnalyzeJob: (jobId: string) => void;
   showChat: () => void;
   showPr: () => void;
+
+  /**
+   * Text waiting to be put in the chat's input, and which request it was (REVIEW-047).
+   *
+   * A request rather than a string, because asking twice about the same finding is two requests
+   * with the same text, and the chat has to notice the second one. Never sent on its own: the
+   * person finishes the question and presses Enter.
+   */
+  chatDraft: { request: number; text: string } | null;
+  /** Open the chat with `text` in its input, for the person to finish and send. */
+  askInChat: (text: string) => void;
 }
 
 /**
@@ -90,4 +101,11 @@ export const useAiPanelStore = create<AiPanelState>((set) => ({
   showAnalyzeJob: (jobId) => set({ tab: "analyze", selectedJobId: jobId }),
   showChat: () => set({ tab: "chat", selectedJobId: null }),
   showPr: () => set({ tab: "pr" }),
+  chatDraft: null,
+  askInChat: (text) =>
+    set((state) => ({
+      tab: "chat",
+      selectedJobId: null,
+      chatDraft: { request: (state.chatDraft?.request ?? 0) + 1, text },
+    })),
 }));

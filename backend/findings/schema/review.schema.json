@@ -12,7 +12,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["severity", "type", "category", "title", "file", "line_start", "line_end", "why", "suggestion", "example", "confidence"],
+        "required": ["severity", "type", "category", "title", "file", "line_start", "line_end", "why", "suggestion", "example", "evidence", "replacement", "confidence"],
         "properties": {
           "severity": { "type": "string", "enum": ["Blocker", "Crítico", "Mayor", "Menor", "Info"] },
           "type": { "type": "string", "enum": ["Bug", "Vulnerabilidad", "Security Hotspot", "Code Smell"] },
@@ -32,6 +32,8 @@
               "code": { "type": "string" }
             }
           },
+          "evidence": { "type": "string", "description": "One line of code copied exactly from the file as it reads after the change. Empty only for a finding about the file as a whole." },
+          "replacement": { "type": ["string", "null"], "description": "The complete new text of lines line_start–line_end, when the fix is a drop-in rewrite of exactly those lines (at most 8). Otherwise null." },
           "confidence": { "type": "integer", "description": "0–100." }
         }
       }

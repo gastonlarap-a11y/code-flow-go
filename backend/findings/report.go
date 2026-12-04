@@ -30,6 +30,10 @@ type Report struct {
 	Good  []string `json:"good"`
 	Notes []string `json:"notes"`
 
+	// Previous is a re-review's verdict on each finding the last review left open (REVIEW-045).
+	// Read, never rendered.
+	Previous []PreviousVerdict `json:"previous,omitempty"`
+
 	// The ticket review's three extra parts. Nil on a pull request or a plain analysis.
 	Relevance *Relevance     `json:"relevance,omitempty"`
 	Criteria  []Criterion    `json:"criteria,omitempty"`
@@ -48,7 +52,15 @@ type Finding struct {
 	Why        string   `json:"why"`
 	Suggestion string   `json:"suggestion"`
 	Example    *Example `json:"example"`
-	Confidence int      `json:"confidence"`
+	// Evidence is one line of code quoted from the file, which Ground looks for (REVIEW-041). It
+	// is never rendered: the markdown contract has no field for it, and it has done its work by
+	// the time there is markdown.
+	Evidence string `json:"evidence"`
+	// Replacement is the complete new text of lines LineStart–LineEnd, when the fix is a drop-in
+	// rewrite of exactly those lines (REVIEW-048). Nil otherwise, and nil once grounding could not
+	// show it sits where it says.
+	Replacement *string `json:"replacement,omitempty"`
+	Confidence  int     `json:"confidence"`
 }
 
 // Example is a short fix, in the file's language.
@@ -108,6 +120,9 @@ const (
 	KindReview Kind = iota
 	// KindTicket is a branch judged against its work item: the findings plus the criteria.
 	KindTicket
+	// KindRereview is a pull request reviewed again: a review, plus a verdict on each finding the
+	// last one left open (REVIEW-045). Rendered and validated exactly as a review.
+	KindRereview
 )
 
 // Decode reads a model's answer into a Report and lists every way it breaks the contract. An

@@ -2,16 +2,21 @@ import { useMemo, useState } from "react";
 import {
   AlertOctagon,
   AlertTriangle,
+  Ban,
   Check,
   ChevronDown,
   ChevronRight,
   Copy,
+  EyeOff,
   Info,
   MapPin,
+  MessageSquare,
+  Undo2,
   Wand2,
   X,
 } from "lucide-react";
 import { Button } from "../common/Button";
+import { Chip } from "../common/Chip";
 import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";
 import {
@@ -19,6 +24,7 @@ import {
   findingSeverityLabel,
   formatFindingAsComment,
   formatFindingAsFixPrompt,
+  isReplacement,
   locationLabel,
   type AnalysisFinding,
   type QualityGrades,
@@ -29,6 +35,7 @@ import { useCopy } from "../../lib/ui/useCopy";
 import { renderInlineMarkdown } from "../../lib/markdown";
 import { AiRunLog } from "./AiRunLog";
 import { useResolveWithAi } from "./useResolveWithAi";
+import { isDismissed, type FindingMark } from "./useFindingMarks";
 import { useT } from "../../state/languageStore";
 import { useTaskProvider } from "../../state/aiProviderStore";
 import { isAgenticProvider } from "../../lib/aiProviders";
@@ -87,7 +94,9 @@ export function ResolveWithAiButton({
             <Check size={11} />
             {t("finding.resolved")}
           </span>
-          <p className="text-ui leading-relaxed text-[var(--cf-text)]">{resolution}</p>
+          {/* `pre-line`: a fix made in a worktree answers in paragraphs — what was done, where it
+              is, what the project's command said. */}
+          <p className="select-text whitespace-pre-line text-ui leading-relaxed text-[var(--cf-text)]">{resolution}</p>
           {onClear && (
             <IconButton
               label="finding.dismissResolution"
@@ -231,9 +240,20 @@ export function FindingCard({
   projectId,
   prSourceBranch,
   resolutionKey,
+  estado,
+  onMark,
+  onAsk,
 }: {
+  /** Opens the chat with this finding quoted, for a question about it (REVIEW-047). Omit where
+   * there is no project for a chat to be about. */
+  onAsk?: (() => void) | undefined;
   finding: AnalysisFinding;
   defaultOpen: boolean;
+  /** The finding's stored state in the saved review it belongs to, when it has been set aside. */
+  estado?: string | undefined;
+  /** Marks the finding from the card (REVIEW-046). Omit where there is no saved review to mark —
+   * a pre-commit analysis, a review reached by a link — and the card offers nothing. */
+  onMark?: ((estado: FindingMark) => void) | undefined;
   /** Omit for a pre-commit finding (there's no PR/branch involved, no fix button shown
    * without a project to apply it to). */
   projectId?: string | undefined;
@@ -254,8 +274,11 @@ export function FindingCard({
     resolutionKey,
   );
 
+  const dismissed = isDismissed(estado);
+
   return (
-    <div className="group overflow-hidden rounded-lg border border-[var(--cf-border)]">
+    // A finding somebody set aside is dimmed as well as labelled, so the chip is not the only cue.
+    <div className={`group overflow-hidden rounded-lg border border-[var(--cf-border)] ${dismissed ? "opacity-60" : ""}`}>
       <button
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
@@ -289,6 +312,11 @@ export function FindingCard({
           )}
         </div>
         {resolution && <ResolvedChip />}
+        {dismissed && (
+          <Chip icon={estado === "falso_positivo" ? Ban : EyeOff} className="shrink-0">
+            {t(estado === "falso_positivo" ? "finding.markedFalse" : "finding.markedIgnored")}
+          </Chip>
+        )}
         {finding.confidence !== null && (
           <span
             className="shrink-0 rounded-full px-1.5 py-0.5 text-badge font-semibold"
@@ -318,6 +346,11 @@ export function FindingCard({
               <InlineMarkdown text={finding.suggestion} className="cf-markdown-inline text-[var(--cf-text-muted)]" />
             </p>
           )}
+          {isReplacement(finding) && finding.location && (
+            <p className="font-medium text-[var(--cf-text)]">
+              🛠️ {t("finding.replacement", { where: locationLabel(finding.location) })}
+            </p>
+          )}
           {finding.exampleCode && (
             /* Selectable: it is a code fragment meant to be lifted into an editor, and the
                markdown classes that carry `user-select` do not reach a bare `<pre>`. */
@@ -332,10 +365,38 @@ export function FindingCard({
                 resolving={resolving}
                 resolution={resolution}
                 runId={runId}
-                onClick={() => void resolve(formatFindingAsFixPrompt(finding))}
+                onClick={() => void resolve(formatFindingAsFixPrompt(finding), `${finding.id} ${finding.category}`)}
                 onClear={clearResolution}
               />
             )}
+            {onAsk && (
+              <Tooltip label={t("finding.askHint")}>
+                <Button variant="ghost" size="sm" icon={MessageSquare} onClick={onAsk}>
+                  {t("finding.ask")}
+                </Button>
+              </Tooltip>
+            )}
+            {onMark &&
+              (dismissed ? (
+                <Button variant="ghost" size="sm" icon={Undo2} onClick={() => onMark("abierto")}>
+                  {t("finding.unmark")}
+                </Button>
+              ) : (
+                <>
+                  {/* Said on the button, not left to be discovered: this is the mark the next
+                      review of the repository reads, and what makes it worth pressing. */}
+                  <Tooltip label={t("finding.markFalseHint")}>
+                    <Button variant="ghost" size="sm" icon={Ban} onClick={() => onMark("falso_positivo")}>
+                      {t("finding.markFalse")}
+                    </Button>
+                  </Tooltip>
+                  <Tooltip label={t("finding.markIgnoredHint")}>
+                    <Button variant="ghost" size="sm" icon={EyeOff} onClick={() => onMark("ignorado")}>
+                      {t("finding.markIgnored")}
+                    </Button>
+                  </Tooltip>
+                </>
+              ))}
             {/* The whole finding as one block — the same text the PR comment would carry, so what
                 gets pasted into a ticket reads exactly like what gets posted to the pull request.
                 Selecting it by hand means dragging across four separately styled fields. */}

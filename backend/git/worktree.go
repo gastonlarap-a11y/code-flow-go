@@ -378,6 +378,29 @@ func aheadBehind(ctx context.Context, runner Runner, against, branch string) (in
 	return ahead, behind
 }
 
+// CommitWorktree records everything changed in a worktree as one commit on its branch, and reports
+// whether there was anything to record (GIT-055).
+//
+// The whole tree, untracked files included: the worktree exists for one piece of work, so whatever
+// is in it is that work. The author is whoever git's own configuration says — the same identity a
+// commit typed in a terminal there would carry — and the repository's hooks run as they would.
+func CommitWorktree(ctx context.Context, dir, message string) (bool, error) {
+	if changedCount(ctx, dir) == 0 {
+		return false, nil
+	}
+	runner := NewRunner(dir)
+	for _, args := range [][]string{{"add", "--all"}, {"commit", "--quiet", "-m", message}} {
+		result, err := runner.RunWrite(ctx, args...)
+		if err != nil {
+			return false, err
+		}
+		if result.Failed() {
+			return false, fmt.Errorf("git %s failed: %s", args[0], result.Detail())
+		}
+	}
+	return true, nil
+}
+
 func changedCount(ctx context.Context, path string) int {
 	result, err := NewRunner(path).Run(ctx, "status", "--porcelain", "--untracked-files=all")
 	if err != nil || result.Failed() {

@@ -220,6 +220,13 @@ func TestTheSchemasAreValidJSONInTheStrictDialect(t *testing.T) {
 	}
 }
 
+func assertStrictJSON(t *testing.T, schemaText string) {
+	t.Helper()
+	var schema map[string]any
+	require.NoError(t, json.Unmarshal([]byte(schemaText), &schema))
+	assertStrict(t, "$", schema)
+}
+
 // assertStrict walks every object schema: OpenAI's strict mode refuses one that leaves a
 // property out of `required` or allows additional properties.
 func assertStrict(t *testing.T, at string, node map[string]any) {

@@ -1,2 +1,2 @@
 ## NIVEL DE REVISIÓN ACTIVO: básico
-Fast triage. Apply two lenses only — Correctness and Security — and report only what you are near-certain about: `Blocker` with confidence ≥ 50 and `Crítico` with confidence ≥ 75. Ignore `Mayor`, `Menor` and `Info` entirely. If nothing clears that bar, report no findings and say what you reviewed.
+Fast triage. Apply two lenses only — Correctness and Security — and report only what you are near-certain about: {{REPORTED}}. Ignore {{IGNORED}} entirely. If nothing clears that bar, report no findings and say what you reviewed: a clean change is a valid result.

@@ -123,7 +123,7 @@ func (o Operations) AnalyzeChanges(ctx context.Context, runID string, request An
 		WorkingDir:   request.WorkingDir,
 		MCPConfig:    request.MCPConfig,
 		ReadOnly:     true,
-	}, structured, findings.KindReview, findings.LevelAll)
+	}, judging{structured: structured, kind: findings.KindReview, level: findings.LevelAll})
 }
 
 // TicketBlock is the work item as the review is told about it (WI-017).
@@ -186,7 +186,7 @@ func (o Operations) ReviewAgainstTicket(ctx context.Context, runID string, reque
 		WorkingDir:   request.WorkingDir,
 		MCPConfig:    request.MCPConfig,
 		ReadOnly:     true,
-	}, structured, findings.KindTicket, findings.ParseLevel(request.Level))
+	}, judging{structured: structured, kind: findings.KindTicket, level: findings.ParseLevel(request.Level)})
 }
 
 // ticketReviewPayload is what the model reads on stdin, in the order the prompt describes it: the

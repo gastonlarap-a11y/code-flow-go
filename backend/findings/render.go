@@ -32,26 +32,6 @@ func ParseLevel(level string) Level {
 	}
 }
 
-// keeps reports whether a finding clears the level's bar (AI-022).
-func (l Level) keeps(f Finding) bool {
-	switch l {
-	case LevelBasico:
-		return (f.Severity == "Blocker" && f.Confidence >= 50) || (f.Severity == "Crítico" && f.Confidence >= 75)
-	case LevelCompleto:
-		if f.Severity == "Info" {
-			return false
-		}
-		if f.Severity == "Blocker" {
-			return f.Confidence >= 50
-		}
-		return f.Confidence >= 60
-	case LevelUltra:
-		return f.Confidence >= 50
-	default:
-		return true
-	}
-}
-
 // severityRank orders the five severities, worst first.
 func severityRank(severity string) int {
 	if i := slices.Index(Severities, severity); i >= 0 {
@@ -151,7 +131,14 @@ func renderFinding(out *strings.Builder, n int, f Finding) {
 	fmt.Fprintf(out, "📍 Ubicación: %s\n\n", location(f.File, f.LineStart, f.LineEnd))
 	fmt.Fprintf(out, "💭 Por qué: %s\n\n", oneLine(f.Why))
 	fmt.Fprintf(out, "💡 Sugerencia: %s\n\n", oneLine(f.Suggestion))
-	if f.Example != nil && strings.TrimSpace(f.Example.Code) != "" {
+	// A vetted replacement goes where the example goes, under the fence language a host reads as
+	// "this text replaces the commented lines" (REVIEW-048). The markdown contract is unchanged:
+	// the example's language was always free text, and every reader already carries it through.
+	if f.Replacement != nil {
+		code := strings.TrimRight(*f.Replacement, "\n")
+		fence := fenceFor(code)
+		fmt.Fprintf(out, "🛠️ Ejemplo de solución:\n%s%s\n%s\n%s\n\n", fence, SuggestionLanguage, code, fence)
+	} else if f.Example != nil && strings.TrimSpace(f.Example.Code) != "" {
 		fence := fenceFor(f.Example.Code)
 		fmt.Fprintf(out, "🛠️ Ejemplo de solución:\n%s%s\n%s\n%s\n\n",
 			fence, strings.TrimSpace(f.Example.Language), strings.TrimRight(f.Example.Code, "\n"), fence)

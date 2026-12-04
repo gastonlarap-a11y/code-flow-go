@@ -131,6 +131,7 @@ export const SETTINGS_SECTIONS = [
       "settings.baseModel",
       "settings.allowedTools",
       "settings.taskRoutingTitle",
+      "task.reviewVerify",
       "settings.templatesTitle",
     ],
   },
@@ -184,6 +185,8 @@ export const SETTINGS_SECTIONS = [
       "settings.reviewTabContext",
       "settings.reviewTabMemories",
       "settings.reviewOutputMode",
+      "settings.reviewVerification",
+      "settings.fixVerifyCommand",
     ],
   },
   {
