@@ -10,7 +10,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { acceptsInitialTask } from "../../lib/agents/context";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
-import { isHalted, isLive, PIPELINE_LABEL } from "../../lib/agents/tasks";
+import { isHalted, isTeam, isWorking, PIPELINE_LABEL, TEAM } from "../../lib/agents/tasks";
 import { AI_PROVIDERS, isAgenticProvider, providerDisplayLabel } from "../../lib/aiProviders";
 import type { AgentContender, AgentTask } from "../../types/domain";
 
@@ -49,6 +49,9 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
   // More than one is a race: the same goal to each, in a worktree of its own (TASK-012).
   const [contenders, setContenders] = useState<AgentContender[]>([]);
   const racing = mode === "background" && contenders.length > 1;
+  // A team: a lead breaks the task into parts and each is worked on by an agent (TASK-014).
+  const [team, setTeam] = useState(false);
+  const teaming = mode === "background" && team;
   const engines = AI_PROVIDERS.filter((p) => p.available && isAgenticProvider(p.id));
   const halted = isHalted(task);
   const [message, setMessage] = useState("");
@@ -58,7 +61,9 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
   const project = projects.find((p) => p.id === projectId);
   const startable = task.status === "pending";
   // A task whose background turn is over, and that no console took over, can be sent back to it.
-  const resumable = !startable && !!task.run && !isLive(task.run) && !task.console_key && task.status !== "done";
+  // A team's card is only ever gone on with as a team, and only once it has halted.
+  const resumable =
+    !startable && !!task.run && !isWorking(task) && !task.console_key && task.status !== "done" && (!isTeam(task) || halted);
   const nameValid = mode === "background" || !useWorktree || isValidWorktreeName(name);
   const canSave = title.trim() !== "" && pending === null;
   const canStart = canSave && startable && !!project && nameValid && (mode === "background" || !!preset);
@@ -69,8 +74,12 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
     try {
       const tasks = useAgentTasksStore.getState();
       const saved = await tasks.save({ ...task, title, goal, project_id: projectId || null });
-      if (kind === "continue") {
+      if (kind === "continue" && isTeam(task)) {
+        await tasks.startTeam(saved.id, "");
+      } else if (kind === "continue") {
         await tasks.startUnattended(saved.id, { worktree: false, message });
+      } else if (kind === "start" && teaming) {
+        await tasks.startTeam(saved.id, pipelineId);
       } else if (kind === "start" && mode === "background" && contenders.length > 1) {
         await tasks.startRace(saved.id, contenders, pipelineId);
       } else if (kind === "start" && mode === "background") {
@@ -195,9 +204,10 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                 <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
                   {t("tasks.race")}
                   <Select
-                    value={String(Math.max(contenders.length, 1))}
+                    value={team ? TEAM : String(Math.max(contenders.length, 1))}
                     onChange={(count) => {
-                      const n = Number(count);
+                      setTeam(count === TEAM);
+                      const n = count === TEAM ? 1 : Number(count);
                       // Keeps what was already chosen for the contenders that stay.
                       setContenders(n < 2 ? [] : Array.from({ length: n }, (_, i) => contenders[i] ?? { provider: "", model: "" }));
                     }}
@@ -205,9 +215,11 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                     options={[
                       { value: "1", label: t("tasks.race.one") },
                       ...[2, 3, 4].map((n) => ({ value: String(n), label: t("tasks.race.many", { count: n }) })),
+                      { value: TEAM, label: t("tasks.team.option") },
                     ]}
                   />
                   {racing && <span className="text-badge">{t("tasks.race.hint")}</span>}
+                  {teaming && <span className="text-badge">{t("tasks.team.hint")}</span>}
                 </label>
                 {racing &&
                   contenders.map((contender, i) => (
@@ -238,7 +250,7 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
               </div>
             )}
             {/* A pipeline and a race always work in worktrees of their own: nothing to choose. */}
-            {!(mode === "background" && (pipelineId !== "" || racing)) && (
+            {!(mode === "background" && (pipelineId !== "" || racing || teaming)) && (
               <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
                 <Checkbox checked={useWorktree} onChange={setUseWorktree} />
                 {t("agents.useWorktree")}
@@ -259,8 +271,12 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
 
         {resumable && (
           <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-3">
-            <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t(halted ? "tasks.pipeline.resume" : "tasks.continue")}</legend>
+            <legend className="px-1 text-badge text-[var(--cf-text-muted)]">
+              {t(isTeam(task) ? "tasks.team.resume" : halted ? "tasks.pipeline.resume" : "tasks.continue")}
+            </legend>
+            {/* A team goes on with the parts that did not get in: there is nobody to tell anything. */}
             <textarea
+              hidden={isTeam(task)}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               rows={3}
@@ -270,7 +286,11 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
             />
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1 text-badge text-[var(--cf-text-muted)]">
-                {halted ? t("tasks.pipeline.resumeHint", { step: task.progress?.step ?? "" }) : t("tasks.continueHint")}
+                {isTeam(task)
+                  ? t("tasks.team.resumeHint")
+                  : halted
+                    ? t("tasks.pipeline.resumeHint", { step: task.progress?.step ?? "" })
+                    : t("tasks.continueHint")}
               </span>
               <Button
                 size="sm"

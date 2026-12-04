@@ -191,6 +191,9 @@ var newSincePort = []string{
 	"get_agent_race",
 	"compare_agent_race",
 	"keep_agent_race_contender",
+	// A team: a lead's plan, worked on as a graph (23-agent-tasks.md TASK-014, TASK-015).
+	"start_agent_team",
+	"get_agent_team",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

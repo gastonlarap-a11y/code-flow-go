@@ -410,7 +410,9 @@ Each contender is then started as a background turn in a worktree (TASK-005), or
    `JudgeSchema` — `{ ranking: [{ id, rank, reason }], summary }` — and shown, per attempt, the
    check's result, the size, the contender's own account and its diff (60 000 characters each).
    Attempts are named `A`, `B`, … so a title never stands where an id does. It is told to rank by
-   which it would merge: correct and does the task, then the check, then the smaller change.
+   which it would merge: correct and does the task, then the check, then the smaller change. Each
+   standing carries that letter as `label`, and the dialog shows it: the judge's reasons name the
+   other attempts by theirs.
 
 The answer — `standings[]` (one per contender, finished or not), `winner`, `summary`, `judge_note`,
 `compared_at` — is stored as the group's state and read back by `get_agent_race` (null before the
@@ -428,8 +430,95 @@ discarded gone.
 
 The dialog compares only when asked: it runs a check per contender and spends a turn.
 
-**Measured**: nothing yet in the running app — tests against a fake engine (`race_test.go`,
-`RaceDialog.test.tsx`).
+**Measured** (2026-12-04, macOS, Claude, the app in server mode): two contenders on one small
+task, each done in about 20 s in its own worktree (≈ USD 1.0 each); comparing took one judge turn
+of about 15 s and ranked both with a reason; keeping the first removed the other's worktree, branch
+and card and left the kept one under review, out of any group. That run is what added `label` —
+the reasons spoke of "A" and "B" and the dialog showed neither — and the single-line rule for the
+summary. Not measured: a project with a check, a contender that fails, three or four contenders,
+engines other than Claude.
+
+### TASK-014 A team: a lead's plan
+**Implementation**: `backend/agenttasks/team.go` (`StartTeam`, `plan`, `Plan.validate`) ·
+`frontend/src/components/agents/TaskDialog.tsx`
+**Behaviour**: `start_agent_team` makes a task a **team's card**. A group of kind `team` is made
+(TASK-012's table) and the task joins it; then a **lead** — one read-only turn in the project's
+folder, in the `lead` role (TASK-011), recorded as a run of the task with `step = lead` — is asked
+to break the task into parts and is held to `PlanSchema`:
+
+```json
+{ "summary": "…",
+  "items": [{ "id": "a", "role": "backend", "title": "…", "goal": "…", "depends_on": [] }] }
+```
+
+The plan is **validated before a turn is spent on any part**: 1–8 parts; every part with an id, a
+title and a goal; no id twice; no dependency on a part that is not there, or on itself; no circle.
+A role that is not one of the built-in ones becomes `developer`. A plan that fails any of this, an
+answer that is not a plan, or a lead's turn that failed, **halts** the team with the reason.
+
+With a valid plan a branch `agent/team-<title>-<time>` is made where the project stands, with no
+worktree: the **integration branch**. The team's state — `{ group_id, task_id, repo, branch,
+pipeline, items[], state, note, summary }`, `state` one of `planning`, `running`, `done`, `halted`
+— is the group's state, read by `get_agent_team`.
+
+The card carries `pipeline = "team"` and a `progress` in a pipeline's terms: `step` is `plan` or
+`parts`, `step_index` of `steps` are the parts merged. So it is "In progress" while the team works,
+though no turn of its own runs, and "Needs you" once halted. It is stopped like a turn —
+`stop_agent_task_run` on the card ends the lead or every part that is running — and deleting it
+does the same. `start_agent_task_run` on it is refused (`this task is a team: continue it as one`).
+
+**Edge cases**:
+- A task that has run, or has a console: refused (`a team starts from a task that has not run yet`),
+  as is one with no project, and a team that finished.
+- `start_agent_team` on a **halted** team goes on with it: every part that is not merged is tried
+  again by a task of its own — the one that failed stays on the board — and the lead is not asked
+  again, unless the team halted before it had a plan.
+
+### TASK-015 A team's parts: the graph and the integration branch
+**Implementation**: `backend/agenttasks/team.go` (`schedule`, `launch`, `runPart`, `land`) ·
+`backend/git/worktree.go` (`ForkAgentBranch`) · `frontend/src/components/agents/TeamDialog.tsx`
+**Behaviour**: the plan is worked on as a graph. Every part whose dependencies are **merged** is
+started, at once — bounded only by TASK-007's slots — and each is an ordinary task in the team's
+group, titled `<task> · <part>`, running in a worktree **made from the integration branch** on a
+turn of its own, or through `pipeline` when the team was started with one, in the part's role.
+Its goal is the part's, followed by the larger task and the titles of the other parts, which it is
+told not to do.
+
+When a part's work reaches review it is **merged into the integration branch** by the merge that
+touches no checkout (GIT-053) — one part at a time, in the order they finish. Merged, its task
+is `done` and its worktree and branch are removed: they hold nothing the integration branch does
+not. A part whose dependencies are now all in starts from the branch as it then stands.
+
+| A part's state | Meaning |
+|---|---|
+| `waiting` | not started: a dependency is not merged yet, or never will be |
+| `running` | its task is being worked on |
+| `merged` | in the integration branch |
+| `failed` | its turn or pipeline did not end in review, or the merge itself failed; `note` says why |
+| `conflict` | it finished, and conflicts with what is already merged; `note` lists the paths |
+
+A part that fails or conflicts is left where it is — task, worktree and branch — and what depends
+on it never starts; the rest of the graph goes on. When nothing is running and nothing more can
+start the team ends: **done**, with every part merged — the card goes to `review` with the lead's
+summary and `n parts merged into <branch>` — or **halted**, with how many are in and the first
+reason. The integration branch is the team's work: nothing is merged into the person's branch for
+them; they merge it or open it as a pull request.
+
+**Edge cases**:
+- Two parts that do not depend on each other and edit the same file: the second to finish
+  conflicts. The lead is told to plan against it; nothing resolves it automatically.
+- Deleting a task deletes any group left with no task in it — a team's or a race's (measured:
+  deleting a finished team's cards used to leave its group row behind).
+- Closing CodeFlow mid-way leaves the card halted, not running (`AbandonRuns` halts every progress
+  left `running`, a pipeline's included): going on with it tries the unfinished parts again.
+
+**Measured** (2026-12-04, macOS, Claude, the app in server mode): a task asking for two independent
+files. The lead answered a two-part plan in 10 s (≈ USD 0.21); both parts started in the same
+second, each finished in under 15 s (≈ USD 1.0 each) and was merged; 23 s in all. The integration
+branch held both files and one merge commit, the parts' worktrees and branches were gone, and the
+project's own checkout was untouched. Not measured: a failed part, a conflict, going on with a
+halted team, a team whose parts run through a pipeline — those are tests against a fake engine and
+a fake workplace (`team_test.go`).
 
 ## Not here yet
 

@@ -35,6 +35,7 @@ const standing = (fields: Partial<AgentRaceStanding>): AgentRaceStanding => ({
   spent_usd: 1.1,
   rank: 0,
   reason: "",
+  label: "",
   ...fields,
 });
 

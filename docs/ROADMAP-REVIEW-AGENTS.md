@@ -412,6 +412,19 @@ El líder emite un **plan con esquema** (`items[{id, role, goal, depends_on[]}]`
 ejecutar; el planificador lo corre como grafo sobre la infraestructura de B2–B4 (un worktree por
 ítem + rama de integración). Sin sub-líderes ni asesor. Solo si B4 demuestra que hace falta.
 
+> Validado 2026-12-04: sin dependencias nuevas — una parte es una tarea corriente (B2/B4), el
+> equipo es un grupo (`agent_task_groups`, como la carrera) y la integración usa la fusión que no
+> toca ningún checkout (GIT-053).
+> Hecho (`TASK-014`, `TASK-015`): el líder responde con esquema en un turno de solo lectura; el
+> plan se valida (1–8 partes, ids únicos, dependencias existentes, sin ciclos) antes de gastar un
+> turno en ninguna parte; las partes corren como grafo, cada una en un worktree creado desde la
+> rama de integración `agent/team-…`, y se fusionan en ella al terminar. Un fallo o un conflicto
+> detiene solo lo que depende de esa parte; un equipo detenido se continúa reintentando lo que no
+> entró, sin volver a planificar. La rama de integración **no se fusiona sola** en la del usuario.
+> De paso: cerrar la app a mitad de un pipeline o de un equipo lo deja detenido y reanudable (antes
+> quedaba «en curso» para siempre).
+> **Pendiente**: resolución automática de conflictos entre partes; editar el plan antes de ejecutarlo.
+
 ---
 
 ## Validación técnica para Go

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, Square, SquareTerminal, Trash2, Trophy } from "lucide-react";
+import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, Square, SquareTerminal, Trash2, Trophy, Users } from "lucide-react";
 import { RaceDialog } from "./RaceDialog";
+import { TeamDialog } from "./TeamDialog";
 import { Button } from "../common/Button";
 import { EmptyState } from "../common/EmptyState";
 import { IconButton } from "../common/IconButton";
@@ -18,6 +19,8 @@ import {
   haltNote,
   isHalted,
   isLive,
+  isTeam,
+  isWorking,
   spentLabel,
   TASK_COLUMNS,
   waitingReason,
@@ -63,6 +66,10 @@ export function TaskBoard({
   const [editing, setEditing] = useState<AgentTask | null>(null);
   // The race whose comparison is open, by its group.
   const [racing, setRacing] = useState<string | null>(null);
+  // The team whose plan is open, by its group; and which groups are teams — the ones with a
+  // team's card in them — since a part carries only its group, like a race's contender.
+  const [teaming, setTeaming] = useState<string | null>(null);
+  const teamGroups = useMemo(() => new Set(tasks.filter(isTeam).map((task) => task.group_id)), [tasks]);
 
   const consoleOf = (task: AgentTask): TaskConsole | undefined => {
     const session = task.console_key ? sessions.find((s) => s.key === task.console_key) : undefined;
@@ -133,14 +140,28 @@ export function TaskBoard({
                   const background = !!task.run && isLive(task.run);
                   const spent = spentLabel(task);
                   const halt = haltNote(task);
+                  // A team's card stands for its lead's plan and its parts (TASK-014): it works
+                  // while they do, with no turn of its own running.
+                  const teamCard = isTeam(task);
+                  const teamWorking = teamCard && isWorking(task);
+                  const inTeam = !!task.group_id && teamGroups.has(task.group_id);
                   return (
                     <li key={task.id} className="rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] p-2">
                       <p className="text-ui font-medium break-words">{task.title}</p>
                       <p className="truncate text-badge text-[var(--cf-text-muted)]">{project?.name ?? t("tasks.noProjectLeft")}</p>
                       {column === "needs_you" && (
-                        <p className="mt-1 text-badge text-[var(--cf-warning)]">{t(waitingReason(linked, task.run, isHalted(task)))}</p>
+                        <p className="mt-1 text-badge text-[var(--cf-warning)]">
+                          {t(teamCard && isHalted(task) ? "tasks.reason.teamHalted" : waitingReason(linked, task.run, isHalted(task)))}
+                        </p>
                       )}
-                      {background && task.pipeline && task.progress && (
+                      {teamWorking && task.progress && (
+                        <p className="mt-1 text-badge tabular-nums text-[var(--cf-text-muted)]">
+                          {task.progress.step === "plan"
+                            ? t("tasks.team.planning")
+                            : t("tasks.team.progress", { index: task.progress.step_index, steps: task.progress.steps })}
+                        </p>
+                      )}
+                      {background && !teamCard && task.pipeline && task.progress && (
                         <p className="mt-1 text-badge tabular-nums text-[var(--cf-text-muted)]">
                           {t(task.progress.attempt > 1 ? "tasks.pipeline.progressRetry" : "tasks.pipeline.progress", {
                             index: task.progress.step_index,
@@ -165,13 +186,13 @@ export function TaskBoard({
                       {spent && <p className="mt-1 text-badge tabular-nums text-[var(--cf-text-muted)]">{spent}</p>}
                       <div className="mt-2 flex items-center gap-0.5">
                         {column === "pending" && <IconButton label="tasks.start" icon={Play} onClick={() => setEditing(task)} />}
-                        {background && (
+                        {(background || teamWorking) && (
                           <IconButton label="tasks.run.stop" icon={Square} onClick={() => void act(() => stopUnattended(task.id))} />
                         )}
                         {linked && (
                           <IconButton label="tasks.openConsole" icon={SquareTerminal} onClick={() => onOpenConsole(task.console_key)} />
                         )}
-                        {!linked && task.run && !background && (
+                        {!linked && task.run && !background && !teamCard && (
                           <IconButton
                             label="tasks.openInConsole"
                             icon={SquareTerminal}
@@ -186,7 +207,8 @@ export function TaskBoard({
                         {hasWorktree(task) && column !== "pending" && (
                           <IconButton label="agents.reviewWorktree" icon={GitMerge} onClick={() => onReviewWork(task.console_key)} />
                         )}
-                        {task.group_id && column !== "pending" && (
+                        {inTeam && <IconButton label="tasks.team.open" icon={Users} onClick={() => setTeaming(task.group_id)} />}
+                        {task.group_id && !inTeam && column !== "pending" && (
                           <IconButton label="tasks.race.open" icon={Trophy} onClick={() => setRacing(task.group_id)} />
                         )}
                         {(column === "needs_you" || column === "review" || column === "running") && (
@@ -215,6 +237,7 @@ export function TaskBoard({
 
       {editing && <TaskDialog task={editing} onClose={() => setEditing(null)} />}
       {racing && <RaceDialog groupId={racing} onClose={() => setRacing(null)} />}
+      {teaming && <TeamDialog groupId={teaming} onClose={() => setTeaming(null)} />}
     </div>
   );
 }

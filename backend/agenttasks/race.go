@@ -82,6 +82,9 @@ type Standing struct {
 	// Rank is 1 for the best; 0 is unranked.
 	Rank   int    `json:"rank"`
 	Reason string `json:"reason"`
+	// Label is the letter the judge knew it by — its reasons name the others by theirs; "" for a
+	// contender the judge was not shown.
+	Label string `json:"label"`
 }
 
 // Comparison is what is known of a race's contenders, side by side.
@@ -295,7 +298,7 @@ type judged struct {
 // that reads like an instruction never stands where an id does.
 const JudgeSchema = `{"type":"object","additionalProperties":false,"required":["ranking","summary"],"properties":{"ranking":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","rank","reason"],"properties":{"id":{"type":"string"},"rank":{"type":"integer"},"reason":{"type":"string"}}}},"summary":{"type":"string"}}}`
 
-const judgeRole = `You are judging several attempts at the same task, made independently. Rank them by which one you would merge: first whether it does the task and is correct, then whether the project's check passes, then how little it changes to get there and how well it follows the repository's own rules. A smaller change that does the task beats a larger one that also does. Give each attempt a rank (1 is best, no ties) and one or two sentences of reason that name what decided it.`
+const judgeRole = `You are judging several attempts at the same task, made independently. Rank them by which one you would merge: first whether it does the task and is correct, then whether the project's check passes, then how little it changes to get there and how well it follows the repository's own rules. A smaller change that does the task beats a larger one that also does. Give each attempt a rank (1 is best, no ties) and one or two sentences of reason that name what decided it. The summary is one or two plain sentences on a single line.`
 
 type judgeAnswer struct {
 	Ranking []struct {
@@ -312,6 +315,7 @@ func (r *Runner) rank(ctx context.Context, comparison *Comparison, entries []jud
 	var prompt strings.Builder
 	fmt.Fprintf(&prompt, "Task:\n%s\n", goalOf(entries[0].task))
 	for i, entry := range entries {
+		comparison.Standings[entry.index].Label = letter(i)
 		standing := comparison.Standings[entry.index]
 		run := entry.task.Run
 		changes, err := r.place.Changes(ctx, run.WorkPath, run.Base, judgedDiffChars)

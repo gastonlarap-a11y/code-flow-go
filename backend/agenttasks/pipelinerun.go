@@ -91,7 +91,11 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 		j.dispatches++
 		r.progress(ctx, j, step, index, ProgressRunning, "")
 
-		role := r.roleOf(ctx, j.task.WorkspaceID, step.Role)
+		who := step.Role
+		if step.Kind == StepWork && j.request.Role != "" {
+			who = j.request.Role // a team's item is written by the role its lead gave it
+		}
+		role := r.roleOf(ctx, j.task.WorkspaceID, who)
 		turn := Turn{
 			Prompt: run.Prompt, WorkDir: j.site.path, SessionID: run.SessionID,
 			Provider: firstOf(role.Provider, j.request.Provider), Model: firstOf(role.Model, j.request.Model),

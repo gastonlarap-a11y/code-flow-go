@@ -1257,6 +1257,8 @@ export interface AgentRaceStanding {
   /** 1 is best; 0 is unranked. */
   rank: number;
   reason: string;
+  /** The letter the judge knew it by, which its reasons use; "" when the judge was not shown it. */
+  label: string;
 }
 
 /** A race's contenders, side by side (TASK-013). */
@@ -1269,6 +1271,35 @@ export interface AgentRace {
   /** Why there is no ranking, when there is none. */
   judge_note: string;
   compared_at: string;
+}
+
+/** A part of a team's plan and where it stands (TASK-015). */
+export interface AgentTeamItem {
+  id: string;
+  role: string;
+  title: string;
+  goal: string;
+  depends_on: string[];
+  /** The task working on it; "" before it starts. */
+  task_id: string;
+  state: "waiting" | "running" | "merged" | "failed" | "conflict";
+  /** Why it failed, or what it conflicted on. */
+  note: string;
+}
+
+/** A lead's plan being carried out (TASK-014). */
+export interface AgentTeam {
+  group_id: string;
+  /** The task the team was started from: its card on the board. */
+  task_id: string;
+  repo: string;
+  /** The integration branch every finished part is merged into; "" before the plan. */
+  branch: string;
+  pipeline: string;
+  items: AgentTeamItem[];
+  state: "planning" | "running" | "done" | "halted";
+  note: string;
+  summary: string;
 }
 
 /** A way of doing a task in steps, each an unattended turn (TASK-009). */

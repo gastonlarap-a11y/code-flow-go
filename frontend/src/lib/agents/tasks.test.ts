@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnOf, draftTask, haltNote, isHalted, isStaleAnswer, openingPrompt, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
+import { columnOf, draftTask, haltNote, isHalted, isStaleAnswer, isTeam, isWorking, openingPrompt, orderStandings, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
 import type { AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
 
 const task = (fields: Partial<AgentTask>): AgentTask => ({ ...draftTask("w1", "p1"), id: "t1", title: "Export CSV", ...fields });
@@ -158,6 +158,49 @@ describe("a task run through a pipeline", () => {
     expect(haltNote(failed)).toBe("");
     expect(waitingReason(undefined, failed.run, true)).toBe("tasks.reason.runFailed");
     expect(haltNote(task({}))).toBe("");
+  });
+});
+
+// TASK-014: a team's card has no turn of its own while its parts work.
+describe("a team's card", () => {
+  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "" };
+
+  it("is in progress while its parts are worked on, though its own last turn is over", () => {
+    const card = task({ status: "active", pipeline: "team", run: turn({ state: "done" }), progress: working });
+    expect(isTeam(card)).toBe(true);
+    expect(isWorking(card)).toBe(true);
+    expect(columnOf(card, undefined)).toBe("running");
+  });
+
+  it("needs the person once the team has halted", () => {
+    const card = task({ status: "active", pipeline: "team", run: turn({ state: "done" }), progress: { ...working, state: "halted", note: "1 of 3 parts" } });
+    expect(isWorking(card)).toBe(false);
+    expect(columnOf(card, undefined)).toBe("needs_you");
+    expect(isHalted(card)).toBe(true);
+  });
+
+  it("is not what a task with no pipeline is, whatever progress it was left with", () => {
+    expect(isWorking(task({ status: "active", progress: working }))).toBe(false);
+    expect(isTeam(task({}))).toBe(false);
+  });
+});
+
+describe("orderStandings", () => {
+  it("reads the ranked first, best first, then the unranked as they came", () => {
+    const standing = (task_id: string, rank: number) => ({
+      task_id,
+      title: task_id,
+      finished: rank > 0,
+      check_ran: false,
+      check_passed: false,
+      size: { files: 0, added: 0, removed: 0 },
+      spent_usd: 0,
+      rank,
+      reason: "",
+      label: "",
+    });
+    const ordered = orderStandings([standing("x", 0), standing("b", 2), standing("y", 0), standing("a", 1)]);
+    expect(ordered.map((s) => s.task_id)).toEqual(["a", "b", "x", "y"]);
   });
 });
 

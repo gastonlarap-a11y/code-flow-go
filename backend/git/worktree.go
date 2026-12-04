@@ -339,6 +339,28 @@ func WorktreeChanges(ctx context.Context, worktree, target string) ([]FileDiff, 
 	return parseUnifiedDiff(result.Stdout), nil
 }
 
+// ForkAgentBranch creates the branch `agent/<name>` where repo stands, with no worktree of its own
+// (TASK-014): somewhere for several agents' branches to be merged into without anyone's checkout
+// moving. It answers the branch's name.
+func ForkAgentBranch(ctx context.Context, repo, name string) (string, error) {
+	if !worktreeName.MatchString(name) {
+		return "", fmt.Errorf("invalid branch name %q: letters, digits, '.', '_' and '-' only", name)
+	}
+	runner := NewRunner(repo)
+	if _, err := headCommit(ctx, runner); err != nil {
+		return "", errors.New("the repository has no commits yet")
+	}
+	branch := AgentBranchPrefix + name
+	result, err := runner.RunWrite(ctx, "branch", branch, "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if result.Failed() {
+		return "", fmt.Errorf("git branch failed: %s", result.Detail())
+	}
+	return branch, nil
+}
+
 // ChangesSince is what a checkout holds that commit does not: its commits since, and what is still
 // uncommitted in its tracked files (TASK-010). For a worktree whose starting commit is known, which
 // needs no branch to compare with.

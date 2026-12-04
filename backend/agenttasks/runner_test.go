@@ -76,6 +76,11 @@ type fakePlace struct {
 	opened    []string
 	committed []string
 	discarded []string
+	// from is the branch each worktree was made from, "" for where the project stands.
+	from   []string
+	merged []string
+	// conflicts answers the n-th merge (from 1) with these paths instead of merging.
+	conflicts map[int][]string
 	// another makes the folder of a worktree after the first.
 	another func() string
 	// checks are the verification command's results in order; the last one repeats. None is a
@@ -88,10 +93,25 @@ type fakePlace struct {
 
 func (p *fakePlace) ProjectPath(context.Context, string) (string, error) { return p.repo, nil }
 
-func (p *fakePlace) Open(_ context.Context, _, name string) (string, string, string, error) {
+func (p *fakePlace) Fork(_ context.Context, _, name string) (string, error) {
+	return "agent/" + name, nil
+}
+
+func (p *fakePlace) Merge(_ context.Context, _, branch, target string) ([]string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.merged = append(p.merged, branch+" → "+target)
+	if conflicts, has := p.conflicts[len(p.merged)]; has {
+		return conflicts, nil
+	}
+	return nil, nil
+}
+
+func (p *fakePlace) Open(_ context.Context, _, name, from string) (string, string, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.opened = append(p.opened, name)
+	p.from = append(p.from, from)
 	// The first worktree is the one the tests know; each one after it is a folder of its own.
 	dir := p.worktree
 	if len(p.opened) > 1 && p.another != nil {

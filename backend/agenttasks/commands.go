@@ -129,6 +129,33 @@ func Register(r *bridge.Registry, deps Deps) {
 		return deps.Runner.Keep(ctx, taskID)
 	})
 
+	// ---- teams (TASK-014, TASK-015) -----------------------------------------------------------
+
+	// Starts a team from a task, or goes on with one that halted; the team outlives the call.
+	// It is stopped like a turn: `stop_agent_task_run` on the task it was started from.
+	r.Add("start_agent_team", func(ctx context.Context, p bridge.Params) (any, error) {
+		if deps.Runner == nil {
+			return nil, errNoRunner
+		}
+		request, err := bridge.Arg[TeamRequest](p, "request")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Runner.StartTeam(ctx, request)
+	})
+
+	// The team's plan and where each part stands; null for a group that is not a team.
+	r.Add("get_agent_team", func(ctx context.Context, p bridge.Params) (any, error) {
+		if deps.Runner == nil {
+			return nil, errNoRunner
+		}
+		groupID, err := bridge.Arg[string](p, "groupId")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Runner.Team(ctx, groupID)
+	})
+
 	r.Add("list_agent_task_runs", func(ctx context.Context, p bridge.Params) (any, error) {
 		taskID, err := bridge.Arg[string](p, "taskId")
 		if err != nil {

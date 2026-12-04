@@ -4,13 +4,14 @@ import {
   keepAgentRaceContender,
   listAgentPipelines,
   startAgentRace,
+  startAgentTeam,
   listAgentTasks,
   saveAgentTask,
   startAgentTaskRun,
   stopAgentTaskRun,
 } from "../lib/ipc/commands";
 import { onAgentTaskChanged } from "../lib/ipc/events";
-import { isLive, isStaleAnswer, openingPrompt, reconcile, resumeInConsole } from "../lib/agents/tasks";
+import { isLive, isStaleAnswer, TEAM, openingPrompt, reconcile, resumeInConsole } from "../lib/agents/tasks";
 import { resumeCommandOf, type AgentPreset } from "../lib/agents/presets";
 import type { AgentContender, AgentPipeline, AgentTask } from "../types/domain";
 import { allPresets, useAgentsStore } from "./agentsStore";
@@ -41,6 +42,8 @@ interface AgentTasksState {
   startUnattended: (id: string, options: { worktree: boolean; message?: string; pipeline?: string }) => Promise<void>;
   /** Gives the task to several agents at once, each in a worktree of its own (TASK-012). */
   startRace: (id: string, contenders: AgentContender[], pipeline: string) => Promise<void>;
+  /** Has a lead plan the task and its parts worked on, or goes on with a team that halted (TASK-014). */
+  startTeam: (id: string, pipeline: string) => Promise<void>;
   /** Ends a race in favour of one contender; the others are discarded (TASK-013). */
   keepContender: (taskId: string) => Promise<void>;
   /** The pipelines a task can be run through; empty until loaded (TASK-009). */
@@ -171,6 +174,15 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
         if (workspaceId) await get().load(workspaceId);
         throw e;
       }
+    },
+
+    startTeam: async (id, pipeline) => {
+      const answered = await startAgentTeam({ task_id: id, pipeline });
+      // As for a turn: the team's own news may have arrived first. A team's card has no live run
+      // while its parts work, so what tells the two apart is the progress it carries.
+      const held = get().tasks.find((t) => t.id === id);
+      if (held?.pipeline === TEAM && held.progress && answered.progress && held.progress.step === "parts" && answered.progress.step === "plan") return;
+      put(answered);
     },
 
     keepContender: async (taskId) => {

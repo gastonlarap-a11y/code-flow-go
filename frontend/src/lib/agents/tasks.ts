@@ -1,5 +1,5 @@
 import type { TranslationKey } from "../i18n/translations";
-import type { AgentRaceStanding, AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
+import type { AgentRaceStanding, AgentTask, AgentTaskRun, AgentTeamItem, TerminalStatus } from "../../types/domain";
 
 /**
  * Where a task sits on the board (TASK-003). Five columns over four stored statuses: `running`
@@ -36,8 +36,9 @@ export function columnOf(task: AgentTask, console: TaskConsole | undefined): Tas
     // back to work, which the reconciliation below turns `active` again.
     return task.status;
   }
-  // Active. A turn running without a console is running, whatever else is true (TASK-005).
-  if (task.run && isLive(task.run)) return "running";
+  // Active. Work going on without a console is running, whatever else is true (TASK-005): a turn,
+  // a pipeline between two steps, a team's parts.
+  if (isWorking(task)) return "running";
   // Otherwise running only while its console says so; everything else is the person's move: a turn
   // that ended, a question, a console that stopped or is gone.
   const state = console?.sessionId ? console.status?.state : undefined;
@@ -119,6 +120,36 @@ export const PIPELINE_LABEL: Record<string, TranslationKey> = {
   "plan-implement-review": "tasks.pipeline.planImplementReview",
   "implement-verify-repair": "tasks.pipeline.implementVerifyRepair",
 };
+
+/** How each state of a team's part reads, and the token it is marked with (TASK-015). */
+export const TEAM_ITEM_LABEL: Record<AgentTeamItem["state"], TranslationKey> = {
+  waiting: "tasks.team.item.waiting",
+  running: "tasks.team.item.running",
+  merged: "tasks.team.item.merged",
+  failed: "tasks.team.item.failed",
+  conflict: "tasks.team.item.conflict",
+};
+
+export const TEAM_ITEM_COLOR: Record<AgentTeamItem["state"], string> = {
+  waiting: "var(--cf-text-muted)",
+  running: "var(--cf-success)",
+  merged: "var(--cf-info)",
+  failed: "var(--cf-danger)",
+  conflict: "var(--cf-warning)",
+};
+
+/** What a team's card carries where a pipeline's id goes (TASK-014). */
+export const TEAM = "team";
+
+/** Whether the task is a team's card: a lead's plan and its parts, not a turn of its own. */
+export const isTeam = (task: Pick<AgentTask, "pipeline">): boolean => task.pipeline === TEAM;
+
+/**
+ * Whether work is going on for the task with no console: its own turn is queued or running, or it
+ * is between a pipeline's steps, or it is a team whose parts are being worked on.
+ */
+export const isWorking = (task: Pick<AgentTask, "run" | "pipeline" | "progress">): boolean =>
+  (!!task.run && isLive(task.run)) || (task.pipeline !== "" && task.progress?.state === "running");
 
 /** Whether the task's pipeline stopped short and can be gone on with (TASK-009). */
 export const isHalted = (task: Pick<AgentTask, "pipeline" | "progress">): boolean =>

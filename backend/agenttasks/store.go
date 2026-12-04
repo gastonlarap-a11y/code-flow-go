@@ -276,6 +276,12 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_tasks WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("delete agent task: %w", err)
 		}
+		// A race or a team is what its tasks have in common: with the last one gone it is nothing.
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM agent_task_groups
+			 WHERE id NOT IN (SELECT group_id FROM agent_tasks WHERE group_id <> '')`); err != nil {
+			return fmt.Errorf("forget empty agent task groups: %w", err)
+		}
 		return nil
 	})
 }

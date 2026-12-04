@@ -9,6 +9,7 @@ import type {
   AgentPipeline,
   AgentRace,
   AgentTaskRun,
+  AgentTeam,
   AgentTurn,
   AgentWorkReport,
   ArchifyAiKind,
@@ -435,6 +436,15 @@ export const compareAgentRace = (groupId: string) => invoke<AgentRace>("compare_
 
 /** Ends a race in favour of one contender: the others' worktrees and tasks are discarded. */
 export const keepAgentRaceContender = (taskId: string) => invoke<AgentTask>("keep_agent_race_contender", { taskId });
+
+/**
+ * Makes a task a team's: a lead plans it and its parts are worked on as a graph (TASK-014). On a
+ * team that halted it goes on with the parts that did not get in. Stopped with `stopAgentTaskRun`.
+ */
+export const startAgentTeam = (request: { task_id: string; pipeline: string }) => invoke<AgentTask>("start_agent_team", { request });
+
+/** A team's plan and where each part stands; null for a group that is not a team. */
+export const getAgentTeam = (groupId: string) => invoke<AgentTeam | null>("get_agent_team", { groupId });
 
 /** Begins an unattended turn and answers the task as it now stands; the turn outlives the call. */
 export const startAgentTaskRun = (request: AgentTaskRunRequest) => invoke<AgentTask>("start_agent_task_run", { request });

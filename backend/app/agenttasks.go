@@ -53,13 +53,30 @@ func (w taskWorkplace) ProjectPath(ctx context.Context, projectID string) (strin
 	return project.LocalPath, nil
 }
 
-func (w taskWorkplace) Open(ctx context.Context, repo, name string) (path, branch, base string, err error) {
-	worktree, err := git.AddWorktree(ctx, repo, w.root, name, "")
+func (w taskWorkplace) Open(ctx context.Context, repo, name, from string) (path, branch, base string, err error) {
+	worktree, err := git.AddWorktree(ctx, repo, w.root, name, from)
 	if err != nil {
 		return "", "", "", err
 	}
 	// A worktree just made stands on the commit it was made from.
 	return worktree.Path, worktree.Branch, worktree.Head, nil
+}
+
+func (taskWorkplace) Fork(ctx context.Context, repo, name string) (string, error) {
+	return git.ForkAgentBranch(ctx, repo, name)
+}
+
+// Merge goes through the merge that never touches a checkout (GIT-053): target is a team's
+// integration branch, which nobody has checked out. The commit is the repository's own identity's.
+func (w taskWorkplace) Merge(ctx context.Context, repo, branch, target string) ([]string, error) {
+	outcome, err := git.MergeWorktree(ctx, repo, w.root, branch, target, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	if outcome.Status == git.MergeConflicts {
+		return outcome.Conflicts, nil
+	}
+	return nil, nil
 }
 
 // Verify runs the command the project's fixes are checked with (AI-062), the same way.

@@ -96,7 +96,7 @@ export function RaceDialog({ groupId, onClose }: { groupId: string; onClose: () 
 
         {race && (
           <>
-            {race.summary && <p className="text-ui break-words">{race.summary}</p>}
+            {race.summary && <p className="text-ui break-words whitespace-pre-line">{race.summary}</p>}
             {race.judge_note && <p className="text-ui break-words text-[var(--cf-warning)]">{t("tasks.race.unranked", { note: race.judge_note })}</p>}
             <ul className="flex flex-col gap-2">
               {standings.map((standing) => (
@@ -108,6 +108,11 @@ export function RaceDialog({ groupId, onClose }: { groupId: string; onClose: () 
                 >
                   <div className="flex items-center gap-2">
                     <span className="w-6 shrink-0 text-ui font-semibold tabular-nums">{standing.rank > 0 ? `${standing.rank}.` : "—"}</span>
+                    {standing.label && (
+                      <span className="shrink-0 rounded border border-[var(--cf-border)] px-1 text-badge font-semibold text-[var(--cf-text-muted)]">
+                        {standing.label}
+                      </span>
+                    )}
                     <span className="min-w-0 flex-1 truncate text-ui font-medium">{standing.title}</span>
                     {standing.finished && (
                       <Button size="sm" icon={Check} disabled={pending !== null || running} onClick={() => void keep(standing.task_id, standing.title)}>

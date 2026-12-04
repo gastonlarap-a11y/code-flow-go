@@ -86,9 +86,14 @@ type Engine interface {
 type Workplace interface {
 	// ProjectPath is the project's folder.
 	ProjectPath(ctx context.Context, projectID string) (string, error)
-	// Open makes a worktree of repo, on a branch of its own from where repo stands, and answers
-	// the commit it was made from.
-	Open(ctx context.Context, repo, name string) (path, branch, base string, err error)
+	// Open makes a worktree of repo, on a branch of its own from the branch `from` — where repo
+	// stands, when blank — and answers the commit it was made from.
+	Open(ctx context.Context, repo, name, from string) (path, branch, base string, err error)
+	// Fork makes a branch of repo from where it stands, with no worktree, and answers its name.
+	Fork(ctx context.Context, repo, name string) (branch string, err error)
+	// Merge merges branch into target without touching any checkout, and answers the conflicted
+	// paths when it could not.
+	Merge(ctx context.Context, repo, branch, target string) (conflicts []string, err error)
 	// Commit records everything changed in a worktree, reporting whether anything was.
 	Commit(ctx context.Context, path, message string) (bool, error)
 	// Verify runs the project's verification command in dir; false when the project has none.
@@ -143,13 +148,40 @@ type StartRequest struct {
 	// Pipeline runs the task through a pipeline's steps instead of one turn (TASK-009); always in
 	// a worktree of its own. Blank on a task whose pipeline halted resumes it where it stopped.
 	Pipeline string `json:"pipeline"`
+
+	// Base is the branch the task's worktree is made from, blank for where the project stands;
+	// Role is who does the work (TASK-011). Both are a team's to set (TASK-014), never the
+	// renderer's: a branch name from the wire would be handed to git.
+	Base string `json:"-"`
+	Role string `json:"-"`
 }
 
 // Start begins a turn and answers the task as it now stands. The turn itself outlives the call.
 func (r *Runner) Start(ctx context.Context, request StartRequest) (Task, error) {
-	task, err := r.store.Get(ctx, request.TaskID)
+	task, work, err := r.begin(ctx, request, false)
 	if err != nil {
 		return Task{}, err
+	}
+	safego.Go("agent-task-run", func() {
+		defer r.release(task.ID)
+		work()
+	})
+	return r.store.Get(ctx, task.ID)
+}
+
+// begin makes the task this caller's and records its first turn as queued. It answers the work
+// that runs it — to be called once, followed by release.
+//
+// attached keeps the work under ctx's cancellation, for a caller that stays for it (a team's
+// scheduler); otherwise it is cut loose, because a command's context ends when the command answers.
+func (r *Runner) begin(ctx context.Context, request StartRequest, attached bool) (Task, func(), error) {
+	task, err := r.store.Get(ctx, request.TaskID)
+	if err != nil {
+		return Task{}, nil, err
+	}
+	if task.Pipeline == pipelineTeam {
+		// Its card stands for a lead's plan and its parts, not for a turn of its own (TASK-014).
+		return Task{}, nil, ErrIsTeam
 	}
 	// A pipeline that halted is gone on with, where it stopped, by starting the task again.
 	resuming := request.Pipeline == "" && task.Pipeline != "" && task.Progress != nil && task.Progress.State == ProgressHalted
@@ -159,19 +191,19 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Task, error) 
 	var pipeline Pipeline
 	if request.Pipeline != "" {
 		if pipeline, err = pipelineByID(request.Pipeline); err != nil {
-			return Task{}, err
+			return Task{}, nil, err
 		}
 		// Its steps are reviewed against the commit the worktree started from, and its work is
 		// committed step by step: neither belongs in the person's own checkout.
 		request.Worktree = true
 	}
 
-	jobCtx, err := r.claim(ctx, task.ID)
+	jobCtx, err := r.claim(ctx, task.ID, attached)
 	if err != nil {
-		return Task{}, err
+		return Task{}, nil, err
 	}
 	begin := func() (func(), error) {
-		where, err := r.locate(ctx, task, request.Worktree)
+		where, err := r.locate(ctx, task, request.Worktree, request.Base)
 		if err != nil {
 			return nil, err
 		}
@@ -196,19 +228,14 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Task, error) 
 	work, err := begin()
 	if err != nil {
 		r.release(task.ID)
-		return Task{}, err
+		return Task{}, nil, err
 	}
 	task.Status, task.Result = StatusActive, ""
 	if _, err := r.store.Save(ctx, task); err != nil {
 		r.release(task.ID)
-		return Task{}, err
+		return Task{}, nil, err
 	}
-
-	safego.Go("agent-task-run", func() {
-		defer r.release(task.ID)
-		work()
-	})
-	return r.store.Get(ctx, task.ID)
+	return task, work, nil
 }
 
 // beginPipeline records a pipeline's first turn — or the one it is resumed at — and answers the
@@ -274,15 +301,18 @@ func (r *Runner) Stop(taskID string) bool {
 
 // claim makes the task this caller's to run, with the context its work lives under.
 //
-// Cut loose from the call's cancellation: a command's context ends when the command answers, and
-// the turn has an hour to go.
-func (r *Runner) claim(ctx context.Context, taskID string) (context.Context, error) {
+// Unless attached, it is cut loose from the call's cancellation: a command's context ends when the
+// command answers, and the turn has an hour to go.
+func (r *Runner) claim(ctx context.Context, taskID string, attached bool) (context.Context, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, busy := r.stops[taskID]; busy {
 		return nil, ErrBusy
 	}
-	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	if !attached {
+		ctx = context.WithoutCancel(ctx)
+	}
+	ctx, cancel := context.WithCancel(ctx)
 	r.stops[taskID] = cancel
 	return ctx, nil
 }
@@ -298,7 +328,7 @@ func (r *Runner) release(taskID string) {
 }
 
 // locate decides where the task is worked on.
-func (r *Runner) locate(ctx context.Context, task Task, worktree bool) (site, error) {
+func (r *Runner) locate(ctx context.Context, task Task, worktree bool, from string) (site, error) {
 	// A task that has worked somewhere goes on working there, in the same conversation — unless
 	// the place is gone, which is a worktree somebody merged or discarded.
 	if last := task.Run; last != nil && last.WorkPath != "" && isDir(last.WorkPath) {
@@ -314,7 +344,7 @@ func (r *Runner) locate(ctx context.Context, task Task, worktree bool) (site, er
 	}
 	where := site{repo: repo, path: repo}
 	if worktree {
-		if where.path, where.branch, where.base, err = r.place.Open(ctx, repo, worktreeName(task.Title, time.Now())); err != nil {
+		if where.path, where.branch, where.base, err = r.place.Open(ctx, repo, worktreeName(task.Title, time.Now()), from); err != nil {
 			return site{}, err
 		}
 	}
@@ -340,9 +370,10 @@ func singlePrompt(task Task, message string, continuing bool) string {
 // work is the turn, start to finish, and what its end means for the task.
 func (r *Runner) work(ctx context.Context, task Task, run Run, request StartRequest) {
 	r.announce(ctx, task.ID)
+	role := r.roleOf(ctx, task.WorkspaceID, request.Role)
 	run = r.turn(ctx, run, Turn{
-		Prompt: run.Prompt, SystemPrompt: SystemPrompt, WorkDir: run.WorkPath, SessionID: run.SessionID,
-		Provider: request.Provider, Model: request.Model,
+		Prompt: run.Prompt, SystemPrompt: withRole(SystemPrompt, role), WorkDir: run.WorkPath, SessionID: run.SessionID,
+		Provider: firstOf(role.Provider, request.Provider), Model: firstOf(role.Model, request.Model),
 	})
 
 	if run.State == RunDone {

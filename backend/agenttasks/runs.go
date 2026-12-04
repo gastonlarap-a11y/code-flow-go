@@ -162,8 +162,21 @@ func (s *Store) AbandonRuns(ctx context.Context) (int64, error) {
 		if err != nil {
 			return fmt.Errorf("close abandoned agent runs: %w", err)
 		}
-		abandoned, err = result.RowsAffected()
-		return err
+		if abandoned, err = result.RowsAffected(); err != nil {
+			return err
+		}
+		// A pipeline or a team that was mid-way is halted, not running: nothing is carrying it
+		// on, and halted is what lets the person go on with it (TASK-009, TASK-014).
+		_, err = tx.ExecContext(ctx, `
+			UPDATE agent_tasks
+			   SET pipeline_state = json_set(pipeline_state, '$.state', ?, '$.note', ?)
+			 WHERE pipeline_state <> '' AND json_valid(pipeline_state)
+			   AND json_extract(pipeline_state, '$.state') = ?`,
+			ProgressHalted, "CodeFlow was closed while this ran", ProgressRunning)
+		if err != nil {
+			return fmt.Errorf("halt abandoned pipelines: %w", err)
+		}
+		return nil
 	})
 	return abandoned, err
 }

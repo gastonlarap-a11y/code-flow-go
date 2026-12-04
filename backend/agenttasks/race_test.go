@@ -119,6 +119,11 @@ func TestComparingARaceMeasuresEachContenderAndHasAJudgeRankThem(t *testing.T) {
 	assert.Contains(t, judge.Prompt, "Project's check: passed")
 	assert.Contains(t, judge.Prompt, "diff --git a/export.go")
 	assert.NotContains(t, judge.Prompt, tasks[0].ID, "contenders are named by letter, not by id")
+	labels := make([]string, 0, len(comparison.Standings))
+	for _, standing := range comparison.Standings {
+		labels = append(labels, standing.Label)
+	}
+	assert.Equal(t, []string{"A", "B"}, labels, "the dialog shows the letters the judge's reasons use")
 
 	require.Len(t, comparison.Standings, 2)
 	first, second := comparison.Standings[0], comparison.Standings[1]
