@@ -3,6 +3,7 @@ package tickets_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,6 +122,43 @@ func (f *reviewFixture) review(ctx context.Context, scope string, withTicket boo
 }
 
 // ---- which diff --------------------------------------------------------------------------------
+
+// AGT-025: an agent's worktree is reviewed whole — what it committed and what it has not — where
+// it is, and its answer is not filed as the project's last analysis.
+func TestAWorktreeIsReviewedWholeAndLeavesNoHistory(t *testing.T) {
+	fixture := newReviewFixture(t)
+	fixture.linkTicket(t)
+	// Another checkout of the project: here the repository itself, standing on the agent's branch.
+	worktree := fixture.repo
+
+	text, err := fixture.deps.ReviewWorktree(t.Context(), "p1", "run-1", "feature/1234-exportar", "main", worktree)
+	require.NoError(t, err)
+	assert.Equal(t, "# La revisión\n", text)
+
+	require.NotNil(t, fixture.reviewer.analyzed)
+	assert.Nil(t, fixture.reviewer.judged, "an agent's branch has no work item to judge")
+	request := fixture.reviewer.analyzed
+	assert.Contains(t, request.Diff, "exportar.go", "what the agent committed")
+	assert.Contains(t, request.Diff, "HOLA", "and what it has not yet")
+	assert.Equal(t, worktree, request.WorkingDir)
+	assert.Equal(t, ai.ScopeBranch, request.Scope)
+	assert.Equal(t, "main", request.BaseRef)
+	assert.NotEmpty(t, request.Sources)
+
+	assert.Empty(t, fixture.activity.jobs)
+
+	// A failure leaves none either.
+	fixture.reviewer.err = errors.New("the engine failed")
+	_, err = fixture.deps.ReviewWorktree(t.Context(), "p1", "run-2", "feature/1234-exportar", "main", worktree)
+	require.Error(t, err)
+	assert.Empty(t, fixture.activity.jobs)
+}
+
+func TestAReviewsRefusalLeavesWithItsSentinelFirst(t *testing.T) {
+	assert.NoError(t, tickets.ReviewError(nil))
+	refused := tickets.ReviewError(fmt.Errorf("reviewing: %w", ai.ErrNothingToAnalyze))
+	assert.True(t, strings.HasPrefix(refused.Error(), "NOTHING_TO_ANALYZE: "), refused.Error())
+}
 
 func TestTheWorkingScopeSeesOnlyWhatIsNotCommitted(t *testing.T) {
 	fixture := newReviewFixture(t)

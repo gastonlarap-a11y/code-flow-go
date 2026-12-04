@@ -8,6 +8,7 @@ import { useToastStore } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import type { AgentSession } from "../../state/agentsStore";
 import type { TranslationKey } from "../../lib/i18n/translations";
+import type { AnalysisFinding } from "../../lib/parseAnalysis";
 import type { AgentWorkReport } from "../../types/domain";
 import type { LucideIcon } from "lucide-react";
 
@@ -32,6 +33,7 @@ export function WorkCheckPanel({
   report,
   onReport,
   comments,
+  reviewFindings,
   onSent,
 }: {
   session: AgentSession;
@@ -41,6 +43,8 @@ export function WorkCheckPanel({
   onReport: (report: AgentWorkReport | null) => void;
   /** What the person wrote on lines of the diff; sent along with the note (AGT-024). */
   comments: readonly LineComment[];
+  /** What the AI's review of the worktree found; sent along when asked for (AGT-025). */
+  reviewFindings: readonly AnalysisFinding[];
   /** Called once the note is in the agent's console. */
   onSent: () => void;
 }) {
@@ -50,6 +54,7 @@ export function WorkCheckPanel({
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [withFindings, setWithFindings] = useState(true);
+  const [withReview, setWithReview] = useState(true);
   const [sending, setSending] = useState(false);
 
   if (!worktree) return null;
@@ -68,7 +73,7 @@ export function WorkCheckPanel({
   };
 
   const hasFindings = !!report && outcomeOf(report) !== "passed" && outcomeOf(report) !== "clean";
-  const message = feedbackMessage(note, report, withFindings && hasFindings, comments);
+  const message = feedbackMessage(note, report, withFindings && hasFindings, comments, withReview ? reviewFindings : []);
   const sessionId = session.sessionId;
 
   const send = async () => {
@@ -150,11 +155,17 @@ export function WorkCheckPanel({
           className={`${FIELD} resize-y`}
         />
       </label>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {hasFindings && (
           <label className="flex items-center gap-2 text-[var(--cf-text)]">
             <Checkbox checked={withFindings} onChange={setWithFindings} />
             {t("agents.check.includeFindings")}
+          </label>
+        )}
+        {reviewFindings.length > 0 && (
+          <label className="flex items-center gap-2 text-[var(--cf-text)]">
+            <Checkbox checked={withReview} onChange={setWithReview} />
+            {t("agents.review.include", { n: reviewFindings.length })}
           </label>
         )}
         {comments.length > 0 && (

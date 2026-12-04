@@ -49,6 +49,9 @@ type ReviewRequest struct {
 	BaseRef    string
 	Level      string
 	Agent      *ai.AgentOverride
+	// Worktree is the checkout of an agent's branch, when that is what is reviewed rather than the
+	// project's own (AGT-025). Never read from the wire: only ReviewWorktree sets it.
+	Worktree string
 }
 
 // ErrNoTicketLinked and ErrTicketUnreadable are the two ticket refusals (XLANG-017).
@@ -84,15 +87,49 @@ func (d Deps) ReviewChanges(ctx context.Context, request ReviewRequest) (string,
 	return d.analyze(ctx, project, request)
 }
 
+// ReviewWorktree reviews what an agent did in its worktree over target (AGT-025): the analysis of
+// local changes, pointed at another checkout of the same project.
+//
+// No work item is judged — the agent's branch has none — and no history row is written: the answer
+// belongs to the worktree being looked at, and filed under the project it would stand in for the
+// last analysis of the project's own changes.
+func (d Deps) ReviewWorktree(ctx context.Context, projectID, jobID, branch, target, worktree string) (string, error) {
+	project, err := d.Workspaces.GetProject(ctx, projectID)
+	if err != nil {
+		return "", err
+	}
+	return d.analyze(ctx, project, ReviewRequest{
+		ProjectID: projectID,
+		JobID:     jobID,
+		Branch:    branch,
+		Scope:     ai.ScopeBranch,
+		BaseRef:   target,
+		Worktree:  worktree,
+	})
+}
+
+// ReviewError is how a review's refusal leaves the process: its sentinel at position 0.
+func ReviewError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return reviewSentinels(err)
+}
+
 // diffFor is the "which diff" axis (WI-023, GIT-039), already reshaped for a prompt, and the
 // changed files the answer's findings are held against (REVIEW-041).
 func (d Deps) diffFor(ctx context.Context, repoPath string, request ReviewRequest) (string, findings.Sources, error) {
 	var files []git.FileDiff
 	var err error
 
-	if request.Scope == ai.ScopeBranch {
+	switch {
+	case request.Worktree != "":
+		// Wider than a branch's contribution: an agent that has not committed yet did the work all
+		// the same (AGT-023).
+		files, err = git.WorktreeChanges(ctx, request.Worktree, request.BaseRef)
+	case request.Scope == ai.ScopeBranch:
 		files, err = git.BranchContribution(ctx, repoPath, request.BaseRef)
-	} else {
+	default:
 		files, err = git.WorkingDiff(ctx, repoPath)
 	}
 	if err != nil {
@@ -107,7 +144,7 @@ func (d Deps) diffFor(ctx context.Context, repoPath string, request ReviewReques
 //
 // One job-history row on completion, unless the run was cancelled — the person who stopped it did
 // not ask for a record of having done so. A refusal for an empty tree writes no row either
-// (`XLANG-015`).
+// (`XLANG-015`), and neither does the review of an agent's worktree (AGT-025).
 func (d Deps) analyze(
 	ctx context.Context,
 	project workspaces.Project,
@@ -123,26 +160,34 @@ func (d Deps) analyze(
 		return "", err
 	}
 
+	// The engine reads the files it is asked about where they are as the diff describes them.
+	workingDir, filed := project.LocalPath, true
+	if request.Worktree != "" {
+		workingDir, filed = request.Worktree, false
+	}
+
 	result, err := d.AI.AnalyzeChanges(ctx, request.JobID, ai.AnalyzeRequest{
 		Contexts:   contextsWithAgent(config.Contexts, request.Agent),
 		Diff:       diff,
 		Scope:      request.Scope,
 		BaseRef:    request.BaseRef,
-		WorkingDir: project.LocalPath,
+		WorkingDir: workingDir,
 		Template:   config.Template,
 		Sources:    sources,
 		MCPConfig:  config.MCPConfig,
 		Agent:      request.Agent,
 	})
 	if err != nil {
-		if !isCancelled(err) && !errors.Is(err, ai.ErrNothingToAnalyze) {
+		if filed && !isCancelled(err) && !errors.Is(err, ai.ErrNothingToAnalyze) {
 			d.fileJob(ctx, request, project.ID, "analyze", "error", nil, err)
 		}
 		return "", err
 	}
 
 	text := result.Text
-	d.fileJob(ctx, request, project.ID, "analyze", "done", &text, nil)
+	if filed {
+		d.fileJob(ctx, request, project.ID, "analyze", "done", &text, nil)
+	}
 	return text, nil
 }
 

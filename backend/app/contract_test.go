@@ -169,6 +169,9 @@ var newSincePort = []string{
 	// The project's verification command run in an agent's worktree, and the changes that make
 	// such a command pass without the work being right (22-agent-terminals.md AGT-023).
 	"check_agent_work",
+
+	// The AI's review of what an agent changed in its worktree (22-agent-terminals.md AGT-025).
+	"review_agent_work",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

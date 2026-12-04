@@ -514,11 +514,12 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 
 	// Checking what an agent did in its worktree (AGT-023): the project's verification command is
 	// the one a fix is checked with (AI-062), run the same way.
-	agentwork.Register(registry, agentwork.Deps{
+	agentWork := agentwork.Deps{
 		WorktreeRoot:  deps.Paths.Worktrees(),
 		VerifyCommand: aiRouter.FixVerifyCommand,
 		Run:           ai.RunVerification,
-	})
+	}
+	agentwork.Register(registry, agentWork)
 	ai.Register(registry, ai.Deps{
 		Router:       aiRouter,
 		Catalogue:    ai.NewCatalogue(httpClient, credentials),
@@ -662,7 +663,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		// a board and a repository live on the same host and under the same PAT — and the same AI
 		// operations as the pull-request review, because `review_changes` is a dispatcher over two
 		// orchestrations rather than a third one.
-		tickets.Register(registry, tickets.Deps{
+		ticketDeps := tickets.Deps{
 			Store:       tickets.NewStore(deps.DB, clock),
 			Workspaces:  workspaceStore,
 			Prompts:     workspaceStore,
@@ -671,7 +672,16 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 			Activity:    activityStore,
 			Paths:       deps.Paths,
 			HTTP:        httpClient,
-		})
+		}
+		tickets.Register(registry, ticketDeps)
+
+		// The AI's review of an agent's worktree (AGT-025) is the analysis of local changes pointed
+		// at another checkout, so it is that orchestration and not a second one.
+		agentWork.Review = func(ctx context.Context, work agentwork.Work) (string, error) {
+			text, err := ticketDeps.ReviewWorktree(ctx, work.ProjectID, work.RunID, work.Branch, work.Target, work.Worktree)
+			return text, tickets.ReviewError(err)
+		}
+		agentwork.RegisterReview(registry, agentWork)
 
 		// The API workbench's own data: collections, environments, history and the cookie jar.
 		apiclient.RegisterStore(registry, apiclient.Deps{
