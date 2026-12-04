@@ -10,8 +10,8 @@ and the **board** shows every task of a workspace in five columns.
 
 ## Scope
 
-- `backend/agenttasks/` — the store and its three commands
-- `backend/storage/schema.sql` — `agent_tasks`
+- `backend/agenttasks/` — the store, the runner of unattended turns and their commands
+- `backend/storage/schema.sql` — `agent_tasks`, `agent_task_runs`
 - `frontend/src/lib/agents/tasks.ts` — the rules: which column, what a console's report changes
 - `frontend/src/state/agentTasksStore.ts` — loading, saving, starting, following the consoles
 - `frontend/src/components/agents/TaskBoard.tsx`, `TaskDialog.tsx` — the board and the task's form
@@ -33,10 +33,17 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
     console_key  TEXT NOT NULL DEFAULT '',
     result       TEXT NOT NULL DEFAULT '',
     created_at   TEXT NOT NULL,
-    updated_at   TEXT NOT NULL
+    updated_at   TEXT NOT NULL,
+    pipeline       TEXT NOT NULL DEFAULT '',   -- TASK-009
+    pipeline_state TEXT NOT NULL DEFAULT '',   -- TASK-009, JSON
+    group_id       TEXT NOT NULL DEFAULT ''    -- the race or team it is one of
 );
 CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace ON agent_tasks (workspace_id, created_at);
 ```
+
+The last three columns, and `agent_task_runs.base`, came after the tables shipped: a database that
+already has the tables gains them through the guarded step `agent orchestration columns`
+(`backend/storage/migrations.go`).
 
 `status` is one of `pending`, `active`, `review`, `done` — only what has to outlive the console.
 Whether an active task is *running* or *waiting on the person* is read from its console while it
@@ -134,7 +141,388 @@ asked to do it, and starting spends the user's quota.
   task stays pending, and the form says so.
 - Deleting a task touches neither its console nor its worktree.
 
+### TASK-005 A task run with no console
+**Implementation**: `backend/agenttasks/runner.go` · `backend/agenttasks/runs.go` ·
+`backend/ai/agentturn.go` · `backend/app/agenttasks.go` · `backend/storage/schema.sql`
+**Behaviour**: a console is for work the person watches and steers. Most tasks on a board are
+handed over and looked at when done, so a task can also run **in the background**: one turn of an
+agent with no terminal, to the end, after which the card says what it answered and what it spent.
+
+```sql
+CREATE TABLE IF NOT EXISTS agent_task_runs (
+    id            TEXT PRIMARY KEY,
+    task_id       TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+    state         TEXT NOT NULL,            -- queued | running | done | failed | stopped
+    step          TEXT NOT NULL DEFAULT '', -- the pipeline step, '' outside one
+    provider      TEXT NOT NULL DEFAULT '',
+    model         TEXT NOT NULL DEFAULT '',
+    session_id    TEXT NOT NULL DEFAULT '', -- the engine's conversation
+    repo_path     TEXT NOT NULL DEFAULT '',
+    work_path     TEXT NOT NULL DEFAULT '', -- the worktree, or the project's folder
+    branch        TEXT NOT NULL DEFAULT '', -- '' when it ran in the project's folder
+    prompt        TEXT NOT NULL DEFAULT '',
+    text          TEXT NOT NULL DEFAULT '',
+    error         TEXT NOT NULL DEFAULT '',
+    billed_tokens INTEGER,                  -- NULL: the engine reported no usage
+    cached_tokens INTEGER,
+    cost_usd      REAL,
+    started_at    TEXT NOT NULL,
+    ended_at      TEXT NOT NULL DEFAULT ''
+);
+```
+
+A turn, in order:
+
+1. **Where.** The first turn works in the task's project — in a worktree of its own
+   (`agent/task-<title>-<time>`, GIT-050) when asked, which is the default, or in the project's
+   folder. Every later turn goes on where the last one worked, in the same conversation
+   (`session_id`), unless that folder is gone — a worktree merged or discarded — and then it starts
+   over as a first turn.
+2. **What it is told.** The first turn: the goal (the title when there is none). A later one: the
+   person's message, or "Continue with the task: …" when there is none. Every turn also carries a
+   fixed system prompt: work unattended, decide instead of asking, verify with the project's own
+   commands, never weaken a check, do not commit, end with a short summary.
+3. **On which engine.** The one fixes are routed to (`AI-026`): it is the engine the person chose
+   to let write. As for a fix, the engine's write tools are allowed and edits are approved without
+   asking — nobody is there to answer. An engine with no tool loop is refused.
+4. **What becomes of it.** `done` → what changed in a worktree is committed as
+   `feat(agent): <title>` (GIT-055), `agent_tasks.status` becomes `review` and `result` the answer.
+   In the project's own folder nothing is committed: that checkout is the person's. `failed` (the
+   engine's own error, sentinel first, or `stopped after 1h0m0s`) and `stopped` leave the task
+   `active`, which the board shows as "Needs you" with the reason.
+
+The engine's process is ended by its run id, not by the turn's context — the AI layer does not tie
+the two (`AI-011`) — so stopping, and the one-hour bound, both go through `stop`.
+
+`AgentTask` gains three read-only fields, ignored by `save_agent_task`: `run` (the latest turn, or
+null), `spent_tokens` and `spent_usd` (the sums over its turns that reported usage). The usage is
+Claude Code's own (`usage` and `total_cost_usd` of its result event, measured 2026-12-04 on
+2.1.336): `billed_tokens` is fresh input + output + cache writes, `cached_tokens` the cache reads,
+and `cost_usd` list price — an equivalent, not an invoice, on a subscription. The other engines
+report none, and their turns show none.
+
+**Edge cases**:
+- A task with no project, or whose project is gone: `this task has no project to work in`.
+- A second turn while one is going: `this task is already running`.
+- The person marks the task done while its turn runs: the turn finishes and is recorded, and the
+  task stays done.
+- The task is deleted while its turn runs: the turn is stopped.
+- No turn outlives the application. At start-up every row still `queued` or `running` becomes
+  `stopped` with `CodeFlow was closed while this turn ran`.
+
+### TASK-006 The run commands and the event
+**Implementation**: `backend/agenttasks/commands.go`
+
+| Command | Parameters | Result |
+|---|---|---|
+| `start_agent_task_run` | `request: { task_id, worktree, message, provider, model, pipeline }` | the task as it now stands (`active`, `run.state = queued`); the turn outlives the call |
+| `stop_agent_task_run` | `taskId: string` | — ; not an error when nothing runs |
+| `list_agent_pipelines` | — | `AgentPipeline[]`, the built-in pipelines (TASK-009) |
+| `list_agent_task_runs` | `taskId: string` | `AgentTaskRun[]`, oldest first |
+
+`provider` and `model` override the routed engine; blank means as routed. `worktree` is read on
+the first turn only.
+
+Event `agent-task:changed`, payload `AgentTask`: a task whose stored half changed without the
+renderer asking — its turn left the queue, ended, or moved the card. The renderer replaces its row.
+
+### TASK-007 How many run at once
+**Implementation**: `backend/agenttasks/governor.go`
+**Behaviour**: at most **6** turns run at once across everything, and at most **3** on one
+provider-and-model. A turn past either cap is `queued` and starts when a slot is given back.
+Stopping a queued turn takes it out of the queue. The per-model cap exists because rate limits are
+per model, and several agents on one model fail together on the same limit.
+
+### TASK-008 The board, for a task in the background
+**Implementation**: `frontend/src/lib/agents/tasks.ts` (`columnOf`, `waitingReason`,
+`resumeInConsole`, `spentLabel`) · `frontend/src/state/agentTasksStore.ts` ·
+`frontend/src/components/agents/TaskBoard.tsx`, `TaskDialog.tsx`
+**Behaviour**: starting a task asks how — in a console (TASK-004) or in the background.
+
+- An `active` task whose latest turn is `queued` or `running` is "In progress", console or not; the
+  card says which, and has a stop button.
+- With no console, a turn that `failed` or was `stopped` puts the card in "Needs you" with that
+  reason, and a failure's message.
+- A card with turns shows what they spent: tokens, and `≈ USD n.nn API` when an engine priced them.
+- A task whose turn is over, and that no console took over, can be **sent back** from its form with
+  a message: another background turn, same place, same conversation.
+- **Continue in a console** opens a console where the turns worked and links it to the task. For
+  Claude Code it resumes the conversation by id (`claude --resume <session_id>`, only when the id
+  is plainly an id — it is typed into a shell); for the others, the preset's own resume command.
+  A worktree the turn worked in becomes the console's worktree, so its changes, the check, the
+  review and the merge are where they are for any agent (AGT-023). From then on the task is the
+  console's (TASK-003).
+
+**Edge cases**:
+- A task under review whose turns are continued in a console goes back to "In progress" as soon as
+  that console is working (TASK-003): opening the console is going back to work.
+
+**Measured** (2026-12-04, macOS, Claude Code 2.1.337, the server build driven in a browser): a task
+asking for one new file, started in the background in a worktree of its own, went "In progress"
+(queued, then working) → "Review" by itself in about 25 s, with the agent's summary on the card and
+`64.5 k tokens · ≈ USD 1.04 API` — the floor of a turn on the largest model, almost all of it the
+CLI's own context being written to the cache. The change was one commit, `feat(agent): <title>`,
+on `agent/task-<title>-<time>`. "Continue in a console" opened Claude Code in that worktree with
+the turn's conversation on screen, and the worktree dialog showed the commit to merge and its diff.
+**Not verified**: Windows. Codex, Gemini and opencode as the engine of a background turn. Stopping
+a turn, a failed turn and a queued one in the running app (tests only). Sending a task back from
+its form.
+
+### TASK-009 A task done in steps: pipelines
+**Implementation**: `backend/agenttasks/pipeline.go` (what a pipeline is) · `pipelinerun.go` (running
+one) · `runner.go` (`Start`, `beginPipeline`)
+**Behaviour**: `start_agent_task_run` with `pipeline: <id>` runs the task through that pipeline's
+steps instead of one turn. Every step is an unattended turn of its own (TASK-005) — its own row in
+`agent_task_runs` with `step` set, its own slot (TASK-007), its own conversation — and all of them
+work in the task's **one worktree**, always: a pipeline never runs in the project's own folder,
+because its work is committed step by step and reviewed against the commit the worktree started from
+(`agent_task_runs.base`).
+
+A step has a kind:
+
+| Kind | The turn | Passing |
+|---|---|---|
+| `plan` | read-only; told to write a plan | always; its answer is handed to the `work` steps after it |
+| `work` | writes; what it changed is committed (`feat(agent): <title>`) | when the step has `check` and the project has a verification command (AI-062), that command exiting zero in the worktree; otherwise always |
+| `review` | read-only; given the diff since `base`; held to the verdict schema (TASK-010) | verdict `ok` |
+
+A step that does not pass sends the work to its `on_fail` step — itself when blank — which is told
+why: the command and the end of its output, or the reviewer's requirements. That step goes on **in
+its own conversation** (the session of its last turn), so it does not read the repository again.
+A step may fail `retries` times; one more stops the pipeline.
+
+The two built in (`list_agent_pipelines`):
+
+| Id | Steps |
+|---|---|
+| `plan-implement-review` | `plan` (architect) → `implement` (developer, check, 2 retries) → `review` (reviewer, back to `implement`, 3 retries); 180 minutes |
+| `implement-verify-repair` | `implement` (developer, check, 3 retries); 120 minutes |
+
+Where it stands is stored on the task — `pipeline` (the id) and `pipeline_state` (JSON), read back
+as `progress: { step, step_index, steps, attempt, dispatches, state, note }` with `state` one of
+`running`, `done`, `halted`. Both are the runner's: `save_agent_task` never writes them.
+
+- **Done** — the last step passed: the card goes to `review` with the last `work` step's own account
+  and, under "Reviewer's notes:", what the reviewer said without requiring.
+- **Halted** — the task stays `active`, which the board shows as "Needs you", with `note` saying why.
+  It halts when: a turn failed or was stopped (the note is the turn's error, or `stopped`); a step
+  ran out of retries; a reviewer's answer is not a verdict, or is `fix` with nothing in `must`; the
+  reviewer required **the same fixes twice running** (two agents that will not agree); there is no
+  change to review; or a bound was hit — 32 turns in one run of the pipeline, its `max_minutes`,
+  its `max_usd`.
+- **Resuming** — starting a halted task again with no `pipeline` goes on at the step it halted at,
+  in the same worktree, each step in the conversation it already had, with fresh retries. `message`
+  is what that step is told; a `work` step with nothing said is told to continue. With the worktree
+  gone (merged or discarded) there is nothing to go on from and the pipeline starts over.
+
+A pipeline is validated before anything starts: 1–16 steps, unique ids, known kinds, and work only
+ever sent back to a step that exists — from a review, one that writes. An unknown id is
+`unknown pipeline: <id>`. Starting one turn on a task that was in a pipeline clears both columns.
+
+**Edge cases**:
+- An exhausted quota is a failed turn like any other: the pipeline halts with the engine's own
+  message and is resumed by the person when the quota is back. Nothing waits and retries by itself.
+- `max_usd` counts what the engines priced; an engine that reports no cost never reaches it.
+- A project without a verification command passes every `check`: `implement-verify-repair` is then
+  one turn and a commit.
+- Stopping (`stop_agent_task_run`) ends the turn that is running and halts the pipeline there.
+
+**Measured** (2026-12-04, macOS, Claude Code 2.1.337, the server build driven in a browser):
+`plan-implement-review` on a task asking for one new file ran its three steps in 70 s — 35 s, 16 s,
+18 s — each in a conversation of its own, the card reading "Step n of 3: <step>" as it went and
+landing in "Review" with the developer's account and `200.7 k tokens · ≈ USD 3.37 API`: three
+turns at the floor of one (TASK-008), which is why the bound on turns is 32. The read-only plan
+left the worktree untouched, the work was one commit, and the reviewer — held to the schema —
+answered a bare `{"verdict":"ok",…}`. It did put a sentence saying the change was fine in `nit`;
+the prompt has since told it to leave a list empty rather than fill it with that.
+**Not verified** in the running app: a failed check and its repair, a `fix` verdict and the round it
+starts, a halt and resuming it, a workspace agent taking a role — tests against a fake engine only
+(`pipeline_test.go`). Windows.
+
+### TASK-010 The reviewer's verdict
+**Implementation**: `backend/agenttasks/pipeline.go` (`Verdict`, `VerdictSchema`) ·
+`pipelinerun.go` (`parseVerdict`, `judge`)
+**Behaviour**: a `review` step answers
+
+```json
+{ "verdict": "ok" | "fix",
+  "must":   [{ "file": "…", "line": 0, "text": "…" }],
+  "should": [ … ], "nit": [ … ] }
+```
+
+`VerdictSchema` is passed to the engine as the turn's output schema (AI-061), so an engine that can
+be held to one is. One that cannot may wrap the object in prose or a fence: what is read is the text
+from the first `{` to the last `}`. Only `must` sends work back; `should` and `nit` end on the card.
+The reviewer is told that a change with nothing to require is `ok` — a valid result, not a failure
+to look — and to open the files the change touches before judging.
+
+### TASK-011 Roles
+**Implementation**: `backend/agenttasks/pipeline.go` (`Roles`) · `backend/app/agenttasks.go`
+(`taskWorkplace.Role`)
+**Behaviour**: a step names a role, and the role is a few sentences appended to the turn's system
+prompt. Eight are built in: `lead`, `architect`, `developer`, `backend`, `frontend`, `qa`,
+`reviewer`, `security`. A workspace **overrides** one with an agent of its own (Settings → Agents,
+`workspace_agents`): the first enabled agent whose `role` equals the role's id, case ignored, and
+whose prompt is not empty replaces the built-in sentences, and its `provider` and `model`, when set,
+are the engine that step runs on — which is how the reviewer is made a different model from the
+developer.
+
+### TASK-012 A race: one goal, several agents
+**Implementation**: `backend/agenttasks/race.go` (`StartRace`) · `groups.go` ·
+`frontend/src/components/agents/TaskDialog.tsx`
+**Behaviour**: `start_agent_race` gives one task to 2–4 **contenders** at once — each an engine and
+a model, blank for as routed — and each works in a worktree of its own.
+
+A contender is an ordinary task, which is the whole design: it runs, is stopped, is continued in a
+console and is reviewed like any other. The task the race was started from becomes the first
+contender; a copy of it (same goal, same project) is made for each of the others; every title gains
+` · <provider model>` (or ` · #n` with neither); all carry the same `group_id`, the id of a row in
+
+```sql
+CREATE TABLE IF NOT EXISTS agent_task_groups (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL,              -- 'race' | 'team'
+    state        TEXT NOT NULL DEFAULT '',   -- JSON; for a race, its last comparison
+    created_at   TEXT NOT NULL
+);
+```
+
+Each contender is then started as a background turn in a worktree (TASK-005), or through
+`pipeline` when one is named (TASK-009), on its own engine. They share the slots of TASK-007.
+
+**Edge cases**:
+- Fewer than 2 or more than 4 contenders, an unknown pipeline, a task with no project, or a task
+  that has already run, has a console or is in a group: refused before anything is made.
+- A contender that cannot be started — its engine cannot write, say — does not stop the others:
+  the command answers an error naming it, and that task stays on the board, pending.
+
+### TASK-013 Comparing a race, and keeping one
+**Implementation**: `backend/agenttasks/race.go` (`Compare`, `rank`, `Keep`) ·
+`frontend/src/components/agents/RaceDialog.tsx`
+**Behaviour**: `compare_agent_race` is refused while any contender's turn is live
+(`some contenders are still working; stop them or wait`). Otherwise, for every contender whose work
+**finished** — its task is under review or done, and its worktree is still there — it:
+
+1. runs the project's verification command (AI-062) in the worktree, when the project has one;
+2. measures the change since the worktree's base commit: files, lines added, lines removed;
+3. with two or more finished, asks a **judge**: one read-only turn in the project's folder, held to
+   `JudgeSchema` — `{ ranking: [{ id, rank, reason }], summary }` — and shown, per attempt, the
+   check's result, the size, the contender's own account and its diff (60 000 characters each).
+   Attempts are named `A`, `B`, … so a title never stands where an id does. It is told to rank by
+   which it would merge: correct and does the task, then the check, then the smaller change. Each
+   standing carries that letter as `label`, and the dialog shows it: the judge's reasons name the
+   other attempts by theirs.
+
+The answer — `standings[]` (one per contender, finished or not), `winner`, `summary`, `judge_note`,
+`compared_at` — is stored as the group's state and read back by `get_agent_race` (null before the
+first comparison). With one finished contender it is ranked first without a judge; with none,
+`judge_note` is `no contender finished`. A judge that cannot be asked, or whose answer is not a
+ranking, leaves the facts unranked and `judge_note` saying why: the comparison is still an answer.
+
+`keep_agent_race_contender` ends the race in favour of one task: every other contender's worktree
+is removed with its branch (forced — GIT-052), its task deleted, and the group forgotten. The one
+kept leaves the group and **stays as it is**: under review, in its worktree, to be merged or handed
+over as a draft pull request like any agent's work (AGT-023, AGT-026). It is not merged for the
+person — a merge into their checkout is theirs to start, and can conflict. It is refused while a
+contender is working, and a worktree that cannot be removed stops it there, with what was already
+discarded gone.
+
+The dialog compares only when asked: it runs a check per contender and spends a turn.
+
+**Measured** (2026-12-04, macOS, Claude, the app in server mode): two contenders on one small
+task, each done in about 20 s in its own worktree (≈ USD 1.0 each); comparing took one judge turn
+of about 15 s and ranked both with a reason; keeping the first removed the other's worktree, branch
+and card and left the kept one under review, out of any group. That run is what added `label` —
+the reasons spoke of "A" and "B" and the dialog showed neither — and the single-line rule for the
+summary. Not measured: a project with a check, a contender that fails, three or four contenders,
+engines other than Claude.
+
+### TASK-014 A team: a lead's plan
+**Implementation**: `backend/agenttasks/team.go` (`StartTeam`, `plan`, `Plan.validate`) ·
+`frontend/src/components/agents/TaskDialog.tsx`
+**Behaviour**: `start_agent_team` makes a task a **team's card**. A group of kind `team` is made
+(TASK-012's table) and the task joins it; then a **lead** — one read-only turn in the project's
+folder, in the `lead` role (TASK-011), recorded as a run of the task with `step = lead` — is asked
+to break the task into parts and is held to `PlanSchema`:
+
+```json
+{ "summary": "…",
+  "items": [{ "id": "a", "role": "backend", "title": "…", "goal": "…", "depends_on": [] }] }
+```
+
+The plan is **validated before a turn is spent on any part**: 1–8 parts; every part with an id, a
+title and a goal; no id twice; no dependency on a part that is not there, or on itself; no circle.
+A role that is not one of the built-in ones becomes `developer`. A plan that fails any of this, an
+answer that is not a plan, or a lead's turn that failed, **halts** the team with the reason.
+
+With a valid plan a branch `agent/team-<title>-<time>` is made where the project stands, with no
+worktree: the **integration branch**. The team's state — `{ group_id, task_id, repo, branch,
+pipeline, items[], state, note, summary }`, `state` one of `planning`, `running`, `done`, `halted`
+— is the group's state, read by `get_agent_team`.
+
+The card carries `pipeline = "team"` and a `progress` in a pipeline's terms: `step` is `plan` or
+`parts`, `step_index` of `steps` are the parts merged. So it is "In progress" while the team works,
+though no turn of its own runs, and "Needs you" once halted. It is stopped like a turn —
+`stop_agent_task_run` on the card ends the lead or every part that is running — and deleting it
+does the same. `start_agent_task_run` on it is refused (`this task is a team: continue it as one`).
+
+**Edge cases**:
+- A task that has run, or has a console: refused (`a team starts from a task that has not run yet`),
+  as is one with no project, and a team that finished.
+- `start_agent_team` on a **halted** team goes on with it: every part that is not merged is tried
+  again by a task of its own — the one that failed stays on the board — and the lead is not asked
+  again, unless the team halted before it had a plan.
+
+### TASK-015 A team's parts: the graph and the integration branch
+**Implementation**: `backend/agenttasks/team.go` (`schedule`, `launch`, `runPart`, `land`) ·
+`backend/git/worktree.go` (`ForkAgentBranch`) · `frontend/src/components/agents/TeamDialog.tsx`
+**Behaviour**: the plan is worked on as a graph. Every part whose dependencies are **merged** is
+started, at once — bounded only by TASK-007's slots — and each is an ordinary task in the team's
+group, titled `<task> · <part>`, running in a worktree **made from the integration branch** on a
+turn of its own, or through `pipeline` when the team was started with one, in the part's role.
+Its goal is the part's, followed by the larger task and the titles of the other parts, which it is
+told not to do.
+
+When a part's work reaches review it is **merged into the integration branch** by the merge that
+touches no checkout (GIT-053) — one part at a time, in the order they finish. Merged, its task
+is `done` and its worktree and branch are removed: they hold nothing the integration branch does
+not. A part whose dependencies are now all in starts from the branch as it then stands.
+
+| A part's state | Meaning |
+|---|---|
+| `waiting` | not started: a dependency is not merged yet, or never will be |
+| `running` | its task is being worked on |
+| `merged` | in the integration branch |
+| `failed` | its turn or pipeline did not end in review, or the merge itself failed; `note` says why |
+| `conflict` | it finished, and conflicts with what is already merged; `note` lists the paths |
+
+A part that fails or conflicts is left where it is — task, worktree and branch — and what depends
+on it never starts; the rest of the graph goes on. When nothing is running and nothing more can
+start the team ends: **done**, with every part merged — the card goes to `review` with the lead's
+summary and `n parts merged into <branch>` — or **halted**, with how many are in and the first
+reason. The integration branch is the team's work: nothing is merged into the person's branch for
+them; they merge it or open it as a pull request.
+
+**Edge cases**:
+- Two parts that do not depend on each other and edit the same file: the second to finish
+  conflicts. The lead is told to plan against it; nothing resolves it automatically.
+- Deleting a task deletes any group left with no task in it — a team's or a race's (measured:
+  deleting a finished team's cards used to leave its group row behind).
+- Closing CodeFlow mid-way leaves the card halted, not running (`AbandonRuns` halts every progress
+  left `running`, a pipeline's included): going on with it tries the unfinished parts again.
+
+**Measured** (2026-12-04, macOS, Claude, the app in server mode): a task asking for two independent
+files. The lead answered a two-part plan in 10 s (≈ USD 0.21); both parts started in the same
+second, each finished in under 15 s (≈ USD 1.0 each) and was merged; 23 s in all. The integration
+branch held both files and one merge commit, the parts' worktrees and branches were gone, and the
+project's own checkout was untouched. Not measured: a failed part, a conflict, going on with a
+halted team, a team whose parts run through a pipeline — those are tests against a fake engine and
+a fake workplace (`team_test.go`).
+
 ## Not here yet
 
-Headless runs with tokens and cost per task, a cap on concurrent runs, and agents other than
-Claude Code and Codex reporting through a protocol of their own. They are separate changes.
+Editing a pipeline or writing one's own — the two built in are all there is. A note in the prompt
+when another agent is writing in the same repository at the same time.
+
+Agents other than Claude Code and Codex reporting through a protocol of their own. A separate change.

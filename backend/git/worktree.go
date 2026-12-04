@@ -339,6 +339,52 @@ func WorktreeChanges(ctx context.Context, worktree, target string) ([]FileDiff, 
 	return parseUnifiedDiff(result.Stdout), nil
 }
 
+// ForkAgentBranch creates the branch `agent/<name>` where repo stands, with no worktree of its own
+// (TASK-014): somewhere for several agents' branches to be merged into without anyone's checkout
+// moving. It answers the branch's name.
+func ForkAgentBranch(ctx context.Context, repo, name string) (string, error) {
+	if !worktreeName.MatchString(name) {
+		return "", fmt.Errorf("invalid branch name %q: letters, digits, '.', '_' and '-' only", name)
+	}
+	runner := NewRunner(repo)
+	if _, err := headCommit(ctx, runner); err != nil {
+		return "", errors.New("the repository has no commits yet")
+	}
+	branch := AgentBranchPrefix + name
+	result, err := runner.RunWrite(ctx, "branch", branch, "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if result.Failed() {
+		return "", fmt.Errorf("git branch failed: %s", result.Detail())
+	}
+	return branch, nil
+}
+
+// ChangesSince is what a checkout holds that commit does not: its commits since, and what is still
+// uncommitted in its tracked files (TASK-010). For a worktree whose starting commit is known, which
+// needs no branch to compare with.
+func ChangesSince(ctx context.Context, worktree, commit string) ([]FileDiff, error) {
+	runner := NewRunner(worktree)
+	verified, err := runner.Run(ctx, "rev-parse", "--verify", "--quiet", commit+"^{commit}")
+	if err != nil {
+		return nil, err
+	}
+	if verified.Failed() {
+		return nil, fmt.Errorf("commit %q not found", commit)
+	}
+	args := append([]string{"diff"}, fullFileArgs...)
+	args = append(args, strings.TrimSpace(verified.Stdout))
+	result, err := runner.Run(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	if result.Failed() {
+		return nil, fmt.Errorf("git diff failed: %s", result.Detail())
+	}
+	return parseUnifiedDiff(result.Stdout), nil
+}
+
 // localBranchCommit resolves a local branch, refusing anything else: a merge target is a branch the
 // user owns, never a remote-tracking ref or a commit.
 func localBranchCommit(ctx context.Context, runner Runner, branch string) (string, error) {

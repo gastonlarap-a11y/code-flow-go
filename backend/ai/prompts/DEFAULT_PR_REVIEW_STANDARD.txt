@@ -27,6 +27,11 @@ When none fits, coin a new English kebab-case slug for the specific defect. Neve
 - Types, lint and formatting: CI covers those. Do not invent trivial findings when the code is sound.
 - Do not restate the diff, and do not describe changes that are not problems.
 
+## What makes a finding
+- Evidence first: a finding stands on a line of the change you can quote. If you cannot point at the line that shows the problem, you have a suspicion, not a finding — read further until you can quote it, or leave it out.
+- A consequence, not a preference: say what goes wrong, for whom, and when. "Could be cleaner" is not a consequence.
+- A pull request with no findings is a valid result, and for a sound change it is the correct one. Never add a finding to have something to report: a review padded with doubtful findings teaches its reader to skip all of them.
+
 ## Where a finding is
 - Every finding names the file's real path as the diff shows it (the `+++ b/...` header) and a real line range from the new side.
 - The range must lie inside a range the diff itself shows: it anchors a comment to that exact line in the pull request, and a finding cited outside it is published as a plain conversation comment instead.

@@ -1209,6 +1209,142 @@ export interface AgentTask {
   result: string;
   created_at: string;
   updated_at: string;
+  /** Read only: the task's latest unattended turn, null when it has had none (TASK-005). */
+  run: AgentTaskRun | null;
+  /** Read only: what all of its turns spent, as far as their engines said. */
+  spent_tokens: number;
+  spent_usd: number;
+  /** Read only: the pipeline it is run through, "" for a single turn (TASK-009). */
+  pipeline: string;
+  /** Read only: where that pipeline stands; null before it starts. */
+  progress: AgentTaskProgress | null;
+  /** The race or team the task is one of; "" when it stands alone. */
+  group_id: string;
+}
+
+/** Where a task's pipeline stands (TASK-009). */
+export interface AgentTaskProgress {
+  /** The step it is on, or stopped at. */
+  step: string;
+  /** From 1. */
+  step_index: number;
+  steps: number;
+  /** Which try at the step this is, from 1. */
+  attempt: number;
+  dispatches: number;
+  state: "running" | "done" | "halted";
+  /** Why it halted. */
+  note: string;
+}
+
+/** Who runs one copy of a raced task: "" is as routed (TASK-012). */
+export interface AgentContender {
+  provider: string;
+  model: string;
+}
+
+/** One contender in a race's comparison (TASK-013). */
+export interface AgentRaceStanding {
+  task_id: string;
+  title: string;
+  /** Its work reached review; only those are ranked. */
+  finished: boolean;
+  /** false when the project has no verification command, or the contender did not finish. */
+  check_ran: boolean;
+  check_passed: boolean;
+  size: { files: number; added: number; removed: number };
+  spent_usd: number;
+  /** 1 is best; 0 is unranked. */
+  rank: number;
+  reason: string;
+  /** The letter the judge knew it by, which its reasons use; "" when the judge was not shown it. */
+  label: string;
+}
+
+/** A race's contenders, side by side (TASK-013). */
+export interface AgentRace {
+  group_id: string;
+  standings: AgentRaceStanding[];
+  /** The task ranked first; "" when nobody was ranked. */
+  winner: string;
+  summary: string;
+  /** Why there is no ranking, when there is none. */
+  judge_note: string;
+  compared_at: string;
+}
+
+/** A part of a team's plan and where it stands (TASK-015). */
+export interface AgentTeamItem {
+  id: string;
+  role: string;
+  title: string;
+  goal: string;
+  depends_on: string[];
+  /** The task working on it; "" before it starts. */
+  task_id: string;
+  state: "waiting" | "running" | "merged" | "failed" | "conflict";
+  /** Why it failed, or what it conflicted on. */
+  note: string;
+}
+
+/** A lead's plan being carried out (TASK-014). */
+export interface AgentTeam {
+  group_id: string;
+  /** The task the team was started from: its card on the board. */
+  task_id: string;
+  repo: string;
+  /** The integration branch every finished part is merged into; "" before the plan. */
+  branch: string;
+  pipeline: string;
+  items: AgentTeamItem[];
+  state: "planning" | "running" | "done" | "halted";
+  note: string;
+  summary: string;
+}
+
+/** A way of doing a task in steps, each an unattended turn (TASK-009). */
+export interface AgentPipeline {
+  id: string;
+  name: string;
+  steps: {
+    id: string;
+    kind: "work" | "plan" | "review";
+    role: string;
+    check: boolean;
+    on_fail: string;
+    retries: number;
+  }[];
+  max_minutes: number;
+  max_usd: number;
+}
+
+/** One unattended turn of an agent on a task (TASK-005). */
+export interface AgentTaskRun {
+  id: string;
+  task_id: string;
+  state: "queued" | "running" | "done" | "failed" | "stopped";
+  /** The pipeline step it belonged to; "" outside a pipeline. */
+  step: string;
+  provider: string;
+  model: string;
+  /** The engine's conversation, to continue it from. */
+  session_id: string;
+  repo_path: string;
+  /** Where the agent worked: a worktree of its own, or the project's folder. */
+  work_path: string;
+  /** The worktree's branch; "" when it ran in the project's folder. */
+  branch: string;
+  /** The commit the worktree was made from; "" in the project's folder. */
+  base: string;
+  prompt: string;
+  text: string;
+  error: string;
+  /** null when the engine reported no usage. */
+  billed_tokens: number | null;
+  cached_tokens: number | null;
+  cost_usd: number | null;
+  started_at: string;
+  ended_at: string;
 }
 
 /** A change that makes a check pass without the work being right (AGT-023). */
@@ -1226,6 +1362,15 @@ export interface AgentWorkReport {
   /** null when the project has no verification command. */
   verification: { command: string; passed: boolean; output: string } | null;
   flags: AgentWorkFlag[];
+}
+
+/** A checkout as one turn of its agent began (AGT-027). */
+export interface AgentTurn {
+  id: string;
+  /** Seconds since the epoch. */
+  created_at: number;
+  /** The paths going back to it would change right now. */
+  changed_paths: string[];
 }
 
 /** A session's retained output and the stream offset it ends at (AGT-002). */

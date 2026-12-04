@@ -608,6 +608,16 @@ the port:
   request template, which the body follows when present (AI-020).
 - `DEFAULT_RESOLVE_CONFLICT_TEMPLATE` leaves a genuinely incompatible region as a standard conflict
   instead of picking a side; the dialog refuses to accept while markers remain (AI-021).
+- `DEFAULT_PR_REVIEW_STANDARD` gained `## What makes a finding` (3.24): a finding stands on a line
+  that can be quoted, states a consequence rather than a preference, and a pull request with no
+  findings is a valid result. The digest it replaced is in `formerDefaults`.
+- `REVIEW_LANGUAGE` is appended last to a judging prompt that is not to answer in Spanish
+  (REVIEW-053); no standard carries a language marker.
+
+Two tests join the prompt files to the code that composes them: every `{{MARKER}}` is one its
+composer fills (`backend/ai/promptmarkers_test.go`), and each schema an answer is held to is in the
+strict dialect and names the fields of the struct it is decoded into (`backend/findings`,
+`backend/agenttasks/schemas_test.go`).
 
 The transcriptions that follow are the **2.x originals**, kept as the record of what was ported.
 

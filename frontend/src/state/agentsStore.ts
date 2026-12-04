@@ -18,7 +18,7 @@ import {
   serializeUserPresets,
   type AgentPreset,
 } from "../lib/agents/presets";
-import { AGENTS_SETTING, parseAgents, serializeAgents, type AgentSessionRecord } from "../lib/agents/persist";
+import { AGENTS_SETTING, parseAgents, serializeAgents, type AgentSessionRecord, type AgentWorktreeRef } from "../lib/agents/persist";
 import { takesRepoContext, withInitialTask } from "../lib/agents/context";
 import { attentionKind, NOTIFY_SETTING, notifyEnabled, type AttentionKind } from "../lib/agents/attention";
 import { host } from "../lib/bridge/host";
@@ -48,6 +48,13 @@ export interface LaunchRequest {
   title?: string | undefined;
   /** An opening task for Claude or Codex, sent on this first launch only (AGT-020). */
   initialTask?: string | undefined;
+  /**
+   * A worktree that already exists, to run in and to show as the console's own — the one an
+   * unattended turn worked in (TASK-008). Not with `worktree`, which makes a new one.
+   */
+  existingWorktree?: AgentWorktreeRef | undefined;
+  /** The command for this first launch only, in place of the preset's: resuming a conversation by id. */
+  openingCommand?: string | undefined;
 }
 
 interface AgentsState {
@@ -244,9 +251,9 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       }));
     },
 
-    launch: async ({ preset, cwd, projectId, worktree, title, repoContext, workspaceId, initialTask }) => {
-      let runIn = cwd;
-      let worktreeRef: AgentSession["worktree"] = null;
+    launch: async ({ preset, cwd, projectId, worktree, title, repoContext, workspaceId, initialTask, existingWorktree, openingCommand }) => {
+      let runIn = existingWorktree?.path ?? cwd;
+      let worktreeRef: AgentSession["worktree"] = existingWorktree ?? null;
       if (worktree) {
         const created = await worktreeAdd(worktree.repoPath, worktree.name, worktree.base);
         runIn = created.path;
@@ -255,7 +262,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
 
       const context = { repoContext: !!repoContext && takesRepoContext(preset.command), workspaceId: workspaceId ?? null };
       // The task rides on this launch only; the session below stores the preset's own command.
-      const command = withInitialTask(preset.command, initialTask ?? "");
+      const command = openingCommand ?? withInitialTask(preset.command, initialTask ?? "");
       const sessionId = await openAgentTerminal({ cwd: runIn, command, shellIntegration: true, ...context });
       const key = newKey();
       const session: AgentSession = {

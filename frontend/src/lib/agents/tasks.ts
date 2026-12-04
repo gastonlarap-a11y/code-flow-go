@@ -1,5 +1,5 @@
 import type { TranslationKey } from "../i18n/translations";
-import type { AgentTask, TerminalStatus } from "../../types/domain";
+import type { AgentRaceStanding, AgentTask, AgentTaskRun, AgentTeamItem, TerminalStatus } from "../../types/domain";
 
 /**
  * Where a task sits on the board (TASK-003). Five columns over four stored statuses: `running`
@@ -36,7 +36,10 @@ export function columnOf(task: AgentTask, console: TaskConsole | undefined): Tas
     // back to work, which the reconciliation below turns `active` again.
     return task.status;
   }
-  // Active. Running only while its console says so; everything else is the person's move: a turn
+  // Active. Work going on without a console is running, whatever else is true (TASK-005): a turn,
+  // a pipeline between two steps, a team's parts.
+  if (isWorking(task)) return "running";
+  // Otherwise running only while its console says so; everything else is the person's move: a turn
   // that ended, a question, a console that stopped or is gone.
   const state = console?.sessionId ? console.status?.state : undefined;
   if (state === "running") return "running";
@@ -64,7 +67,13 @@ export function reconcile(task: AgentTask, status: TerminalStatus | undefined): 
 }
 
 /** Why an active task waits on the person, in the board's words. */
-export function waitingReason(console: TaskConsole | undefined): TranslationKey {
+export function waitingReason(console: TaskConsole | undefined, run: AgentTaskRun | null = null, halted = false): TranslationKey {
+  // With no console, what there is to say is how its last unattended turn ended.
+  if (!console && run?.state === "failed") return "tasks.reason.runFailed";
+  if (!console && run?.state === "stopped") return "tasks.reason.runStopped";
+  // Its turns ended well and the pipeline still stopped: a check or a review that would not pass.
+  if (!console && halted) return "tasks.reason.pipelineHalted";
+  if (!console && run) return "tasks.reason.turnOver";
   if (!console) return "tasks.reason.noConsole";
   if (!console.sessionId) return "tasks.reason.stopped";
   const status = console.status;
@@ -97,5 +106,105 @@ export function draftTask(workspaceId: string, projectId: string | null): AgentT
     result: "",
     created_at: "",
     updated_at: "",
+    run: null,
+    spent_tokens: 0,
+    spent_usd: 0,
+    pipeline: "",
+    progress: null,
+    group_id: "",
   };
+}
+
+/** The built-in pipelines' names in the user's language; one not listed shows its own name. */
+export const PIPELINE_LABEL: Record<string, TranslationKey> = {
+  "plan-implement-review": "tasks.pipeline.planImplementReview",
+  "implement-verify-repair": "tasks.pipeline.implementVerifyRepair",
+};
+
+/** How each state of a team's part reads, and the token it is marked with (TASK-015). */
+export const TEAM_ITEM_LABEL: Record<AgentTeamItem["state"], TranslationKey> = {
+  waiting: "tasks.team.item.waiting",
+  running: "tasks.team.item.running",
+  merged: "tasks.team.item.merged",
+  failed: "tasks.team.item.failed",
+  conflict: "tasks.team.item.conflict",
+};
+
+export const TEAM_ITEM_COLOR: Record<AgentTeamItem["state"], string> = {
+  waiting: "var(--cf-text-muted)",
+  running: "var(--cf-success)",
+  merged: "var(--cf-info)",
+  failed: "var(--cf-danger)",
+  conflict: "var(--cf-warning)",
+};
+
+/** What a team's card carries where a pipeline's id goes (TASK-014). */
+export const TEAM = "team";
+
+/** Whether the task is a team's card: a lead's plan and its parts, not a turn of its own. */
+export const isTeam = (task: Pick<AgentTask, "pipeline">): boolean => task.pipeline === TEAM;
+
+/**
+ * Whether work is going on for the task with no console: its own turn is queued or running, or it
+ * is between a pipeline's steps, or it is a team whose parts are being worked on.
+ */
+export const isWorking = (task: Pick<AgentTask, "run" | "pipeline" | "progress">): boolean =>
+  (!!task.run && isLive(task.run)) || (task.pipeline !== "" && task.progress?.state === "running");
+
+/** Whether the task's pipeline stopped short and can be gone on with (TASK-009). */
+export const isHalted = (task: Pick<AgentTask, "pipeline" | "progress">): boolean =>
+  task.pipeline !== "" && task.progress?.state === "halted";
+
+/**
+ * Why a halted pipeline halted, to show under the card's reason; "" when there is nothing to add —
+ * it was stopped by the person, or its turn failed and the turn's own error is already shown.
+ */
+export function haltNote(task: Pick<AgentTask, "pipeline" | "progress" | "run">): string {
+  if (!isHalted(task)) return "";
+  const note = task.progress?.note ?? "";
+  return note === "stopped" || note === task.run?.error ? "" : note;
+}
+
+/** A race's standings as they are read: ranked first, best first; then the unranked, as they came. */
+export function orderStandings(standings: readonly AgentRaceStanding[]): AgentRaceStanding[] {
+  const ranked = standings.filter((s) => s.rank > 0).sort((a, b) => a.rank - b.rank);
+  return [...ranked, ...standings.filter((s) => s.rank <= 0)];
+}
+
+const RUN_ORDER: Record<AgentTaskRun["state"], number> = { queued: 0, running: 1, done: 2, failed: 2, stopped: 2 };
+
+/**
+ * Whether a command's answer about a task is older than what the board already holds for it.
+ *
+ * Starting a turn answers the task as it stood when the turn was queued, and the turn's own
+ * `agent-task:changed` can overtake that answer on the way: the answer must not put the card back
+ * to "queued" when the event already said "running" — or to a step the pipeline has left.
+ */
+export function isStaleAnswer(held: AgentTask | undefined, answered: AgentTask): boolean {
+  if (!held?.run || !answered.run) return false;
+  if (held.run.id !== answered.run.id) return held.run.started_at > answered.run.started_at;
+  return RUN_ORDER[held.run.state] > RUN_ORDER[answered.run.state];
+}
+
+/** Whether an unattended turn has not ended yet: waiting for a slot, or working. */
+export const isLive = (run: AgentTaskRun): boolean => run.state === "queued" || run.state === "running";
+
+/**
+ * The command that continues an unattended turn's conversation in a console, or null when the
+ * engine's own "continue the last one" is all there is (TASK-008).
+ *
+ * Only Claude Code is resumed by id here: it is the one whose flag was measured. The id goes into
+ * a shell command, so anything that is not plainly an id is refused rather than quoted.
+ */
+export function resumeInConsole(run: AgentTaskRun): string | null {
+  if (run.provider !== "claude" || !/^[A-Za-z0-9-]{8,64}$/.test(run.session_id)) return null;
+  return `claude --resume ${run.session_id}`;
+}
+
+/** What a task's turns spent, in the card's words; "" when no engine said. */
+export function spentLabel(task: Pick<AgentTask, "spent_tokens" | "spent_usd">, locale?: string): string {
+  if (task.spent_tokens <= 0) return "";
+  const tokens = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(task.spent_tokens);
+  // List price, not an invoice: a subscription is not charged per token.
+  return task.spent_usd > 0 ? `${tokens} tokens · ≈ USD ${task.spent_usd.toFixed(2)} API` : `${tokens} tokens`;
 }

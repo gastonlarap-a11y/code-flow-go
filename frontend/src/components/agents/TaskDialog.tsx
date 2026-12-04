@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ListTodo, Play, Save } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
@@ -10,7 +10,9 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { acceptsInitialTask } from "../../lib/agents/context";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
-import type { AgentTask } from "../../types/domain";
+import { isHalted, isTeam, isWorking, PIPELINE_LABEL, TEAM } from "../../lib/agents/tasks";
+import { AI_PROVIDERS, isAgenticProvider, providerDisplayLabel } from "../../lib/aiProviders";
+import type { AgentContender, AgentTask } from "../../types/domain";
 
 const FIELD =
   "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
@@ -35,22 +37,55 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
   const preset = presets.find((p) => p.id === presetId);
   const [useWorktree, setUseWorktree] = useState(true);
   const [name, setName] = useState(() => worktreeNameFor(presets[0]?.id ?? "agent", new Date()));
-  const [pending, setPending] = useState<"save" | "start" | null>(null);
+  // In a console the person watches and steers; in the background the agent works to the end of
+  // its turn with nobody there, and the card says what it answered and spent (TASK-005).
+  const [mode, setMode] = useState<"console" | "background">("console");
+  // In the background a task is one turn, or a pipeline's steps one after another (TASK-009).
+  const pipelines = useAgentTasksStore((s) => s.pipelines);
+  const [pipelineId, setPipelineId] = useState("");
+  useEffect(() => {
+    void useAgentTasksStore.getState().loadPipelines(); // answers nothing; a failure leaves one turn
+  }, []);
+  // More than one is a race: the same goal to each, in a worktree of its own (TASK-012).
+  const [contenders, setContenders] = useState<AgentContender[]>([]);
+  const racing = mode === "background" && contenders.length > 1;
+  // A team: a lead breaks the task into parts and each is worked on by an agent (TASK-014).
+  const [team, setTeam] = useState(false);
+  const teaming = mode === "background" && team;
+  const engines = AI_PROVIDERS.filter((p) => p.available && isAgenticProvider(p.id));
+  const halted = isHalted(task);
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState<"save" | "start" | "continue" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const project = projects.find((p) => p.id === projectId);
   const startable = task.status === "pending";
-  const nameValid = !useWorktree || isValidWorktreeName(name);
+  // A task whose background turn is over, and that no console took over, can be sent back to it.
+  // A team's card is only ever gone on with as a team, and only once it has halted.
+  const resumable =
+    !startable && !!task.run && !isWorking(task) && !task.console_key && task.status !== "done" && (!isTeam(task) || halted);
+  const nameValid = mode === "background" || !useWorktree || isValidWorktreeName(name);
   const canSave = title.trim() !== "" && pending === null;
-  const canStart = canSave && startable && !!preset && !!project && nameValid;
+  const canStart = canSave && startable && !!project && nameValid && (mode === "background" || !!preset);
 
-  const run = async (kind: "save" | "start") => {
+  const run = async (kind: "save" | "start" | "continue") => {
     setPending(kind);
     setError(null);
     try {
-      const saved = await useAgentTasksStore.getState().save({ ...task, title, goal, project_id: projectId || null });
-      if (kind === "start" && preset && project) {
-        await useAgentTasksStore.getState().start(saved.id, {
+      const tasks = useAgentTasksStore.getState();
+      const saved = await tasks.save({ ...task, title, goal, project_id: projectId || null });
+      if (kind === "continue" && isTeam(task)) {
+        await tasks.startTeam(saved.id, "");
+      } else if (kind === "continue") {
+        await tasks.startUnattended(saved.id, { worktree: false, message });
+      } else if (kind === "start" && teaming) {
+        await tasks.startTeam(saved.id, pipelineId);
+      } else if (kind === "start" && mode === "background" && contenders.length > 1) {
+        await tasks.startRace(saved.id, contenders, pipelineId);
+      } else if (kind === "start" && mode === "background") {
+        await tasks.startUnattended(saved.id, { worktree: useWorktree || pipelineId !== "", pipeline: pipelineId });
+      } else if (kind === "start" && preset && project) {
+        await tasks.start(saved.id, {
           preset,
           cwd: project.local_path,
           worktree: useWorktree ? { name } : undefined,
@@ -119,23 +154,109 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
           <fieldset className="flex flex-col gap-3 rounded-md border border-[var(--cf-border)] p-3">
             <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.startWith")}</legend>
             <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
-              {t("agents.preset")}
+              {t("tasks.mode")}
               <Select
-                value={presetId}
-                onChange={(id) => {
-                  setPresetId(id);
-                  setName(worktreeNameFor(id, new Date()));
-                }}
-                ariaLabel={t("agents.preset")}
-                placeholder={t("tasks.noAgent")}
-                options={presets.map((p) => ({ value: p.id, label: `${p.label} — ${p.command}` }))}
+                value={mode}
+                onChange={(next) => setMode(next === "background" ? "background" : "console")}
+                ariaLabel={t("tasks.mode")}
+                options={[
+                  { value: "console", label: t("tasks.mode.console") },
+                  { value: "background", label: t("tasks.mode.background") },
+                ]}
               />
+              <span className="text-badge">{t(mode === "background" ? "tasks.mode.backgroundHint" : "tasks.mode.consoleHint")}</span>
             </label>
-            <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
-              <Checkbox checked={useWorktree} onChange={setUseWorktree} />
-              {t("agents.useWorktree")}
-            </label>
-            {useWorktree && (
+            {mode === "console" && (
+              <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+                {t("agents.preset")}
+                <Select
+                  value={presetId}
+                  onChange={(id) => {
+                    setPresetId(id);
+                    setName(worktreeNameFor(id, new Date()));
+                  }}
+                  ariaLabel={t("agents.preset")}
+                  placeholder={t("tasks.noAgent")}
+                  options={presets.map((p) => ({ value: p.id, label: `${p.label} — ${p.command}` }))}
+                />
+              </label>
+            )}
+            {mode === "background" && pipelines.length > 0 && (
+              <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+                {t("tasks.pipeline")}
+                <Select
+                  value={pipelineId}
+                  onChange={setPipelineId}
+                  ariaLabel={t("tasks.pipeline")}
+                  options={[
+                    { value: "", label: t("tasks.pipeline.single") },
+                    ...pipelines.map((p) => {
+                      const key = PIPELINE_LABEL[p.id];
+                      return { value: p.id, label: key ? t(key) : p.name };
+                    }),
+                  ]}
+                />
+                {pipelineId !== "" && <span className="text-badge">{t("tasks.pipeline.hint")}</span>}
+              </label>
+            )}
+            {mode === "background" && (
+              <div className="flex flex-col gap-2">
+                <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+                  {t("tasks.race")}
+                  <Select
+                    value={team ? TEAM : String(Math.max(contenders.length, 1))}
+                    onChange={(count) => {
+                      setTeam(count === TEAM);
+                      const n = count === TEAM ? 1 : Number(count);
+                      // Keeps what was already chosen for the contenders that stay.
+                      setContenders(n < 2 ? [] : Array.from({ length: n }, (_, i) => contenders[i] ?? { provider: "", model: "" }));
+                    }}
+                    ariaLabel={t("tasks.race")}
+                    options={[
+                      { value: "1", label: t("tasks.race.one") },
+                      ...[2, 3, 4].map((n) => ({ value: String(n), label: t("tasks.race.many", { count: n }) })),
+                      { value: TEAM, label: t("tasks.team.option") },
+                    ]}
+                  />
+                  {racing && <span className="text-badge">{t("tasks.race.hint")}</span>}
+                  {teaming && <span className="text-badge">{t("tasks.team.hint")}</span>}
+                </label>
+                {racing &&
+                  contenders.map((contender, i) => (
+                    // The position is the identity: contenders are a list of slots, never reordered.
+                    <div key={i} className="flex items-center gap-2">
+                      <span className="w-4 shrink-0 text-badge tabular-nums text-[var(--cf-text-muted)]">{i + 1}</span>
+                      <div className="min-w-0 flex-1">
+                        <Select
+                          value={contender.provider}
+                          onChange={(provider) => setContenders(contenders.map((c, at) => (at === i ? { ...c, provider } : c)))}
+                          ariaLabel={t("tasks.race.engine", { n: i + 1 })}
+                          options={[
+                            { value: "", label: t("tasks.race.routed") },
+                            ...engines.map((p) => ({ value: p.id, label: providerDisplayLabel(p.id, t) })),
+                          ]}
+                        />
+                      </div>
+                      <input
+                        value={contender.model}
+                        onChange={(e) => setContenders(contenders.map((c, at) => (at === i ? { ...c, model: e.target.value.trim() } : c)))}
+                        aria-label={t("tasks.race.model", { n: i + 1 })}
+                        placeholder={t("tasks.race.modelPlaceholder")}
+                        maxLength={80}
+                        className={`${FIELD} min-w-0 flex-1`}
+                      />
+                    </div>
+                  ))}
+              </div>
+            )}
+            {/* A pipeline and a race always work in worktrees of their own: nothing to choose. */}
+            {!(mode === "background" && (pipelineId !== "" || racing || teaming)) && (
+              <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
+                <Checkbox checked={useWorktree} onChange={setUseWorktree} />
+                {t("agents.useWorktree")}
+              </label>
+            )}
+            {useWorktree && mode === "console" && (
               <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
                 {t("agents.worktreeName")}
                 <input value={name} onChange={(e) => setName(e.target.value)} className={FIELD} aria-invalid={!nameValid} />
@@ -145,6 +266,43 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
               </label>
             )}
             {!project && <span className="text-badge text-[var(--cf-text-muted)]">{t("tasks.needsProject")}</span>}
+          </fieldset>
+        )}
+
+        {resumable && (
+          <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-3">
+            <legend className="px-1 text-badge text-[var(--cf-text-muted)]">
+              {t(isTeam(task) ? "tasks.team.resume" : halted ? "tasks.pipeline.resume" : "tasks.continue")}
+            </legend>
+            {/* A team goes on with the parts that did not get in: there is nobody to tell anything. */}
+            <textarea
+              hidden={isTeam(task)}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              rows={3}
+              aria-label={t(halted ? "tasks.pipeline.resume" : "tasks.continue")}
+              placeholder={t("tasks.continuePlaceholder")}
+              className={`${FIELD} resize-y`}
+            />
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 text-badge text-[var(--cf-text-muted)]">
+                {isTeam(task)
+                  ? t("tasks.team.resumeHint")
+                  : halted
+                    ? t("tasks.pipeline.resumeHint", { step: task.progress?.step ?? "" })
+                    : t("tasks.continueHint")}
+              </span>
+              <Button
+                size="sm"
+                icon={Play}
+                pending={pending === "continue"}
+                // A halted pipeline goes on with nothing said; a single turn needs to be told what.
+                disabled={!canSave || (!halted && message.trim() === "")}
+                onClick={() => void run("continue")}
+              >
+                {t(halted ? "tasks.pipeline.resumeSend" : "tasks.continueSend")}
+              </Button>
+            </div>
           </fieldset>
         )}
 

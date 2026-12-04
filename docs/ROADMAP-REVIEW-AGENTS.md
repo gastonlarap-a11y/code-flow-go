@@ -266,6 +266,26 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
   defecto; tres secciones fijas) y borrador de respuesta a un hilo del PR.
 - `backend/review/promptcontract_test.go` cubre cada marcador y cada esquema.
 
+> Validado 2026-12-04: sin dependencias nuevas; el idioma sigue el patrón que ya usa la directiva
+> de nivel (un bloque añadido al final que manda sobre lo anterior), no un marcador dentro de un
+> estándar que el usuario edita.
+> **Estado: completo salvo los dos opcionales.** Hecho a lo largo de A1–A5: regla de evidencia en
+> el contrato de salida, `REVIEW_VERIFIER`, `REVIEW_WORKER`, `REVIEW_CROSSFILE`, el texto de
+> `ultra`, el turno de reparación del arreglo, y el estándar sin números de nivel. Hecho al
+> cerrar: el estándar gana «qué hace a un hallazgo» (evidencia citable, consecuencia, y «un PR
+> sin hallazgos es un resultado válido»), con su digest saliente en `formerDefaults`; **idioma de
+> las revisiones** como ajuste (`REVIEW-053`: español, inglés, portugués; español no cambia ni un
+> byte de lo que se envía); el contrato de marcadores (`promptmarkers_test.go`) cubre el bloque
+> nuevo y los esquemas de agentes (veredicto, plan, juez) quedan atados a sus structs
+> (`schemas_test.go`).
+> **Cambios respecto del plan**: `REVIEW_CLOSING` no existe — el cierre se hace en código (ver
+> A4); la variante del prompt de arreglo no es un archivo aparte sino el turno de reparación
+> (`repairPrompt`), que cita el comando y su salida.
+> **Pendiente (los opcionales)**: análisis de fallo de CI y borrador de respuesta a un hilo del
+> PR. No son prompts sino dos funciones nuevas: la app no lee hoy ejecuciones de CI ni publica
+> respuestas sueltas a un hilo, así que cada una necesita comandos de proveedor (GitHub y Azure
+> DevOps), pantalla y verificación contra un PR real. Van como fase propia.
+
 ---
 
 ## Parte B — Multi-agente
@@ -319,10 +339,27 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > pasa sola a Revisión cuando el agente llama `task_done` y vuelve a En curso si se le responde.
 > Iniciar una tarea lanza una consola (worktree propio por defecto) con el objetivo como primer
 > prompt. El aviso del sistema al necesitar a la persona ya lo da la consola (AGT-012).
-> **Pendiente**: puntos 2 y 3 — ejecución headless con tokens y costo por tarea, y gobernador —
-> y ACP para Gemini/OpenCode; van como cambio aparte. Validado 2026-12-04: sin dependencias
-> nuevas (SDK oficial de MCP ya en uso, sin las tres capacidades deprecadas; la tabla usa el
-> `storage` propio).
+> Hecho (puntos 2 y 3, `TASK-005`…`TASK-008`): una tarea puede correr **en segundo plano**, sin
+> consola — un turno hasta el final en su propio worktree, con el motor al que se enrutan los
+> arreglos — y la tarjeta muestra lo que respondió y gastó (tokens y costo equivalente de API, de
+> Claude Code). Tabla `agent_task_runs`, tres comandos, evento `agent-task:changed`, gobernador
+> (6 turnos a la vez, 3 por modelo; el resto hace cola). «Continuar en una consola» retoma la
+> conversación por su id. Se adelantó a B4–B6 porque es su base.
+> Validado 2026-12-04: sin dependencias nuevas (SDK oficial de MCP ya en uso, sin las tres
+> capacidades deprecadas; la tabla usa el `storage` propio).
+> **ACP para Gemini/OpenCode — spike hecho el 2026-12-04, transporte aplazado.** Medido contra
+> `opencode acp` 1.17.8 hablando el protocolo a mano (JSON-RPC por línea, `protocolVersion: 1`):
+> `initialize` responde en 0,4 s y `session/new` en 1,6 s, con `loadSession`, selección de modelo
+> por `configOptions` y, según su documentación, `usage_update` con costo y permisos por
+> `session/request_permission`. Lo que ACP daría sobre `opencode run`, que ya corre los turnos en
+> segundo plano: costo en la tarjeta, turnos de solo lectura reales (rechazando el permiso de
+> escritura) y cancelación limpia. **Por qué no ahora**: (1) no se pudo verificar un turno de punta
+> a punta — en la máquina de desarrollo Gemini CLI no está instalado y el modelo por defecto de
+> OpenCode no responde; (2) `coder/acp-go-sdk` va en v0.20.0 con cinco versiones publicadas el
+> mismo día (2026-11-18): fijarlo hoy es fijar una API que se mueve; (3) el proveedor «Gemini» de
+> la app es `agy`, que no habla ACP. **Se retoma cuando** haya un motor ACP con cuenta activa
+> donde probarlo y el SDK publique 1.0 — o antes sin SDK: el cliente de un turno son cuatro
+> mensajes y cabe en un archivo sobre `shared/proc`.
 
 1. Paquete nuevo `backend/agenttasks/`: tabla `agent_tasks` (objetivo, proyecto, preset, modelo,
    worktree, rama, estado, `engine_session_id`, tokens, costo, timestamps) + `agent_task_turns`.
@@ -350,8 +387,13 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > checkout del agente, sin dejar fila en el historial; sus hallazgos vuelven al agente en el mensaje.
 > Hecho (punto 4, `AGT-026`): entregar el trabajo como PR en borrador — push de la rama del
 > worktree y el formulario de PR de siempre, sin comandos nuevos.
-> **Pendiente**: checkpoints por turno (5). Validado 2026-12-04: sin dependencias nuevas
-> (reutiliza `git`, `shared/proc` y el comando de verificación de AI-062).
+> Hecho (punto 5, `AGT-027`): una instantánea del checkout al empezar cada turno, en
+> `refs/worktree/codeflow/turns/` (refs propias del worktree: no gastan los checkpoints del repo y
+> se van con el worktree), con restauración por archivo desde el diálogo. **B3 completa.**
+> Validado 2026-12-04: sin dependencias nuevas (reutiliza `git`, `shared/proc`, el comando de
+> verificación de AI-062 y la instantánea de GIT-022).
+> Desde aquí lo que queda del plan va en una sola rama y un único PR al final (decisión del
+> 2026-12-04).
 
 1. Pestaña **Cambios** de la tarea: diff del worktree (`WorktreeDiff`) con comentarios por línea;
    "Enviar revisión" los entrega como el siguiente turno.
@@ -372,15 +414,48 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
    revisor, seguridad. Reutiliza `workspace_agents`.
 5. Nota de trabajo en paralelo en el prompt cuando otro agente escribe en el mismo repo.
 
+> Validado 2026-12-04: sin dependencias nuevas — un pipeline es una lista de pasos recorrida por un
+> bucle sobre `Runner.turn` (B2), y el esquema del veredicto es una constante porque los motores
+> aceptan subconjuntos distintos de JSON Schema (queda pendiente generarlo con `jsonschema-go`).
+> Hecho (`TASK-009`…`TASK-011`): pasos `plan`/`work`/`review` en el worktree de la tarea, cada uno
+> en su conversación; verificación del proyecto tras escribir; veredicto del revisor con esquema;
+> reintentos por paso, tope de 32 turnos (no 128: cada turno cuesta del orden de un dólar),
+> minutos y USD; detección de ping-pong; reanudar donde se detuvo; ocho roles, reemplazables por
+> un agente del workspace con su propio modelo. Las dos plantillas están incluidas.
+> **Pendiente**: pipelines editables, pausa automática con `resume_at` (hoy una cuota agotada
+> detiene el pipeline y se reanuda a mano), nota de trabajo en paralelo (punto 5).
+
 ### B5. Carreras
 Mismo objetivo a N agentes/modelos, cada uno en su worktree. Comparación automática: resultado del
 comando de verificación, tamaño del diff, y un **juez IA** con esquema que ordena y justifica.
 "Quedarse con este" fusiona uno y elimina los demás worktrees.
 
+> Validado 2026-12-04: sin dependencias nuevas — un contendiente es una tarea corriente (B2/B4) y
+> la carrera es solo lo que tienen en común (`agent_task_groups`).
+> Hecho (`TASK-012`, `TASK-013`): 2–4 contendientes por motor y modelo, cada uno en su worktree, de
+> un turno o por pipeline; comparación con verificación del proyecto, tamaño del cambio y juez con
+> esquema (los intentos van por letra); «Quedarse con este» descarta worktree, rama y tarjeta de
+> los demás. **Cambio respecto del plan**: el elegido **no se fusiona solo** — queda en Revisión y
+> se fusiona o se entrega como PR con el flujo de siempre (una fusión en el checkout del usuario
+> puede dar conflictos y es decisión suya).
+
 ### B6. Equipo con líder (última, opcional)
 El líder emite un **plan con esquema** (`items[{id, role, goal, depends_on[]}]`), validado antes de
 ejecutar; el planificador lo corre como grafo sobre la infraestructura de B2–B4 (un worktree por
 ítem + rama de integración). Sin sub-líderes ni asesor. Solo si B4 demuestra que hace falta.
+
+> Validado 2026-12-04: sin dependencias nuevas — una parte es una tarea corriente (B2/B4), el
+> equipo es un grupo (`agent_task_groups`, como la carrera) y la integración usa la fusión que no
+> toca ningún checkout (GIT-053).
+> Hecho (`TASK-014`, `TASK-015`): el líder responde con esquema en un turno de solo lectura; el
+> plan se valida (1–8 partes, ids únicos, dependencias existentes, sin ciclos) antes de gastar un
+> turno en ninguna parte; las partes corren como grafo, cada una en un worktree creado desde la
+> rama de integración `agent/team-…`, y se fusionan en ella al terminar. Un fallo o un conflicto
+> detiene solo lo que depende de esa parte; un equipo detenido se continúa reintentando lo que no
+> entró, sin volver a planificar. La rama de integración **no se fusiona sola** en la del usuario.
+> De paso: cerrar la app a mitad de un pipeline o de un equipo lo deja detenido y reanudable (antes
+> quedaba «en curso» para siempre).
+> **Pendiente**: resolución automática de conflictos entre partes; editar el plan antes de ejecutarlo.
 
 ---
 

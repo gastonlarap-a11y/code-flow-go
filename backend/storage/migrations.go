@@ -80,6 +80,10 @@ func Migrate(ctx context.Context, db *DB) error {
 		// nothing here would have created them. The document is corrected in the same change.
 		{"workspaces git identity", addGitIdentityToWorkspaces},
 		{"workspaces ado columns", addAdoColumnsToWorkspaces},
+
+		// New since the port: `agent_tasks` shipped in 3.19 without what pipelines, races and
+		// teams keep on a task (23-agent-tasks.md).
+		{"agent orchestration columns", addAgentOrchestrationColumns},
 	}
 
 	for _, step := range steps {
@@ -493,6 +497,22 @@ func addEnabledToWorkspaceSkills(ctx context.Context, tx *sql.Tx) error {
 
 func addProviderToWorkspaceAgents(ctx context.Context, tx *sql.Tx) error {
 	return addColumn(ctx, tx, "workspace_agents", "provider", "TEXT NOT NULL DEFAULT ''")
+}
+
+// addAgentOrchestrationColumns adds what running a task through a pipeline, a race or a team keeps
+// on it (TASK-009, TASK-012, TASK-014), and the commit an unattended turn's worktree started from.
+func addAgentOrchestrationColumns(ctx context.Context, tx *sql.Tx) error {
+	for _, column := range []struct{ table, name string }{
+		{"agent_tasks", "pipeline"},
+		{"agent_tasks", "pipeline_state"},
+		{"agent_tasks", "group_id"},
+		{"agent_task_runs", "base"},
+	} {
+		if err := addColumn(ctx, tx, column.table, column.name, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // addGitIdentityToWorkspaces adds the per-workspace commit identity (WS-008). Both null means

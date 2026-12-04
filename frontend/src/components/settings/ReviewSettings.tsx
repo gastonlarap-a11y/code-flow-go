@@ -6,6 +6,7 @@ import { ReviewMemoriesSettings } from "./ReviewMemoriesSettings";
 import { ReviewOutputModeSetting } from "./ReviewOutputModeSetting";
 import { ReviewVerificationSetting } from "./ReviewVerificationSetting";
 import { FixVerifyCommandSetting } from "./FixVerifyCommandSetting";
+import { ReviewLanguageSetting } from "./ReviewLanguageSetting";
 import { Tabs } from "../common/Tabs";
 import { tabPanelProps } from "../common/tabIds";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -55,6 +56,8 @@ export function ReviewSettings() {
 
       <div {...tabPanelProps("cf-review-tab", tab)}>
       {(tab === "standard" || tab === "ticket") && <ReviewOutputModeSetting />}
+      {/* Every judging run answers in it — a pull request's, a ticket's (REVIEW-053). */}
+      {(tab === "standard" || tab === "ticket") && <ReviewLanguageSetting />}
       {/* Only a pull-request review is verified (REVIEW-042), so the switch sits with its standard. */}
       {tab === "standard" && <ReviewVerificationSetting />}
       {/* What a fix for one of those findings is checked with (AI-062). */}

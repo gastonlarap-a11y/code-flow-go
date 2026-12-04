@@ -29,3 +29,17 @@ export const fixVerifyCommandKey = (projectId: string) => `fix_verify_command:${
 export function parseReviewVerification(stored: string | null): ReviewVerification {
   return stored?.trim().toLowerCase() === "off" ? "off" : "on";
 }
+
+/** The languages a review can be written in (REVIEW-053), the default first. Mirrors
+ * `reviewLanguages` in `backend/ai/language.go`. */
+export const REVIEW_LANGUAGES = ["es", "en", "pt"] as const;
+
+export type ReviewLanguage = (typeof REVIEW_LANGUAGES)[number];
+
+export const REVIEW_LANGUAGE_KEY = "review_language";
+
+/** Anything that is not a known language is Spanish, as `ai.Router.ReviewLanguage` reads it. */
+export function parseReviewLanguage(stored: string | null): ReviewLanguage {
+  const code = stored?.trim().toLowerCase();
+  return REVIEW_LANGUAGES.find((language) => language === code) ?? "es";
+}

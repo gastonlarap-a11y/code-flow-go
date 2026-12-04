@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/activity"
 	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
@@ -25,6 +26,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/requirements"
 	"github.com/gastonlarap-a11y/code-flow/backend/review"
 	"github.com/gastonlarap-a11y/code-flow/backend/security"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
 	"github.com/gastonlarap-a11y/code-flow/backend/storage"
 	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
 	"github.com/gastonlarap-a11y/code-flow/backend/tickets"
@@ -73,6 +75,22 @@ type Deps struct {
 	// AIRuns owns the AI operations in flight. Same rule as the two above: nil builds one, and
 	// main passes its own because shutdown has to stop them.
 	AIRuns *ai.RunRegistry
+}
+
+// turnSnapshotTimeout bounds one snapshot: it hashes what changed since HEAD, and a checkout where
+// that takes longer than this is one whose next turn would find the last still running.
+const turnSnapshotTimeout = 2 * time.Minute
+
+// snapshotTurn records the checkout a console sits in as its agent begins a turn (AGT-027).
+//
+// Its own context: the turn belongs to no command's call. The error is dropped on purpose — a
+// console in a folder that is no repository has nothing to snapshot, and for any other failure
+// the cost is one turn missing from a list, which is not a reason to disturb the agent or the
+// person: there is nobody at this point to tell.
+func snapshotTurn(cwd string) {
+	ctx, cancel := context.WithTimeout(context.Background(), turnSnapshotTimeout)
+	defer cancel()
+	_, _ = git.SnapshotTurn(ctx, cwd)
 }
 
 // gitCheckpointer lets a repo-wide replace take the same snapshot an AI run does.
@@ -467,6 +485,8 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		terminals = terminal.NewRegistry(deps.Emitter)
 	}
 	terminal.Register(registry, terminals, agentContext{executable: currentExecutable(), store: workspaceStore, paths: deps.Paths})
+	// What the checkout looked like as each turn of an agent began, to go back to (AGT-027).
+	terminals.OnAgentTurn(snapshotTurn)
 
 	// The diagram editor walks a folder and nothing else — no database, no credential, no emitter —
 	// so it registers here with the rest of what survives a failed storage stage, and takes no deps
@@ -626,7 +646,19 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 
 		// What the user asked agents to do (23-agent-tasks.md). Stored only: a task's live half is
 		// its console's, which the terminal registry owns.
-		agenttasks.Register(registry, agenttasks.Deps{Store: agenttasks.NewStore(deps.DB, clock)})
+		//
+		// The other way to run one has no console (TASK-005): the runner hands its turns to the AI
+		// layer and tells the renderer what became of them. A turn the last run of the app left
+		// marked as going is closed here — none outlives the process — off the start-up path.
+		taskStore := agenttasks.NewStore(deps.DB, clock)
+		safego.Go("agent-runs-abandoned", taskStore.CloseAbandoned)
+		agenttasks.Register(registry, agenttasks.Deps{
+			Store: taskStore,
+			Runner: agenttasks.NewRunner(taskStore,
+				taskEngine{ai: ai.NewOperations(aiRouter, runs, httpClient, credentials)},
+				taskWorkplace{projects: workspaceStore, root: deps.Paths.Worktrees(), verifyCommand: aiRouter.FixVerifyCommand},
+				deps.Emitter),
+		})
 
 		// The providers read and write the project row and file a decision in the project's
 		// history, so they need the database.

@@ -9,6 +9,7 @@ package agenttasks
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -62,6 +63,20 @@ type Task struct {
 	Result    string `json:"result"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+
+	// Read, never written by a save: the task's latest unattended turn — null when it has had
+	// none — and what all of them spent, as far as their engines said (TASK-005).
+	Run         *Run    `json:"run"`
+	SpentTokens int64   `json:"spent_tokens"`
+	SpentUSD    float64 `json:"spent_usd"`
+
+	// Pipeline is the pipeline the task is run through, "" for a single turn, and Progress where
+	// that stands — null before it starts (TASK-009). Both are the runner's to write.
+	Pipeline string    `json:"pipeline"`
+	Progress *Progress `json:"progress"`
+	// GroupID is the race or the team the task is one of; "" when it stands alone. Set when the
+	// task is created and never rewritten.
+	GroupID string `json:"group_id"`
 }
 
 var (
@@ -89,13 +104,57 @@ func NewStore(db *storage.DB, clock storage.Clock) *Store {
 	return &Store{db: db, clock: clock}
 }
 
+const taskColumns = `id, workspace_id, project_id, title, goal, status, console_key, result, created_at,
+	updated_at, pipeline, pipeline_state, group_id`
+
+func scanTask(row scanner) (Task, error) {
+	var (
+		task  Task
+		state string
+	)
+	err := row.Scan(&task.ID, &task.WorkspaceID, &task.ProjectID, &task.Title, &task.Goal, &task.Status,
+		&task.ConsoleKey, &task.Result, &task.CreatedAt, &task.UpdatedAt, &task.Pipeline, &state, &task.GroupID)
+	if err != nil {
+		return Task{}, err
+	}
+	// A state that does not parse is no state: the pipeline starts over rather than the board
+	// failing to load.
+	if state != "" {
+		var progress Progress
+		if json.Unmarshal([]byte(state), &progress) == nil {
+			task.Progress = &progress
+		}
+	}
+	return task, nil
+}
+
+// SetPipeline records the pipeline a task is run through and where that stands (TASK-009). The
+// runner's own write: a save never touches either.
+func (s *Store) SetPipeline(ctx context.Context, taskID, pipeline string, progress *Progress) error {
+	state := ""
+	if progress != nil {
+		raw, err := json.Marshal(progress)
+		if err != nil {
+			return fmt.Errorf("encode pipeline state: %w", err)
+		}
+		state = string(raw)
+	}
+	return s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE agent_tasks SET pipeline = ?, pipeline_state = ? WHERE id = ?`, pipeline, state, taskID)
+		if err != nil {
+			return fmt.Errorf("record pipeline state: %w", err)
+		}
+		return nil
+	})
+}
+
 // List returns a workspace's tasks, oldest first: a board reads top to bottom in the order the
 // work was asked for.
 func (s *Store) List(ctx context.Context, workspaceID string) ([]Task, error) {
 	out := make([]Task, 0, 16)
 	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
 		rows, err := db.QueryContext(ctx, `
-			SELECT id, workspace_id, project_id, title, goal, status, console_key, result, created_at, updated_at
+			SELECT `+taskColumns+`
 			  FROM agent_tasks
 			 WHERE workspace_id = ?
 			 ORDER BY created_at, id`, workspaceID)
@@ -105,16 +164,40 @@ func (s *Store) List(ctx context.Context, workspaceID string) ([]Task, error) {
 		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
-			var task Task
-			if err := rows.Scan(&task.ID, &task.WorkspaceID, &task.ProjectID, &task.Title, &task.Goal,
-				&task.Status, &task.ConsoleKey, &task.Result, &task.CreatedAt, &task.UpdatedAt); err != nil {
+			task, err := scanTask(rows)
+			if err != nil {
 				return fmt.Errorf("scan agent task: %w", err)
 			}
 			out = append(out, task)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return attachRuns(ctx, db, out)
 	})
 	return out, err
+}
+
+// Get returns one task, with its latest turn.
+func (s *Store) Get(ctx context.Context, id string) (Task, error) {
+	var task Task
+	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
+		var err error
+		task, err = scanTask(db.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM agent_tasks WHERE id = ?`, id))
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("read agent task: %w", err)
+		}
+		one := []Task{task}
+		if err := attachRuns(ctx, db, one); err != nil {
+			return err
+		}
+		task = one[0]
+		return nil
+	})
+	return task, err
 }
 
 // Save creates a task when its id is empty and replaces it otherwise, answering the row as stored.
@@ -150,10 +233,10 @@ func (s *Store) Save(ctx context.Context, task Task) (Task, error) {
 			task.ID = uuid.NewString()
 			task.CreatedAt = now
 			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO agent_tasks (id, workspace_id, project_id, title, goal, status, console_key, result, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				INSERT INTO agent_tasks (id, workspace_id, project_id, title, goal, status, console_key, result, created_at, updated_at, group_id)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				task.ID, task.WorkspaceID, task.ProjectID, task.Title, task.Goal, task.Status,
-				task.ConsoleKey, task.Result, task.CreatedAt, task.UpdatedAt); err != nil {
+				task.ConsoleKey, task.Result, task.CreatedAt, task.UpdatedAt, task.GroupID); err != nil {
 				return fmt.Errorf("create agent task: %w", err)
 			}
 			return nil
@@ -182,7 +265,8 @@ func (s *Store) Save(ctx context.Context, task Task) (Task, error) {
 	if err != nil {
 		return Task{}, err
 	}
-	return task, nil
+	// Read back whole: what a save never writes — the task's turns — belongs in the answer too.
+	return s.Get(ctx, task.ID)
 }
 
 // Delete removes a task. Removing one that is not there is not an error: the board deletes a card
@@ -191,6 +275,12 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	return s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_tasks WHERE id = ?`, id); err != nil {
 			return fmt.Errorf("delete agent task: %w", err)
+		}
+		// A race or a team is what its tasks have in common: with the last one gone it is nothing.
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM agent_task_groups
+			 WHERE id NOT IN (SELECT group_id FROM agent_tasks WHERE group_id <> '')`); err != nil {
+			return fmt.Errorf("forget empty agent task groups: %w", err)
 		}
 		return nil
 	})

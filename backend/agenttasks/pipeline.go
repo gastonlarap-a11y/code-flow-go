@@ -1,0 +1,243 @@
+package agenttasks
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// A pipeline is a task done in steps (TASK-009): plan it, write it, have someone else read it —
+// each step an unattended turn of its own, in the task's one worktree, with a rule for what
+// happens when the step does not pass.
+//
+// One model for everything that chains turns. A step either writes (`work`), only reads and
+// answers in prose (`plan`), or only reads and answers with a verdict (`review`); a step that does
+// not pass sends the work back to a step that writes, with the reason, a bounded number of times.
+
+// StepKind is what a step's turn may do.
+type StepKind string
+
+// The three kinds.
+const (
+	// StepWork writes: the turn edits the checkout, and what it changed is committed.
+	StepWork StepKind = "work"
+	// StepPlan reads and answers in prose; its answer is handed to the steps after it.
+	StepPlan StepKind = "plan"
+	// StepReview reads and answers with a verdict; "fix" sends the work back.
+	StepReview StepKind = "review"
+)
+
+// Step is one turn of a pipeline.
+type Step struct {
+	ID   string   `json:"id"`
+	Kind StepKind `json:"kind"`
+	// Role names who does it (TASK-011): one of the built-in roles, or a workspace agent's.
+	Role string `json:"role"`
+	// Check runs the project's verification command after a work step; failing it is not passing.
+	Check bool `json:"check"`
+	// OnFail is the step the work goes back to when this one does not pass; "" is this very step.
+	OnFail string `json:"on_fail"`
+	// Retries is how many times this step may fail before the pipeline stops and asks the person.
+	Retries int `json:"retries"`
+}
+
+// Pipeline is an ordered list of steps and the bounds they run within.
+type Pipeline struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Steps []Step `json:"steps"`
+	// MaxMinutes and MaxUSD bound one run of the pipeline; zero is no bound of that kind.
+	MaxMinutes int     `json:"max_minutes"`
+	MaxUSD     float64 `json:"max_usd"`
+}
+
+const (
+	// maxSteps bounds a pipeline's length.
+	maxSteps = 16
+	// maxDispatches bounds how many turns one run of a pipeline may start, whatever its steps'
+	// own retries add up to. Each is an agent's whole turn — a dollar or more on a large model,
+	// measured — so the bound is small.
+	maxDispatches = 32
+)
+
+// Pipelines are the built-in ones.
+func Pipelines() []Pipeline {
+	return []Pipeline{
+		{
+			ID: "plan-implement-review", Name: "Plan → implement → review", MaxMinutes: 180,
+			Steps: []Step{
+				{ID: "plan", Kind: StepPlan, Role: "architect"},
+				{ID: "implement", Kind: StepWork, Role: "developer", Check: true, Retries: 2},
+				{ID: "review", Kind: StepReview, Role: "reviewer", OnFail: "implement", Retries: 3},
+			},
+		},
+		{
+			ID: "implement-verify-repair", Name: "Implement → verify → repair", MaxMinutes: 120,
+			Steps: []Step{
+				{ID: "implement", Kind: StepWork, Role: "developer", Check: true, Retries: 3},
+			},
+		},
+	}
+}
+
+// ErrUnknownPipeline is returned when a start names a pipeline there is not.
+var ErrUnknownPipeline = errors.New("unknown pipeline")
+
+func pipelineByID(id string) (Pipeline, error) {
+	for _, pipeline := range Pipelines() {
+		if pipeline.ID == id {
+			return pipeline, pipeline.validate()
+		}
+	}
+	return Pipeline{}, fmt.Errorf("%w: %s", ErrUnknownPipeline, id)
+}
+
+// validate refuses a pipeline that could not run: no steps or too many, a step id used twice, a
+// kind there is not, or work sent back to a step that does not exist or does not write.
+func (p Pipeline) validate() error {
+	if len(p.Steps) == 0 || len(p.Steps) > maxSteps {
+		return fmt.Errorf("pipeline %q needs between 1 and %d steps", p.ID, maxSteps)
+	}
+	kinds := make(map[string]StepKind, len(p.Steps))
+	for _, step := range p.Steps {
+		if step.ID == "" {
+			return fmt.Errorf("pipeline %q has a step with no id", p.ID)
+		}
+		if _, twice := kinds[step.ID]; twice {
+			return fmt.Errorf("pipeline %q names step %q twice", p.ID, step.ID)
+		}
+		switch step.Kind {
+		case StepWork, StepPlan, StepReview:
+		default:
+			return fmt.Errorf("pipeline %q: step %q has unknown kind %q", p.ID, step.ID, step.Kind)
+		}
+		if step.Retries < 0 {
+			return fmt.Errorf("pipeline %q: step %q has negative retries", p.ID, step.ID)
+		}
+		kinds[step.ID] = step.Kind
+	}
+	for _, step := range p.Steps {
+		target := step.OnFail
+		if target == "" {
+			target = step.ID
+		}
+		kind, found := kinds[target]
+		switch {
+		case !found:
+			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which is not a step", p.ID, step.ID, target)
+		case step.Kind == StepReview && kind != StepWork:
+			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which does not write", p.ID, step.ID, target)
+		}
+	}
+	return nil
+}
+
+func (p Pipeline) index(stepID string) int {
+	for i, step := range p.Steps {
+		if step.ID == stepID {
+			return i
+		}
+	}
+	return -1
+}
+
+// Progress is where a task's pipeline stands, as the renderer reads it.
+type Progress struct {
+	// Step is the step it is on, or stopped at.
+	Step string `json:"step"`
+	// StepIndex counts from 1; Steps is how many there are.
+	StepIndex int `json:"step_index"`
+	Steps     int `json:"steps"`
+	// Attempt is which try at Step this is, from 1.
+	Attempt int `json:"attempt"`
+	// Dispatches is how many turns this run of the pipeline has started.
+	Dispatches int `json:"dispatches"`
+	// State is `running`, `done` or `halted`.
+	State string `json:"state"`
+	// Note says why it halted, in a sentence for the person.
+	Note string `json:"note"`
+}
+
+// The three states of a pipeline's progress.
+const (
+	ProgressRunning = "running"
+	ProgressDone    = "done"
+	ProgressHalted  = "halted"
+)
+
+// ---- roles (TASK-011) -------------------------------------------------------------------------
+
+// Role is who does a step: a few sentences added to what every unattended turn is told.
+type Role struct {
+	ID     string `json:"id"`
+	Prompt string `json:"prompt"`
+	// Provider and Model are an override a workspace agent carries; blank means as routed.
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+// Roles are the built-in ones. Short on purpose: a role says what to care about, not how to work —
+// the repository's own instructions and the step's prompt say that.
+func Roles() []Role {
+	return []Role{
+		{ID: "lead", Prompt: "You are the technical lead. Break the work into the smallest pieces that can each be verified on their own, name what each depends on, and say what is out of scope."},
+		{ID: "architect", Prompt: "You are the architect. Read how the repository already solves problems like this one before proposing anything; prefer the existing patterns, name the files to touch, and call out the risks and the decisions someone must make."},
+		{ID: "developer", Prompt: "You are the developer. Make the smallest change that fully does the task, in the repository's existing style, with the tests that prove it."},
+		{ID: "backend", Prompt: "You are the backend developer. Care about data integrity, error handling at boundaries, concurrency and the contracts other code depends on; ship the tests that prove the change."},
+		{ID: "frontend", Prompt: "You are the frontend developer. Care about every state a screen can be in — loading, empty, error — accessibility and the existing components; ship the tests that prove the change."},
+		{ID: "qa", Prompt: "You are QA. Try to break the change: edge cases, wrong input, the paths the author did not think of. Add the tests that are missing; never weaken one that fails."},
+		{ID: "reviewer", Prompt: "You are the reviewer. Judge the change against the task and the repository's own rules. Require a fix only for what is wrong or missing, with the file and line; a matter of taste is a note, not a requirement."},
+		{ID: "security", Prompt: "You are the security reviewer. Look for what an attacker controls: input reaching a shell, a query, a path or a template; secrets in code or logs; missing authorisation. Require a fix only for what is exploitable, with the file and line."},
+	}
+}
+
+func builtinRole(id string) (Role, bool) {
+	for _, role := range Roles() {
+		if strings.EqualFold(role.ID, id) {
+			return role, true
+		}
+	}
+	return Role{}, false
+}
+
+// ---- the reviewer's verdict (TASK-010) --------------------------------------------------------
+
+// Verdict is a review step's answer.
+type Verdict struct {
+	// Verdict is "ok" or "fix".
+	Verdict string `json:"verdict"`
+	// Must is what has to change before the work passes; Should and Nit are notes that do not hold it.
+	Must   []Remark `json:"must"`
+	Should []Remark `json:"should"`
+	Nit    []Remark `json:"nit"`
+}
+
+// Remark is one thing a reviewer said, about one place.
+type Remark struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// VerdictSchema is the JSON Schema a review step's answer is held to, where the engine can hold it.
+const VerdictSchema = `{"type":"object","additionalProperties":false,"required":["verdict","must","should","nit"],"properties":{"verdict":{"type":"string","enum":["ok","fix"]},"must":{"type":"array","items":{"$ref":"#/$defs/remark"}},"should":{"type":"array","items":{"$ref":"#/$defs/remark"}},"nit":{"type":"array","items":{"$ref":"#/$defs/remark"}}},"$defs":{"remark":{"type":"object","additionalProperties":false,"required":["file","line","text"],"properties":{"file":{"type":"string"},"line":{"type":"integer"},"text":{"type":"string"}}}}}`
+
+// remarks writes a list of remarks as lines for a prompt or a card.
+func remarks(items []Remark) string {
+	var out strings.Builder
+	for _, item := range items {
+		text := strings.Join(strings.Fields(item.Text), " ")
+		if text == "" {
+			continue
+		}
+		switch {
+		case item.File != "" && item.Line > 0:
+			fmt.Fprintf(&out, "- %s:%d — %s\n", item.File, item.Line, text)
+		case item.File != "":
+			fmt.Fprintf(&out, "- %s — %s\n", item.File, text)
+		default:
+			fmt.Fprintf(&out, "- %s\n", text)
+		}
+	}
+	return out.String()
+}

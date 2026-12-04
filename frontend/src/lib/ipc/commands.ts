@@ -5,6 +5,12 @@ import type {
   ActivityLogEntry,
   AgentCommandPreview,
   AgentTask,
+  AgentContender,
+  AgentPipeline,
+  AgentRace,
+  AgentTaskRun,
+  AgentTeam,
+  AgentTurn,
   AgentWorkReport,
   ArchifyAiKind,
   ArchifyClassDiagram,
@@ -374,6 +380,19 @@ export const planAgentCommand = (cwd: string, command: string, workspaceId: stri
 export const checkAgentWork = (repoPath: string, branch: string, target: string, projectId: string | null) =>
   invoke<AgentWorkReport>("check_agent_work", { repoPath, branch, target, projectId: projectId ?? "" });
 
+/**
+ * What a checkout looked like as each turn of the agent in it began, newest first (AGT-027). Each
+ * carries the paths that going back to it would change right now.
+ */
+export const listAgentTurns = (repoPath: string) => invoke<AgentTurn[]>("list_agent_turns", { repoPath });
+
+/**
+ * Puts files back as they were when a turn began: the named paths, or every path that differs when
+ * none is named. Returns what it wrote. Nothing is committed, reset or checked out.
+ */
+export const restoreAgentTurn = (repoPath: string, turnId: string, paths: string[] = []) =>
+  invoke<string[]>("restore_agent_turn", { repoPath, turnId, paths });
+
 /** A workspace's agent tasks, oldest first (TASK-002). */
 export const listAgentTasks = (workspaceId: string) => invoke<AgentTask[]>("list_agent_tasks", { workspaceId });
 
@@ -381,6 +400,60 @@ export const listAgentTasks = (workspaceId: string) => invoke<AgentTask[]>("list
 export const saveAgentTask = (task: AgentTask) => invoke<AgentTask>("save_agent_task", { task });
 
 export const deleteAgentTask = (id: string) => invoke<void>("delete_agent_task", { id });
+
+/** What one unattended turn is asked (TASK-005). */
+export interface AgentTaskRunRequest {
+  task_id: string;
+  /** A worktree of its own; only read on the task's first turn. */
+  worktree: boolean;
+  /** What to tell the agent on a turn after the first. */
+  message: string;
+  /** "" for the engine fixes are routed to. */
+  provider: string;
+  model: string;
+  /**
+   * A pipeline's id runs the task through its steps, always in a worktree (TASK-009). "" is one
+   * turn — or, on a task whose pipeline halted, going on with it where it stopped.
+   */
+  pipeline: string;
+}
+
+/** The pipelines a task can be run through (TASK-009). */
+export const listAgentPipelines = () => invoke<AgentPipeline[]>("list_agent_pipelines");
+
+/**
+ * Turns a task into the first contender of a race and starts them all, each in a worktree of its
+ * own (TASK-012). Answers the contenders; rejects when one of them could not be started.
+ */
+export const startAgentRace = (request: { task_id: string; contenders: AgentContender[]; pipeline: string }) =>
+  invoke<AgentTask[]>("start_agent_race", { request });
+
+/** The last comparison made of a race; null when none was. */
+export const getAgentRace = (groupId: string) => invoke<AgentRace | null>("get_agent_race", { groupId });
+
+/** Measures a race's contenders and waits for the judge's ranking (TASK-013). */
+export const compareAgentRace = (groupId: string) => invoke<AgentRace>("compare_agent_race", { groupId });
+
+/** Ends a race in favour of one contender: the others' worktrees and tasks are discarded. */
+export const keepAgentRaceContender = (taskId: string) => invoke<AgentTask>("keep_agent_race_contender", { taskId });
+
+/**
+ * Makes a task a team's: a lead plans it and its parts are worked on as a graph (TASK-014). On a
+ * team that halted it goes on with the parts that did not get in. Stopped with `stopAgentTaskRun`.
+ */
+export const startAgentTeam = (request: { task_id: string; pipeline: string }) => invoke<AgentTask>("start_agent_team", { request });
+
+/** A team's plan and where each part stands; null for a group that is not a team. */
+export const getAgentTeam = (groupId: string) => invoke<AgentTeam | null>("get_agent_team", { groupId });
+
+/** Begins an unattended turn and answers the task as it now stands; the turn outlives the call. */
+export const startAgentTaskRun = (request: AgentTaskRunRequest) => invoke<AgentTask>("start_agent_task_run", { request });
+
+/** Ends what is running for a task. Not an error when nothing is. */
+export const stopAgentTaskRun = (taskId: string) => invoke<void>("stop_agent_task_run", { taskId });
+
+/** A task's unattended turns, oldest first. */
+export const listAgentTaskRuns = (taskId: string) => invoke<AgentTaskRun[]>("list_agent_task_runs", { taskId });
 
 /** What merging an agent's branch into `target` would bring in (GIT-054). */
 export const worktreeDiff = (repoPath: string, branch: string, target: string) =>

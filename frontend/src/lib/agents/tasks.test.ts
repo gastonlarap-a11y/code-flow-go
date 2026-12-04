@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { columnOf, draftTask, openingPrompt, reconcile, waitingReason, type TaskConsole } from "./tasks";
-import type { AgentTask, TerminalStatus } from "../../types/domain";
+import { columnOf, draftTask, haltNote, isHalted, isStaleAnswer, isTeam, isWorking, openingPrompt, orderStandings, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
+import type { AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
 
 const task = (fields: Partial<AgentTask>): AgentTask => ({ ...draftTask("w1", "p1"), id: "t1", title: "Export CSV", ...fields });
 
@@ -99,5 +99,158 @@ describe("openingPrompt", () => {
 
   it("falls back to the title when there is no goal", () => {
     expect(openingPrompt({ title: "Export CSV", goal: "  " }).startsWith("Export CSV — ")).toBe(true);
+  });
+});
+
+const turn = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
+  id: "r1",
+  task_id: "t1",
+  state: "running",
+  step: "",
+  provider: "claude",
+  model: "opus",
+  session_id: "0f8fad5b-d9cb-469f-a165-70867728950e",
+  repo_path: "/repo",
+  work_path: "/wt",
+  branch: "agent/task-x",
+  base: "abc123",
+  prompt: "",
+  text: "",
+  error: "",
+  billed_tokens: null,
+  cached_tokens: null,
+  cost_usd: null,
+  started_at: "",
+  ended_at: "",
+  ...fields,
+});
+
+// TASK-009: a task done in steps.
+describe("a task run through a pipeline", () => {
+  const progress = (fields: Partial<NonNullable<AgentTask["progress"]>>): AgentTask["progress"] => ({
+    step: "review",
+    step_index: 3,
+    steps: 3,
+    attempt: 1,
+    dispatches: 3,
+    state: "halted",
+    note: "",
+    ...fields,
+  });
+  const piped = (fields: Partial<AgentTask>) => task({ status: "active", pipeline: "plan-implement-review", ...fields });
+
+  it("is halted only while its pipeline says so", () => {
+    expect(isHalted(piped({ progress: progress({}) }))).toBe(true);
+    expect(isHalted(piped({ progress: progress({ state: "running" }) }))).toBe(false);
+    expect(isHalted(piped({ progress: null }))).toBe(false);
+    expect(isHalted(task({ progress: progress({}) }))).toBe(false);
+  });
+
+  it("says why it halted when its turns ended well", () => {
+    const stuck = piped({ run: turn({ state: "done" }), progress: progress({ note: "the reviewer required the same fixes twice" }) });
+    expect(waitingReason(undefined, stuck.run, isHalted(stuck))).toBe("tasks.reason.pipelineHalted");
+    expect(haltNote(stuck)).toBe("the reviewer required the same fixes twice");
+  });
+
+  it("adds nothing when the person stopped it or the turn's own error already says it", () => {
+    expect(haltNote(piped({ run: turn({ state: "stopped" }), progress: progress({ note: "stopped" }) }))).toBe("");
+    const failed = piped({ run: turn({ state: "failed", error: "usage limit" }), progress: progress({ note: "usage limit" }) });
+    expect(haltNote(failed)).toBe("");
+    expect(waitingReason(undefined, failed.run, true)).toBe("tasks.reason.runFailed");
+    expect(haltNote(task({}))).toBe("");
+  });
+});
+
+// TASK-014: a team's card has no turn of its own while its parts work.
+describe("a team's card", () => {
+  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "" };
+
+  it("is in progress while its parts are worked on, though its own last turn is over", () => {
+    const card = task({ status: "active", pipeline: "team", run: turn({ state: "done" }), progress: working });
+    expect(isTeam(card)).toBe(true);
+    expect(isWorking(card)).toBe(true);
+    expect(columnOf(card, undefined)).toBe("running");
+  });
+
+  it("needs the person once the team has halted", () => {
+    const card = task({ status: "active", pipeline: "team", run: turn({ state: "done" }), progress: { ...working, state: "halted", note: "1 of 3 parts" } });
+    expect(isWorking(card)).toBe(false);
+    expect(columnOf(card, undefined)).toBe("needs_you");
+    expect(isHalted(card)).toBe(true);
+  });
+
+  it("is not what a task with no pipeline is, whatever progress it was left with", () => {
+    expect(isWorking(task({ status: "active", progress: working }))).toBe(false);
+    expect(isTeam(task({}))).toBe(false);
+  });
+});
+
+describe("orderStandings", () => {
+  it("reads the ranked first, best first, then the unranked as they came", () => {
+    const standing = (task_id: string, rank: number) => ({
+      task_id,
+      title: task_id,
+      finished: rank > 0,
+      check_ran: false,
+      check_passed: false,
+      size: { files: 0, added: 0, removed: 0 },
+      spent_usd: 0,
+      rank,
+      reason: "",
+      label: "",
+    });
+    const ordered = orderStandings([standing("x", 0), standing("b", 2), standing("y", 0), standing("a", 1)]);
+    expect(ordered.map((s) => s.task_id)).toEqual(["a", "b", "x", "y"]);
+  });
+});
+
+describe("isStaleAnswer", () => {
+  it("keeps what an event already said over the answer that started the turn", () => {
+    const answered = task({ run: turn({ state: "queued" }) });
+    expect(isStaleAnswer(task({ run: turn({ state: "running" }) }), answered)).toBe(true);
+    expect(isStaleAnswer(task({ run: turn({ state: "done" }) }), answered)).toBe(true);
+    // A pipeline already on its next step.
+    const next = task({ run: turn({ id: "r2", started_at: "2026-12-04T10:00:05Z" }) });
+    expect(isStaleAnswer(next, task({ run: turn({ state: "queued", started_at: "2026-12-04T10:00:00Z" }) }))).toBe(true);
+  });
+
+  it("takes the answer when the board holds nothing newer", () => {
+    const answered = task({ run: turn({ id: "r2", state: "queued", started_at: "2026-12-04T10:00:05Z" }) });
+    expect(isStaleAnswer(undefined, answered)).toBe(false);
+    expect(isStaleAnswer(task({ run: null }), answered)).toBe(false);
+    expect(isStaleAnswer(task({ run: turn({ state: "done", started_at: "2026-12-04T10:00:00Z" }) }), answered)).toBe(false);
+    expect(isStaleAnswer(task({ run: turn({ id: "r2", state: "queued" }) }), answered)).toBe(false);
+  });
+});
+
+// TASK-005: a task can work with no console at all.
+describe("a task running in the background", () => {
+  it("is in progress while its turn is queued or working, with no console", () => {
+    expect(columnOf(task({ status: "active", run: turn({ state: "running" }) }), undefined)).toBe("running");
+    expect(columnOf(task({ status: "active", run: turn({ state: "queued" }) }), undefined)).toBe("running");
+  });
+
+  it("needs the person once the turn ended without landing in review, and says how", () => {
+    const failed = task({ status: "active", run: turn({ state: "failed" }) });
+    expect(columnOf(failed, undefined)).toBe("needs_you");
+    expect(waitingReason(undefined, failed.run)).toBe("tasks.reason.runFailed");
+    expect(waitingReason(undefined, turn({ state: "stopped" }))).toBe("tasks.reason.runStopped");
+    expect(waitingReason(undefined, turn({ state: "done" }))).toBe("tasks.reason.turnOver");
+    // A console that took the task over speaks for it from then on.
+    expect(waitingReason({ sessionId: null, status: undefined }, failed.run)).toBe("tasks.reason.stopped");
+  });
+
+  it("is continued in a console by its conversation's id, for Claude only", () => {
+    expect(resumeInConsole(turn({}))).toBe("claude --resume 0f8fad5b-d9cb-469f-a165-70867728950e");
+    expect(resumeInConsole(turn({ provider: "codex" }))).toBeNull();
+    expect(resumeInConsole(turn({ session_id: "" }))).toBeNull();
+    // It is typed into a shell: what is not plainly an id is never put there.
+    expect(resumeInConsole(turn({ session_id: "abc; rm -rf ~ #-----" }))).toBeNull();
+  });
+
+  it("says what its turns spent, and nothing when no engine said", () => {
+    expect(spentLabel({ spent_tokens: 0, spent_usd: 0 })).toBe("");
+    expect(spentLabel({ spent_tokens: 15_300, spent_usd: 0 }, "en")).toBe("15.3K tokens");
+    expect(spentLabel({ spent_tokens: 15_300, spent_usd: 0.4249 }, "en")).toBe("15.3K tokens · ≈ USD 0.42 API");
   });
 });

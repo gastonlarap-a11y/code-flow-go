@@ -417,6 +417,53 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
     console_key  TEXT NOT NULL DEFAULT '',
     result       TEXT NOT NULL DEFAULT '',
     created_at   TEXT NOT NULL,
-    updated_at   TEXT NOT NULL
+    updated_at   TEXT NOT NULL,
+    -- The pipeline the task is run through, '' for a single turn, and where that stands, as JSON
+    -- (TASK-009). Written by the runner, never by a save. Added by addAgentOrchestrationColumns
+    -- for databases that already had the table.
+    pipeline       TEXT NOT NULL DEFAULT '',
+    pipeline_state TEXT NOT NULL DEFAULT '',
+    -- The race or the team the task is one of, '' when it stands alone (TASK-012, TASK-014).
+    group_id       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace ON agent_tasks (workspace_id, created_at);
+
+-- What several tasks are together: a race (the same goal given to several agents, TASK-012) or a
+-- team (a lead's plan, TASK-014). `state` is JSON whose shape belongs to the kind.
+CREATE TABLE IF NOT EXISTS agent_task_groups (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL,
+    state        TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL
+);
+
+-- One unattended turn of an agent on a task (TASK-005): where it worked, the conversation it can
+-- be resumed from, what it answered and what it spent.
+--
+-- `state` is `queued`, `running`, `done`, `failed` or `stopped`. The three usage columns are NULL
+-- when the engine reported none — an unmeasured turn must not read as a free one. `step` names the
+-- pipeline step the turn belonged to, empty outside a pipeline (TASK-009).
+CREATE TABLE IF NOT EXISTS agent_task_runs (
+    id            TEXT PRIMARY KEY,
+    task_id       TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+    state         TEXT NOT NULL,
+    step          TEXT NOT NULL DEFAULT '',
+    provider      TEXT NOT NULL DEFAULT '',
+    model         TEXT NOT NULL DEFAULT '',
+    session_id    TEXT NOT NULL DEFAULT '',
+    repo_path     TEXT NOT NULL DEFAULT '',
+    work_path     TEXT NOT NULL DEFAULT '',
+    branch        TEXT NOT NULL DEFAULT '',
+    -- The commit the worktree was made from: what the turn's changes are measured against.
+    base          TEXT NOT NULL DEFAULT '',
+    prompt        TEXT NOT NULL DEFAULT '',
+    text          TEXT NOT NULL DEFAULT '',
+    error         TEXT NOT NULL DEFAULT '',
+    billed_tokens INTEGER,
+    cached_tokens INTEGER,
+    cost_usd      REAL,
+    started_at    TEXT NOT NULL,
+    ended_at      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_agent_task_runs_task ON agent_task_runs (task_id, started_at);

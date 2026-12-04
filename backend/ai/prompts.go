@@ -60,6 +60,9 @@ const (
 	// parts (REVIEW-050). CodeFlow's as well.
 	PromptReviewWorker    = "REVIEW_WORKER"
 	PromptReviewCrossFile = "REVIEW_CROSSFILE"
+	// PromptReviewLanguage is appended last to a judging prompt that is not to answer in Spanish
+	// (REVIEW-053).
+	PromptReviewLanguage = "REVIEW_LANGUAGE"
 )
 
 // WorkspacePromptKinds maps each `workspace_prompts.kind` that has a built-in default to the prompt
@@ -84,7 +87,7 @@ func AllPrompts() []string {
 		PromptReviewLevelUltraNoClone,
 		PromptOutputFindingsJSON, PromptOutputTicketJSON, PromptOutputFindingsMarkdown, PromptOutputTicketMarkdown,
 		PromptReviewVerifier, PromptOutputPreviousJSON,
-		PromptReviewWorker, PromptReviewCrossFile,
+		PromptReviewWorker, PromptReviewCrossFile, PromptReviewLanguage,
 	}
 }
 
@@ -122,6 +125,7 @@ var formerDefaults = map[string][]string{
 	PromptPRReviewStandard: {
 		"6b8bdda6da739ae4f60809830e7854a91278d0a32862a8e80385ac76d1f3d0c4", // v2.5.1
 		"c8d89419c291a6e6b84bdff0e73c85a7ba6dd98b751651fb023d2d70d80751c8", // v3.14.0, the last with its own output format
+		"9dcb3b8f18e04468f4f7442ce5d14bacb6eafd6b75ae71a040a7b51e24bf74d9", // v3.15.0–v3.23.0, before "what makes a finding"
 	},
 	PromptTicketReviewStandard: {
 		"a5cb429d5f7e034aec95e3e381164cc8198293f339b6b6c606653ebc6cc1756c", // v2.5.1

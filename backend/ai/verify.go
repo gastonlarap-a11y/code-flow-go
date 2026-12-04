@@ -58,13 +58,19 @@ func (r Router) VerifierConfig(ctx context.Context, review Config) Config {
 }
 
 // verifierPrompt is the brief, the reading rule for this run, and the schema the answer is held to.
-func verifierPrompt(explorable bool) string {
+//
+// language is the code its reasons are written in; they are shown beside the findings, so they
+// follow the review's (REVIEW-053).
+func verifierPrompt(explorable bool, language string) string {
 	reading := verifierCannot
 	if explorable {
 		reading = verifierMayRead
 	}
-	brief := strings.ReplaceAll(Prompt(PromptReviewVerifier), "{{READING}}", reading)
-	return strings.TrimRight(brief, "\n") + "\n\nJSON SCHEMA:\n" + findings.VerifySchema()
+	brief := strings.TrimRight(strings.ReplaceAll(Prompt(PromptReviewVerifier), "{{READING}}", reading), "\n")
+	if directive := LanguageDirective(language); directive != "" {
+		brief += "\n\n" + directive
+	}
+	return brief + "\n\nJSON SCHEMA:\n" + findings.VerifySchema()
 }
 
 // verify puts a report's serious findings to the second reviewer and answers what stands.
@@ -97,7 +103,7 @@ func (o Operations) verify(ctx context.Context, runID string, review Config, inv
 	}
 
 	result, err := o.invokeStructured(ctx, runID, config, Invocation{
-		Prompt:       verifierPrompt(how.explorable),
+		Prompt:       verifierPrompt(how.explorable, o.router.ReviewLanguage(ctx)),
 		StdinContent: findings.VerificationPayload(report, picks, how.sources),
 		WorkingDir:   inv.WorkingDir,
 		ReadOnly:     true,

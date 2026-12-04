@@ -1547,6 +1547,22 @@ The renderer asks before starting a project-backed review only when it will be r
 **Frontend dependency**: `previewPrReview` in `lib/ipc/commands.ts`; `review.preview*`, `review.notice*`.
 **Markers**: none
 
+### REVIEW-053 The language a review is written in
+**Implementation**: `backend/ai/language.go` (`Router.ReviewLanguage`, `LanguageDirective`) · `backend/ai/prompts/REVIEW_LANGUAGE.txt` · `backend/ai/structured.go` (`judgingPrompt`) · `backend/ai/verify.go` (`verifierPrompt`) · `frontend/src/components/settings/ReviewLanguageSetting.tsx`
+**Behaviour**: written here, not ported. The app setting `review_language` — `es` (the default), `en`, `pt` — is the language the model writes its own sentences in, for every judging run: a pull request's review and each of its parts and its cross-file reviewer (`REVIEW-050`), its verifier's reasons (`REVIEW-042`), a ticket review, an analysis of local changes.
+
+It is not a marker inside any prompt. The built-in standards and the output contracts say SPANISH, and a workspace's own standard may say anything; so for a language other than Spanish one block, `REVIEW_LANGUAGE` with its `{{LANGUAGE}}` filled (`ENGLISH`, `PORTUGUESE`), is appended **after every other instruction** — after the standard, the level's directive and the output contract, and before the JSON schema, which is not an instruction — and says it overrides whatever was said about language above it. The same pattern as the level's directive (`AI-022`).
+
+**Spanish appends nothing**: the prompt a Spanish review sends is byte for byte what it was before this rule.
+
+What does not change with the language, and the block says so: enumerated values (`Blocker`, `Crítico`, `Vulnerabilidad`…), category slugs, and the field names, headings and labels of the finding format (`XLANG-001`) — the parsers match them, and `findings.Render` writes them in Spanish whatever the setting.
+**Edge cases**:
+- A value that is not one of the three — a typo, a hand-edited row — is Spanish. A review is never refused over it.
+- A standard that brings its own output format (`ai.CarriesOwnOutputFormat`) gets the block too, last.
+- A review stored before the setting changed keeps the language it was written in; a re-review answers in the new one, and its verdicts on earlier findings quote them as they were.
+**Frontend dependency**: Settings → Review → standard and ticket carry the select (`settings.reviewLanguage*`); `REVIEW_LANGUAGES` in `lib/reviewStandard.ts` mirrors the backend's list.
+**Markers**: none
+
 ## Test coverage
 
 Neither file in this document's scope carries a ` function — confirmed by grep

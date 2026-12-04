@@ -172,6 +172,28 @@ var newSincePort = []string{
 
 	// The AI's review of what an agent changed in its worktree (22-agent-terminals.md AGT-025).
 	"review_agent_work",
+
+	// What a checkout looked like as each of an agent's turns began, and going back to one, a
+	// file at a time (22-agent-terminals.md AGT-027).
+	"list_agent_turns",
+	"restore_agent_turn",
+
+	// A task run with no console: one unattended turn, what it answered and what it spent
+	// (23-agent-tasks.md TASK-005, TASK-006).
+	"start_agent_task_run",
+	"stop_agent_task_run",
+	"list_agent_task_runs",
+	// The pipelines a task can be run through (23-agent-tasks.md TASK-009).
+	"list_agent_pipelines",
+	// A race: one goal to several agents, compared and ended in favour of one
+	// (23-agent-tasks.md TASK-012, TASK-013).
+	"start_agent_race",
+	"get_agent_race",
+	"compare_agent_race",
+	"keep_agent_race_contender",
+	// A team: a lead's plan, worked on as a graph (23-agent-tasks.md TASK-014, TASK-015).
+	"start_agent_team",
+	"get_agent_team",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

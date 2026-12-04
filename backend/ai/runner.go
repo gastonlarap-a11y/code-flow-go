@@ -57,6 +57,20 @@ type Result struct {
 	// Previous is a re-review's verdict on the earlier findings it was asked about, by their id
 	// (REVIEW-045). Nil for every other run.
 	Previous map[string]findings.PreviousVerdict
+	// Usage is what the run spent, where the engine said. Nil when it did not: an unmeasured run
+	// must never read as a free one.
+	Usage *Usage
+}
+
+// Usage is an engine's own account of one run.
+type Usage struct {
+	// BilledTokens is fresh input, output and cache writes; CachedTokens the cache reads, kept
+	// apart because they cost a fraction and move the most.
+	BilledTokens int64
+	CachedTokens int64
+	// CostUSD is the engine's arithmetic at list price — what the run would cost through the API,
+	// not what a subscription was charged for it.
+	CostUSD float64
 }
 
 // Interpreter turns a finished process into a reply, or into the error the user sees.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,9 +20,15 @@ import (
 )
 
 // tickingClock answers a later second on every call, so "oldest first" has something to order by.
-type tickingClock struct{ at time.Time }
+// Locked: a race's contenders stamp their rows from goroutines of their own.
+type tickingClock struct {
+	mu sync.Mutex
+	at time.Time
+}
 
 func (c *tickingClock) Now() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.at = c.at.Add(time.Second)
 	return c.at.UTC().Format(storage.TimestampLayout)
 }
@@ -192,7 +199,12 @@ func TestTheCommandsSpeakTheRenderersShape(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{
 		"id", "workspace_id", "project_id", "title", "goal", "status", "console_key", "result", "created_at", "updated_at",
+		// What a save never writes: the task's unattended turns (TASK-005).
+		"run", "spent_tokens", "spent_usd",
+		// Nor these: the pipeline it is run through, where that stands, and its group (TASK-009).
+		"pipeline", "progress", "group_id",
 	}, keys)
+	assert.Nil(t, task["progress"])
 	assert.Nil(t, task["project_id"])
 
 	listed := invoke("list_agent_tasks", map[string]any{"workspaceId": "w1"})
