@@ -206,7 +206,11 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 > `resolve_finding_in_worktree`): comando de verificación por proyecto, un único turno de
 > reparación, y el resultado como un commit en una rama `agent/fix-…` que se fusiona o descarta
 > desde Agentes. Ya no mueve el checkout ni se niega por tener cambios sin commitear.
-> **A5 completo.** Sin verificar en la app real: el punto 5 (solo tests).
+> **A5 completo.** El punto 5 se verificó el 2026-12-04 por el puente con el motor real, sobre un
+> clon aparte con el checkout en `main`: el arreglo quedó como un commit con la identidad de git del
+> usuario en `agent/fix-…`, el checkout no cambió, la verificación pasó; con un comando que siempre
+> falla hubo un único turno de reparación y el resultado se reportó como fallido. Sin ver en
+> pantalla: el diálogo de confirmación y el campo de Ajustes (solo tests y typecheck).
 1. **Hallazgos en línea sobre el diff** del PR (decoraciones de Monaco + tarjeta al margen).
 2. **Descartar desde la tarjeta** (`FindingCard.tsx`): falso positivo / ignorar / deuda técnica,
    con alcance "este PR" o "todo el repo" (`mark_review_finding` ya existe).
