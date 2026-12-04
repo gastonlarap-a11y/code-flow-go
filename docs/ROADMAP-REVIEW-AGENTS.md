@@ -290,6 +290,20 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > recibido o de un hook `command` —, y si `Notification`, `PermissionRequest` y `SessionEnd`
 > admiten `http`; `SessionEnd` comparte un presupuesto de 1,5 s.
 
+> **Estado: completo para Claude Code** (`AGT-021`). **Cambio respecto del plan**: nada de receptor
+> en loopback. Medido el 2026-12-04, un hook `http` a `127.0.0.1` recibió `HTTP 403` sin llegar al
+> receptor en una máquina cuyo Claude Code aísla la red, mientras que un hook `command` sí corrió.
+> Los hooks ejecutan este mismo binario (`CodeFlow --agent-hook <carpeta>`), que escribe el evento
+> — solo nombre, sesión, tipo de aviso y herramienta, nunca el prompt — en una carpeta de la
+> sesión; el bucle de la sesión la lee cada 200 ms. Sin puerto, sin token, igual en todo sistema.
+> Eventos pedidos: `SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `Notification`, `Stop`,
+> `SessionEnd`; los de herramienta se dejaron fuera (un proceso por evento, dos por llamada).
+> El estado gana `exact`, `asking`, `asking_tool` y `agent_session` (el id que tomará `--resume`
+> en B2). Verificado en la app real: `idle` → `running` → `waiting_input` exactos, una pregunta
+> del agente → `attention` en un segundo, `/exit` → vuelve a inferirse, carpeta borrada al cerrar.
+> **Pendiente**: ACP para Gemini/OpenCode (se evalúa al abrir B2, como decía la validación);
+> Windows sin probar; un diálogo de permiso de herramienta no se provocó en la prueba real.
+
 ### B2. Tareas y tablero
 1. Paquete nuevo `backend/agenttasks/`: tabla `agent_tasks` (objetivo, proyecto, preset, modelo,
    worktree, rama, estado, `engine_session_id`, tokens, costo, timestamps) + `agent_task_turns`.
