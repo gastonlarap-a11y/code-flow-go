@@ -55,13 +55,23 @@ func (o Operations) judgingPrompt(ctx context.Context, template, directive strin
 		parts = append(parts, strings.TrimRight(directive, "\n"))
 	}
 
+	// Last of the instructions, so it overrides the language any of them names (REVIEW-053); the
+	// schema, which is not an instruction, still closes a structured prompt.
+	language := LanguageDirective(o.router.ReviewLanguage(ctx))
+
 	switch {
 	case CarriesOwnOutputFormat(template):
-		// The standard brings its own format; nothing is added.
+		// The standard brings its own format; nothing is added to it but the language.
+		if language != "" {
+			parts = append(parts, language)
+		}
 	case !o.router.StructuredReviews(ctx):
 		parts = append(parts, Prompt(PromptOutputFindingsMarkdown))
 		if kind == findings.KindTicket {
 			parts = append(parts, Prompt(PromptOutputTicketMarkdown))
+		}
+		if language != "" {
+			parts = append(parts, language)
 		}
 	default:
 		contract := Prompt(PromptOutputFindingsJSON)
@@ -72,7 +82,11 @@ func (o Operations) judgingPrompt(ctx context.Context, template, directive strin
 			contract += Prompt(PromptOutputPreviousJSON)
 		case findings.KindReview:
 		}
-		parts = append(parts, contract, "JSON SCHEMA:\n"+findings.Schema(kind))
+		parts = append(parts, contract)
+		if language != "" {
+			parts = append(parts, language)
+		}
+		parts = append(parts, "JSON SCHEMA:\n"+findings.Schema(kind))
 		structured = true
 	}
 	return strings.Join(parts, "\n\n"), structured

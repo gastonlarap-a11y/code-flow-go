@@ -13,7 +13,8 @@ import (
 // A `{{MARKER}}` in a prompt file is filled by the code that composes the prompt, and nothing but
 // this list joins the two: a marker added to a file and to no replacer reaches the model as
 // written, in a prompt that otherwise reads fine. Each file is held to exactly the markers its
-// composer fills — `ReviewLevelDirective`, `verifierPrompt`, `workerDirective`, `crossFileJob`.
+// composer fills — `ReviewLevelDirective`, `verifierPrompt`, `workerDirective`, `crossFileJob`,
+// `LanguageDirective`.
 var promptMarkers = map[string][]string{
 	ai.PromptReviewLevelBasico:       {"IGNORED", "REPORTED"},
 	ai.PromptReviewLevelCompleto:     {"IGNORED", "REPORTED"},
@@ -22,6 +23,7 @@ var promptMarkers = map[string][]string{
 	ai.PromptReviewVerifier:          {"READING"},
 	ai.PromptReviewWorker:            {"FILES", "OUTSIDE", "PART", "PARTS"},
 	ai.PromptReviewCrossFile:         {"IGNORED", "REPORTED"},
+	ai.PromptReviewLanguage:          {"LANGUAGE"},
 }
 
 var markerPattern = regexp.MustCompile(`\{\{([A-Z_]+)\}\}`)

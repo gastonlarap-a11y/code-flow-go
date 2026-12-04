@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { carriesOwnOutputFormat, parseReviewOutputMode, parseReviewVerification } from "./reviewStandard";
+import { carriesOwnOutputFormat, parseReviewLanguage, parseReviewOutputMode, parseReviewVerification } from "./reviewStandard";
 
 describe("carriesOwnOutputFormat", () => {
   it("recognises a pre-3.15 findings format", () => {
@@ -24,6 +24,20 @@ describe("parseReviewOutputMode", () => {
     [" Legacy ", "legacy"],
   ] as const)("%s → %s", (stored, mode) => {
     expect(parseReviewOutputMode(stored)).toBe(mode);
+  });
+});
+
+// The backend reads an unknown language as Spanish too (`ai.Router.ReviewLanguage`).
+describe("parseReviewLanguage", () => {
+  it.each([
+    [null, "es"],
+    ["", "es"],
+    ["es", "es"],
+    [" EN ", "en"],
+    ["pt", "pt"],
+    ["tlh", "es"],
+  ] as const)("%s → %s", (stored, language) => {
+    expect(parseReviewLanguage(stored)).toBe(language);
   });
 });
 

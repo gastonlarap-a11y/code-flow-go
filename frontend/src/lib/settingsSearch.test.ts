@@ -24,7 +24,8 @@ describe("searchSettings", () => {
     const hits = searchSettings("CREDENCIALES", spanish);
 
     expect(hits).toEqual([{ id: "git", sectionMatched: false, settings: [es["settings.secretScanLabel"]] }]);
-    expect(searchSettings("idióma", spanish).map((m) => m.id)).toEqual(["general"]);
+    // Two settings are about a language: the app's own, and the one reviews are written in.
+    expect(searchSettings("idióma", spanish).map((m) => m.id)).toEqual(["general", "review"]);
   });
 
   test("every word has to be in the same label", () => {

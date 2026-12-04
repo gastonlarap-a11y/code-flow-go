@@ -1,0 +1,2 @@
+## OUTPUT LANGUAGE: {{LANGUAGE}}
+This overrides every instruction above about the language of your answer. Write every free-text part of it in {{LANGUAGE}}, whatever language the change, the code or these instructions are written in. Only the language of your own sentences changes: enumerated values are still copied exactly as they are listed, accents included; category slugs stay English kebab-case; field names, headings and labels stay exactly as specified.

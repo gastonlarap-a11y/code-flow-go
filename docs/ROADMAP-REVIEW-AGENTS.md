@@ -266,6 +266,26 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
   defecto; tres secciones fijas) y borrador de respuesta a un hilo del PR.
 - `backend/review/promptcontract_test.go` cubre cada marcador y cada esquema.
 
+> Validado 2026-12-04: sin dependencias nuevas; el idioma sigue el patrón que ya usa la directiva
+> de nivel (un bloque añadido al final que manda sobre lo anterior), no un marcador dentro de un
+> estándar que el usuario edita.
+> **Estado: completo salvo los dos opcionales.** Hecho a lo largo de A1–A5: regla de evidencia en
+> el contrato de salida, `REVIEW_VERIFIER`, `REVIEW_WORKER`, `REVIEW_CROSSFILE`, el texto de
+> `ultra`, el turno de reparación del arreglo, y el estándar sin números de nivel. Hecho al
+> cerrar: el estándar gana «qué hace a un hallazgo» (evidencia citable, consecuencia, y «un PR
+> sin hallazgos es un resultado válido»), con su digest saliente en `formerDefaults`; **idioma de
+> las revisiones** como ajuste (`REVIEW-053`: español, inglés, portugués; español no cambia ni un
+> byte de lo que se envía); el contrato de marcadores (`promptmarkers_test.go`) cubre el bloque
+> nuevo y los esquemas de agentes (veredicto, plan, juez) quedan atados a sus structs
+> (`schemas_test.go`).
+> **Cambios respecto del plan**: `REVIEW_CLOSING` no existe — el cierre se hace en código (ver
+> A4); la variante del prompt de arreglo no es un archivo aparte sino el turno de reparación
+> (`repairPrompt`), que cita el comando y su salida.
+> **Pendiente (los opcionales)**: análisis de fallo de CI y borrador de respuesta a un hilo del
+> PR. No son prompts sino dos funciones nuevas: la app no lee hoy ejecuciones de CI ni publica
+> respuestas sueltas a un hilo, así que cada una necesita comandos de proveedor (GitHub y Azure
+> DevOps), pantalla y verificación contra un PR real. Van como fase propia.
+
 ---
 
 ## Parte B — Multi-agente
@@ -325,9 +345,21 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > Claude Code). Tabla `agent_task_runs`, tres comandos, evento `agent-task:changed`, gobernador
 > (6 turnos a la vez, 3 por modelo; el resto hace cola). «Continuar en una consola» retoma la
 > conversación por su id. Se adelantó a B4–B6 porque es su base.
-> **Pendiente**: ACP para Gemini/OpenCode. Validado 2026-12-04: sin dependencias
-> nuevas (SDK oficial de MCP ya en uso, sin las tres capacidades deprecadas; la tabla usa el
-> `storage` propio).
+> Validado 2026-12-04: sin dependencias nuevas (SDK oficial de MCP ya en uso, sin las tres
+> capacidades deprecadas; la tabla usa el `storage` propio).
+> **ACP para Gemini/OpenCode — spike hecho el 2026-12-04, transporte aplazado.** Medido contra
+> `opencode acp` 1.17.8 hablando el protocolo a mano (JSON-RPC por línea, `protocolVersion: 1`):
+> `initialize` responde en 0,4 s y `session/new` en 1,6 s, con `loadSession`, selección de modelo
+> por `configOptions` y, según su documentación, `usage_update` con costo y permisos por
+> `session/request_permission`. Lo que ACP daría sobre `opencode run`, que ya corre los turnos en
+> segundo plano: costo en la tarjeta, turnos de solo lectura reales (rechazando el permiso de
+> escritura) y cancelación limpia. **Por qué no ahora**: (1) no se pudo verificar un turno de punta
+> a punta — en la máquina de desarrollo Gemini CLI no está instalado y el modelo por defecto de
+> OpenCode no responde; (2) `coder/acp-go-sdk` va en v0.20.0 con cinco versiones publicadas el
+> mismo día (2026-11-18): fijarlo hoy es fijar una API que se mueve; (3) el proveedor «Gemini» de
+> la app es `agy`, que no habla ACP. **Se retoma cuando** haya un motor ACP con cuenta activa
+> donde probarlo y el SDK publique 1.0 — o antes sin SDK: el cliente de un turno son cuatro
+> mensajes y cabe en un archivo sobre `shared/proc`.
 
 1. Paquete nuevo `backend/agenttasks/`: tabla `agent_tasks` (objetivo, proyecto, preset, modelo,
    worktree, rama, estado, `engine_session_id`, tokens, costo, timestamps) + `agent_task_turns`.
