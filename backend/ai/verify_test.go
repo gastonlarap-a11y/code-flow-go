@@ -213,6 +213,25 @@ func TestDetectedFindingsAreShownWithTheModels(t *testing.T) {
 	assert.Contains(t, result.Text, "Hay 2 caso(s) más de `leftover-debug`")
 }
 
+// Found in a real review: the model reported a focused test as `untested-path` beside the scan's
+// `focused-test`. Dropping the model's copy only works for the same slug, so it is told up front.
+func TestTheModelIsToldWhatTheScanAlreadyReports(t *testing.T) {
+	operations, engine := scriptedOperations(t, nil, validAnswer)
+
+	line := 5
+	request := reviewRequest
+	request.Detected = findings.Detected{Findings: []findings.Finding{{
+		Severity: "Mayor", Type: "Bug", Category: "focused-test", Title: "Un test enfocado desactiva el resto de la suite",
+		File: "src/app.test.ts", LineStart: &line, LineEnd: &line, Why: "w", Suggestion: "s", Confidence: 95,
+	}}}
+	_, err := operations.Review(t.Context(), "run-1", request)
+	require.NoError(t, err)
+
+	sent := engine.sent(t, 0)
+	assert.Contains(t, sent, "\nALREADY REPORTED:\n(CodeFlow found these by reading the change")
+	assert.Contains(t, sent, "- `focused-test` · src/app.test.ts:5 — Un test enfocado desactiva el resto de la suite\n\nDIFF:\n")
+}
+
 // REVIEW-045: with earlier findings to answer for, the run is a re-review — another schema, one
 // more block of contract, the list on stdin, and the verdicts back beside the markdown.
 func TestAReReviewIsAskedForAVerdictOnEachEarlierFinding(t *testing.T) {

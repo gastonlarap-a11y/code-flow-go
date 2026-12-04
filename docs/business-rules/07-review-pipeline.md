@@ -1358,6 +1358,8 @@ and in the run's activity log: `CodeFlow: contraste con el código — 1 reubica
 
 The findings join the model's answer in `settle`: after grounding (`REVIEW-041`), before calibration (`REVIEW-043`), verification (`REVIEW-042`) and the level's bar. A model finding of the **same category** on overlapping lines of the same file is dropped in favour of the detected one; any other finding on those lines stays.
 
+The model is also **told** what was detected: stdin carries `ALREADY REPORTED:` before `DIFF:`, one line per finding (category, place, title — never the value of a secret), with the instruction not to report them again under any category. The drop above only works when the model used the same slug, and the first real review did not: it reported the focused test as `untested-path` beside the scan's `focused-test`.
+
 **Why**: these cost nothing, are found every time, and do not depend on the model noticing. The list is short on purpose — a scan that is wrong one time in ten teaches people to skip what it writes. Secrets are matched on the provider's prefix and length and never on a variable's name: `password = "…"` is a guess, `ghp_` plus thirty-six characters is a token.
 **Inputs / outputs**: `([]git.FileDiff) -> findings.Detected{Findings, Notes}`; never a nil slice.
 **Edge cases**:

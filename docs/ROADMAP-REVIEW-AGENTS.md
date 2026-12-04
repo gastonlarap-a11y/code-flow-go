@@ -120,6 +120,13 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 
 ### A3. Contexto mejor
 
+> **Verificado en la app real el 2026-12-04** con un PR de prueba en borrador (cerrado después) y un
+> proyecto desechable sobre un clon aparte: 3 defectos plantados encontrados y confirmados por el
+> verificador; `focused-test` y `leftover-debug` aportados por el pre-escaneo; `AGENTS.md` citado;
+> en la re-revisión, el defecto corregido quedó `resuelto`, el otro persistió con su id, y el falso
+> positivo marcado se respetó citando su motivo. Esa prueba destapó un duplicado (el modelo reportó
+> el `.only` como `untested-path`), corregido con el bloque `ALREADY REPORTED` del payload.
+>
 > **Estado: puntos 1, 3, 4, 5 y 6 implementados** — reglas `REVIEW-043`, `REVIEW-044` y
 > `REVIEW-045`. Pendiente: 2 (radio de impacto), que se hace junto con la pasada entre archivos de
 > A4, que es quien lo consume.

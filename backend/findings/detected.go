@@ -1,6 +1,9 @@
 package findings
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Findings the application wrote itself, by reading the change (REVIEW-044).
 //
@@ -58,6 +61,21 @@ func lastLineOf(f Finding) int {
 		return *f.LineEnd
 	}
 	return *f.LineStart
+}
+
+// DetectedSection lists what the scan found, for the model to read before it answers, or "".
+//
+// Dropping the model's copy afterwards only works when it used the same slug, and a model asked to
+// name a defect names it its own way: the first real review reported a focused test as
+// `untested-path` beside the scan's `focused-test`. Telling it what is already reported is what
+// stops the duplicate at its source. Only category, place and title are written — a title never
+// carries the secret it is about.
+func DetectedSection(detected Detected) string {
+	body := &strings.Builder{}
+	for _, finding := range detected.Findings {
+		fmt.Fprintf(body, "- `%s` · %s — %s\n", finding.Category, location(finding.File, finding.LineStart, finding.LineEnd), finding.Title)
+	}
+	return body.String()
 }
 
 // DetectedSummary is the activity-log line for what a scan added, or "".

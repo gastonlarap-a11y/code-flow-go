@@ -163,6 +163,12 @@ func reviewPayload(request ReviewRequest) string {
 		fmt.Fprintf(payload, "\n%s\n(%s)\n%s\n", section.Heading, section.Purpose, body)
 	}
 
+	if list := findings.DetectedSection(request.Detected); list != "" {
+		payload.WriteString("\nALREADY REPORTED:\n")
+		payload.WriteString("(CodeFlow found these by reading the change and reports them itself. Do not report them again under any category; a different problem on the same lines is still yours to report.)\n")
+		payload.WriteString(list)
+	}
+
 	if list := findings.EarlierSection(request.Earlier); list != "" {
 		// Last before the change, so it is what the model has in mind while it reads it.
 		payload.WriteString("\nPREVIOUS FINDINGS STILL OPEN:\n")
