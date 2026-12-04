@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnOf, draftTask, haltNote, isHalted, openingPrompt, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
+import { columnOf, draftTask, haltNote, isHalted, isStaleAnswer, openingPrompt, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
 import type { AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
 
 const task = (fields: Partial<AgentTask>): AgentTask => ({ ...draftTask("w1", "p1"), id: "t1", title: "Export CSV", ...fields });
@@ -158,6 +158,25 @@ describe("a task run through a pipeline", () => {
     expect(haltNote(failed)).toBe("");
     expect(waitingReason(undefined, failed.run, true)).toBe("tasks.reason.runFailed");
     expect(haltNote(task({}))).toBe("");
+  });
+});
+
+describe("isStaleAnswer", () => {
+  it("keeps what an event already said over the answer that started the turn", () => {
+    const answered = task({ run: turn({ state: "queued" }) });
+    expect(isStaleAnswer(task({ run: turn({ state: "running" }) }), answered)).toBe(true);
+    expect(isStaleAnswer(task({ run: turn({ state: "done" }) }), answered)).toBe(true);
+    // A pipeline already on its next step.
+    const next = task({ run: turn({ id: "r2", started_at: "2026-12-04T10:00:05Z" }) });
+    expect(isStaleAnswer(next, task({ run: turn({ state: "queued", started_at: "2026-12-04T10:00:00Z" }) }))).toBe(true);
+  });
+
+  it("takes the answer when the board holds nothing newer", () => {
+    const answered = task({ run: turn({ id: "r2", state: "queued", started_at: "2026-12-04T10:00:05Z" }) });
+    expect(isStaleAnswer(undefined, answered)).toBe(false);
+    expect(isStaleAnswer(task({ run: null }), answered)).toBe(false);
+    expect(isStaleAnswer(task({ run: turn({ state: "done", started_at: "2026-12-04T10:00:00Z" }) }), answered)).toBe(false);
+    expect(isStaleAnswer(task({ run: turn({ id: "r2", state: "queued" }) }), answered)).toBe(false);
   });
 });
 

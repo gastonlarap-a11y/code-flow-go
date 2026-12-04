@@ -8,7 +8,7 @@ import {
   stopAgentTaskRun,
 } from "../lib/ipc/commands";
 import { onAgentTaskChanged } from "../lib/ipc/events";
-import { isLive, openingPrompt, reconcile, resumeInConsole } from "../lib/agents/tasks";
+import { isLive, isStaleAnswer, openingPrompt, reconcile, resumeInConsole } from "../lib/agents/tasks";
 import { resumeCommandOf, type AgentPreset } from "../lib/agents/presets";
 import type { AgentPipeline, AgentTask } from "../types/domain";
 import { allPresets, useAgentsStore } from "./agentsStore";
@@ -141,7 +141,16 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     },
 
     startUnattended: async (id, { worktree, message, pipeline }) => {
-      put(await startAgentTaskRun({ task_id: id, worktree, message: message ?? "", provider: "", model: "", pipeline: pipeline ?? "" }));
+      const answered = await startAgentTaskRun({
+        task_id: id,
+        worktree,
+        message: message ?? "",
+        provider: "",
+        model: "",
+        pipeline: pipeline ?? "",
+      });
+      // The turn's own event may have arrived first, and says more.
+      if (!isStaleAnswer(get().tasks.find((t) => t.id === id), answered)) put(answered);
     },
 
     loadPipelines: async () => {

@@ -327,8 +327,17 @@ ever sent back to a step that exists — from a review, one that writes. An unkn
   one turn and a commit.
 - Stopping (`stop_agent_task_run`) ends the turn that is running and halts the pipeline there.
 
-**Measured**: nothing yet in the running app — the rules above are covered by tests against a fake
-engine only (`pipeline_test.go`).
+**Measured** (2026-12-04, macOS, Claude Code 2.1.337, the server build driven in a browser):
+`plan-implement-review` on a task asking for one new file ran its three steps in 70 s — 35 s, 16 s,
+18 s — each in a conversation of its own, the card reading "Step n of 3: <step>" as it went and
+landing in "Review" with the developer's account and `200.7 k tokens · ≈ USD 3.37 API`: three
+turns at the floor of one (TASK-008), which is why the bound on turns is 32. The read-only plan
+left the worktree untouched, the work was one commit, and the reviewer — held to the schema —
+answered a bare `{"verdict":"ok",…}`. It did put a sentence saying the change was fine in `nit`;
+the prompt has since told it to leave a list empty rather than fill it with that.
+**Not verified** in the running app: a failed check and its repair, a `fix` verdict and the round it
+starts, a halt and resuming it, a workspace agent taking a role — tests against a fake engine only
+(`pipeline_test.go`). Windows.
 
 ### TASK-010 The reviewer's verdict
 **Implementation**: `backend/agenttasks/pipeline.go` (`Verdict`, `VerdictSchema`) ·

@@ -193,7 +193,8 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 			"and whatever calls them before you judge.\n\n" +
 			"Answer \"fix\" only if something must change before this can be merged, and put each such thing in `must` " +
 			"with its file and line. What would improve it without holding it goes in `should`; taste goes in `nit`. " +
-			"A change with nothing to require is \"ok\" — that is a valid result, not a failure to look.\n\n" +
+			"A change with nothing to require is \"ok\" — that is a valid result, not a failure to look. " +
+			"Leave a list empty when you have nothing for it: never fill one with praise or with a statement that something is fine.\n\n" +
 			"Task:\n" + goal + "\n\nChange:\n" + changes, ""
 
 	default:

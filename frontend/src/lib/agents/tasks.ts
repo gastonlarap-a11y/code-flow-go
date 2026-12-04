@@ -134,6 +134,21 @@ export function haltNote(task: Pick<AgentTask, "pipeline" | "progress" | "run">)
   return note === "stopped" || note === task.run?.error ? "" : note;
 }
 
+const RUN_ORDER: Record<AgentTaskRun["state"], number> = { queued: 0, running: 1, done: 2, failed: 2, stopped: 2 };
+
+/**
+ * Whether a command's answer about a task is older than what the board already holds for it.
+ *
+ * Starting a turn answers the task as it stood when the turn was queued, and the turn's own
+ * `agent-task:changed` can overtake that answer on the way: the answer must not put the card back
+ * to "queued" when the event already said "running" — or to a step the pipeline has left.
+ */
+export function isStaleAnswer(held: AgentTask | undefined, answered: AgentTask): boolean {
+  if (!held?.run || !answered.run) return false;
+  if (held.run.id !== answered.run.id) return held.run.started_at > answered.run.started_at;
+  return RUN_ORDER[held.run.state] > RUN_ORDER[answered.run.state];
+}
+
 /** Whether an unattended turn has not ended yet: waiting for a slot, or working. */
 export const isLive = (run: AgentTaskRun): boolean => run.state === "queued" || run.state === "running";
 
