@@ -317,6 +317,9 @@ func displayPath(file FileDiff) string {
 	return ""
 }
 
+// PathOf is the path a changed file is known by: the new one, or the old one for a deletion.
+func PathOf(file FileDiff) string { return displayPath(file) }
+
 // generatedSuffixes are the file endings that mean "a tool wrote this".
 var generatedSuffixes = []string{
 	".min.js", ".min.css", ".map", ".g.cs", ".designer.cs", ".g.dart", ".freezed.dart",

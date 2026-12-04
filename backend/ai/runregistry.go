@@ -2,6 +2,7 @@ package ai
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -59,8 +60,10 @@ type RunRegistry struct {
 	emitter bridge.Emitter
 	timeout time.Duration
 
-	mu   sync.Mutex
-	runs map[string]*Run
+	mu sync.Mutex
+	// runs holds every run in flight under an id. One for almost every operation; several for a
+	// review made in parts (REVIEW-050), whose workers run side by side and stop as one.
+	runs map[string][]*Run
 }
 
 // NewRunRegistry builds the registry. A zero timeout means the default; an explicit one is a test
@@ -72,7 +75,7 @@ func NewRunRegistry(emitter bridge.Emitter, timeout time.Duration) *RunRegistry 
 	if timeout <= 0 {
 		timeout = DefaultRunTimeout
 	}
-	return &RunRegistry{emitter: emitter, timeout: timeout, runs: make(map[string]*Run, 2)}
+	return &RunRegistry{emitter: emitter, timeout: timeout, runs: make(map[string][]*Run, 2)}
 }
 
 // Run is one in-flight operation: what to emit under, how to stop it, and why it stopped.
@@ -117,8 +120,18 @@ func (r *RunRegistry) Begin(id string, withTrace bool) *Run {
 	}
 
 	r.mu.Lock()
-	r.runs[id] = run
+	// A run that joins an operation somebody already stopped is born stopped: the stop was for the
+	// operation, and a worker that starts a moment later is part of it.
+	joinsCancelled := false
+	for _, sibling := range r.runs[id] {
+		joinsCancelled = joinsCancelled || sibling.Cancelled()
+	}
+	r.runs[id] = append(r.runs[id], run)
 	r.mu.Unlock()
+
+	if joinsCancelled {
+		run.markCancelled()
+	}
 	return run
 }
 
@@ -131,11 +144,22 @@ func (r *RunRegistry) Note(id, line string) {
 	r.emitter.Emit("ai:output", outputEvent{RunID: id, Stream: StreamStderr, Line: line})
 }
 
-// End removes a run. Safe to call for one that was already cancelled.
-func (r *RunRegistry) End(id string) {
+// End removes a run. Safe to call for one that was already cancelled, and for nil.
+//
+// By the run and not by its id: an id can hold several at once, and each ends on its own.
+func (r *RunRegistry) End(run *Run) {
+	if r == nil || run == nil {
+		return
+	}
 	r.mu.Lock()
-	delete(r.runs, id)
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+
+	left := slices.DeleteFunc(r.runs[run.id], func(other *Run) bool { return other == run })
+	if len(left) == 0 {
+		delete(r.runs, run.id)
+		return
+	}
+	r.runs[run.id] = left
 }
 
 // Cancel stops a run, reporting whether there was one to stop.
@@ -145,22 +169,21 @@ func (r *RunRegistry) End(id string) {
 // command there would put an error banner over a run that completed successfully.
 func (r *RunRegistry) Cancel(id string) bool {
 	r.mu.Lock()
-	run, found := r.runs[id]
+	runs := slices.Clone(r.runs[id])
 	r.mu.Unlock()
 
-	if !found {
-		return false
+	for _, run := range runs {
+		run.markCancelled()
 	}
-	run.markCancelled()
-	return true
+	return len(runs) > 0
 }
 
 // CancelAll stops every run, for shutdown.
 func (r *RunRegistry) CancelAll() {
 	r.mu.Lock()
 	runs := make([]*Run, 0, len(r.runs))
-	for _, run := range r.runs {
-		runs = append(runs, run)
+	for _, sharing := range r.runs {
+		runs = append(runs, sharing...)
 	}
 	r.mu.Unlock()
 

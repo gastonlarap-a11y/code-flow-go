@@ -129,8 +129,9 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 > el `.only` como `untested-path`), corregido con el bloque `ALREADY REPORTED` del payload.
 >
 > **Estado: puntos 1, 3, 4, 5 y 6 implementados** — reglas `REVIEW-043`, `REVIEW-044` y
-> `REVIEW-045`. Pendiente: 2 (radio de impacto), que se hace junto con la pasada entre archivos de
-> A4, que es quien lo consume.
+> `REVIEW-045`. El punto 2 (radio de impacto) se hizo con A4, como `REVIEW-051`: desde el índice de
+> archivos (`backend/repomap`), no desde `backend/codemap` — está siempre disponible, sin `go` ni
+> `node` instalados, y responde en milisegundos con su caché.
 > Re-juicio (4): cambia **una** rama de `REVIEW-028` (regla portada), con nombre y documentada: un
 > hallazgo abierto que el modelo no repite queda abierto si respondió `persists`; sin veredicto,
 > todo sigue igual. Además el modelo ve el `category` y el `file` anteriores, que es lo que evita
@@ -166,6 +167,36 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
    agregado, dependencias nuevas — hallazgos deterministas con confianza 100, sin tokens.
 
 ### A4. Fan-out para PR grandes
+
+> **Estado: implementado** — reglas `REVIEW-050` (revisión por partes), `REVIEW-051` (declaraciones
+> tocadas y quién las usa) y `REVIEW-052` (vista previa, comando `preview_pr_review`).
+> Validado 2026-12-04: `errgroup.SetLimit` existe en `golang.org/x/sync` v0.25.0, pero sus
+> goroutines saltarían la recuperación de pánicos de `safego.Go`; se mantiene el semáforo propio
+> (canal con 4 cupos). Nada de la stdlib de Go 1.27 lo reemplaza.
+> Diferencias con lo planificado, y por qué:
+> - **Cierre sin llamada al modelo** (punto 5): unir informes es contabilidad; se hace en código
+>   (`findings.Consolidate`) y la verificación es la de siempre, una vez sobre el informe unido.
+>   Una llamada menos por revisión, y un modelo que une hallazgos los reescribe.
+> - **El triaje pregunta, no decide** (punto 1): un PR solo-docs, borrador, cerrado o enorme se
+>   confirma en la interfaz con sus cifras; la corrida nunca se niega por eso.
+> - **Umbral para partir**: `completo` > 10 archivos o > 1 500 líneas; `ultra` > 6 o > 800. Por
+>   debajo, una pasada como siempre. Si hay más archivos que los que cubren los revisores, las
+>   partes crecen: ningún archivo queda sin leer.
+> - **La pasada entre archivos** recibe además las líneas `-`/`+` de cada declaración tocada: el
+>   índice es del checkout local, que puede no estar en la rama del PR.
+> - El registro de corridas admite varias bajo un mismo id (`AI-013`), que es lo que hace que
+>   «Detener» pare a todos los revisores a la vez.
+>
+> **Verificado con el motor real el 2026-12-04** (build en modo servidor, por el puente; PR de
+> prueba en borrador de 12 archivos contra una rama base desechable, cerrado y borrado después, con
+> el checkout en la rama base y no en la del PR): la vista previa dio 3 partes, pasada entre
+> archivos, 5 llamadas y el aviso `draft`; la revisión tardó 59 s, encontró los tres defectos
+> plantados — incluido el llamador desactualizado en un archivo que el PR no toca, que solo la
+> pasada entre archivos podía ver — y el pie dijo `en 3 partes`. Esa prueba destapó un duplicado
+> (el cambio de firma reportado por dos revisores con categorías distintas), corregido en
+> `REVIEW_WORKER`; repetida, 4 hallazgos y ninguno repetido.
+> Sin verificar: el diálogo de confirmación en pantalla, «Detener» a mitad de una revisión por
+> partes con procesos reales, un PR de más de 100 archivos, `ultra`, y Windows.
 1. **Plan/triage** (`backend/review/plan.go`): PR solo-docs o trivial → se avisa y no se gasta;
    borrador, cerrado o > 100 archivos / ~12 000 líneas → se pregunta antes; el resto se agrupa
    (por paquete/carpeta; `completo` 5 archivos × máx. 4 grupos, `ultra` 3 × máx. 8).

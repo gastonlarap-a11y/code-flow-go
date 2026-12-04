@@ -157,13 +157,18 @@ func (d PipelineDeps) footer(
 	coverage *git.DiffCoverage,
 	delta *ReviewDelta,
 	findings []MemoryFinding,
+	parts int,
 ) string {
 	segments := []string{
 		"🤖 Análisis automatizado (pr-review)",
 		d.now().Format("2006-01-02 15:04"),
 		"nivel " + levelLabel(level),
-		"duración " + humanDuration(time.Since(started)),
 	}
+	if parts > 1 {
+		// A review read by several reviewers says so (REVIEW-050): it is why it cost what it did.
+		segments = append(segments, fmt.Sprintf("en %d partes", parts))
+	}
+	segments = append(segments, "duración "+humanDuration(time.Since(started)))
 
 	if coverage != nil {
 		whole := coverage.Shown - coverage.Truncated

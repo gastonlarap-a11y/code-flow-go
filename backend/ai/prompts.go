@@ -55,6 +55,11 @@ const (
 
 	// PromptReviewVerifier is the second reviewer's whole brief (REVIEW-042). CodeFlow's too.
 	PromptReviewVerifier = "REVIEW_VERIFIER"
+	// PromptReviewWorker is appended to the standard for a reviewer that has one part of a large
+	// pull request; PromptReviewCrossFile is the whole brief of the one that reads across the
+	// parts (REVIEW-050). CodeFlow's as well.
+	PromptReviewWorker    = "REVIEW_WORKER"
+	PromptReviewCrossFile = "REVIEW_CROSSFILE"
 )
 
 // WorkspacePromptKinds maps each `workspace_prompts.kind` that has a built-in default to the prompt
@@ -79,6 +84,7 @@ func AllPrompts() []string {
 		PromptReviewLevelUltraNoClone,
 		PromptOutputFindingsJSON, PromptOutputTicketJSON, PromptOutputFindingsMarkdown, PromptOutputTicketMarkdown,
 		PromptReviewVerifier, PromptOutputPreviousJSON,
+		PromptReviewWorker, PromptReviewCrossFile,
 	}
 }
 

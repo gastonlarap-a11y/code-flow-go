@@ -106,39 +106,50 @@ func (o Operations) runJudging(ctx context.Context, runID string, config Config,
 	if !how.structured {
 		return o.invokeWith(ctx, runID, config, inv, true)
 	}
-	kind := how.kind
+	result, report, readable, err := o.answer(ctx, runID, config, inv, how.kind)
+	if err != nil || !readable {
+		// Never JSON: shown as it came, with `result.Text` untouched.
+		return result, err
+	}
 
+	settled, verifying, err := o.settle(ctx, runID, config, inv, report, how)
+	if err != nil {
+		return Result{}, err
+	}
+	result.Text = findings.Render(settled, how.level, how.kind)
+	result.Previous = findings.Rejudged(report, settled, how.level, how.earlier)
+	result.Trace = append(result.Trace, verifying...)
+	return result, nil
+}
+
+// answer runs one structured invocation and reads its report, sending a broken answer back with
+// what broke until it decodes or the rounds run out. Readable is false when it never became JSON:
+// the result then carries the text as it came.
+//
+// Separate from what is done with the report, because a review made in parts (REVIEW-050) reads
+// several answers before it settles any of them.
+func (o Operations) answer(ctx context.Context, runID string, config Config, inv Invocation, kind findings.Kind) (result Result, report findings.Report, readable bool, err error) {
 	// The engine's own structured output where it has one (AI-061): Claude and Codex then answer
 	// the object and nothing else, which spares most repair rounds.
 	inv.OutputSchema = findings.Schema(kind)
-	result, err := o.invokeStructured(ctx, runID, config, inv)
+	result, err = o.invokeStructured(ctx, runID, config, inv)
 	if err != nil {
-		return result, err
+		return result, findings.Report{}, false, err
 	}
 
 	trace := result.Trace
 	for round := 1; ; round++ {
 		report, problems := findings.Decode(result.Text, kind)
 		if len(problems) == 0 || round > maxRepairRounds {
+			readable := true
 			if len(problems) > 0 {
-				var readable bool
-				if report, readable = o.giveUp(runID, report, problems); !readable {
-					// Never JSON: shown as it came, with `result.Text` untouched.
-					result.Trace = trace
-					return result, nil
-				}
+				report, readable = o.giveUp(runID, report, problems)
 			}
-			settled, verifying, err := o.settle(ctx, runID, config, inv, report, how)
-			if err != nil {
-				return Result{}, err
-			}
-			result.Text = findings.Render(settled, how.level, how.kind)
-			result.Previous = findings.Rejudged(report, settled, how.level, how.earlier)
-			result.Trace = append(trace, verifying...)
-			return result, nil
+			result.Trace = trace
+			return result, report, readable, nil
 		}
 		if err := ctx.Err(); err != nil {
-			return Result{}, err
+			return Result{}, findings.Report{}, false, err
 		}
 
 		o.runs.Note(runID, fmt.Sprintf(
@@ -152,7 +163,7 @@ func (o Operations) runJudging(ctx context.Context, runID string, config Config,
 		repair.StdinContent = inv.StdinContent + "\n\n" + repairBrief(result.Text, problems)
 		next, err := o.invokeWith(ctx, runID, config, repair, true)
 		if err != nil {
-			return Result{}, err
+			return Result{}, findings.Report{}, false, err
 		}
 		trace = append(trace, next.Trace...)
 		result = next

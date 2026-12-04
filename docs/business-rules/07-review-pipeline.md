@@ -1485,6 +1485,67 @@ The cards are the panel's own (`REVIEW-046`, `REVIEW-047`, `REVIEW-048` all work
 **Frontend dependency**: `getReviewRunDiff` in `lib/ipc/commands.ts`.
 **Markers**: none
 
+### REVIEW-050 A large pull request is read in parts and settled as one review
+**Implementation**: `backend/review/plan.go` (`PlanReview`, `reviewParts`) · `backend/ai/fanout.go` (`reviewInParts`, `runJobs`) · `backend/findings/consolidate.go` (`Consolidate`) · `backend/ai/runregistry.go` · `backend/ai/prompts/REVIEW_WORKER.txt`, `REVIEW_CROSSFILE.txt`
+**Behaviour**: written here, not ported. One call over a large change reads its first files well and its last ones badly. Past a size, a project-backed review is split among several reviewers that run side by side, and what they find is settled as one review.
+
+**The split** (`PlanReview`) — over the *reviewable* files: not a lock file, not generated, not vendored (`GIT-031`), and with at least one changed line.
+
+| Level | Split when | Files per reviewer | Reviewers at most |
+|---|---|---|---|
+| `basico` | never | — | — |
+| `completo` | more than 10 files, or more than 1 500 changed lines | 5 | 4 |
+| `ultra` | more than 6 files, or more than 800 changed lines | 3 | 8 |
+
+Files are sorted by path and cut into contiguous, balanced groups, so a folder's files stay together. With more files than the reviewers' usual share covers, the groups grow: no file is left out. A single file is never split. A part is labelled `<n>/<of> <the folder its files share | varias carpetas | raíz> (<k> archivo(s))`.
+
+**The reviewers** — at most 4 at a time:
+- One per part: the workspace's standard at the review's level, then `REVIEW_WORKER` naming its files. Its payload is a whole review's, with its own part's diff and surrounding code, the earlier findings in its files (`REVIEW-045`) and what the scan already reports there (`REVIEW-044`). What its files break **outside** them is not its to report when a reviewer reads across the parts — that one is handed every use — and is its own to report when none does. The first real review in parts reported one changed signature twice, once by each reviewer under two category names, which no rule could have joined.
+- One across the parts (`REVIEW_CROSSFILE`), only when the change has an outline (`REVIEW-051`). It receives the changed files and the outline, never the diff, and — at every level — the reading tools: its question is about code the change did not touch. A finding of its own is placed on the changed declaration, with the place that breaks named in `why`.
+
+**Settling** — in code, with no model call: findings of the same category on overlapping lines of one file are one finding, the graver copy kept and the surer between equals; `reviewed` is each part's own under its label; `good` is capped at six. The joined report then takes the single review's path once — grounding, the scan's findings, calibration, verification (`REVIEW-041`…`REVIEW-044`) — so a finding meets the same bar whoever wrote it.
+
+**Edge cases**:
+- A reviewer that fails costs the review its part: a note names the part as unread. When every part fails, the review fails with the first error.
+- Stopping the review stops every reviewer: they are registered under the review's one run id, and one that has not started yet is not started.
+- A standard that carries its own markdown format, or the legacy output mode, is reviewed in one pass as before: reports are joined as JSON, and there would be none.
+- A review reached by a link has no clone to plan from and is always one pass.
+- The stats line (`REVIEW-038`) gains `en N partes` after the level; its coverage is the parts' together.
+**Frontend dependency**: none of its own; `ai:output` carries one line as each part starts and ends.
+**Markers**: none
+
+### REVIEW-051 The review is told what the change touches and who uses it
+**Implementation**: `backend/review/outline.go` (`PipelineDeps.outline`, `renderOutline`) · `backend/ai/review.go` (`ReviewRequest.Outline`)
+**Behaviour**: written here, not ported. A diff does not show the caller, in a file the pull request never touches, that still assumes what the change removed. The repository's file index (`19-repo-map.md`) knows both ends, so a project-backed review is given `CHANGED DECLARATIONS`: per changed code file, the innermost declarations with a changed line inside them — signature and line range — and under each, where else it is used.
+
+- A declaration with uses elsewhere also lists its removed and added lines as the diff wrote them (at most 10), then at most 6 uses as `path:line, in <enclosing signature>`, confirmed ones first. A use in a file the pull request also changes says so; one matched by name only says so.
+- At most 8 declarations a file, 12 000 characters in all; what does not fit is said to be left out.
+- A single review reads it beside the diff. A review in parts (`REVIEW-050`) gives it to the reviewer that reads across them, and to no other.
+
+**Edge cases**: the index is of the local checkout, which may be on another branch than the pull request. A declaration is therefore matched by the changed lines of **both** sides of the diff, and the section says where it was read from; it points, and is never grounds for a finding by itself. No index, a build without grammars (`REPOMAP`), a failed read, or no touched declaration → no section, and the review is the one it was.
+**Frontend dependency**: none.
+**Markers**: none
+
+### REVIEW-052 What a review will cost is known before it starts
+**Implementation**: `backend/review/preview.go` (`PipelineDeps.Preview`) · `backend/review/commands_run.go` (`preview_pr_review`) · `frontend/src/lib/reviewPreview.ts` · `frontend/src/state/prStore.ts` (`reviewPr`)
+**Behaviour**: written here, not ported. `preview_pr_review(projectId, prId, level) -> ReviewPreview` plans a review with the plan the run follows (`REVIEW-050`) and calls no model: `{ files, reviewable_files, lines, parts: [{ label, files }], cross_file, calls, notices, unchanged }`. It reads what is local plus the one targeted fetch a GitHub head needs (`REVIEW-019`); the run's full fetch is not repeated.
+
+`calls` is an estimate — one per reviewer, one across the parts when there is an outline, one for the verifier when the level verifies and verification is on. `unchanged` says the head is the one last reviewed (`REVIEW-020`).
+
+`notices` are the reasons to ask first, `VERBATIM`:
+
+| Notice | When |
+|---|---|
+| `nothing_to_review` | no reviewable file |
+| `docs_only` | every reviewable file is prose (`.md`, `.mdx`, `.markdown`, `.txt`, `.rst`, `.adoc`) |
+| `large` | more than 100 reviewable files, or more than 12 000 changed lines |
+| `draft` / `closed` | the pull request's status (`closed` covers merged) |
+
+The renderer asks before starting a project-backed review only when it will be read in parts or carries a notice, stating the size, each notice and the estimate. An ordinary pull request is started without a question, and so is an unchanged one. The run itself never refuses on a notice: the decision is the person's.
+**Edge cases**: a preview that fails does not stand in the way — the review starts, and reports its own error if it has one. A link review is not previewed.
+**Frontend dependency**: `previewPrReview` in `lib/ipc/commands.ts`; `review.preview*`, `review.notice*`.
+**Markers**: none
+
 ## Test coverage
 
 Neither file in this document's scope carries a ` function — confirmed by grep

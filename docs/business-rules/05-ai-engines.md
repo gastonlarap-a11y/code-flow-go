@@ -1041,6 +1041,11 @@ reads, nothing arrives, the silence deadline (`AI-013`) fires and `kill_tree` cl
 **Edge cases**: A run with no cancel channel (`None`, untracked) waits forever in `cancelled()`, correctly never winning a `select!`.
 `cancel(id)` also answers `false` — rather than failing the command — when the run ended between the
 lookup and the signal, which disposes the source underneath it.
+**One id, several runs** (new since the port): the registry holds every run in flight under an id,
+not one. A review read in parts (`07-review-pipeline.md` REVIEW-050) runs its reviewers side by side
+under the review's id: `cancel(id)` stops them all, each ends on its own without removing the
+others, and a run that joins an operation already stopped is born stopped — so a reviewer that had
+not started yet does not start. Every other operation has one run at a time, and behaves as before.
 **Frontend dependency**: `cancel_ai_run` command.
 **Markers**: none
 

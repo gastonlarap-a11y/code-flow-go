@@ -74,7 +74,14 @@ type ReviewRequest struct {
 	// Earlier are the findings the previous review of this pull request left open, in the files
 	// this run looks at (REVIEW-045). With any, the run is a re-review: the model is shown them and
 	// answers for each one.
-	Earlier   []findings.Earlier
+	Earlier []findings.Earlier
+	// Outline is the declarations this change touches and where each is used (REVIEW-051), or "".
+	// A single review reads it beside the diff; a review in parts hands it to the reviewer that
+	// reads across them.
+	Outline string
+	// Parts splits the change among several reviewers (REVIEW-050). Fewer than two is one review
+	// of Diff, as it always was; with two or more, Diff is not read — each part carries its own.
+	Parts     []ReviewPart
 	MCPConfig string
 	// AgentOverride routes this run through an agent's own provider and model instead of the
 	// per-task cascade.
@@ -114,6 +121,11 @@ func (o Operations) Review(ctx context.Context, runID string, request ReviewRequ
 
 	prompt, structured := o.judgingPrompt(ctx, template,
 		ReviewLevelDirective(request.Level, request.Explorable), kind)
+	// In parts only when the answers are JSON: joining reports is done on reports, and a standard
+	// that brings its own markdown format has none to join.
+	if structured && len(request.Parts) > 1 {
+		return o.reviewInParts(ctx, runID, request, config, template)
+	}
 	return o.runJudging(ctx, runID, config, Invocation{
 		Prompt:       prompt,
 		StdinContent: reviewPayload(request),
@@ -161,6 +173,13 @@ func reviewPayload(request ReviewRequest) string {
 			continue
 		}
 		fmt.Fprintf(payload, "\n%s\n(%s)\n%s\n", section.Heading, section.Purpose, body)
+	}
+
+	if outline := strings.TrimSpace(request.Outline); outline != "" {
+		payload.WriteString("\nCHANGED DECLARATIONS:\n")
+		payload.WriteString("(The declarations this change touches and where else each is used, read from an index of the local checkout, which may be on another branch. A use in a file this pull request does not change is where a changed signature or contract can break something the DIFF does not show.)\n")
+		payload.WriteString(outline)
+		payload.WriteString("\n")
 	}
 
 	if list := findings.DetectedSection(request.Detected); list != "" {

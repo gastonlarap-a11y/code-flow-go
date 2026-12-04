@@ -86,7 +86,7 @@ func (o Operations) invokeWith(ctx context.Context, runID string, config Config,
 	var run *Run
 	if runID != "" && o.runs != nil {
 		run = o.runs.Begin(runID, withTrace)
-		defer o.runs.End(runID)
+		defer o.runs.End(run)
 	}
 
 	builder, interpreter, cleanup, err := subprocessEngine(config.Provider, config.Binary, inv)

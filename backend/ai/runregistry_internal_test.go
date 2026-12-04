@@ -46,6 +46,47 @@ func TestCancellationWinsOverAConcurrentTimeout(t *testing.T) {
 	assert.True(t, run.Cancelled())
 }
 
+// REVIEW-050: the reviewers of one review share its id, and stopping it stops them all.
+func TestRunsUnderOneIDStopAsOne(t *testing.T) {
+	registry := NewRunRegistry(nil, time.Minute)
+	first, second := registry.Begin("review", false), registry.Begin("review", false)
+	other := registry.Begin("chat", false)
+
+	assert.True(t, registry.Cancel("review"))
+
+	assert.True(t, first.Cancelled())
+	assert.True(t, second.Cancelled())
+	assert.False(t, other.Cancelled(), "another operation is not touched")
+}
+
+func TestARunThatJoinsAStoppedOperationIsBornStopped(t *testing.T) {
+	registry := NewRunRegistry(nil, time.Minute)
+	hold := registry.Begin("review", false)
+	registry.Cancel("review")
+
+	late := registry.Begin("review", false)
+
+	assert.Equal(t, "RUN_CANCELLED::", late.StopReason())
+	registry.End(hold)
+	registry.End(late)
+	assert.False(t, registry.Begin("review", false).Cancelled(), "and the id is clean once the operation ended")
+}
+
+func TestEndingOneRunLeavesItsSiblingsStoppable(t *testing.T) {
+	registry := NewRunRegistry(nil, time.Minute)
+	first, second := registry.Begin("review", false), registry.Begin("review", false)
+
+	registry.End(first)
+	registry.End(nil)
+
+	assert.True(t, registry.Cancel("review"))
+	assert.True(t, second.Cancelled())
+	assert.False(t, first.Cancelled())
+
+	registry.End(second)
+	assert.False(t, registry.Cancel("review"), "nothing left to stop")
+}
+
 func TestAnUnstoppedRunHasNoReason(t *testing.T) {
 	run := NewRunRegistry(nil, time.Minute).Begin("run", false)
 

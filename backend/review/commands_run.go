@@ -43,6 +43,23 @@ func RegisterPipeline(r *bridge.Registry, deps PipelineDeps) {
 		})
 	})
 
+	// What the review would cost, without running it (REVIEW-052).
+	r.Add("preview_pr_review", func(ctx context.Context, p bridge.Params) (any, error) {
+		projectID, err := bridge.Arg[string](p, "projectId")
+		if err != nil {
+			return nil, err
+		}
+		prID, err := bridge.Arg[int64](p, "prId")
+		if err != nil {
+			return nil, err
+		}
+		level, err := bridge.Arg[string](p, "level")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Preview(ctx, projectID, prID, level)
+	})
+
 	// Answers `FileDiffInfo[] | null` (REVIEW-049): null when the run cannot say what it judged,
 	// which the renderer shows as "review again to see it here" rather than as an error.
 	r.Add("get_review_run_diff", func(ctx context.Context, p bridge.Params) (any, error) {
@@ -194,5 +211,5 @@ func (d PipelineDeps) RunFromLink(ctx context.Context, request LinkRunRequest) (
 	}
 
 	// The level and the duration alone: there is no coverage to report and nothing was reconciled.
-	return result.Text + d.footer(request.Level, started, nil, nil, nil), nil
+	return result.Text + d.footer(request.Level, started, nil, nil, nil, 0), nil
 }

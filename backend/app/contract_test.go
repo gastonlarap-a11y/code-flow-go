@@ -152,6 +152,10 @@ var newSincePort = []string{
 	// REVIEW-049).
 	"get_review_run_diff",
 
+	// What a review would cost before it is started: the split, the estimated calls, the reasons
+	// to ask first (07-review-pipeline.md REVIEW-052).
+	"preview_pr_review",
+
 	// "Fix with AI" made in a worktree of the finding's branch instead of the working tree
 	// (05-ai-engines.md AI-062).
 	"resolve_finding_in_worktree",

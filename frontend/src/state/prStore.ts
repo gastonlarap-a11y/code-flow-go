@@ -8,6 +8,7 @@ import { useLanguageStore } from "./languageStore";
 import { translations } from "../lib/i18n/translations";
 import * as prTarget from "../lib/prTarget";
 import { targetKey, type PrTarget } from "../lib/prTarget";
+import { confirmReviewPlan } from "../lib/reviewPreview";
 import type { PrDecision, PullRequestSummary } from "../types/domain";
 import type { PrAction, PostFindingItem } from "../lib/ipc/commands";
 
@@ -230,12 +231,23 @@ export const usePrStore = create<PrState>((set, get) => ({
     // The workspace's active SDD/Harness agent (if any) reviews as that role. A link session has
     // no project to have picked an agent for, so it reviews as itself.
     const agent = target.kind === "project" ? useChatStore.getState().agentByProject[target.projectId] ?? null : null;
-    useJobsStore.getState().run({
-      projectId: key,
-      kind: "pr-review",
-      label: pr ? `#${pr.id} ${pr.title}` : `PR #${prId}`,
-      meta: { prId, level: activeLevel },
-      task: (jobId) => prTarget.review(target, prId, jobId, activeLevel, agent),
+    const start = () =>
+      useJobsStore.getState().run({
+        projectId: key,
+        kind: "pr-review",
+        label: pr ? `#${pr.id} ${pr.title}` : `PR #${prId}`,
+        meta: { prId, level: activeLevel },
+        task: (jobId) => prTarget.review(target, prId, jobId, activeLevel, agent),
+      });
+    // A link review has no clone to plan from, and is always one reviewer.
+    if (target.kind !== "project") {
+      start();
+      return;
+    }
+    // Planned first (REVIEW-052): a review that will be read in parts, or that there is a reason
+    // to doubt, is confirmed before it costs anything. It never rejects.
+    void confirmReviewPlan(target.projectId, prId, activeLevel).then((go) => {
+      if (go) start();
     });
   },
 

@@ -636,6 +636,10 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 			Fetcher:  gitFetcher{network: git.NewNetwork(deps.Emitter)},
 			Activity: activityStore,
 			Paths:    deps.Paths,
+			// The same index the code map draws from: what a change touches and who uses it
+			// (REVIEW-051).
+			Maps:     maps,
+			Verifies: aiRouter.VerifiesReviews,
 		}
 		review.RegisterPublishing(registry, pipeline)
 		review.RegisterPipeline(registry, pipeline)

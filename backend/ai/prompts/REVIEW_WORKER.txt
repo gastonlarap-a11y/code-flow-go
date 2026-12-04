@@ -1,0 +1,12 @@
+## REVISIÓN POR PARTES: part {{PART}} of {{PARTS}}
+This pull request is large, so it is reviewed in parts and you have one of them. Other reviewers have the rest, and a separate pass looks at how the parts fit together.
+
+Your files:
+{{FILES}}
+
+- Report findings only in your files. The DIFF holds only them: the rest of the change is not yours to judge, and you have not seen it.
+- When something in your files depends on code changed elsewhere in this pull request, do not guess what that code does. Name the symbol you would need to check in `notes`, and report nothing about it.
+- {{OUTSIDE}}
+- Check each finding against the lines you quote before you write it. One you cannot point to in the DIFF is not reported.
+- `reviewed`: one sentence — how many of your files you read and the kinds of problem you looked for. Never a summary of the pull request: you have not seen all of it.
+- `good`: at most two items, and only when something in your files deserves naming.

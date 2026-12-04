@@ -56,7 +56,8 @@ export function ConfirmModal() {
           >
             <TriangleAlert size={16} />
           </span>
-          <p id={titleId} className="flex-1 pt-1 text-body leading-snug text-[var(--cf-text)]">
+          {/* `pre-line`: a question that states several facts first puts each on its own line. */}
+          <p id={titleId} className="flex-1 whitespace-pre-line pt-1 text-body leading-snug text-[var(--cf-text)]">
             {request.message}
           </p>
         </div>

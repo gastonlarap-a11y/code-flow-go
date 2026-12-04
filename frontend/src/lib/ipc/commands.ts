@@ -482,6 +482,29 @@ export const getReviewRun = (id: string) => invoke<ReviewRunDetail | null>("get_
  * run cannot say what it looked at — it is gone, or older than the version that records it. */
 export const getReviewRunDiff = (id: string) => invoke<FileDiffInfo[] | null>("get_review_run_diff", { id });
 
+/** Why a review is confirmed before it runs (REVIEW-052). */
+export type ReviewNotice = "nothing_to_review" | "docs_only" | "large" | "draft" | "closed";
+
+/** How a pull request would be reviewed, without reviewing it (REVIEW-052). */
+export interface ReviewPreview {
+  files: number;
+  reviewable_files: number;
+  /** Added and removed lines of the reviewable files. */
+  lines: number;
+  /** The split among reviewers; empty when one reads the change whole. */
+  parts: { label: string; files: string[] }[];
+  /** A reviewer reads across the parts, which needs the repository's index. */
+  cross_file: boolean;
+  /** An estimate of the model calls. */
+  calls: number;
+  notices: ReviewNotice[];
+  /** The pull request has not moved since its last review: running again calls no model. */
+  unchanged: boolean;
+}
+
+export const previewPrReview = (projectId: string, prId: number, level: string) =>
+  invoke<ReviewPreview>("preview_pr_review", { projectId, prId, level });
+
 /** `estado` is "falso_positivo" | "ignorado" to mark, or "abierto" to clear the mark. */
 export const markReviewFinding = (runId: string, findingId: string, estado: string, motivo?: string) =>
   invoke<void>("mark_review_finding", { runId, findingId, estado, motivo: motivo ?? null });

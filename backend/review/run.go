@@ -119,11 +119,21 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 	diff, coverage := git.ShapeForPrompt(files, git.PromptBudgetChars, nil)
 	briefing, calibration := d.briefing(ctx, host, project.ID, project.LocalPath, headRef, request.PRID)
 
+	// A large change is read in parts (REVIEW-050). The whole diff is still shaped above: it is
+	// what the run stores, and what one reviewer reads when the answers cannot be joined.
+	plan := PlanReview(files, findings.ParseLevel(request.Level), pull.Status)
+	var parts []ai.ReviewPart
+	if len(plan.Parts) > 1 {
+		parts, coverage = reviewParts(plan, files)
+	}
+
 	result, runErr := d.AI.Review(ctx, request.JobID, ai.ReviewRequest{
 		Briefing:    briefing,
 		Calibration: calibration,
 		Detected:    Prescan(files),
 		Earlier:     earlier,
+		Outline:     d.outline(ctx, project.LocalPath, files),
+		Parts:       parts,
 		Title:       pull.Title,
 		Description: pull.Description,
 		Contexts:    reviewContexts(config.Contexts, request.Agent, false),
@@ -146,7 +156,7 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 		return "", runErr
 	}
 
-	text := d.persist(ctx, request, project, pull, result, diff, changedFiles, coverage, started)
+	text := d.persist(ctx, request, project, pull, result, diff, changedFiles, coverage, started, len(parts))
 	d.fileJob(ctx, request, project.ID, pull, "done", &text, nil)
 	return text, nil
 }
@@ -226,6 +236,7 @@ func (d PipelineDeps) persist(
 	changedFiles []string,
 	coverage git.DiffCoverage,
 	started time.Time,
+	parts int,
 ) string {
 	prior, _ := d.Store.CountRuns(ctx, request.ProjectID, request.PRID)
 	parsed := ParseFindings(result.Text)
@@ -254,7 +265,7 @@ func (d PipelineDeps) persist(
 	if delta != nil {
 		text = DeltaBanner(*delta) + text
 	}
-	text += d.footer(request.Level, started, &coverage, delta, memory)
+	text += d.footer(request.Level, started, &coverage, delta, memory, parts)
 
 	iter := prior + 1
 	meta, _ := json.Marshal(map[string]any{
