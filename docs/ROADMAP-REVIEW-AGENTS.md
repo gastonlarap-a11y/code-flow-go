@@ -74,7 +74,8 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 > Cambios respecto de lo planificado abajo: `replacement` pasa a A5; los descartados se informan en
 > `🗒️ Notas` (la sección plegable queda para A5); la evidencia no encontrada resta 30 de confianza
 > en vez de descartar de inmediato, para no castigar una cita parafraseada de un hallazgo real.
-> Pendiente para A3: aplicar el grounding también a `AnalyzeChanges` y a la revisión contra ticket.
+> El grounding se aplica también a `AnalyzeChanges` y a la revisión contra ticket (hecho después
+> de A4, en el cierre de pendientes de la Parte A).
 
 1. Esquema (`backend/findings/schema/review.schema.json`): campo nuevo `evidence` (una línea de
    código citada literal) y `replacement` opcional (`{line_start, line_end, code}`, máx. 8 líneas).
@@ -215,7 +216,9 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 
 ### A5. Experiencia del revisor (nuestro estilo)
 
-> **Estado: en curso.** Hecho: punto 2 — descartar desde la tarjeta (`REVIEW-046`), sin selector de
+> **Estado: completo** (puntos 1–5; el 6 ya estaba cerrado para GitHub por `XLANG-014`, y la mitad
+> de Azure DevOps sigue abierta porque ancla por iteración y no tiene SHA que comparar).
+> Hecho: punto 2 — descartar desde la tarjeta (`REVIEW-046`), sin selector de
 > alcance: un falso positivo ya cuenta para todo el repo por sí solo (`REVIEW-043`) — y el
 > interruptor de verificación en Ajustes → Revisión (pendiente de A2).
 > Hecho también: punto 3 — *Preguntar* en la tarjeta abre el chat con el hallazgo citado, sin enviar
@@ -274,6 +277,18 @@ Para Claude: hooks de Claude Code pasados **por lanzamiento** con `--settings` (
 token por sesión (`backend/terminal/hooks.go`). Prioridad: hooks > OSC 133/9/777 > silencio (lo
 actual queda de respaldo para los demás CLIs). Investigar el formato vigente con `research` antes
 de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
+
+> Validado 2026-12-04 (referencia de hooks de Claude Code, CLI 2.1.336 instalada): un hook
+> `"type": "http"` envía la entrada del evento por POST como JSON, admite `headers` con variables
+> de entorno solo si están en `allowedEnvVars`, y un fallo de conexión o un estado no 2xx **no
+> bloquea** la sesión (salvo `onFailure: "block"`), así que un receptor caído nunca detiene al
+> agente. `--settings` acepta JSON en línea y se suma a los demás orígenes. La entrada trae
+> `session_id`, `cwd`, `hook_event_name`; `Notification` trae `notification_type`
+> (`permission_prompt`, `idle_prompt`, `agent_needs_input`…), y para saber del permiso al instante
+> el evento es `PermissionRequest`. **Sin verificar aún** (leer antes de escribir código):
+> `SessionStart` admite solo hooks `command` y `mcp_tool` — el arranque se toma del primer evento
+> recibido o de un hook `command` —, y si `Notification`, `PermissionRequest` y `SessionEnd`
+> admiten `http`; `SessionEnd` comparte un presupuesto de 1,5 s.
 
 ### B2. Tareas y tablero
 1. Paquete nuevo `backend/agenttasks/`: tabla `agent_tasks` (objetivo, proyecto, preset, modelo,
