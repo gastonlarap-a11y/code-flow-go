@@ -308,6 +308,37 @@ func WorktreeDiff(ctx context.Context, repo, branch, target string) ([]FileDiff,
 	return parseUnifiedDiff(result.Stdout), nil
 }
 
+// WorktreeChanges is everything a worktree holds that target does not (AGT-023): its commits since
+// the merge base with target *and* what is still uncommitted in its tracked files — `git diff
+// <merge base>` run in the worktree itself.
+//
+// Wider than WorktreeDiff on purpose. That one answers "what would the merge bring in"; this one
+// answers "what did the agent do", and an agent that has not committed yet did it all the same.
+// Untracked files are not in it: git has no diff for a file it does not track.
+func WorktreeChanges(ctx context.Context, worktree, target string) ([]FileDiff, error) {
+	runner := NewRunner(worktree)
+	if _, err := localBranchCommit(ctx, runner, target); err != nil {
+		return nil, err
+	}
+	base, err := runner.Run(ctx, "merge-base", "refs/heads/"+target, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	if base.Failed() {
+		return nil, fmt.Errorf("git merge-base failed: %s", base.Detail())
+	}
+	args := append([]string{"diff"}, fullFileArgs...)
+	args = append(args, strings.TrimSpace(base.Stdout))
+	result, err := runner.Run(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	if result.Failed() {
+		return nil, fmt.Errorf("git diff failed: %s", result.Detail())
+	}
+	return parseUnifiedDiff(result.Stdout), nil
+}
+
 // localBranchCommit resolves a local branch, refusing anything else: a merge target is a branch the
 // user owns, never a remote-tracking ref or a commit.
 func localBranchCommit(ctx context.Context, runner Runner, branch string) (string, error) {

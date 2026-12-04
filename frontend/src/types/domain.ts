@@ -1211,6 +1211,23 @@ export interface AgentTask {
   updated_at: string;
 }
 
+/** A change that makes a check pass without the work being right (AGT-023). */
+export interface AgentWorkFlag {
+  kind: "test_deleted" | "test_removed" | "test_skipped" | "check_silenced";
+  file: string;
+  /** On the new side of the file; 0 when the flag is about a line that is gone or the whole file. */
+  line: number;
+  /** The line of code it is about; "" for a deleted file. */
+  detail: string;
+}
+
+/** What checking an agent's worktree found (AGT-023). */
+export interface AgentWorkReport {
+  /** null when the project has no verification command. */
+  verification: { command: string; passed: boolean; output: string } | null;
+  flags: AgentWorkFlag[];
+}
+
 /** A session's retained output and the stream offset it ends at (AGT-002). */
 export interface TerminalSnapshot {
   data: string;

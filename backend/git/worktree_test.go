@@ -202,6 +202,38 @@ func TestMergingAnAgentBranchUsesTheOrdinaryMerge(t *testing.T) {
 }
 
 // mergeFixture is a repository on main with a `develop` branch, an agent worktree started from
+func TestWorktreeChangesAreTheAgentsCommitsAndItsUncommittedEdits(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.seed()
+	root := t.TempDir()
+	wt, err := git.AddWorktree(ctx(t), repo.Path, root, "feature", "")
+	require.NoError(t, err)
+
+	agent := &testRepo{t: t, Path: wt.Path, env: repo.env}
+	agent.write("committed.txt", "c\n")
+	agent.commit("committed")
+	agent.write("README.md", "# Test\nedited, not committed\n")
+	agent.write("untracked.txt", "u\n")
+	// What main gained since is not the agent's doing.
+	repo.write("main.txt", "m\n")
+	repo.commit("main moved on")
+
+	files, err := git.WorktreeChanges(ctx(t), wt.Path, "main")
+	require.NoError(t, err)
+
+	paths := make([]string, 0, len(files))
+	for _, file := range files {
+		if file.NewPath != nil {
+			paths = append(paths, *file.NewPath)
+		}
+	}
+	assert.ElementsMatch(t, []string{"committed.txt", "README.md"}, paths,
+		"committed and uncommitted tracked edits; neither main's commit nor the untracked file")
+
+	_, err = git.WorktreeChanges(ctx(t), wt.Path, "no-such-branch")
+	require.Error(t, err)
+}
+
 // develop with one commit of its own, and an uncommitted file in the user's checkout that no
 // merge into develop may disturb.
 func mergeFixture(t *testing.T) (*testRepo, string, git.Worktree) {

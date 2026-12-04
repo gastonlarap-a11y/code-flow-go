@@ -15,11 +15,8 @@ func (o Operations) FixInWorktreeWith(
 	return o.fixInWorktree(ctx, worktrees, request, verify)
 }
 
-// RunVerification, FixWorktreeName and CommitLabel are the pure parts, tested on their own.
-var (
-	RunVerification = runVerification
-	CommitLabel     = commitLabel
-)
+// CommitLabel is a pure part, tested on its own.
+var CommitLabel = commitLabel
 
 func FixWorktreeName(branch string, now time.Time) string { return fixWorktreeName(branch, now) }
 

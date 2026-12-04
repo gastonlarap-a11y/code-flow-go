@@ -486,3 +486,59 @@ went to `attention` with the question and **stayed there after the turn ended**,
 typed. No permission was asked for either tool on that machine.
 **Not verified**: an agent calling the tools *unprompted* — in the real run it was told to. Codex.
 Windows. `notify` in a real run (in-memory MCP connection and unit tests only).
+
+### AGT-023 Checking an agent's work, and sending it back
+**Implementation**: `backend/agentwork/` (`Check`, `Flags`) · `backend/git/worktree.go`
+(`WorktreeChanges`) · `backend/ai/fixworktree.go` (`RunVerification`) ·
+`frontend/src/components/agents/WorkCheckPanel.tsx` · `frontend/src/lib/agents/workCheck.ts`
+**Behaviour**: written here, not ported. An agent that says it is done has been believed so far.
+The worktree dialog (AGT-017) now checks: `check_agent_work(repoPath, branch, target, projectId?)`
+finds the worktree of `branch`, reads everything it holds that `target` does not, and answers
+
+```
+{ verification: { command, passed, output } | null, flags: [{ kind, file, line, detail }] }
+```
+
+- **Verification** is the project's own command — the one a fix is checked with (AI-062, Settings
+  → Review) — run in the worktree through the platform's shell, with the same ten-minute limit,
+  the same environment that carries no credential (SEC-007) and the end of its output kept. `null`
+  when the project has none, or when no project was named.
+- **Flags** are the changes that make such a command pass without the work being right, found by
+  reading the diff — no model is asked:
+
+| `kind` | What was changed |
+|---|---|
+| `test_deleted` | a test file was deleted |
+| `test_removed` | a line declaring a test was deleted from a test file that stays, and the same declaration was not added back elsewhere in that file |
+| `test_skipped` | a line that tells a test not to run was added to a test file (`t.Skip`, `it.skip`, `xit`, `@Disabled`, `@pytest.mark.skip`, `[Ignore]`…) |
+| `check_silenced` | a line that tells a linter or a type checker to look away was added to any file (`//nolint`, `eslint-disable`, `@ts-ignore`, `# noqa`, `# type: ignore`, `@SuppressWarnings`…) |
+
+A flag accuses nothing. Deleting a test is sometimes the right change; the flag makes sure the
+person saw it. `line` is on the new side of the file, 0 for a line that is gone or a whole file;
+`detail` is the line of code, cut at 160 bytes. At most 50 flags are answered.
+
+What is read is **wider than the merge preview** (GIT-054): the branch's commits since its merge
+base with `target` *and* the uncommitted edits to tracked files — an agent that has not committed
+did the work all the same, and the command runs on the directory as it is. Untracked files are
+not read: git has no diff for them.
+
+The dialog shows how the check came out in one line — a failing command outranks flags, and flags
+outrank a pass — then the command's output and the flags, which are also written under their
+lines in the diff. Below it, a note is **sent back to the agent**: typed into its console as its
+next turn, optionally with what the check found (the failing command, the end of its output, each
+flag with its place). The message is one line — a line break typed into a terminal submits what
+precedes it — and its fixed wording is English, because the agent reads it.
+
+**Edge cases**:
+- Only a worktree CodeFlow created is checked (`Managed`). A branch that has none, or whose
+  worktree is the user's own checkout, is refused: a branch name is not reason enough to run a
+  command there.
+- A check belongs to the target it was made against; picking another target clears it.
+- Sending needs a running console. The text and the Enter that submits it are two writes: sent
+  together, Claude Code takes the line break as part of a paste and waits.
+- A task under review whose agent is sent back goes to "In progress" by itself (TASK-003).
+- Nothing is written by a check: no commit, no merge.
+**Security**: the command is the project owner's, typed into Settings for that repository — the
+same trust as a script in its `package.json`. It is never taken from the agent or from the diff.
+**Not verified**: Windows (`cmd /C`). The patterns are conventions, not parsers: a framework's
+unusual skip marker is missed, and a string literal that looks like one is flagged.

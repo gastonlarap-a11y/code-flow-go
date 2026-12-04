@@ -338,6 +338,16 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 6. Doc nuevo `23-agent-tasks.md`.
 
 ### B3. Revisar el trabajo de un agente
+
+> **Estado: en curso.** Hecho (punto 3 y la entrega de vuelta del punto 1, `AGT-023`): el diálogo
+> del worktree verifica el trabajo — corre el comando de verificación del proyecto en el worktree
+> y lee el diff (commits y cambios sin commitear) buscando tests eliminados o saltados y chequeos
+> silenciados, sin gastar tokens — y devuelve una nota al agente como su siguiente turno, con lo
+> que encontró la verificación. Se abre también desde la tarjeta del tablero.
+> **Pendiente**: comentarios por línea sobre el diff (punto 1), revisión IA del worktree (2), PR
+> en borrador (4) y checkpoints por turno (5). Validado 2026-12-04: sin dependencias nuevas
+> (reutiliza `git`, `shared/proc` y el comando de verificación de AI-062).
+
 1. Pestaña **Cambios** de la tarea: diff del worktree (`WorktreeDiff`) con comentarios por línea;
    "Enviar revisión" los entrega como el siguiente turno.
 2. **Revisión IA del worktree**: el pipeline de la Parte A sobre un diff local (sin PR).

@@ -147,6 +147,7 @@ export function AgentsView() {
 
       {mode === "board" ? (
         <TaskBoard
+          onReviewWork={(key) => setDialog({ kind: "worktree", key })}
           onOpenConsole={(key) => {
             if (!shown.includes(key)) useAgentsStore.setState({ maximizedKey: null });
             focus(key);

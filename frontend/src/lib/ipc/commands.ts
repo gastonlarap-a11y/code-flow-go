@@ -5,6 +5,7 @@ import type {
   ActivityLogEntry,
   AgentCommandPreview,
   AgentTask,
+  AgentWorkReport,
   ArchifyAiKind,
   ArchifyClassDiagram,
   ArchifyDrawn,
@@ -365,6 +366,13 @@ export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
 /** What launching `command` in `cwd` with the workspace's context would type and hand it (AGT-020). */
 export const planAgentCommand = (cwd: string, command: string, workspaceId: string | null) =>
   invoke<AgentCommandPreview>("plan_agent_command", { cwd, command, workspace_id: workspaceId ?? "" });
+
+/**
+ * Runs the project's verification command in the worktree of `branch` and reads its changes
+ * against `target` for removed, skipped or silenced checks (AGT-023). Can take minutes.
+ */
+export const checkAgentWork = (repoPath: string, branch: string, target: string, projectId: string | null) =>
+  invoke<AgentWorkReport>("check_agent_work", { repoPath, branch, target, projectId: projectId ?? "" });
 
 /** A workspace's agent tasks, oldest first (TASK-002). */
 export const listAgentTasks = (workspaceId: string) => invoke<AgentTask[]>("list_agent_tasks", { workspaceId });

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, ListTodo, Pencil, Play, Plus, RotateCcw, SquareTerminal, Trash2 } from "lucide-react";
+import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, SquareTerminal, Trash2 } from "lucide-react";
 import { Button } from "../common/Button";
 import { EmptyState } from "../common/EmptyState";
 import { IconButton } from "../common/IconButton";
@@ -29,7 +29,14 @@ const COLUMN_COLOR: Record<TaskColumn, string> = {
  * A card moves by itself between the middle three: its console says when the agent is working,
  * when it needs the person and when it called the task done. Only the ends are the user's.
  */
-export function TaskBoard({ onOpenConsole }: { onOpenConsole: (key: string) => void }) {
+export function TaskBoard({
+  onOpenConsole,
+  onReviewWork,
+}: {
+  onOpenConsole: (key: string) => void;
+  /** Opens the worktree of a task's console: its changes, the check and the merge (AGT-023). */
+  onReviewWork: (key: string) => void;
+}) {
   const t = useT();
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const projects = useWorkspaceStore((s) => (s.activeWorkspaceId ? (s.projectsByWorkspace[s.activeWorkspaceId] ?? []) : []));
@@ -47,6 +54,8 @@ export function TaskBoard({ onOpenConsole }: { onOpenConsole: (key: string) => v
     if (!session) return undefined;
     return { sessionId: session.sessionId, status: session.sessionId ? statuses[session.sessionId] : undefined };
   };
+
+  const hasWorktree = (task: AgentTask) => !!task.console_key && !!sessions.find((s) => s.key === task.console_key)?.worktree;
 
   const columns = useMemo(() => {
     const byColumn: Record<TaskColumn, AgentTask[]> = { pending: [], running: [], needs_you: [], review: [], done: [] };
@@ -117,6 +126,9 @@ export function TaskBoard({ onOpenConsole }: { onOpenConsole: (key: string) => v
                         {column === "pending" && <IconButton label="tasks.start" icon={Play} onClick={() => setEditing(task)} />}
                         {linked && (
                           <IconButton label="tasks.openConsole" icon={SquareTerminal} onClick={() => onOpenConsole(task.console_key)} />
+                        )}
+                        {hasWorktree(task) && column !== "pending" && (
+                          <IconButton label="agents.reviewWorktree" icon={GitMerge} onClick={() => onReviewWork(task.console_key)} />
                         )}
                         {(column === "needs_you" || column === "review" || column === "running") && (
                           <IconButton label="tasks.markDone" icon={Check} onClick={() => void moveTo(task, "done")} />
