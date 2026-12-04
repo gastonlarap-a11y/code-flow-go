@@ -147,6 +147,8 @@ func (d PipelineDeps) RunFromLink(ctx context.Context, request LinkRunRequest) (
 		return "", err
 	}
 
+	parsed := git.ParseDiffText(diff)
+
 	result, err := d.AI.Review(ctx, request.JobID, ai.ReviewRequest{
 		Title:       pull.Title,
 		Description: pull.Description,
@@ -165,7 +167,8 @@ func (d PipelineDeps) RunFromLink(ctx context.Context, request LinkRunRequest) (
 		Level:       request.Level,
 		Explorable:  false,
 		// Parsed from the same text the prompt was shaped from: what the model could have quoted.
-		Sources: groundingSources(git.ParseDiffText(diff)),
+		Sources:  groundingSources(parsed),
+		Detected: Prescan(parsed),
 		// The conversation is the one part of the briefing a host can give with no clone and no
 		// project: there is no head to read the conventions from and no record of dismissals.
 		Briefing:  linkBriefing(ctx, host, link.Number),

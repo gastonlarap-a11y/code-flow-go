@@ -189,6 +189,30 @@ func TestACalibratedFindingIsLeftOutBeforeItIsVerified(t *testing.T) {
 	assert.Contains(t, engine.sent(t, 1), "FINDINGS TO VERIFY: 1", "the verifier is not paid to read it")
 }
 
+// REVIEW-044: what the caller read off the change is shown beside what the model found, and the
+// model's own copy of it is not shown twice.
+func TestDetectedFindingsAreShownWithTheModels(t *testing.T) {
+	operations, _ := scriptedOperations(t, settings{"review_verification": "off"}, twoSeriousFindings)
+
+	line := 4
+	request := verifiableRequest("completo")
+	request.Detected = findings.Detected{
+		Findings: []findings.Finding{{
+			Severity: "Menor", Type: "Code Smell", Category: "leftover-debug", Title: "Queda una instrucción de depuración",
+			File: "src/app.ts", LineStart: &line, LineEnd: &line,
+			Why: "src/app.ts:4 añade `console.log(id);`.", Suggestion: "Quitar la línea.", Confidence: 95,
+		}},
+		Notes: []string{"Hay 2 caso(s) más de `leftover-debug` en el cambio que no se listan uno a uno."},
+	}
+	result, err := operations.Review(t.Context(), "run-1", request)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"null-dereference", "sql-injection", "leftover-debug"}, categoriesOf(result.Text),
+		"one leftover-debug, not the model's and the scan's")
+	assert.Contains(t, result.Text, "Queda una instrucción de depuración", "and it is the scan's wording that is kept")
+	assert.Contains(t, result.Text, "Hay 2 caso(s) más de `leftover-debug`")
+}
+
 // The verifier inherits the review's engine and is overridden by its own two keys.
 func TestTheVerifierRunsWhereTheReviewDidUnlessToldOtherwise(t *testing.T) {
 	reviewed := ai.Config{Provider: "claude", Model: "opus", Binary: "/bin/claude"}

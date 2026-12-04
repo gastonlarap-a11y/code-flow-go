@@ -120,8 +120,13 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 
 ### A3. Contexto mejor
 
-> **Estado: puntos 1, 3 y 5 implementados** — regla `REVIEW-043`. Pendientes: 2 (radio de impacto),
-> 4 (re-juicio estructurado) y 6 (pre-escaneo), que van en un segundo commit de esta misma fase.
+> **Estado: puntos 1, 3, 5 y 6 implementados** — reglas `REVIEW-043` y `REVIEW-044`. Pendientes:
+> 2 (radio de impacto) y 4 (re-juicio estructurado).
+> Pre-escaneo (6): conjunto propio y corto de patrones, anclados al formato de cada proveedor.
+> **No se hizo el spike de gitleaks** (no se midió su peso en el binario): se descartó por diseño —
+> su API de librería no promete estabilidad y la regla aquí es precisión antes que cobertura. Queda
+> anotado por si más adelante se quiere medir. "Dependencias nuevas" no se reporta como hallazgo:
+> no es un defecto por sí mismo y lo juzga el modelo.
 > Validado 2026-12-04: sin dependencias nuevas; las convenciones se leen con `git show <sha>:<ruta>`
 > en el head del PR (no del árbol de trabajo) y se inyectan siempre, porque el motor corre con
 > `--setting-sources user` y nunca las cargaba. Cambios respecto de lo planificado abajo: tope de

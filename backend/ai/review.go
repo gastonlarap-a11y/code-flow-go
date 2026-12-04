@@ -68,7 +68,10 @@ type ReviewRequest struct {
 	Briefing []BriefingSection
 	// Calibration raises the bar for categories this repository keeps dismissing (REVIEW-043).
 	Calibration findings.Calibration
-	MCPConfig   string
+	// Detected are the findings the caller read off the change itself, without a model
+	// (REVIEW-044). They join the model's answer after it is grounded.
+	Detected  findings.Detected
+	MCPConfig string
 	// AgentOverride routes this run through an agent's own provider and model instead of the
 	// per-task cascade.
 	Agent *AgentOverride
@@ -116,6 +119,7 @@ func (o Operations) Review(ctx context.Context, runID string, request ReviewRequ
 		level:       findings.ParseLevel(request.Level),
 		sources:     request.Sources,
 		calibration: request.Calibration,
+		detected:    request.Detected,
 		verify:      true,
 		explorable:  request.Explorable,
 	})

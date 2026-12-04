@@ -1341,6 +1341,33 @@ and in the run's activity log: `CodeFlow: contraste con el código — 1 reubica
 **Frontend dependency**: none. `mark_review_finding` already writes the state this reads.
 **Markers**: none
 
+### REVIEW-044 What can be known without a model is found in code
+**Implementation**: `backend/review/prescan.go` (`Prescan`) · `backend/findings/detected.go` (`Detected`, `Merge`) · `backend/ai/structured.go` (`settle`) · `backend/ai/review.go` (`ReviewRequest.Detected`)
+**Behaviour**: written here, not ported. Before the model is asked, the **added** lines of the change are read for four things whose match *is* the problem:
+
+| Category | What | Severity · type · confidence |
+|---|---|---|
+| `hardcoded-secret` | a credential in its provider's own format: a private-key header, an AWS access key id, a GitHub / Slack / Stripe-live / Google / Anthropic / OpenAI-project / Azure DevOps token | Blocker · Vulnerabilidad · 100 — in a test or fixture path: Mayor · Security Hotspot · 70 |
+| `committed-env-file` | a file **added** as `.env` or `.env.<x>`, except `.example` / `.sample` / `.template` / `.dist` / `.defaults` | Crítico · Security Hotspot · 95, about the file |
+| `focused-test` | `describe/context/it/test.only(`, `fdescribe(`, `fit(`, `fcontext(` in a JS/TS test file | Mayor · Bug · 95 |
+| `leftover-debug` | `debugger` (JS/TS/Vue/Svelte, Ruby), `breakpoint()` / `pdb` (Python), `spew.Dump(` / `runtime.Breakpoint()` (Go), `binding.pry` / `byebug` (Ruby), `var_dump(` / `dd(` (PHP), `debugger()` (Dart) — outside test paths | Menor · Code Smell · 95 |
+
+The findings join the model's answer in `settle`: after grounding (`REVIEW-041`), before calibration (`REVIEW-043`), verification (`REVIEW-042`) and the level's bar. A model finding of the **same category** on overlapping lines of the same file is dropped in favour of the detected one; any other finding on those lines stays.
+
+**Why**: these cost nothing, are found every time, and do not depend on the model noticing. The list is short on purpose — a scan that is wrong one time in ten teaches people to skip what it writes. Secrets are matched on the provider's prefix and length and never on a variable's name: `password = "…"` is a guess, `ghp_` plus thirty-six characters is a token.
+**Inputs / outputs**: `([]git.FileDiff) -> findings.Detected{Findings, Notes}`; never a nil slice.
+**Edge cases**:
+- **A finding never repeats the secret.** Title, reasoning, suggestion and evidence say what kind and where. A review is posted on the pull request, and quoting the value would leak it a second time.
+- Added lines only. A secret that was already in the file, or one this change removes, is not this pull request's doing.
+- Lock files, generated files, `vendor/` and `node_modules/` are skipped (`git.SkipReason`).
+- At most 5 findings per category; the rest are counted in a note (`Hay N caso(s) más de …`).
+- The level's bar applies as to any finding: `basico` shows the secret and the `.env`, not the debug statement.
+- A detected Blocker is a candidate for verification like any other, and a refutation with a reason removes it — a key that is demonstrably a documented placeholder is the case.
+- Both routes run it: against a clone, and from a link (on the provider's diff).
+- Not applied in `legacy` output mode or under a standard carrying its own format: there is no structured report to join.
+**Frontend dependency**: none. The findings render like any other.
+**Markers**: none
+
 ## Test coverage
 
 Neither file in this document's scope carries a ` function — confirmed by grep

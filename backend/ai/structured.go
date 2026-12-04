@@ -84,6 +84,8 @@ type judging struct {
 	sources findings.Sources
 	// calibration raises the bar of the categories the repository keeps dismissing (REVIEW-043).
 	calibration findings.Calibration
+	// detected are the findings read off the change in code, joined to the answer (REVIEW-044).
+	detected findings.Detected
 	// verify puts the serious findings to a second reviewer (REVIEW-042). Only a pull-request
 	// review asks for it.
 	verify bool
@@ -184,6 +186,13 @@ func (o Operations) settle(ctx context.Context, runID string, config Config, inv
 	report, grounding := findings.Ground(report, how.sources, how.level)
 	report.Notes = append(report.Notes, grounding.Notes()...)
 	if summary := grounding.Summary(); summary != "" {
+		o.runs.Note(runID, summary)
+	}
+
+	// What the change itself shows joins here: after grounding, which has nothing to check in a
+	// finding that was read off the line it names, and before everything that decides what is shown.
+	report = findings.Merge(report, how.detected)
+	if summary := findings.DetectedSummary(how.detected); summary != "" {
 		o.runs.Note(runID, summary)
 	}
 
