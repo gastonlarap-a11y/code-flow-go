@@ -10,7 +10,7 @@ plan to follow, and lists what it still owes (manual acceptance on both OSes, th
 performance record a headless run cannot measure).
 Features written since — the diagram editor, the code map (`backend/codemap/`, `backend/repomap/`),
 Archify diagrams (`backend/archify/`), Settings → Requirements, the agents view (`backend/terminal/`,
-`frontend/src/components/agents/`) and its task board (`backend/agenttasks/`) — have no C# original; each is
+`frontend/src/components/agents/`) its task board (`backend/agenttasks/`) and the check of an agent's work (`backend/agentwork/`) — have no C# original; each is
 specified in its own `docs/business-rules/` document.
 
 `docs/` is the authoritative specification (~11 000 lines) and outranks any assumption about

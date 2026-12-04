@@ -100,7 +100,7 @@ func (r Router) FixVerifyCommand(ctx context.Context, projectID string) string {
 // all the same and reported as failing — it is on a branch of its own, where reading it costs
 // nothing and losing it would cost the run. A fix that changed nothing leaves no worktree behind.
 func (o Operations) FixInWorktree(ctx context.Context, worktrees FixWorktrees, request WorktreeFixRequest) (WorktreeFix, error) {
-	return o.fixInWorktree(ctx, worktrees, request, runVerification)
+	return o.fixInWorktree(ctx, worktrees, request, RunVerification)
 }
 
 func (o Operations) fixInWorktree(ctx context.Context, worktrees FixWorktrees, request WorktreeFixRequest, verify verifier) (WorktreeFix, error) {
@@ -169,9 +169,10 @@ Correct your change so that the command passes. Fix the code, not the check: do 
 		findingPrompt, command, output)
 }
 
-// runVerification runs the project's command through the platform's shell and answers whether it
-// exited zero, with the end of what it printed.
-func runVerification(ctx context.Context, dir, command string) (bool, string) {
+// RunVerification runs the project's command through the platform's shell and answers whether it
+// exited zero, with the end of what it printed. Exported for the check of an agent's worktree
+// (AGT-023), which runs the same command the same way.
+func RunVerification(ctx context.Context, dir, command string) (bool, string) {
 	ctx, cancel := context.WithTimeout(ctx, verifyTimeout)
 	defer cancel()
 

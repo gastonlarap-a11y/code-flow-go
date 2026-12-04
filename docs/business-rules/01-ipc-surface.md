@@ -590,6 +590,7 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `get_review_run_diff` | `id: string` | `Result&lt;FileDiff[] \| null, string&gt;` — `07-review-pipeline.md` REVIEW-049 | — | `getReviewRunDiff` |
 | `preview_pr_review` | `projectId: string, prId: number, level: string` | `Result&lt;ReviewPreview, string&gt;` — `07-review-pipeline.md` REVIEW-052 | — | `previewPrReview` |
 | `resolve_finding_in_worktree` | `projectId: string, findingPrompt: string, branch: string, label?: string, runId?: string` | `Result&lt;WorktreeFix, string&gt;` — `05-ai-engines.md` AI-062 | — | `resolveFindingInWorktree` |
+| `check_agent_work` | `repoPath: string, branch: string, target: string, projectId?: string` | `Result&lt;AgentWorkReport, string&gt;` — `22-agent-terminals.md` AGT-023 | — | `checkAgentWork` |
 | `list_agent_tasks` | `workspaceId: string` | `Result&lt;AgentTask[], string&gt;` — `23-agent-tasks.md` TASK-002 | — | `listAgentTasks` |
 | `save_agent_task` | `task: AgentTask` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-002 | — | `saveAgentTask` |
 | `delete_agent_task` | `id: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-002 | — | `deleteAgentTask` |

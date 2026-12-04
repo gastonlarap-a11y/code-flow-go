@@ -9,6 +9,7 @@ import (
 
 	"github.com/gastonlarap-a11y/code-flow/backend/activity"
 	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/code-flow/backend/agentwork"
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
 	"github.com/gastonlarap-a11y/code-flow/backend/apiclient"
 	"github.com/gastonlarap-a11y/code-flow/backend/archify"
@@ -510,6 +511,14 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 	// setting and the one-retry-for-a-bodyless-request rule (PROV-049) live.
 	httpClient := platform.NewSharedHTTPClient()
 	aiRouter := ai.NewRouter(aiSettings)
+
+	// Checking what an agent did in its worktree (AGT-023): the project's verification command is
+	// the one a fix is checked with (AI-062), run the same way.
+	agentwork.Register(registry, agentwork.Deps{
+		WorktreeRoot:  deps.Paths.Worktrees(),
+		VerifyCommand: aiRouter.FixVerifyCommand,
+		Run:           ai.RunVerification,
+	})
 	ai.Register(registry, ai.Deps{
 		Router:       aiRouter,
 		Catalogue:    ai.NewCatalogue(httpClient, credentials),
