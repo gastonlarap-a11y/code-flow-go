@@ -1285,6 +1285,34 @@ and in the run's activity log: `CodeFlow: contraste con el código — 1 reubica
 **Frontend dependency**: none. The notes arrive inside the review markdown like any other.
 **Markers**: none
 
+### REVIEW-042 The serious findings are put to a second reviewer whose only job is to refute them
+**Implementation**: `backend/findings/verify.go` (`Contract.Candidates`, `VerificationPayload`, `DecodeVerdicts`, `ApplyVerdicts`, `schema/verify.schema.json`) · `backend/ai/verify.go` (`verify`, `VerifierConfig`, `VerifiesReviews`) · `backend/ai/structured.go` (`settle`) · `backend/ai/prompts/REVIEW_VERIFIER.txt`
+**Behaviour**: written here, not ported. After a pull-request review's answer is validated and grounded (`REVIEW-041`), and before it is rendered, one more model run:
+
+1. **Which findings**: those of a severity the level verifies (AI-022's table: none for `basico`; Blocker and Crítico for `completo`; plus Mayor for `ultra`) that clear the level's bar, worst first and surest first, at most 12. None → no run.
+2. **What the verifier reads** (stdin): per finding, an id of its own (`V-1`…), severity, type, category, location, the claim, the first reviewer's reasoning and the line it quotes; then the code — 25 lines either side of the cited range with the file's own numbers and `>` on the cited lines — and the lines the change removed from that file (at most 40). A finding about the whole file gets the declarations the change sits in; one about a file outside the change gets no code and a line saying so. It does **not** get the review's payload: not the diff, not the title, not the project's review contexts.
+3. **Its brief** (`REVIEW_VERIFIER.txt` + the verdict schema): try to refute each finding; `refuted` only when the code proves it wrong — the case is already handled, the premise cannot hold, the code does not do what is claimed, or the problem was already there and the change neither introduced nor worsened it. Anything else is `confirmed`: *doubt is not a refutation*. It may not add, merge, reword or re-grade findings.
+4. **What it may reach for**: `Read`, `Grep`, `Glob` when the review has a checkout, nothing when it does not — and the brief says which, in one line chosen in code.
+5. **What a verdict does**: a `refuted` with a reason removes the finding and names it, with the reason, in `🗒️ Notas`; everything else leaves it as it was. The findings that stood are counted in a second note. Ratings, gate and numbering are computed afterwards, so they describe what is shown.
+
+```
+1 hallazgo(s) se descartaron porque una segunda verificación los refutó: `null-dereference` en auth/session.go:22 — auth/session.go:19 ya retorna cuando user es nulo.
+2 hallazgo(s) grave(s) pasaron una segunda verificación contra el código.
+```
+
+**Which engine**: the one that ran the review — including an agent's override for that run — unless `ai_provider_review_verify` names another provider (then that provider's binary and base model) and/or `{provider}_review_verify_model` names a model. `review_verify` is not one of the Settings screen's task rows (`AllTasks`), because it inherits from `review` and not from the global default; the keys are read all the same.
+**Why**: grounding catches a finding that cites code that is not there. It cannot catch one that cites real code and is wrong about it — the null it warns of is checked two lines up. That takes reading. A model asked to find problems finds them; asking the same question twice gets the same answer twice. So the second run is asked the opposite question, shown only the claim and the code, and told that when it cannot prove the finding wrong, the finding stands. Only the serious findings pay for it: they are the ones that fail the Quality Gate and block a merge, so they are the ones a false positive costs most.
+**Inputs / outputs**: `(Report, picks, Sources) -> payload`; `(Report, picks, []Verdict) -> (Report, Verification)`. No wire change; the review markdown gains at most two note lines. The activity log gains `CodeFlow: verificando N hallazgo(s) grave(s) contra el código…` and `CodeFlow: verificación — N confirmado(s), M refutado(s).`
+**Edge cases**:
+- **It never fails a review.** A verifier run that errors, a reply with no readable verdicts, an id nobody asked about, a second verdict for the same finding, a verdict outside the two, a refutation with no reason: none removes anything. The log says the pass did not complete and the findings are shown unverified. Wrong in that direction shows one finding too many; wrong in the other hides a real one.
+- One attempt. No repair round: the answer is optional, so a broken one is not worth a second run.
+- The user's cancellation during the pass ends the operation, like anywhere else.
+- A schema flag the CLI is too old to know is retried without it, as for the review itself (AI-061).
+- Switched off by the setting `review_verification` = `off` — the kill switch, without a release. Not run for `AnalyzeChanges` (no level), for `ReviewAgainstTicket`, in `legacy` output mode, or under a standard carrying its own format: there is no structured report to verify.
+- Cost: one run over at most 12 findings and their snippets, a fraction of the review's own payload. With a checkout it can open files, which is where its cost can grow; the brief tells it to read what it was given first.
+**Frontend dependency**: none yet. A Settings row for the verifier's engine and for the switch belongs with the reviewer's interface work.
+**Markers**: none
+
 ## Test coverage
 
 Neither file in this document's scope carries a ` function — confirmed by grep

@@ -32,26 +32,6 @@ func ParseLevel(level string) Level {
 	}
 }
 
-// keeps reports whether a finding clears the level's bar (AI-022).
-func (l Level) keeps(f Finding) bool {
-	switch l {
-	case LevelBasico:
-		return (f.Severity == "Blocker" && f.Confidence >= 50) || (f.Severity == "Crítico" && f.Confidence >= 75)
-	case LevelCompleto:
-		if f.Severity == "Info" {
-			return false
-		}
-		if f.Severity == "Blocker" {
-			return f.Confidence >= 50
-		}
-		return f.Confidence >= 60
-	case LevelUltra:
-		return f.Confidence >= 50
-	default:
-		return true
-	}
-}
-
 // severityRank orders the five severities, worst first.
 func severityRank(severity string) int {
 	if i := slices.Index(Severities, severity); i >= 0 {

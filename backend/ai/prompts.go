@@ -50,6 +50,9 @@ const (
 	PromptOutputTicketJSON       = "OUTPUT_CONTRACT_TICKET"
 	PromptOutputFindingsMarkdown = "OUTPUT_FORMAT_FINDINGS_MARKDOWN"
 	PromptOutputTicketMarkdown   = "OUTPUT_FORMAT_TICKET_MARKDOWN"
+
+	// PromptReviewVerifier is the second reviewer's whole brief (REVIEW-042). CodeFlow's too.
+	PromptReviewVerifier = "REVIEW_VERIFIER"
 )
 
 // WorkspacePromptKinds maps each `workspace_prompts.kind` that has a built-in default to the prompt
@@ -73,6 +76,7 @@ func AllPrompts() []string {
 		PromptReviewLevelBasico, PromptReviewLevelCompleto, PromptReviewLevelUltra,
 		PromptReviewLevelUltraNoClone,
 		PromptOutputFindingsJSON, PromptOutputTicketJSON, PromptOutputFindingsMarkdown, PromptOutputTicketMarkdown,
+		PromptReviewVerifier,
 	}
 }
 

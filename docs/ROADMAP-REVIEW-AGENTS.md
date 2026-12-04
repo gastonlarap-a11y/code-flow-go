@@ -94,6 +94,16 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
    del PR); fixtures en `backend/review/testdata`.
 
 ### A2. Contrato de nivel único + pasada de verificación
+
+> **Estado: implementada** — regla `REVIEW-042`, AI-022 actualizada.
+> Validado 2026-12-04: sin dependencias nuevas; el esquema del verificador viaja por el mismo
+> mecanismo que el de la revisión (`--json-schema` / `--output-schema`, AI-061), ya probado en real.
+> Cambios respecto de lo planificado abajo: el contrato vive en `backend/findings/contract.go` (ahí
+> se aplica el umbral) y es una tabla severidad → confianza mínima, sin `Lenses`/`Effort`, que nadie
+> leía; el verificador **hereda el motor de la revisión** (incluido el override de un agente) y se
+> cambia con `ai_provider_review_verify` / `{provider}_review_verify_model`; interruptor
+> `review_verification=off`. El verificador nunca hace fallar una revisión.
+> Pendiente para A5: fila en Ajustes para el motor del verificador y para el interruptor.
 1. `backend/review/contract.go` (nuevo): `LevelContract{Lenses, Severities, MinConfidence,
    MinConfidenceBlocker, Verify []Severity, Effort, Explorable}` para `basico|completo|ultra`. Los
    `REVIEW_LEVEL_*.txt` pasan a usar marcadores (`{{MIN_CONFIDENCE}}`…) rellenados desde el

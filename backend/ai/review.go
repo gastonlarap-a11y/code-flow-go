@@ -100,6 +100,8 @@ func (o Operations) Review(ctx context.Context, runID string, request ReviewRequ
 		kind:       findings.KindReview,
 		level:      findings.ParseLevel(request.Level),
 		sources:    request.Sources,
+		verify:     true,
+		explorable: request.Explorable,
 	})
 }
 
@@ -159,21 +161,32 @@ func renderContexts(contexts []ReviewContext) string {
 // An unrecognised level is `completo`, never an error: the level arrives from the renderer as a
 // string, and a review that refuses to run because of a typo in it is worse than one that runs at
 // the middle depth.
+//
+// The bar it states is not written in the prompt file: `{{REPORTED}}` and `{{IGNORED}}` are filled
+// from the level's contract, the same one the answer is filtered by (`findings.Contract`). The
+// model is told exactly the bar that will be applied to it, by construction.
 func ReviewLevelDirective(level string, explorable bool) string {
-	switch strings.ToLower(strings.TrimSpace(level)) {
-	case "basico", "básico":
-		return Prompt(PromptReviewLevelBasico)
-	case "ultra":
+	parsed := findings.ParseLevel(level)
+
+	name := PromptReviewLevelCompleto
+	switch parsed {
+	case findings.LevelBasico:
+		name = PromptReviewLevelBasico
+	case findings.LevelUltra:
 		// A link review has no checkout, and `ultra` used to tell it to read the method around
 		// every change anyway — an instruction that reached the model on argv while stdin told it
 		// the opposite. Neither read as wrong on its own.
+		name = PromptReviewLevelUltra
 		if !explorable {
-			return Prompt(PromptReviewLevelUltraNoClone)
+			name = PromptReviewLevelUltraNoClone
 		}
-		return Prompt(PromptReviewLevelUltra)
-	default:
-		return Prompt(PromptReviewLevelCompleto)
 	}
+
+	contract, _ := parsed.Contract()
+	return strings.NewReplacer(
+		"{{REPORTED}}", contract.Reported(),
+		"{{IGNORED}}", contract.Ignored(),
+	).Replace(Prompt(name))
 }
 
 // ReviewTools is what a review is allowed to do, by depth (REVIEW-039).

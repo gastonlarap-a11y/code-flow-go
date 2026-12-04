@@ -116,7 +116,9 @@ func TestABrokenAnswerIsSentBackWithWhatBroke(t *testing.T) {
 func TestRepairStopsAfterTwoRoundsAndKeepsWhatIsValid(t *testing.T) {
 	// The second finding stays broken whatever the model is told; the first is fine.
 	broken := strings.Replace(validAnswer, `"confusing-naming"`, `"Nombre Confuso"`, 1)
-	operations, engine := scriptedOperations(t, nil, broken)
+	// The second look is off: this test counts the runs a repair costs, and `ultra` would add the
+	// verifier's own (REVIEW-042).
+	operations, engine := scriptedOperations(t, settings{"review_verification": "off"}, broken)
 
 	result, err := operations.Review(t.Context(), "run-1", ai.ReviewRequest{
 		Title: "t", Diff: "diff", Level: "ultra", Explorable: true,

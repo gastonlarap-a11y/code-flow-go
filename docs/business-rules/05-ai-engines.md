@@ -1206,6 +1206,23 @@ nothing (`TestAWorkspacePRTemplateReplacesTheBuiltIn`).
 **Frontend dependency**: the review level selector, whatever it is named on the frontend.
 **Markers**: `VERBATIM` (the level headers `## NIVEL DE REVISIÓN ACTIVO: {level}`)
 
+**Changed after 3.15 — one contract per level, read by the prompt and by the filter.** The bar used
+to be written twice: as numbers in each `REVIEW_LEVEL_*.txt` and as the same numbers in a switch.
+It is now one table, `findings.Contract` (`backend/findings/contract.go`):
+
+| Level | Shown (severity → least confidence) | Verified (`REVIEW-042`) |
+|---|---|---|
+| `basico` | Blocker 50 · Crítico 75 | — |
+| `completo` | Blocker 50 · Crítico 60 · Mayor 60 · Menor 60 | Blocker, Crítico |
+| `ultra` | all five at 50 | Blocker, Crítico, Mayor |
+
+The prompt files carry `{{REPORTED}}` and `{{IGNORED}}` instead of numbers, and
+`ReviewLevelDirective` fills them from the contract (`Contract.Reported`, `Contract.Ignored`), so
+the model is told exactly the bar its answer is held to. `backend/ai/verify_test.go` refuses a `≥`
+in a level prompt file. Both directives now also say that a change with no findings is a valid
+result, and `ultra` over a checkout says to read the whole declaration a change sits in and to open
+the callers when a signature, a type or a contract changes.
+
 **Changed in 3.15 — each directive names its lenses, and the bar is also applied in code.** "The first
 five lenses" pointed at a numbered list that the editable standard owns and a user may renumber; the
 directives now name them (`completo`: Correctness, Security, Performance, Contract / data integrity,
@@ -1580,7 +1597,7 @@ second bounded nothing — seventeen `Bash` calls in one measured review, with z
 ### AI-060 Judging runs answer structured JSON; CodeFlow writes the markdown
 **Implementation**: `backend/ai/structured.go` (`judgingPrompt`, `runJudging`, `CarriesOwnOutputFormat`) · `backend/findings/` (`Decode`, `Validate`, `Salvage`, `Render`, `schema/*.json`) · `backend/ai/prompts/OUTPUT_CONTRACT_*.txt`, `OUTPUT_FORMAT_*_MARKDOWN.txt` · `frontend/src/components/settings/ReviewOutputModeSetting.tsx`, `OwnOutputFormatNotice.tsx`
 **Behaviour**: written here, not ported. The three judging operations — `Review` (AI-023), `AnalyzeChanges` (AI-024) and `ReviewAgainstTicket` (WI-017) — compose their prompt as **the editable standard** (lenses, taxonomy, what to discard; the user's) + **the level directive** (none for the analysis) + **an output contract** (CodeFlow's, never seeded into a row):
-- `structured` (default): `OUTPUT_CONTRACT_FINDINGS` (+ `OUTPUT_CONTRACT_TICKET` for a ticket) and the JSON Schema. The answer is decoded with unknown fields refused and validated rule by rule (enumerations, kebab-case English slug, line range, confidence 0–100; for a ticket: relevance, coverage, unique `AC-n` ids, no `cumple` without evidence). A broken answer is sent back as a **fresh run** — the same prompt, the original payload plus `YOUR PREVIOUS ANSWER WAS REJECTED` with every broken rule and the answer quoted (≤ 30 000 chars) — at most twice. A pull-request review's findings are then held against the code they name (`REVIEW-041`: `findings.Ground`, fed by each finding's `evidence` line, which is read and never rendered). `findings.Render` then writes the XLANG-001/XLANG-016 markdown, computing what used to be asked of the model: A–E ratings, Quality Gate, coverage verdict, the level's confidence bar (AI-022; the analysis has none and keeps everything), the order (severity → confidence → file → line) and the `F-NNN` numbering. Findings the bar dropped are counted in a `🗒️ Notas` line.
+- `structured` (default): `OUTPUT_CONTRACT_FINDINGS` (+ `OUTPUT_CONTRACT_TICKET` for a ticket) and the JSON Schema. The answer is decoded with unknown fields refused and validated rule by rule (enumerations, kebab-case English slug, line range, confidence 0–100; for a ticket: relevance, coverage, unique `AC-n` ids, no `cumple` without evidence). A broken answer is sent back as a **fresh run** — the same prompt, the original payload plus `YOUR PREVIOUS ANSWER WAS REJECTED` with every broken rule and the answer quoted (≤ 30 000 chars) — at most twice. A pull-request review's findings are then held against the code they name (`REVIEW-041`: `findings.Ground`, fed by each finding's `evidence` line, which is read and never rendered), and the serious ones are put to a second reviewer told to refute them (`REVIEW-042`: one more run, on the engine `VerifierConfig` resolves). `findings.Render` then writes the XLANG-001/XLANG-016 markdown, computing what used to be asked of the model: A–E ratings, Quality Gate, coverage verdict, the level's confidence bar (AI-022; the analysis has none and keeps everything), the order (severity → confidence → file → line) and the `F-NNN` numbering. Findings the bar dropped are counted in a `🗒️ Notas` line.
 - After the last failed repair: an answer that decoded keeps its valid findings and criteria (`Salvage`) with a note saying how many were dropped; one that never decoded is stored **as it came**. Never an error — the model did review the change.
 - `legacy` (`review_output_mode` setting): `OUTPUT_FORMAT_FINDINGS_MARKDOWN` (+ `OUTPUT_FORMAT_TICKET_MARKDOWN`) is appended and the answer is stored as it comes, as before 3.15. The kill switch, without a release.
 - A stored standard that still spells out its own format (`📈 CALIDAD` or `VEREDICTO DE COBERTURA` in it — every customised standard written before 3.15) gets **nothing appended** and takes the markdown path: appending a JSON contract would hand the model two formats. Detected by structure rather than digest, so an edited standard is recognised too; Settings shows `settings.legacyFormatTitle` above it. Unedited seeded rows were refreshed by their `formerDefaults` digests (v3.14.0).
