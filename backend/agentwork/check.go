@@ -41,34 +41,64 @@ type Deps struct {
 	// Changes and Worktrees default to the git package's; a test replaces them.
 	Changes   func(ctx context.Context, worktree, target string) ([]git.FileDiff, error)
 	Worktrees func(ctx context.Context, repo, root, against string) ([]git.Worktree, error)
+	// Review has the AI review what a worktree changed over a target and answers the review's
+	// markdown (AGT-025). Its errors arrive ready for the renderer, sentinel first.
+	Review func(ctx context.Context, work Work) (string, error)
+}
+
+// Work names one worktree's changes for a review.
+type Work struct {
+	ProjectID string
+	// RunID is the id the run streams under and is stopped by.
+	RunID  string
+	Branch string
+	Target string
+	// Worktree is the branch's checkout, resolved here and never taken from the caller.
+	Worktree string
+}
+
+// worktreeOf finds the checkout of an agent's branch.
+//
+// Only a worktree CodeFlow made: a command is run there and an engine is pointed at it, and a
+// branch name is not reason enough to do either in the user's own checkout.
+func worktreeOf(ctx context.Context, deps Deps, repo, branch string) (string, error) {
+	list := deps.Worktrees
+	if list == nil {
+		list = git.ListWorktrees
+	}
+	worktrees, err := list(ctx, repo, deps.WorktreeRoot, "")
+	if err != nil {
+		return "", err
+	}
+	for _, wt := range worktrees {
+		if wt.Branch == branch && wt.Managed && !wt.Prunable {
+			return wt.Path, nil
+		}
+	}
+	return "", ErrNoWorktree
+}
+
+// Review has the AI review the worktree of branch over target (AGT-025).
+func Review(ctx context.Context, deps Deps, repo string, work Work) (string, error) {
+	dir, err := worktreeOf(ctx, deps, repo, work.Branch)
+	if err != nil {
+		return "", err
+	}
+	work.Worktree = dir
+	return deps.Review(ctx, work)
 }
 
 // Check reads what the worktree of branch changed against target and runs the project's command in
 // it. Nothing is written: no commit, no merge, and the command is the project owner's own.
 func Check(ctx context.Context, deps Deps, repo, branch, target, projectID string) (Report, error) {
-	list, changes := deps.Worktrees, deps.Changes
-	if list == nil {
-		list = git.ListWorktrees
-	}
+	changes := deps.Changes
 	if changes == nil {
 		changes = git.WorktreeChanges
 	}
 
-	worktrees, err := list(ctx, repo, deps.WorktreeRoot, "")
+	dir, err := worktreeOf(ctx, deps, repo, branch)
 	if err != nil {
 		return Report{}, err
-	}
-	dir := ""
-	for _, wt := range worktrees {
-		// Only a worktree CodeFlow made: the command below is run there, and a branch name is not
-		// reason enough to run it in the user's own checkout.
-		if wt.Branch == branch && wt.Managed && !wt.Prunable {
-			dir = wt.Path
-			break
-		}
-	}
-	if dir == "" {
-		return Report{}, ErrNoWorktree
 	}
 
 	files, err := changes(ctx, dir, target)
@@ -108,5 +138,34 @@ func Register(r *bridge.Registry, deps Deps) {
 			return nil, err
 		}
 		return Check(ctx, deps, repo, branch, target, projectID)
+	})
+}
+
+// RegisterReview adds `review_agent_work` (AGT-025). Apart from Register because it needs the
+// stores a review reads its methodology from, which a build without a database does not have.
+func RegisterReview(r *bridge.Registry, deps Deps) {
+	r.Add("review_agent_work", func(ctx context.Context, p bridge.Params) (any, error) {
+		repo, err := bridge.Arg[string](p, "repoPath")
+		if err != nil {
+			return nil, err
+		}
+		branch, err := bridge.Arg[string](p, "branch")
+		if err != nil {
+			return nil, err
+		}
+		target, err := bridge.Arg[string](p, "target")
+		if err != nil {
+			return nil, err
+		}
+		projectID, err := bridge.Arg[string](p, "projectId")
+		if err != nil {
+			return nil, err
+		}
+		runID, err := bridge.Arg[string](p, "runId")
+		if err != nil {
+			return nil, err
+		}
+		// Unwrapped: a refusal carries its sentinel at position 0.
+		return Review(ctx, deps, repo, Work{ProjectID: projectID, RunID: runID, Branch: branch, Target: target})
 	})
 }

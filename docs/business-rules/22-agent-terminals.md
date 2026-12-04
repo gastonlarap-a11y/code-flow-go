@@ -577,3 +577,49 @@ message made of comments alone can be sent.
 a changed file opened the field; Enter saved the comment under the line; "With comments on lines:
 1" appeared beside Send, and sending put `Review comments: AGENTS.md:13 — …` into the console.
 **Not verified**: editing and removing a saved comment in the running app (component test only).
+
+### AGT-025 The AI's review of an agent's work
+**Implementation**: `backend/agentwork/check.go` (`Review`, `RegisterReview`) ·
+`backend/tickets/review.go` (`ReviewWorktree`) · `frontend/src/components/agents/WorkReviewPanel.tsx`
+· `frontend/src/lib/agents/workCheck.ts` (`reviewFindingsForAgent`)
+**Behaviour**: written here, not ported. `review_agent_work(repoPath, branch, target, projectId,
+runId)` has the AI review what the worktree of `branch` changed over `target` and answers the
+review's markdown. It is the analysis of local changes (AI-024) pointed at another checkout, not a
+second pipeline: the same template (`analyze_template`), contexts, MCP servers, routing key
+(`analyze`), structured output and grounding (REVIEW-041). What differs:
+
+- **The diff** is the one the check reads (AGT-023): the worktree's commits since the merge base
+  with `target` and its uncommitted tracked edits. The `SCOPE:` line is the branch scope's.
+- **The engine runs in the worktree**, so the files it opens are the ones the diff describes.
+- **Nothing is stored.** No `job_history` row is written, done or failed: filed under the project,
+  the answer would stand in for the last analysis of the project's own changes. It lives as long
+  as the dialog, like the check's report, and is dropped when the target changes.
+- **No work item is judged**: an agent's branch has none linked.
+
+`runId` streams the run on `ai:output` and stops it with `cancel_ai_run`. The dialog shows the
+findings as cards without "Fix with AI" — that writes into the user's checkout, and these are about
+the agent's. Instead they go back to the agent: with "Include the AI's findings" ticked (the
+default once there are any), the message of AGT-023 carries `A code review found: <path>:<line>
+(<severity>) <title>, …` after the line comments — the twelve gravest, then `and N more`.
+
+**Text nobody typed is written inert.** The console may be a plain shell, or an agent that has
+exited back to one, and a shell runs what a backtick or `$(…)` holds. So every part of the message
+that comes from a model, a command's output or the diff — these findings, and the check's command,
+output and flagged paths (AGT-023) — has its backticks turned into single quotes and each of
+`$ ; | & < > \ !` into a space before it is written. The person's own note and line comments go
+as typed: they are theirs.
+
+**Edge cases**:
+- Only a managed, non-prunable worktree is reviewed, resolved from the branch by the backend; the
+  caller never names a directory (`ErrNoWorktree` otherwise).
+- Nothing over `target` → `NOTHING_TO_ANALYZE: ` (XLANG-015), shown as a state, not as a failure.
+- A console with no project offers no review: the methodology and the engine are the project's
+  workspace's.
+- Registered only with a database, like the review commands it reuses.
+**Measured** (2026-12-04, macOS, the server-mode build, Claude as the engine): a worktree whose one
+commit added a four-line Go function was reviewed in about a minute; three findings came back as
+cards (a division by zero among them), "Include the AI's findings (3)" appeared beside Send, and
+sending wrote them into the console as one line. That console was a plain shell and ran the words
+the findings had in backticks as commands — which is what the inert rule above was written for.
+**Not verified**: the inert message in the running app (unit test only). Stopping a review from
+the dialog. Windows.

@@ -1,4 +1,5 @@
 import type { TranslationKey } from "../i18n/translations";
+import type { AnalysisFinding } from "../parseAnalysis";
 import type { AgentWorkFlag, AgentWorkReport } from "../../types/domain";
 
 /** What each kind of flag is called (AGT-023). */
@@ -57,9 +58,30 @@ export function withComment(comments: readonly LineComment[], comment: LineComme
   return next.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
 }
 
+/** How many of the AI review's findings go back to the agent, the gravest first (AGT-025). */
+const REVIEW_FINDINGS_FOR_AGENT = 12;
+
+const SEVERITY_RANK: Record<AnalysisFinding["severity"], number> = { critical: 0, warning: 1, info: 2 };
+
+/**
+ * The AI review's findings as the agent is told about them: where, how grave, and what — the
+ * card's title, not its whole argument, which the agent can ask for.
+ */
+export function reviewFindingsForAgent(findings: readonly AnalysisFinding[]): string {
+  if (findings.length === 0) return "";
+  const gravest = [...findings].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  const listed = gravest.slice(0, REVIEW_FINDINGS_FOR_AGENT).map((finding) => {
+    const at = finding.location ? `${inert(finding.location.file)}:${finding.location.startLine}` : "";
+    const what = inert(finding.subtitle || finding.why || finding.category);
+    return `${at ? `${at} ` : ""}(${finding.severityLabel ?? finding.severity}) ${what}`;
+  });
+  const left = findings.length - listed.length;
+  return `A code review found: ${listed.join(", ")}${left > 0 ? `, and ${left} more` : ""}.`;
+}
+
 /**
  * What is typed into the agent's console as its next turn: the person's note, what they said
- * about particular lines, then — when asked for — what the check found.
+ * about particular lines, what the AI review found, then — when asked for — what the check found.
  *
  * One line. It is written into a terminal, where a line break would submit the first line alone
  * and leave the rest as a second prompt. "" when there is nothing to send.
@@ -69,6 +91,7 @@ export function feedbackMessage(
   report: AgentWorkReport | null,
   withFindings: boolean,
   comments: readonly LineComment[] = [],
+  reviewFindings: readonly AnalysisFinding[] = [],
 ): string {
   const parts: string[] = [];
   const said = oneLine(note);
@@ -79,14 +102,17 @@ export function feedbackMessage(
     parts.push(`Review comments: ${onLines.map((c) => `${c.path}:${c.line} — ${oneLine(c.text)}`).join("; ")}`);
   }
 
+  const reviewed = reviewFindingsForAgent(reviewFindings);
+  if (reviewed) parts.push(reviewed);
+
   if (report && withFindings) {
     const verification = report.verification;
     if (verification && !verification.passed) {
-      const output = oneLine(verification.output.slice(-OUTPUT_FOR_AGENT));
-      parts.push(`The verification command \`${verification.command}\` fails${output ? `. Its output ends with: ${output}` : "."}`);
+      const output = inert(verification.output.slice(-OUTPUT_FOR_AGENT));
+      parts.push(`The verification command '${inert(verification.command)}' fails${output ? `. Its output ends with: ${output}` : "."}`);
     }
     if (report.flags.length > 0) {
-      const listed = report.flags.map((flag) => `${FLAG_FOR_AGENT[flag.kind]} (${where(flag)})`).join("; ");
+      const listed = report.flags.map((flag) => `${FLAG_FOR_AGENT[flag.kind]} (${inert(where(flag))})`).join(", ");
       parts.push(`Do not make checks pass by removing or silencing them — restore or justify each of these: ${listed}.`);
     }
   }
@@ -94,3 +120,19 @@ export function feedbackMessage(
 }
 
 const oneLine = (text: string) => text.trim().replace(/\s*\n+\s*/g, " ");
+
+/**
+ * Text nobody typed — a model's finding, a command's output, a line of the diff — made safe to
+ * write into a console (AGT-025).
+ *
+ * The console may be a plain shell, or an agent that has exited back to one, and there a backtick
+ * or `$(…)` runs what it holds, `;` `|` `&` start another command, `<` `>` redirect and `!` replays
+ * history. The person's own note is theirs to type; this is not. Backticks become quotes, so code
+ * still reads as code, and the rest become spaces.
+ */
+const inert = (text: string) =>
+  oneLine(text)
+    .replace(/`/g, "'")
+    .replace(/[$;|&<>\\!]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();

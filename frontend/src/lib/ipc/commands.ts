@@ -711,6 +711,14 @@ export const reviewChanges = (args: {
     agentPrompt: args.agent?.prompt ?? null,
   });
 
+/**
+ * Has the AI review what an agent changed in its worktree over `target` (AGT-025): the analysis of
+ * local changes, pointed at the agent's checkout. Returns the review markdown; nothing is stored.
+ * `runId` streams the run on `ai:output` and makes it stoppable with `cancel_ai_run`.
+ */
+export const reviewAgentWork = (args: { repoPath: string; branch: string; target: string; projectId: string; runId: string }) =>
+  invoke<string>("review_agent_work", args);
+
 export const resolveFindingWithAi = (projectId: string, findingPrompt: string, runId?: string) =>
   invoke<string>("resolve_finding_with_ai", { projectId, findingPrompt, runId });
 

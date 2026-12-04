@@ -202,6 +202,53 @@ func TestCheckRefusesABranchWithoutAWorktreeOfOurs(t *testing.T) {
 	}
 }
 
+func TestReviewIsPointedAtTheWorktreeItFound(t *testing.T) {
+	deps := fixture(func(string, string) (bool, string) { return true, "" })
+	var asked agentwork.Work
+	deps.Review = func(_ context.Context, work agentwork.Work) (string, error) {
+		asked = work
+		return "# The review\n", nil
+	}
+
+	text, err := agentwork.Review(t.Context(), deps, "/repo",
+		agentwork.Work{ProjectID: "p1", RunID: "run-1", Branch: "agent/task", Target: "main", Worktree: "/anywhere"})
+	require.NoError(t, err)
+	assert.Equal(t, "# The review\n", text)
+	assert.Equal(t, agentwork.Work{
+		ProjectID: "p1", RunID: "run-1", Branch: "agent/task", Target: "main", Worktree: "/root/repo/task",
+	}, asked, "the checkout is the one found, never one the caller named")
+
+	// A branch with no worktree of ours is not reviewed: the engine would be let into a checkout
+	// that is the user's own.
+	asked = agentwork.Work{}
+	for _, branch := range []string{"agent/gone", "agent/unmanaged", "main"} {
+		_, err := agentwork.Review(t.Context(), deps, "/repo", agentwork.Work{ProjectID: "p1", Branch: branch, Target: "main"})
+		require.ErrorIs(t, err, agentwork.ErrNoWorktree, branch)
+	}
+	assert.Empty(t, asked.RunID, "and nothing was asked")
+}
+
+func TestTheReviewCommandKeepsARefusalsSentinelFirst(t *testing.T) {
+	deps := fixture(func(string, string) (bool, string) { return true, "" })
+	answer := func(context.Context, agentwork.Work) (string, error) { return "# The review\n", nil }
+	deps.Review = func(ctx context.Context, work agentwork.Work) (string, error) { return answer(ctx, work) }
+	registry := bridge.NewRegistry()
+	agentwork.RegisterReview(registry, deps)
+	service := bridge.NewService(registry, nil)
+	params := json.RawMessage(`{"repoPath":"/repo","branch":"agent/task","target":"main","projectId":"p1","runId":"run-1"}`)
+
+	out, err := service.Invoke(t.Context(), "review_agent_work", params)
+	require.NoError(t, err)
+	assert.JSONEq(t, `"# The review\n"`, string(out))
+
+	answer = func(context.Context, agentwork.Work) (string, error) {
+		return "", errors.New("NOTHING_TO_ANALYZE: nothing changed")
+	}
+	_, err = service.Invoke(t.Context(), "review_agent_work", params)
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "NOTHING_TO_ANALYZE: "), err.Error())
+}
+
 func TestTheCommandSpeaksTheRenderersShape(t *testing.T) {
 	registry := bridge.NewRegistry()
 	agentwork.Register(registry, fixture(func(string, string) (bool, string) { return true, "" }))

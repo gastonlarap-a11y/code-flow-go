@@ -5,6 +5,7 @@ import { Button } from "../common/Button";
 import { Select } from "../common/Select";
 import { DiffView, type DiffNotes } from "../git/DiffView";
 import { WorkCheckPanel } from "./WorkCheckPanel";
+import { WorkReviewPanel } from "./WorkReviewPanel";
 import { LineCommentNote } from "./LineCommentNote";
 import { Checkbox } from "../common/Checkbox";
 import { commentAt, FLAG_LABEL, flagsAt, withComment, type LineComment } from "../../lib/agents/workCheck";
@@ -16,7 +17,11 @@ import { useToastStore } from "../../state/toastStore";
 import { useUiStore } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
+import type { AnalysisFinding, ParsedAnalysis } from "../../lib/parseAnalysis";
 import type { AgentWorkReport, FileDiffInfo, RepoStatusInfo, Worktree } from "../../types/domain";
+
+/** One array for "no review yet", so the panel below is not handed a new one on every render. */
+const NO_FINDINGS: readonly AnalysisFinding[] = [];
 
 type Load =
   | { kind: "loading" }
@@ -47,11 +52,14 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
   const [report, setReport] = useState<{ target: string; found: AgentWorkReport } | null>(null);
   // What the person wrote on lines of the diff, to send back with the note (AGT-024). They live as
   // long as the dialog: they are a message being written, not a record.
+  // What the AI's review found (AGT-025), kept with its target for the same reason as the check.
+  const [review, setReview] = useState<{ target: string; found: ParsedAnalysis } | null>(null);
   const [comments, setComments] = useState<LineComment[]>([]);
   const [commenting, setCommenting] = useState(false);
   const [editing, setEditing] = useState<{ path: string; line: number } | null>(null);
 
   const target = load.kind === "ready" ? (picked ?? defaultMergeTarget(worktree?.base ?? null, load.choices)) : null;
+  const reviewed = review && review.target === target ? review.found : null;
 
   useEffect(() => {
     if (!worktree) return;
@@ -235,12 +243,19 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
             <dd className="tabular-nums">{info.changed}</dd>
           </dl>
           {info.ahead === 0 && <p className="text-[var(--cf-text-muted)]">{t("agents.nothingToMerge", { target })}</p>}
+          <WorkReviewPanel
+            session={session}
+            target={target}
+            review={reviewed}
+            onReview={(found) => setReview(found ? { target, found } : null)}
+          />
           <WorkCheckPanel
             session={session}
             target={target}
             report={report?.target === target ? report.found : null}
             onReport={(found) => setReport(found ? { target, found } : null)}
             comments={comments}
+            reviewFindings={reviewed?.findings ?? NO_FINDINGS}
             onSent={() => {
               useToastStore.getState().pushToast(t("agents.check.sent"), "success");
               onClose();
