@@ -53,12 +53,20 @@ type Status struct {
 	// AgentSession is the agent's own id for its conversation, which resuming it takes; empty
 	// until the agent reports one.
 	AgentSession string `json:"agent_session"`
+	// Declared is what the agent said of its task through its tools (AGT-022): `done`, or empty.
+	Declared string `json:"declared"`
+	// Note is what it said along with a declaration: the summary of a finished task, the question
+	// it needs answered, the message it wants seen. Empty when it said nothing.
+	Note string `json:"note"`
 }
 
 // What an agent can be waiting on the person for (AGT-021).
 const (
 	askingPermission = "permission"
 	askingInput      = "input"
+
+	// declaredDone is the one thing an agent declares of its task (AGT-022).
+	declaredDone = "done"
 
 	// questionTool is the tool Claude Code asks the person a question with.
 	questionTool = "AskUserQuestion"
@@ -80,6 +88,9 @@ type tracker struct {
 	prompts int
 	// working is the agent's own word for being in a turn; read only while status.Exact.
 	working bool
+	// asked: what status.Asking holds is a question the agent put through its tool (AGT-022),
+	// which outlives the end of its turn.
+	asked bool
 }
 
 func newTracker(id, cwd, command string, integration bool, now time.Time) *tracker {
@@ -114,12 +125,18 @@ func (t *tracker) output(chunk string, now time.Time) (statusChanged, printed bo
 
 // input records that the user typed into the session: whatever asked for attention has had it.
 func (t *tracker) input() bool {
-	if !t.attention && t.status.Asking == "" {
+	// An agent that reports its turns says when it was given something new; one that does not is
+	// taken to have been as soon as the person types.
+	stale := t.status.Declared != "" && !t.status.Exact
+	if !t.attention && t.status.Asking == "" && t.status.Note == "" && !stale {
 		return false
 	}
 	before := t.status
 	t.attention = false
 	t.answered()
+	if stale {
+		t.undeclare()
+	}
 	t.derive()
 	return changed(before, t.status)
 }
@@ -144,6 +161,7 @@ func (t *tracker) hook(event hookEvent) bool {
 		t.status.Exact = true
 		t.working = true
 		t.answered()
+		t.undeclare()
 	case "PermissionRequest":
 		t.status.Exact = true
 		if event.Tool == questionTool {
@@ -167,21 +185,51 @@ func (t *tracker) hook(event hookEvent) bool {
 	case "Stop":
 		t.status.Exact = true
 		t.working = false
-		t.answered()
+		// A permission left open when the turn ends was refused or withdrawn. A question the agent
+		// asked through its tool is the reason the turn ended, and stands until it is answered.
+		if !t.asked {
+			t.status.Asking, t.status.AskingTool = "", ""
+		}
 	case "SessionEnd":
 		// The agent is gone and the shell is back: its output is all there is to go by again.
 		t.status.Exact = false
 		t.working = false
 		t.answered()
+
+	// What the agent declared through its tools (AGT-022). None of them makes the state exact:
+	// a CLI with no hooks can declare too, and the rest of its state is still inferred.
+	case eventTaskDone:
+		t.status.Declared, t.status.Note = declaredDone, event.Note
+		t.status.Asking, t.status.AskingTool = "", ""
+	case eventAskUser:
+		t.status.Asking, t.status.AskingTool, t.status.Note = askingInput, "", event.Note
+		t.status.Declared = ""
+		t.asked = true
+	case eventNotify:
+		t.attention = true
+		if t.status.Declared == "" && t.status.Asking == "" {
+			t.status.Note = event.Note
+		}
 	}
 
 	t.derive()
 	return changed(before, t.status)
 }
 
-// answered clears what the agent was asking the person for.
+// answered clears what the agent was asking the person for, and what it said when it asked.
 func (t *tracker) answered() {
+	t.asked = false
 	t.status.Asking, t.status.AskingTool = "", ""
+	if t.status.Declared == "" {
+		t.status.Note = ""
+	}
+}
+
+// undeclare forgets that the agent called its task done: it has been given something new.
+func (t *tracker) undeclare() {
+	if t.status.Declared != "" {
+		t.status.Declared, t.status.Note = "", ""
+	}
 }
 
 // silence records that quietAfter passed with no output.
@@ -243,6 +291,9 @@ func changed(a, b Status) bool {
 		return true
 	}
 	if a.Exact != b.Exact || a.Asking != b.Asking || a.AskingTool != b.AskingTool || a.AgentSession != b.AgentSession {
+		return true
+	}
+	if a.Declared != b.Declared || a.Note != b.Note {
 		return true
 	}
 	if (a.ExitCode == nil) != (b.ExitCode == nil) {

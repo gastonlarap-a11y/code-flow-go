@@ -186,7 +186,7 @@ func TestTheMCPServerAnswersFromTheMap(t *testing.T) {
 
 func TestRunMCPWantsARoot(t *testing.T) {
 	var stderr bytes.Buffer
-	code := codemap.RunMCP(t.Context(), nil, "test", nil, io.NopCloser(strings.NewReader("")), nopWriteCloser{io.Discard}, &stderr)
+	code := codemap.RunMCP(t.Context(), nil, "test", nil, codemap.MCPExtension{}, io.NopCloser(strings.NewReader("")), nopWriteCloser{io.Discard}, &stderr)
 	assert.Equal(t, 2, code)
 	assert.Contains(t, stderr.String(), "usage: codemap-mcp --root")
 }

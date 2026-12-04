@@ -81,7 +81,7 @@ carries the id it belongs to).
 | `git:done` | `src/CodeFlow.App/Git/GitNetwork.cs` | `{ op, success, message }` | The streamed `git` process exited. `message` falls back to `git {op} exited with {status}` when both streams were empty. |
 | `terminal:output` | `src/CodeFlow.App/Terminal/TerminalRegistry.cs` | `{ id, data, offset }` | PTY bytes read, decoded lossily as UTF-8. Go joins a burst into one event of up to 64 KiB (AGT-001); `offset` is new since the port and additive (AGT-002). |
 | `terminal:exit` | `src/CodeFlow.App/Terminal/TerminalRegistry.cs` | `{ id }` | The PTY reader hit EOF. |
-| `terminal:state` | `backend/terminal/registry.go` | `TerminalStatus { id, state, title, cwd, command, exit_code, shell_integration, started_at, last_output_at, exact, asking, asking_tool, agent_session }` | A session's state, title, directory or last exit code changed, or what its agent reported about itself did (AGT-021) — on transitions only (AGT-004). Not from 2.x. |
+| `terminal:state` | `backend/terminal/registry.go` | `TerminalStatus { id, state, title, cwd, command, exit_code, shell_integration, started_at, last_output_at, exact, asking, asking_tool, agent_session, declared, note }` | A session's state, title, directory or last exit code changed, or what its agent reported or declared about itself did (AGT-021, AGT-022) — on transitions only (AGT-004). Not from 2.x. |
 | `debug:paused` | not implemented (deferred) | `PausedEvent { reason, frames[] }` | DAP adapter reported a stop and the stack trace resolved. |
 | `debug:paused` | not implemented (deferred) | `PausedEvent { reason, frames[] }` | V8 Inspector `Debugger.paused`. |
 | `debug:resumed` | not implemented (deferred) | `()` | Execution continued. |

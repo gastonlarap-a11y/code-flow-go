@@ -65,6 +65,8 @@ const status = (id: string, state: TerminalStatus["state"]): TerminalStatus => (
   asking: "",
   asking_tool: "",
   agent_session: "",
+  declared: "",
+  note: "",
 });
 
 beforeEach(async () => {

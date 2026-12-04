@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -57,7 +58,52 @@ type hookEvent struct {
 	Kind string `json:"notification_type,omitempty"`
 	// Tool is the tool a PermissionRequest asks about.
 	Tool string `json:"tool_name,omitempty"`
+	// Note is what the agent said when it declared something about itself (AGT-022): the summary
+	// of a finished task, the question it needs answered, the message it wants seen.
+	Note string `json:"note,omitempty"`
 }
+
+// SessionEnv names the variable an agent console's shell carries: the folder its agent reports
+// into. The agent's CLI inherits it and so does every tool server that CLI starts, which is how a
+// tool called from a console finds that console.
+const SessionEnv = "CODEFLOW_AGENT_DIR"
+
+// What an agent can declare about itself through its tools (AGT-022). They travel as events of the
+// same folder the hooks write into, under names no CLI's hooks use.
+const (
+	eventTaskDone = "CodeFlowTaskDone"
+	eventAskUser  = "CodeFlowAskUser"
+	eventNotify   = "CodeFlowNotify"
+
+	// noteLimit bounds what an agent may say in one declaration, in bytes. It is shown in a list
+	// row and a tooltip; an agent that has more to say says it in its console.
+	noteLimit = 600
+)
+
+// Declaration is one thing an agent says about itself through a tool.
+type Declaration string
+
+// The three declarations.
+const (
+	DeclareDone   Declaration = eventTaskDone
+	DeclareAsk    Declaration = eventAskUser
+	DeclareNotify Declaration = eventNotify
+)
+
+// Declare records a declaration for the console whose folder is dir.
+func Declare(dir string, what Declaration, note string) error {
+	if dir == "" {
+		return errNoConsole
+	}
+	note = strings.TrimSpace(note)
+	if len(note) > noteLimit {
+		note = strings.ToValidUTF8(note[:noteLimit], "") + "…"
+	}
+	return writeHookEvent(dir, hookEvent{Name: string(what), Note: note}, time.Now(), os.Getpid())
+}
+
+// errNoConsole is what a declaration answers outside an agent console.
+var errNoConsole = errors.New("not running in a CodeFlow agent console")
 
 // RunHook records the hook event on stdin into the folder named by the first argument.
 //
@@ -176,8 +222,16 @@ func withHooks(command, settingsPath string) string {
 	return program + " --settings " + shellQuote(settingsPath) + rest
 }
 
-// prepareHooks creates a session's folder with its settings file, and answers the command to type.
+// prepareHooks creates a session's folder and answers the command to type: with the hook settings
+// handed over when the command starts a CLI that takes them, untouched otherwise — the folder is
+// still what the agent's tools report into (AGT-022).
 func prepareHooks(command, executable, dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("creating the console's folder: %w", err)
+	}
+	if !hookable(command) {
+		return command, nil
+	}
 	settings, err := hookSettings(executable, dir)
 	if err != nil {
 		return "", err

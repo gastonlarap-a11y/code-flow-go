@@ -2158,6 +2158,7 @@ export const es = {
   "agents.state.attention": "Te está pidiendo algo",
   "agents.state.waiting": "Esperando tu respuesta",
   "agents.state.turnOver": "Terminó su turno",
+  "agents.state.ready": "Listo para revisar",
   "agents.state.permission": "Te pide permiso",
   "agents.state.permissionFor": "Te pide permiso para usar {tool}",
   "agents.state.needsInput": "Necesita que le respondas",

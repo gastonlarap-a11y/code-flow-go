@@ -14,7 +14,7 @@ import { useAgentsStore, needsUser, type AgentSession } from "../../state/agents
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { gridShape, usesWebgl, visibleKeys, type AgentLayout } from "../../lib/agents/layout";
-import { displayState, sinceLabel, stateLabel, STATE_RANK } from "../../lib/agents/status";
+import { displayState, sinceLabel, stateLabel, STATE_RANK, withNote } from "../../lib/agents/status";
 import type { TranslationKey } from "../../lib/i18n/translations";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
@@ -152,13 +152,18 @@ export function AgentsView() {
                       }}
                       className={`flex w-full items-center gap-2 px-3 py-1.5 text-left ${active ? "bg-[var(--cf-accent-soft)]" : "hover:bg-overlay-hover"}`}
                     >
-                      <StateDot state={state} label={t(named.key, named.params)} />
+                      <StateDot state={state} label={withNote(t(named.key, named.params), status)} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-ui">{session.title}</span>
                         <span className="block truncate text-badge text-[var(--cf-text-muted)]">
                           {projectName(session.projectId)}
                           {session.worktree ? ` · ${session.worktree.branch}` : ""}
                         </span>
+                        {/* What the agent said — its question, or what it finished (AGT-022). The
+                            dot's tooltip carries it whole when this line cuts it short. */}
+                        {status?.note && (
+                          <span className="block truncate text-badge text-[var(--cf-text)]">{status.note}</span>
+                        )}
                       </span>
                       <span className="shrink-0 text-badge tabular-nums text-[var(--cf-text-muted)]">
                         {status ? sinceLabel(status.last_output_at, now) : ""}

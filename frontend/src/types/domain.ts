@@ -1164,6 +1164,10 @@ export interface TerminalStatus {
   asking_tool: string;
   /** The agent's own id for its conversation; "" until it reports one. */
   agent_session: string;
+  /** What the agent said of its task through its tools (AGT-022): `done`, or "". */
+  declared: "" | "done";
+  /** What it said along with that, or with a question or a notice; "" when nothing. */
+  note: string;
 }
 
 /** One `git worktree list` entry, as the agents view shows it (GIT-051). */

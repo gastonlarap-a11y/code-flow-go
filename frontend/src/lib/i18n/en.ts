@@ -2156,6 +2156,7 @@ export const en = {
   "agents.state.attention": "Asking for you",
   "agents.state.waiting": "Waiting for input",
   "agents.state.turnOver": "Finished its turn",
+  "agents.state.ready": "Ready for review",
   "agents.state.permission": "Asking for permission",
   "agents.state.permissionFor": "Asking for permission to use {tool}",
   "agents.state.needsInput": "Needs your answer",
