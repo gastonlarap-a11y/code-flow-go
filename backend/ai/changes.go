@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 )
 
 // Reviewing local changes, over the two axes `WI-023` exposes: which diff, and whether the work item
@@ -113,13 +115,15 @@ func (o Operations) AnalyzeChanges(ctx context.Context, runID string, request An
 	payload.WriteString(request.Diff)
 
 	config := o.configFor(ctx, TaskAnalyze, request.Agent)
-	return o.invokeWith(ctx, runID, config, Invocation{
-		Prompt:       template,
+	// No level directive: the analysis has no depth selector, so nothing is filtered either.
+	prompt, structured := o.judgingPrompt(ctx, template, "", findings.KindReview)
+	return o.runJudging(ctx, runID, config, Invocation{
+		Prompt:       prompt,
 		StdinContent: payload.String(),
 		WorkingDir:   request.WorkingDir,
 		MCPConfig:    request.MCPConfig,
 		ReadOnly:     true,
-	}, true)
+	}, structured, findings.KindReview, findings.LevelAll)
 }
 
 // TicketBlock is the work item as the review is told about it (WI-017).
@@ -174,13 +178,15 @@ func (o Operations) ReviewAgainstTicket(ctx context.Context, runID string, reque
 	config := o.configFor(ctx, TaskTicketReview, request.Agent)
 	config.AllowedTools = ReviewTools(request.Level, true)
 
-	return o.invokeWith(ctx, runID, config, Invocation{
-		Prompt:       template + "\n\n" + ReviewLevelDirective(request.Level, true),
+	prompt, structured := o.judgingPrompt(ctx, template,
+		ReviewLevelDirective(request.Level, true), findings.KindTicket)
+	return o.runJudging(ctx, runID, config, Invocation{
+		Prompt:       prompt,
 		StdinContent: ticketReviewPayload(request),
 		WorkingDir:   request.WorkingDir,
 		MCPConfig:    request.MCPConfig,
 		ReadOnly:     true,
-	}, true)
+	}, structured, findings.KindTicket, findings.ParseLevel(request.Level))
 }
 
 // ticketReviewPayload is what the model reads on stdin, in the order the prompt describes it: the
@@ -191,7 +197,7 @@ func ticketReviewPayload(request TicketReviewRequest) string {
 
 	fmt.Fprintf(payload, "TICKET: %s %s — %s\nESTADO: %s\n\n%s\n",
 		ticket.WorkItemType, ticket.ExternalID, ticket.Title, ticket.State,
-		truncate(strings.TrimSpace(ticket.Description), maxTicketChars))
+		truncateMarked(strings.TrimSpace(ticket.Description), maxTicketChars))
 
 	fmt.Fprintf(payload, "\nCRITERIA MODE: %s\n", ticket.CriteriaMode)
 	payload.WriteString("\nACCEPTANCE CRITERIA:\n")
@@ -203,7 +209,7 @@ func ticketReviewPayload(request TicketReviewRequest) string {
 
 	if notes := strings.TrimSpace(ticket.Notes); notes != "" {
 		payload.WriteString("\nUSER NOTES ON THIS TICKET:\n")
-		payload.WriteString(truncate(notes, maxTicketNotesChars) + "\n")
+		payload.WriteString(truncateMarked(notes, maxTicketNotesChars) + "\n")
 	}
 
 	if block := renderContexts(request.Contexts); block != "" {

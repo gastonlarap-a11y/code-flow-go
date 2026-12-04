@@ -1,6 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { attentionKind, notifyEnabled } from "./attention";
-import { contextCliOf, takesRepoContext } from "./context";
+import { acceptsInitialTask, contextCliOf, takesRepoContext, withInitialTask } from "./context";
+
+describe("withInitialTask", () => {
+  it.each([
+    ["claude", true],
+    ["claude --model opus --continue", true],
+    ["codex -m gpt", true],
+    ["codex resume --last", false],
+    ["claude mcp list", false],
+    ["claude -p", false],
+    ["opencode", false],
+  ])("%j accepts a task: %s", (command, want) => {
+    expect(acceptsInitialTask(command)).toBe(want);
+  });
+
+  // After `--`: the context flags go in before the preset's own, and Claude's `--add-dir` would
+  // swallow a bare prompt as one more directory.
+  it("appends the task after -- as one single-quoted argument", () => {
+    expect(withInitialTask("claude --continue ", "  fix it's $HOME `x`  ")).toBe(
+      "claude --continue -- 'fix it'\\''s $HOME `x`'",
+    );
+  });
+
+  it("leaves the command alone when there is no task or no place for one", () => {
+    expect(withInitialTask("claude", "   ")).toBe("claude");
+    expect(withInitialTask("codex resume --last", "do it")).toBe("codex resume --last");
+  });
+});
 
 describe("contextCliOf", () => {
   it.each([

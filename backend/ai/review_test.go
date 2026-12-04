@@ -194,5 +194,6 @@ func TestABlankTemplateFallsBackToTheBuiltInMethodology(t *testing.T) {
 		Title: "t", Diff: "diff", Template: "   ", Level: "completo", Explorable: true,
 	})
 
-	assert.Contains(t, prompt, "🚦 Quality Gate:", "the built-in standard is in there")
+	assert.Contains(t, prompt, "## Review lenses", "the built-in standard is in there")
+	assert.Contains(t, prompt, "JSON SCHEMA:", "followed by the output contract")
 }

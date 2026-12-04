@@ -1,0 +1,39 @@
+import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
+import { Checkbox } from "../common/Checkbox";
+import { useAgentsStore } from "../../state/agentsStore";
+import { useT } from "../../state/languageStore";
+import { pushErrorToast } from "../../state/toastStore";
+
+/**
+ * The agent consoles' settings: whether one that needs the user raises a system notification
+ * (AGT-012, an app-wide setting that used to hide in the presets dialog), and what every console of
+ * the workspace is started with (AGT-019) — standing instructions, handed to Claude as an appended
+ * system prompt and to Codex as developer instructions, alongside the enabled skills and MCP servers.
+ */
+export function AgentConsoleSettings() {
+  const t = useT();
+  const notify = useAgentsStore((s) => s.notify);
+  return (
+    <section>
+      <h3 className="mb-3 text-title font-semibold">{t("settings.agentConsoles")}</h3>
+      <label className="mb-4 flex items-center gap-2 text-body">
+        <Checkbox
+          checked={notify}
+          onChange={(on) =>
+            // The store keeps the old value when the write fails; the toast says why.
+            void useAgentsStore.getState().setNotify(on).catch((e: unknown) => pushErrorToast(String(e)))
+          }
+        />
+        {t("agents.notifySetting")}
+      </label>
+      <h4 className="mb-1 text-body font-semibold">{t("settings.agentInstructions")}</h4>
+      <WorkspacePromptEditor
+        kind="agent_instructions"
+        hintKey="settings.agentInstructionsHint"
+        placeholderKey="settings.agentInstructionsPlaceholder"
+        resetConfirmKey="settings.agentInstructionsResetConfirm"
+        rows={14}
+      />
+    </section>
+  );
+}

@@ -39,6 +39,9 @@ type Invocation struct {
 	// only reading it (AI-057): an engine that enforces it, no edit approval, and an explicit list
 	// of reading tools.
 	RequireReadOnly bool
+	// OutputSchema is a JSON Schema the engine should constrain its answer to, where it can
+	// (AI-061). Advisory: the answer is validated afterwards whatever the engine did with it.
+	OutputSchema string
 }
 
 // Result is what a finished run produced.
@@ -257,6 +260,19 @@ func feedStdin(stdin io.WriteCloser, payload string) error {
 
 // FailureDetail is the shape the four subprocess engines share for a non-zero exit. VERBATIM,
 // including the Spanish sentinel for a process that printed nothing at all.
+// silentSuccess is the error for a CLI that exited 0 without a reply (AI-037, AI-033): what it
+// said on stderr when it said something, a fixed line otherwise.
+//
+// agy does this when the model reaches for a tool that headless mode denies — "no output produced
+// — a tool required the "command" permission…" on stderr, exit 0. Read as a success it became an
+// empty review that said nothing at all.
+func silentSuccess(binary, stderr string) error {
+	if detail := strings.TrimSpace(stderr); detail != "" {
+		return errors.New(Classify(detail, false))
+	}
+	return fmt.Errorf("%s produced no output", binary)
+}
+
 func FailureDetail(binary string, exitCode int, stdout, stderr string) string {
 	detail := strings.TrimSpace(stderr)
 	if detail == "" {

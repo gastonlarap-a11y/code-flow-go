@@ -111,6 +111,31 @@ func (s *Store) Delete(key string) error {
 	return err
 }
 
+// ErrNothingToMove is a rename whose source holds no secret. Unlike ErrNoEntry it is a failure:
+// the caller asked to keep a token under a new name, and there is no token to keep.
+var ErrNothingToMove = errors.New("no credential is stored under the old name")
+
+// Move re-keys a secret without it ever leaving the backend: the renderer can rename a connection
+// it is not allowed to read (SEC-006). The new key is written before the old one is removed, so a
+// failure part-way leaves the secret under both names rather than under none. Moving a key onto
+// itself does nothing.
+func (s *Store) Move(from, to string) error {
+	if from == to {
+		return nil
+	}
+	secret, err := s.Get(from)
+	if errors.Is(err, ErrNoEntry) || (err == nil && secret == "") {
+		return ErrNothingToMove
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.Set(to, secret); err != nil {
+		return err
+	}
+	return s.Delete(from)
+}
+
 // AsCommandError translates a store failure into what the renderer expects (XLANG-012).
 //
 // Applied at the command boundary and nowhere else. Inside the process, callers branch on

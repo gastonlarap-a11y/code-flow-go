@@ -51,10 +51,38 @@ const codexPointer = "Follow the instructions in the input piped on stdin and re
 
 // CodexCommands drives the `codex` CLI — a ChatGPT subscription at a flat fee, which is what
 // separates it from the OpenAI engine paying per token against the same company's API.
-type CodexCommands struct{}
+type CodexCommands struct {
+	// SchemaPath is the file `--output-schema` reads, written by PrepareCodex when the invocation
+	// carries a schema (AI-061).
+	SchemaPath string
+}
+
+// PrepareCodex writes the invocation's output schema to a scratch file, when there is one. The
+// cleanup removes it on every exit path, like the other engines' scratch files.
+func PrepareCodex(inv Invocation) (CodexCommands, func(), error) {
+	if inv.OutputSchema == "" {
+		return CodexCommands{}, func() {}, nil
+	}
+	file, err := os.CreateTemp("", codexSchemaPrefix+"*.json")
+	if err != nil {
+		return CodexCommands{}, func() {}, fmt.Errorf("writing the output schema: %w", err)
+	}
+	path := file.Name()
+	cleanup := func() { _ = os.Remove(path) } // best effort: the start-up sweep claims a leftover
+	if _, err := file.WriteString(inv.OutputSchema); err != nil {
+		_ = file.Close() // the write error is the one worth reporting
+		cleanup()
+		return CodexCommands{}, func() {}, fmt.Errorf("writing the output schema: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		cleanup()
+		return CodexCommands{}, func() {}, fmt.Errorf("writing the output schema: %w", err)
+	}
+	return CodexCommands{SchemaPath: path}, cleanup, nil
+}
 
 // BuildCommand assembles `codex exec`.
-func (CodexCommands) BuildCommand(inv Invocation) []string {
+func (c CodexCommands) BuildCommand(inv Invocation) []string {
 	args := []string{"exec"}
 
 	// `resume <id>` is a subcommand of exec and goes before the prompt argument.
@@ -81,6 +109,11 @@ func (CodexCommands) BuildCommand(inv Invocation) []string {
 	// Codex, so both are set.
 	if inv.WorkingDir != "" {
 		args = append(args, "--cd", inv.WorkingDir)
+	}
+	// Verified against codex-cli 0.153.2 with the findings schema: the final message on stdout is
+	// then exactly the JSON object.
+	if c.SchemaPath != "" {
+		args = append(args, "--output-schema", c.SchemaPath)
 	}
 	return args
 }
@@ -122,10 +155,14 @@ func (c CodexInterpreter) Interpret(stdout, stderr string, exitCode int) (Result
 	}
 	// Quota is tested over successful output too — that is BUG-AI-b's placement, shared by every
 	// engine.
-	if text := strings.TrimSpace(stdout); QuotaSignal(stderr) {
+	text := strings.TrimSpace(stdout)
+	if QuotaSignal(stderr) {
 		return Result{}, errors.New(MarkQuota(text))
 	}
-	return Result{Text: strings.TrimSpace(stdout), SessionID: session}, nil
+	if text == "" {
+		return Result{}, silentSuccess(c.Binary, stderr)
+	}
+	return Result{Text: text, SessionID: session}, nil
 }
 
 // ---- agy (the Antigravity CLI, labelled Gemini) ---------------------------------------------------
@@ -218,10 +255,14 @@ func (a AgyInterpreter) Interpret(stdout, stderr string, exitCode int) (Result, 
 	if exitCode != 0 {
 		return Result{}, errors.New(Classify(FailureDetail(a.Binary, exitCode, stdout, stderr), false))
 	}
+	text := strings.TrimSpace(stdout)
 	if QuotaSignal(stderr) {
-		return Result{}, errors.New(MarkQuota(strings.TrimSpace(stdout)))
+		return Result{}, errors.New(MarkQuota(text))
 	}
-	return Result{Text: strings.TrimSpace(stdout), SessionID: agySessionSentinel}, nil
+	if text == "" {
+		return Result{}, silentSuccess(a.Binary, stderr)
+	}
+	return Result{Text: text, SessionID: agySessionSentinel}, nil
 }
 
 // ---- opencode -------------------------------------------------------------------------------------

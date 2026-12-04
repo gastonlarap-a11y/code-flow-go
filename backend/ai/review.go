@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 )
 
 // Reviewing a pull request (AI-023) and the depth it is reviewed at (AI-022).
@@ -80,15 +82,17 @@ func (o Operations) Review(ctx context.Context, runID string, request ReviewRequ
 	config := o.configFor(ctx, TaskReview, request.Agent)
 	config.AllowedTools = ReviewTools(request.Level, request.Explorable)
 
-	return o.invokeWith(ctx, runID, config, Invocation{
-		Prompt:       template + "\n\n" + ReviewLevelDirective(request.Level, request.Explorable),
+	prompt, structured := o.judgingPrompt(ctx, template,
+		ReviewLevelDirective(request.Level, request.Explorable), findings.KindReview)
+	return o.runJudging(ctx, runID, config, Invocation{
+		Prompt:       prompt,
 		StdinContent: reviewPayload(request),
 		WorkingDir:   request.WorkingDir,
 		MCPConfig:    request.MCPConfig,
 		// A review reads and judges; it never writes. That is what makes it safe to repeat after a
-		// transient network failure.
+		// transient network failure — and to run again to repair its answer.
 		ReadOnly: true,
-	}, true)
+	}, structured, findings.KindReview, findings.ParseLevel(request.Level))
 }
 
 // reviewPayload is what the model reads on stdin (AI-023).

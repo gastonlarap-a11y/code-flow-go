@@ -41,6 +41,16 @@ present in both standards, an answer shaped the way the standard demonstrates is
 byte-identical — which it must be, because `ReviewMemory` reconciles a ticket review and a
 pull-request review with one parser, and two dialects would make re-review report every finding as
 new. Found by the Phase 9 inventory audit (`tools/inventory`), as `Ai/PromptsTests`.
+
+**Since 3.15 the producer is code, not a prompt** (AI-060). A structured run's markdown is written by
+`backend/findings.Render`; its golden files (`backend/findings/testdata/*.golden.md`) are asserted
+byte-for-byte in Go, parsed by `ParseFindings` and `ParseVerdict` there, and by `parseAnalysis` and
+`parseTicketVerdict` in `frontend/src/lib/findingsRender.crosslang.test.ts`. The prompt half now lives
+in one code-owned file per format (`OUTPUT_FORMAT_FINDINGS_MARKDOWN.txt`,
+`OUTPUT_FORMAT_TICKET_MARKDOWN.txt`), used in legacy mode by all three judging runs, so the
+byte-identity check between the two standards is gone — there is one copy left to drift.
+`promptcontract_test.go` now pins those files' literals and that no built-in standard carries a
+format of its own again.
 **Behaviour**: `DEFAULT_PR_REVIEW_STANDARD` instructs the model to emit findings in a Spanish,
 emoji-keyed markdown format. Two independent parsers consume it — one in the sidecar for review-memory
 reconciliation, one in TypeScript for rendering. All three must agree or a review silently
@@ -547,7 +557,9 @@ them.
 `backend/tickets/promptcontract_test.go` asserts that every literal `verdict.go` matches — both `##`
 headers, `### AC-1:`, and all seven field labels — is present in
 `DEFAULT_TICKET_REVIEW_STANDARD.txt`, and runs the prompt's own worked example through
-`ParseVerdict`. Without it, renaming a header in the prompt is a change no test can see: the
+`ParseVerdict`. (Since 3.15 those literals live in `OUTPUT_FORMAT_TICKET_MARKDOWN.txt`, used in
+legacy mode, and a structured run's block is written by `findings.Render` — AI-060, whose golden
+file both parsers read.) Without it, renaming a header in the prompt is a change no test can see: the
 fixtures keep parsing, the renderer keeps rendering, and the coverage section is silently empty for
 every ticket from then on. Found by the Phase 9 inventory audit (`tools/inventory`).
 

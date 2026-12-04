@@ -3,6 +3,7 @@ import { host, invoke } from "../bridge/host";
 import { openUrl } from "../bridge/shell";
 import type {
   ActivityLogEntry,
+  AgentCommandPreview,
   ArchifyAiKind,
   ArchifyClassDiagram,
   ArchifyDrawn,
@@ -360,6 +361,10 @@ export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
     workspace_id: opts.workspaceId ?? "",
   });
 
+/** What launching `command` in `cwd` with the workspace's context would type and hand it (AGT-020). */
+export const planAgentCommand = (cwd: string, command: string, workspaceId: string | null) =>
+  invoke<AgentCommandPreview>("plan_agent_command", { cwd, command, workspace_id: workspaceId ?? "" });
+
 /** What merging an agent's branch into `target` would bring in (GIT-054). */
 export const worktreeDiff = (repoPath: string, branch: string, target: string) =>
   invoke<FileDiffInfo[]>("worktree_diff", { repoPath, branch, target });
@@ -578,6 +583,8 @@ export const setAdoPat = (org: string, pat: string) => invoke<void>("set_ado_pat
 export const hasAdoPat = (org: string) => invoke<boolean>("has_ado_pat", { org });
 
 export const deleteAdoPat = (org: string) => invoke<void>("delete_ado_pat", { org });
+// Moves the token to the new name inside the keychain; the renderer never sees it (SEC-016).
+export const renameAdoPat = (from: string, to: string) => invoke<void>("rename_ado_pat", { from, to });
 
 export const setGithubToken = (host: string, token: string) =>
   invoke<void>("set_github_token", { host, token });
@@ -619,8 +626,6 @@ export const deleteAiCheckpoint = (repoPath: string, checkpointId: string) =>
   invoke<void>("delete_ai_checkpoint", { repoPath, checkpointId });
 
 export const defaultCommitTemplate = () => invoke<string>("default_commit_template");
-
-export const defaultReviewTemplate = () => invoke<string>("default_review_template");
 
 export const defaultAnalyzeTemplate = () => invoke<string>("default_analyze_template");
 

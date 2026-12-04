@@ -112,6 +112,20 @@ func (gitBranches) BranchDiff(ctx context.Context, repo, source, target string) 
 	return git.RenderTextForPrompt(diff, git.PromptBudgetChars), nil
 }
 
+func (gitBranches) BranchSubjects(ctx context.Context, repo, source, target string) ([]string, error) {
+	return git.BranchSubjects(ctx, repo, source, target)
+}
+
+func (gitBranches) PullRequestTemplate(repo string) (string, error) {
+	return git.PullRequestTemplate(repo)
+}
+
+// ShapeForPrompt reshapes a diff the renderer sent as text (GIT-031): every file stays, each cut on
+// a line boundary, with a note saying what was left out.
+func (gitBranches) ShapeForPrompt(diff string, budgetChars int) string {
+	return git.RenderTextForPrompt(diff, budgetChars)
+}
+
 // aiCheckpoints protects a working tree around an AI run that can write to it.
 type aiCheckpoints struct{}
 
@@ -176,6 +190,15 @@ func (p projectPaths) ProjectPath(ctx context.Context, projectID string) (string
 		return "", err
 	}
 	return project.LocalPath, nil
+}
+
+// ProjectPrompt reads a prompt of the workspace the project belongs to.
+func (p projectPaths) ProjectPrompt(ctx context.Context, projectID, kind string) (string, error) {
+	project, err := p.store.GetProject(ctx, projectID)
+	if err != nil {
+		return "", err
+	}
+	return p.store.GetWorkspacePrompt(ctx, project.WorkspaceID, kind)
 }
 
 /*
@@ -257,14 +280,27 @@ func (f gitFetcher) FetchRefspecs(ctx context.Context, repo, remote string, refs
 // also translates the store's two actionable failures into the provider package's own, so the
 // decision about the `CREDENTIAL_REFUSED: ` sentinel stays at the command boundary (`XLANG-012`)
 // rather than travelling with every read.
-type providerCredentials struct{ store *security.Store }
+type providerCredentials struct {
+	store *security.Store
+	// settings holds the organisations saved in Settings, spelled as the user typed them; nil where
+	// there is no database. It is what lets a lookup ignore case (PROV-050).
+	settings settingReader
+}
 
 func (c providerCredentials) HasGitHubToken(host string) (bool, error) {
 	return c.store.Has(security.GitHubTokenKey(host))
 }
 
 func (c providerCredentials) HasADOPAT(org string) (bool, error) {
-	return c.store.Has(security.ADOPATKey(org))
+	present, err := c.store.Has(security.ADOPATKey(org))
+	if err != nil || present {
+		return present, err
+	}
+	saved, ok, err := c.savedSpelling(org)
+	if err != nil || !ok {
+		return false, err
+	}
+	return c.store.Has(security.ADOPATKey(saved))
 }
 
 func (c providerCredentials) GitHubToken(host string) (string, error) {
@@ -272,7 +308,34 @@ func (c providerCredentials) GitHubToken(host string) (string, error) {
 }
 
 func (c providerCredentials) ADOPAT(org string) (string, error) {
-	return c.read(security.ADOPATKey(org))
+	pat, err := c.read(security.ADOPATKey(org))
+	if !errors.Is(err, providers.ErrNoCredential) {
+		return pat, err
+	}
+	saved, ok, lookupErr := c.savedSpelling(org)
+	if lookupErr != nil {
+		return "", lookupErr
+	}
+	if !ok {
+		return "", err
+	}
+	return c.read(security.ADOPATKey(saved))
+}
+
+// savedSpelling finds the saved organisation that names `org` with different capitals. Azure DevOps
+// treats `Achsdev` and `achsdev` as one organisation, but the keychain does not, and an org read off
+// a remote URL is lower-case while the one typed in Settings may not be.
+func (c providerCredentials) savedSpelling(org string) (string, bool, error) {
+	if c.settings == nil {
+		return "", false, nil
+	}
+	// The providers' credential interface carries no context, and this is one local SQLite read.
+	orgs, err := savedADOOrgs(context.Background(), c.settings)
+	if err != nil {
+		return "", false, fmt.Errorf("reading the saved Azure DevOps organisations: %w", err)
+	}
+	saved, ok := sameOrgOtherCase(org, orgs)
+	return saved, ok, nil
 }
 
 func (c providerCredentials) read(key string) (string, error) {
@@ -408,10 +471,12 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 	}
 	var (
 		aiProjects ai.ProjectPaths
+		aiPrompts  ai.ProjectPrompts
 		aiTurns    ai.TurnRecorder
 	)
 	if workspaceStore != nil {
 		aiProjects = projectPaths{store: workspaceStore}
+		aiPrompts = projectPaths{store: workspaceStore}
 	}
 	if deps.DB != nil {
 		// Chat history is the one AI dependency that genuinely needs the database. Without it a
@@ -434,6 +499,8 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		Turns:       aiTurns,
 		Checkpoints: aiCheckpoints{},
 		Branches:    gitBranches{},
+		Prompts:     aiPrompts,
+		Diffs:       gitBranches{},
 	})
 
 	// The code map reads a folder and runs the user's own go and node — no database, no credential —
@@ -517,6 +584,8 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		})
 		activityStore := activity.NewStore(deps.DB, clock)
 		activity.Register(registry, activity.Deps{Store: activityStore})
+		// Providers and work items find an organisation's PAT whatever its capitals (PROV-050).
+		adoCredentials := providerCredentials{store: credentials, settings: workspaceStore}
 
 		// The review *store* only reads and edits saved runs, so it lands with storage. The
 		// pipeline that produces them — running a review, reconciling, posting — is Phase 5 and
@@ -528,7 +597,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		providerDeps := providers.Deps{
 			Projects:    workspaceStore,
 			Remotes:     gitRemotes{},
-			Credentials: providerCredentials{store: credentials},
+			Credentials: adoCredentials,
 			Activity:    activityStore,
 			HTTP:        httpClient,
 		}
@@ -558,7 +627,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 			Store:       tickets.NewStore(deps.DB, clock),
 			Workspaces:  workspaceStore,
 			Prompts:     workspaceStore,
-			Credentials: providerCredentials{store: credentials},
+			Credentials: adoCredentials,
 			AI:          ai.NewOperations(aiRouter, runs, httpClient, credentials),
 			Activity:    activityStore,
 			Paths:       deps.Paths,

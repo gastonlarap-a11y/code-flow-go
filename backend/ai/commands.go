@@ -33,11 +33,32 @@ type Deps struct {
 	Checkpoints Checkpointer
 	// Branches compares two branches, for drafting a pull request description.
 	Branches BranchDiffer
+	// Prompts reads a project's workspace prompts. Nil without a database, and then the global
+	// setting or the built-in default is used.
+	Prompts ProjectPrompts
+	// Diffs reshapes a diff for a prompt (GIT-031). Nil leaves only the marked cut of last resort.
+	Diffs PromptDiffs
+}
+
+// PromptDiffs reshapes a textual diff for a model: every file kept, each trimmed on line boundaries
+// within the budget, with a note naming what was dropped.
+type PromptDiffs interface {
+	ShapeForPrompt(diff string, budgetChars int) string
+}
+
+// ProjectPrompts answers the workspace prompt of a kind for the workspace a project belongs to,
+// "" when that workspace has none stored.
+type ProjectPrompts interface {
+	ProjectPrompt(ctx context.Context, projectID, kind string) (string, error)
 }
 
 // BranchDiffer answers the diff between two branches.
 type BranchDiffer interface {
 	BranchDiff(ctx context.Context, repo, source, target string) (string, error)
+	// BranchSubjects is the subject of each commit a pull request would bring in, oldest first.
+	BranchSubjects(ctx context.Context, repo, source, target string) ([]string, error)
+	// PullRequestTemplate is the repository's own pull request template, "" when it has none.
+	PullRequestTemplate(repo string) (string, error)
 }
 
 // ConflictReader answers the three versions of a conflicted file.
@@ -61,7 +82,6 @@ func Register(r *bridge.Registry, deps Deps) {
 	// what is stored against these to decide whether a template is still the default.
 	for command, prompt := range map[string]string{
 		"default_commit_template":           PromptCommit,
-		"default_review_template":           PromptReview,
 		"default_analyze_template":          PromptAnalyze,
 		"default_pr_description_template":   PromptPRDescription,
 		"default_resolve_conflict_template": PromptResolveConflict,
@@ -117,6 +137,11 @@ func Register(r *bridge.Registry, deps Deps) {
 		runID, err := bridge.ArgOr(p, "runId", "")
 		if err != nil {
 			return nil, err
+		}
+		if deps.Diffs != nil {
+			// A large staged change used to be cut at a character count with nothing said, so the
+			// message described the first files only. Reshaped, every file is represented.
+			diff = deps.Diffs.ShapeForPrompt(diff, commitDiffBudget)
 		}
 		return deps.Operations.GenerateCommitMessage(ctx, runID, diff)
 	})
@@ -259,7 +284,27 @@ func Register(r *bridge.Registry, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		return deps.Operations.GeneratePRDescription(ctx, args.RunID,
-			args.SourceBranch, args.TargetBranch, diff)
+		subjects, err := deps.Branches.BranchSubjects(ctx, repo, args.SourceBranch, args.TargetBranch)
+		if err != nil {
+			return nil, err
+		}
+		repoTemplate, err := deps.Branches.PullRequestTemplate(repo)
+		if err != nil {
+			return nil, err
+		}
+		request := PRDescriptionRequest{
+			SourceBranch: args.SourceBranch,
+			TargetBranch: args.TargetBranch,
+			Diff:         diff,
+			Commits:      subjects,
+			RepoTemplate: repoTemplate,
+		}
+		if deps.Prompts != nil {
+			request.WorkspaceTemplate, err = deps.Prompts.ProjectPrompt(ctx, args.ProjectID, "pr_description")
+			if err != nil {
+				return nil, err
+			}
+		}
+		return deps.Operations.GeneratePRDescription(ctx, args.RunID, request)
 	})
 }

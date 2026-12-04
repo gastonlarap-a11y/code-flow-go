@@ -1,10 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_PRESETS, parseUserPresets, presetIdFor, resumeCommandOf, serializeUserPresets } from "./presets";
+import { BUILTIN_PRESETS, parseUserPresets, presetIdFor, presetProblem, resumeCommandOf, serializeUserPresets } from "./presets";
 import { gridShape, usesWebgl, visibleKeys, WEBGL_PANE_LIMIT } from "./layout";
 import { parseAgents, serializeAgents, type AgentSessionRecord } from "./persist";
 import { displayState, isValidWorktreeName, sinceLabel, worktreeNameFor } from "./status";
 import { blockHeight, unescapeCommand } from "./blocks";
 import type { TerminalStatus } from "../../types/domain";
+
+describe("presetProblem", () => {
+  const mine = { id: "aider", label: "Aider", command: "aider", worktree: true, builtin: false };
+  it.each([
+    [{ label: "  ", command: "x" }, "noLabel"],
+    [{ label: "Mine", command: " " }, "noCommand"],
+    [{ label: "  claude code ", command: "x" }, "duplicateLabel"],
+    [{ label: "AÍDER", command: "x" }, "duplicateLabel"],
+    [{ label: "Aider 2", command: "aider --yes" }, null],
+  ])("%j → %s", (draft, want) => {
+    expect(presetProblem(draft, [...BUILTIN_PRESETS, mine])).toBe(want);
+  });
+});
 
 describe("presets", () => {
   it("round-trips the user's presets and keeps the built-in ones out of storage", () => {

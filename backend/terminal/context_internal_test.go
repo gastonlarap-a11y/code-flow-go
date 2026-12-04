@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,7 +56,7 @@ func TestPlanContextRewritesOnlyTheCLIsThatTakeServers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			plan, err := planContext(tt.command, tt.servers, "/cfg/mcp.json")
+			plan, err := planContext(tt.command, tt.servers, "/cfg/mcp.json", ConsoleExtras{})
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, plan.Command)
 			assert.Equal(t, tt.wantFile, plan.File != nil)
@@ -63,7 +65,7 @@ func TestPlanContextRewritesOnlyTheCLIsThatTakeServers(t *testing.T) {
 }
 
 func TestClaudesFileCarriesEveryServerWithItsEnvironment(t *testing.T) {
-	plan, err := planContext("claude", []MCPServer{codemapServer, secretServer}, "/cfg/mcp.json")
+	plan, err := planContext("claude", []MCPServer{codemapServer, secretServer}, "/cfg/mcp.json", ConsoleExtras{})
 	require.NoError(t, err)
 
 	var got struct {
@@ -80,12 +82,140 @@ func TestClaudesFileCarriesEveryServerWithItsEnvironment(t *testing.T) {
 	assert.NotContains(t, plan.Command, "s3cret")
 }
 
-type fakeSource struct{ dir string }
+type fakeSource struct {
+	dir          string
+	instructions string
+	skillsDir    string
+}
 
 func (f fakeSource) Servers(context.Context, string, string) ([]MCPServer, error) {
 	return []MCPServer{secretServer}, nil
 }
 func (f fakeSource) ConfigPath(string) string { return filepath.Join(f.dir, "agents", "mcp.json") }
+func (f fakeSource) Instructions(context.Context, string) (string, error) {
+	return f.instructions, nil
+}
+func (f fakeSource) InstructionsPath(string) string { return filepath.Join(f.dir, "agents", "instr") }
+func (f fakeSource) Skills(context.Context, string, string, string) (string, error) {
+	return f.skillsDir, nil
+}
+func (f fakeSource) EnabledSkills(context.Context, string) ([]string, error) {
+	if f.skillsDir == "" {
+		return []string{}, nil
+	}
+	return []string{"review"}, nil
+}
+func (f fakeSource) SkillsPath(string) string { return f.skillsDir }
+
+// The preview types what a launch would, and writes nothing to get there.
+func TestThePreviewMatchesTheLaunchWithoutWritingAnything(t *testing.T) {
+	for _, cli := range []string{"claude", "codex"} {
+		t.Run(cli, func(t *testing.T) {
+			dir := t.TempDir()
+			source := fakeSource{dir: dir, instructions: "Be brief.", skillsDir: filepath.Join(dir, "skills")}
+
+			preview, err := previewContext(t.Context(), source, cli+" --flag", "/w", "ws-1")
+			require.NoError(t, err)
+			entries, err := os.ReadDir(dir)
+			require.NoError(t, err)
+			assert.Empty(t, entries, "a preview writes nothing")
+
+			launched, err := withContext(t.Context(), source, cli+" --flag", "/w", "ws-1")
+			require.NoError(t, err)
+			assert.Equal(t, launched, preview.Command)
+			assert.Equal(t, []string{"review"}, preview.Skills)
+
+			if cli == "codex" {
+				assert.Equal(t, []string{secretServer.Name}, preview.SkippedServers, "its credentials would be on the line")
+				assert.Empty(t, preview.Servers)
+				assert.Equal(t, shellSubstitutes(t.Context()), preview.Instructions)
+				return
+			}
+			assert.Equal(t, []string{secretServer.Name}, preview.Servers)
+			assert.True(t, preview.Instructions)
+		})
+	}
+
+	t.Run("a command that takes no context is answered as is", func(t *testing.T) {
+		preview, err := previewContext(t.Context(), fakeSource{dir: t.TempDir()}, "opencode", "/w", "ws-1")
+		require.NoError(t, err)
+		assert.Equal(t, AgentPreview{Command: "opencode", Servers: []string{}, SkippedServers: []string{}, Skills: []string{}}, preview)
+	})
+}
+
+func TestInstructionsAndSkillsReachEachCLIInItsOwnWay(t *testing.T) {
+	extras := ConsoleExtras{
+		InstructionsFile:      "/a/instr.md",
+		CodexInstructionsFile: "/a/it's.toml",
+		SkillsDir:             "/a/skills",
+	}
+	tests := []struct {
+		name    string
+		command string
+		want    string
+	}{
+		{"claude takes both as flags", "claude --continue",
+			"claude --append-system-prompt-file '/a/instr.md' --add-dir '/a/skills' --continue"},
+		{"codex substitutes the TOML file into one -c override", "codex resume --last",
+			`codex -c "developer_instructions=$(cat '/a/it'\''s.toml')" resume --last`},
+		{"anything else is left alone", "opencode", "opencode"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan, err := planContext(tt.command, nil, "/cfg/mcp.json", extras)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, plan.Command)
+			assert.Nil(t, plan.File, "no servers, no MCP file")
+		})
+	}
+}
+
+func TestTheInstructionsNeverReachTheCommandLine(t *testing.T) {
+	const secretish = "Never push to main; ask $USER first `now`"
+	for _, cli := range []string{"claude", "codex"} {
+		t.Run(cli, func(t *testing.T) {
+			source := fakeSource{dir: t.TempDir(), instructions: secretish}
+			command, err := withContext(t.Context(), source, cli, "/w", "ws-1")
+			require.NoError(t, err)
+			assert.NotContains(t, command, "Never push")
+
+			if cli == "claude" {
+				raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
+				require.NoError(t, err)
+				assert.Equal(t, secretish+"\n", string(raw))
+				return
+			}
+			if !shellSubstitutes(t.Context()) {
+				t.Skip("this machine's shell cannot substitute, so Codex is given no instructions")
+			}
+			raw, err := os.ReadFile(source.InstructionsPath("") + ".toml")
+			require.NoError(t, err)
+			var decoded string
+			require.NoError(t, json.Unmarshal(raw, &decoded), "one TOML basic string, which JSON's is")
+			assert.Equal(t, secretish, decoded)
+		})
+	}
+}
+
+// The command reaches a real shell, and the substitution must hand Codex the exact text as one
+// argument: no expansion of `$`, backticks or globs inside it.
+func TestTheShellHandsTheTOMLStringOverIntact(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no POSIX shell guaranteed on PATH")
+	}
+	dir := t.TempDir()
+	const text = "Ojo: $HOME `id` * 'comillas' \"dobles\"\nsegunda línea"
+	file := filepath.Join(dir, "it's.toml")
+	require.NoError(t, os.WriteFile(file, []byte(tomlString(text)), 0o600))
+
+	plan, err := planContext("codex", nil, "", ConsoleExtras{CodexInstructionsFile: file})
+	require.NoError(t, err)
+	// printf replaces codex: it prints the argument it was handed.
+	script := strings.TrimPrefix(plan.Command, "codex -c ")
+	out, err := exec.CommandContext(t.Context(), "sh", "-c", "printf '%s' "+script).Output()
+	require.NoError(t, err)
+	assert.Equal(t, "developer_instructions="+tomlString(text), string(out))
+}
 
 func TestTheConfigurationFileIsReadableByItsOwnerOnly(t *testing.T) {
 	source := fakeSource{dir: t.TempDir()}

@@ -327,6 +327,8 @@ func TestBackfillSeedsBothPromptsForEveryWorkspace(t *testing.T) {
 
 	assert.Equal(t, ai.Prompt(ai.PromptPRReviewStandard), promptOf(t, reopened, "w1", "review_standard"))
 	assert.Equal(t, ai.Prompt(ai.PromptPRDescription), promptOf(t, reopened, "w1", "pr_description"))
+	assert.Equal(t, ai.Prompt(ai.PromptTicketReviewStandard), promptOf(t, reopened, "w1", "ticket_review_standard"),
+		"seeded too, so its former defaults are refreshed like the others'")
 }
 
 // The point of SeededPromptHistory: an improvement to a built-in default must reach the people who

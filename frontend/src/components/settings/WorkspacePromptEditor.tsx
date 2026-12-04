@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
+import { OwnOutputFormatNotice } from "./OwnOutputFormatNotice";
 import { Button } from "../common/Button";
 import { defaultWorkspacePrompt, getWorkspacePrompt, setWorkspacePrompt } from "../../lib/ipc/commands";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -21,12 +22,15 @@ export function WorkspacePromptEditor({
   placeholderKey,
   resetConfirmKey,
   rows = 22,
+  warnOwnOutputFormat = false,
 }: {
   kind: string;
   hintKey: TranslationKey;
   placeholderKey: TranslationKey;
   resetConfirmKey: TranslationKey;
   rows?: number;
+  /** For a review standard: say so when the text still spells out its own output format. */
+  warnOwnOutputFormat?: boolean;
 }) {
   const t = useT();
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
@@ -121,6 +125,8 @@ export function WorkspacePromptEditor({
           </span>
         )}
       </div>
+
+      {warnOwnOutputFormat && <OwnOutputFormatNotice standard={value} />}
 
       <textarea
         aria-label={t(hintKey)}

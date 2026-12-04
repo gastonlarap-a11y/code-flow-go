@@ -11,8 +11,11 @@ import (
 // Caps, in Unicode scalars rather than bytes so a diff of accented prose is cut where a reader
 // would expect. Each is a judgement about what is worth sending rather than a technical limit.
 const (
-	// maxDiffChars is a working diff or a file's context.
+	// maxDiffChars is a working diff or a file's context — the cut of last resort, which says so.
 	maxDiffChars = 20_000
+	// commitDiffBudget is what a staged diff is reshaped into (GIT-031) before a commit message is
+	// drafted from it: every file present, each trimmed, rather than the first 20 000 characters.
+	commitDiffBudget = 40_000
 	// maxConflictSideChars bounds one side of a conflict. A side bigger than this is better
 	// merged by hand than fed whole to a model.
 	maxConflictSideChars = 40_000
@@ -22,6 +25,13 @@ const (
 	// signal, naming what it left out — where this file's old blunt cut dropped whatever fell past
 	// 120 000 characters unmarked.
 )
+
+// ErrConflictTooLarge refuses a conflict with a side past maxConflictSideChars. VERBATIM, Spanish,
+// like the other messages this file returns to the renderer.
+var ErrConflictTooLarge = errors.New("El archivo es demasiado grande para resolverlo con IA; resuélvelo a mano") //nolint:staticcheck // ST1005: VERBATIM
+
+// inlineEditRequest is the inline edit's prompt line. The instruction is in the payload.
+const inlineEditRequest = "Rewrite the FRAGMENTO SELECCIONADO following the INSTRUCCIÓN, both on stdin."
 
 // Operations is everything the AI commands do, behind one type so the transport branch is decided
 // in exactly one place (AI-003).
@@ -119,7 +129,11 @@ var readingTools = map[string]bool{"Read": true, "Grep": true, "Glob": true}
 func subprocessEngine(provider, binary string, inv Invocation) (CommandBuilder, Interpreter, func(), error) {
 	switch provider {
 	case "codex":
-		return CodexCommands{}, CodexInterpreter{Binary: binary}, func() {}, nil
+		commands, cleanup, err := PrepareCodex(inv)
+		if err != nil {
+			return nil, nil, func() {}, err
+		}
+		return commands, CodexInterpreter{Binary: binary}, cleanup, nil
 
 	case "gemini":
 		commands, cleanup, err := PrepareBrief(inv)
@@ -153,7 +167,7 @@ func (o Operations) GenerateCommitMessage(ctx context.Context, runID, diff strin
 
 	result, err := o.Invoke(ctx, runID, TaskCommit, Invocation{
 		Prompt:       template,
-		StdinContent: truncate(diff, maxDiffChars),
+		StdinContent: truncateMarked(diff, commitDiffBudget+maxDiffChars),
 		ReadOnly:     true,
 	}, false)
 	if err != nil {
@@ -168,29 +182,61 @@ type PRDescriptionDraft struct {
 	Body  string `json:"body"`
 }
 
+// PRDescriptionRequest is what a pull request description is drafted from.
+type PRDescriptionRequest struct {
+	SourceBranch string
+	TargetBranch string
+	// Diff arrives already reshaped for a prompt (GIT-031).
+	Diff string
+	// WorkspaceTemplate is the project's workspace `pr_description` prompt — what Settings →
+	// Review edits. Blank means "not customised here".
+	WorkspaceTemplate string
+	// Commits are the subjects of the commits the branch brings in, oldest first: the author's own
+	// account of why, which the diff cannot give.
+	Commits []string
+	// RepoTemplate is the repository's pull request template, "" when it keeps none. When present
+	// the description follows its structure — it is what the team's reviewers expect to read.
+	RepoTemplate string
+}
+
 // GeneratePRDescription drafts a pull request from the diff between two branches (AI-020).
 //
 // No host call: the diff is local git, so a description can be drafted before the pull request
 // exists — which is the point, since it is what the user pastes when creating one.
-func (o Operations) GeneratePRDescription(ctx context.Context, runID, sourceBranch, targetBranch, diff string) (PRDescriptionDraft, error) {
-	if strings.TrimSpace(diff) == "" {
+func (o Operations) GeneratePRDescription(ctx context.Context, runID string, request PRDescriptionRequest) (PRDescriptionDraft, error) {
+	if strings.TrimSpace(request.Diff) == "" {
 		// VERBATIM, Spanish.
 		return PRDescriptionDraft{}, errors.New("No hay diferencias entre las ramas para describir") //nolint:staticcheck // ST1005: VERBATIM
 	}
 
-	template := o.router.SharedTemplate(ctx,
-		"pr_description_template", "claude_pr_description_template", Prompt(PromptPRDescription))
+	// The workspace's own template first: it is the one Settings → Review shows and edits. Reading
+	// only the global setting — which no screen writes — made every edit there a silent no-op.
+	template := request.WorkspaceTemplate
+	if strings.TrimSpace(template) == "" {
+		template = o.router.SharedTemplate(ctx,
+			"pr_description_template", "claude_pr_description_template", Prompt(PromptPRDescription))
+	}
 
 	// The diff arrives already reshaped for a prompt (`GIT-031`), so there is no second cut here: a
 	// blunt one at a fixed character count is exactly what that rule replaced — it took whatever
 	// fell past the limit and dropped it unmarked, so the model described the first files and
 	// nothing from the rest, with no way to tell.
-	payload := fmt.Sprintf("RAMA ORIGEN: %s\nRAMA DESTINO: %s\n\nDIFF:\n%s",
-		sourceBranch, targetBranch, diff)
+	payload := &strings.Builder{}
+	fmt.Fprintf(payload, "RAMA ORIGEN: %s\nRAMA DESTINO: %s\n", request.SourceBranch, request.TargetBranch)
+	if len(request.Commits) > 0 {
+		payload.WriteString("\nCOMMITS (oldest first):\n")
+		for _, subject := range request.Commits {
+			fmt.Fprintf(payload, "- %s\n", subject)
+		}
+	}
+	if strings.TrimSpace(request.RepoTemplate) != "" {
+		fmt.Fprintf(payload, "\nREPOSITORY PR TEMPLATE:\n%s\n", request.RepoTemplate)
+	}
+	fmt.Fprintf(payload, "\nDIFF:\n%s", request.Diff)
 
 	result, err := o.Invoke(ctx, runID, TaskPRDescription, Invocation{
 		Prompt:       template,
-		StdinContent: payload,
+		StdinContent: payload.String(),
 		ReadOnly:     true,
 	}, false)
 	if err != nil {
@@ -229,12 +275,17 @@ func (o Operations) ResolveConflict(ctx context.Context, runID, filePath, base, 
 
 	// Each side capped independently, and no empty-side guard: a side that is empty because one
 	// branch deleted the file is information the model needs, not a missing input.
+	//
+	// A side past the cap is refused rather than cut: the answer is a whole file the user may accept
+	// as the resolution, and a model that saw half a side writes half a file.
+	for _, side := range []string{base, ours, theirs} {
+		if len([]rune(side)) > maxConflictSideChars {
+			return "", ErrConflictTooLarge
+		}
+	}
 	payload := fmt.Sprintf(
 		"ARCHIVO: %s\n\nVERSIÓN BASE:\n%s\n\nVERSIÓN NUESTRA:\n%s\n\nVERSIÓN DE ELLOS:\n%s",
-		filePath,
-		truncate(base, maxConflictSideChars),
-		truncate(ours, maxConflictSideChars),
-		truncate(theirs, maxConflictSideChars))
+		filePath, base, ours, theirs)
 
 	result, err := o.Invoke(ctx, runID, TaskConflict, Invocation{
 		Prompt:       template,
@@ -259,13 +310,15 @@ func (o Operations) InlineEdit(ctx context.Context, runID, relPath, fileContent,
 
 	payload := fmt.Sprintf(
 		"ARCHIVO: %s\n\nCONTENIDO DEL ARCHIVO (contexto):\n%s\n\nFRAGMENTO SELECCIONADO:\n%s\n\nINSTRUCCIÓN:\n%s",
-		relPath, truncate(fileContent, maxDiffChars), selection, instruction)
+		relPath, truncateMarked(fileContent, maxDiffChars), selection, instruction)
 
 	result, err := o.Invoke(ctx, runID, TaskInline, Invocation{
 		// Always the built-in prompt: there is no override path for this one, because the answer
 		// is spliced straight into a file and its shape is not the user's to change.
 		SystemPrompt: Prompt(PromptInlineEdit),
-		Prompt:       instruction,
+		// The instruction itself travels once, in the payload's INSTRUCCIÓN section; sending it here
+		// too put it in front of the model twice.
+		Prompt:       inlineEditRequest,
 		StdinContent: payload,
 		ReadOnly:     true,
 	}, false)
@@ -333,6 +386,17 @@ func truncate(text string, limit int) string {
 		return text
 	}
 	return string(runes[:limit])
+}
+
+// truncateMarked cuts like truncate and **says so**: a model that does not know its input stops
+// there describes the first part as if it were all of it.
+func truncateMarked(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit]) +
+		fmt.Sprintf("\n[truncated: %d more characters not shown]", len(runes)-limit)
 }
 
 // StripCodeFence removes one outer fence (AI-018).

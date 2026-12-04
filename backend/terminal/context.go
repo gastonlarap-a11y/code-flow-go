@@ -36,22 +36,52 @@ type ContextPlan struct {
 	FilePath string
 }
 
-// ContextSource is where a console's servers come from. The app composes it: the code map's server
-// for the console's folder, and the workspace's enabled servers.
+// ContextSource is where a console's context comes from. The app composes it: the code map's server
+// for the console's folder, the workspace's enabled servers, its standing instructions and its
+// enabled skills.
 type ContextSource interface {
 	// Servers for a console running in root, of workspaceID ("" when it has none).
 	Servers(ctx context.Context, root, workspaceID string) ([]MCPServer, error)
 	// ConfigPath is where the configuration file for a console in root is written.
 	ConfigPath(root string) string
+	// Instructions are the workspace's standing instructions for its consoles; "" when none
+	// (AGT-019).
+	Instructions(ctx context.Context, workspaceID string) (string, error)
+	// InstructionsPath is the stem the instruction files of a console in root are written to.
+	InstructionsPath(root string) string
+	// Skills hands the workspace's enabled skills to a console of cli ("claude" or "codex") in
+	// root, answering a folder to grant with `--add-dir`, or "" when nothing is to be added to the
+	// command line (no skills, or skills the CLI finds on its own).
+	Skills(ctx context.Context, root, workspaceID, cli string) (string, error)
+	// EnabledSkills names the workspace's enabled skills, touching nothing (the preview).
+	EnabledSkills(ctx context.Context, workspaceID string) ([]string, error)
+	// SkillsPath is the folder Skills stages a workspace's skills in for Claude.
+	SkillsPath(workspaceID string) string
 }
 
-// withContext answers command with the servers handed to it, writing their file first.
+// ConsoleExtras is what a console is given beyond its MCP servers (AGT-019).
+type ConsoleExtras struct {
+	// InstructionsFile holds the instructions as plain text, for Claude.
+	InstructionsFile string
+	// CodexInstructionsFile holds the same text as one TOML string, for Codex's
+	// `developer_instructions` override. Empty when the console's shell cannot substitute a
+	// command's output, because then there is no way to pass it without the text on the line.
+	CodexInstructionsFile string
+	// SkillsDir is granted to Claude with `--add-dir`, which loads its `.claude/skills`.
+	SkillsDir string
+}
+
+// withContext answers command with its context handed to it, writing every file first.
 func withContext(ctx context.Context, source ContextSource, command, root, workspaceID string) (string, error) {
 	servers, err := source.Servers(ctx, root, workspaceID)
 	if err != nil {
 		return "", err
 	}
-	plan, err := planContext(command, servers, source.ConfigPath(root))
+	extras, err := prepareExtras(ctx, source, agentCLI(command), root, workspaceID)
+	if err != nil {
+		return "", err
+	}
+	plan, err := planContext(command, servers, source.ConfigPath(root), extras)
 	if err != nil {
 		return "", err
 	}
@@ -59,6 +89,60 @@ func withContext(ctx context.Context, source ContextSource, command, root, works
 		return "", err
 	}
 	return plan.Command, nil
+}
+
+// prepareExtras writes the instruction files and stages the skills for one console.
+//
+// The text never goes on the command line: a line is visible to every process on the machine and
+// lands in the shell's history, and the instructions are the user's own prose. Nothing goes into
+// an environment either (SEC-007).
+func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspaceID string) (ConsoleExtras, error) {
+	extras := ConsoleExtras{}
+	if workspaceID == "" {
+		return extras, nil
+	}
+
+	instructions, err := source.Instructions(ctx, workspaceID)
+	if err != nil {
+		return ConsoleExtras{}, err
+	}
+	if text := strings.TrimSpace(instructions); text != "" {
+		stem := source.InstructionsPath(root)
+		switch cli {
+		case "claude":
+			extras.InstructionsFile = stem + ".md"
+			if err := writePrivate(extras.InstructionsFile, []byte(text+"\n")); err != nil {
+				return ConsoleExtras{}, err
+			}
+		case "codex":
+			if shellSubstitutes(ctx) {
+				extras.CodexInstructionsFile = stem + ".toml"
+				// No trailing newline: `$(…)` strips it anyway, and the value is one TOML string.
+				if err := writePrivate(extras.CodexInstructionsFile, []byte(tomlString(text))); err != nil {
+					return ConsoleExtras{}, err
+				}
+			}
+		}
+	}
+
+	if extras.SkillsDir, err = source.Skills(ctx, root, workspaceID, cli); err != nil {
+		return ConsoleExtras{}, err
+	}
+	return extras, nil
+}
+
+// substitutingShells are the shells known to expand `"$(cat 'file')"` into one argument holding
+// the file's exact bytes: bash (Git Bash on Windows too), zsh, the POSIX sh family, and fish ≥ 3.4.
+var substitutingShells = []string{"bash", "zsh", "sh", "dash", "ksh", "mksh", "fish"}
+
+// shellSubstitutes reports whether the console's shell is one of them.
+func shellSubstitutes(ctx context.Context) bool {
+	shell, err := resolveShell(ctx)
+	if err != nil {
+		return false
+	}
+	name := strings.TrimSuffix(filepath.Base(shell.Path), ".exe")
+	return slices.Contains(substitutingShells, name)
 }
 
 // agentCLI is which supported CLI a command starts, by its first word.
@@ -81,41 +165,56 @@ func agentCLI(command string) string {
 // Claude Code reads a JSON file (`--mcp-config`); without `--strict-mcp-config` it adds these to
 // the user's own servers rather than replacing them. Codex takes each server as a `-c` override,
 // which is a command line — so a server with an environment is skipped there, never inlined.
-func planContext(command string, servers []MCPServer, configPath string) (ContextPlan, error) {
+//
+// Instructions and skills (AGT-019) go the same way: Claude takes `--append-system-prompt-file`
+// and `--add-dir`; Codex takes `-c "developer_instructions=$(cat '<file>')"`, the file holding the
+// text already encoded as a TOML string, and finds its skills in the repository by itself.
+func planContext(command string, servers []MCPServer, configPath string, extras ConsoleExtras) (ContextPlan, error) {
 	plan := ContextPlan{Command: command}
-	if len(servers) == 0 {
-		return plan, nil
-	}
 	program, rest := splitProgram(command)
+	flags := make([]string, 0, len(servers)+2)
 
 	switch agentCLI(command) {
 	case "claude":
-		config := make(map[string]any, len(servers))
-		for _, server := range servers {
-			entry := map[string]any{"command": server.Command, "args": nonNil(server.Args)}
-			if len(server.Env) > 0 {
-				entry["env"] = server.Env
+		if len(servers) > 0 {
+			config := make(map[string]any, len(servers))
+			for _, server := range servers {
+				entry := map[string]any{"command": server.Command, "args": nonNil(server.Args)}
+				if len(server.Env) > 0 {
+					entry["env"] = server.Env
+				}
+				config[server.Name] = entry
 			}
-			config[server.Name] = entry
+			raw, err := json.MarshalIndent(map[string]any{"mcpServers": config}, "", "  ")
+			if err != nil {
+				return ContextPlan{}, fmt.Errorf("encoding the console's MCP configuration: %w", err)
+			}
+			plan.File, plan.FilePath = raw, configPath
+			flags = append(flags, "--mcp-config "+shellQuote(configPath))
 		}
-		raw, err := json.MarshalIndent(map[string]any{"mcpServers": config}, "", "  ")
-		if err != nil {
-			return ContextPlan{}, fmt.Errorf("encoding the console's MCP configuration: %w", err)
+		if extras.InstructionsFile != "" {
+			flags = append(flags, "--append-system-prompt-file "+shellQuote(extras.InstructionsFile))
 		}
-		plan.File, plan.FilePath = raw, configPath
-		plan.Command = program + " --mcp-config " + shellQuote(configPath) + rest
+		if extras.SkillsDir != "" {
+			flags = append(flags, "--add-dir "+shellQuote(extras.SkillsDir))
+		}
 
 	case "codex":
-		flags := make([]string, 0, len(servers))
 		for _, server := range servers {
 			if len(server.Env) > 0 {
 				continue // the dialog says Codex gets only the servers without one
 			}
 			flags = append(flags, "-c "+shellQuote(codexServer(server)))
 		}
-		if len(flags) > 0 {
-			plan.Command = program + " " + strings.Join(flags, " ") + rest
+		if extras.CodexInstructionsFile != "" {
+			// Double quotes so the substitution is one argument; the path inside is single-quoted,
+			// which `$(…)` opens a fresh quoting context for.
+			flags = append(flags, `-c "developer_instructions=$(cat `+shellQuote(extras.CodexInstructionsFile)+`)"`)
 		}
+	}
+
+	if len(flags) > 0 {
+		plan.Command = program + " " + strings.Join(flags, " ") + rest
 	}
 	return plan, nil
 }
@@ -175,15 +274,20 @@ func writeContextFile(plan ContextPlan) error {
 	if plan.File == nil {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(plan.FilePath), 0o700); err != nil {
-		return fmt.Errorf("creating the console's MCP folder: %w", err)
+	return writePrivate(plan.FilePath, plan.File)
+}
+
+// writePrivate writes a file only this user can read, creating its folder the same way.
+func writePrivate(path string, content []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("creating the console's context folder: %w", err)
 	}
-	if err := os.WriteFile(plan.FilePath, plan.File, 0o600); err != nil {
-		return fmt.Errorf("writing the console's MCP configuration: %w", err)
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		return fmt.Errorf("writing %s: %w", filepath.Base(path), err)
 	}
 	// WriteFile keeps an existing file's mode; a file from before must not stay wider.
-	if err := os.Chmod(plan.FilePath, 0o600); err != nil {
-		return fmt.Errorf("restricting the console's MCP configuration: %w", err)
+	if err := os.Chmod(path, 0o600); err != nil {
+		return fmt.Errorf("restricting %s: %w", filepath.Base(path), err)
 	}
 	return nil
 }

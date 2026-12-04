@@ -5,6 +5,7 @@ import { AlertTriangle, Check, Columns2, Loader2, Sparkles, X } from "lucide-rea
 import { Button } from "../common/Button";
 import { IconButton } from "../common/IconButton";
 import { readFileText, writeFileText, resolveConflictWithAi } from "../../lib/ipc/commands";
+import { hasConflictMarkers } from "./conflictMarkers";
 import { useRepoStore } from "../../state/repoStore";
 import { useThemeStore } from "../../state/themeStore";
 import { parseClaudeError } from "../../lib/claudeError";
@@ -66,6 +67,8 @@ export function ConflictResolveModal({
   }, [filePath]);
 
   const busy = loading || accepting;
+  // Regions the model left for the user to decide: accepting with them would commit the markers.
+  const unresolved = !loading && hasConflictMarkers(proposal);
   const language = languageForPath(filePath);
   const theme = useThemeStore((s) => s.monacoTheme);
 
@@ -162,7 +165,14 @@ export function ConflictResolveModal({
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-[var(--cf-border)] p-3">
-          <span className="text-badge text-[var(--cf-text-muted)]">{t("conflicts.aiReviewHint")}</span>
+          {unresolved ? (
+            <span role="status" className="flex items-center gap-1.5 text-badge text-[var(--cf-warning)]">
+              <AlertTriangle size={13} className="shrink-0" />
+              {t("conflicts.aiLeftMarkers")}
+            </span>
+          ) : (
+            <span className="text-badge text-[var(--cf-text-muted)]">{t("conflicts.aiReviewHint")}</span>
+          )}
           <div className="flex gap-2">
             <Button variant="ghost" disabled={busy} onClick={() => onClose("cancelled")}>
               {t("common.cancel")}
@@ -171,7 +181,7 @@ export function ConflictResolveModal({
               variant="primary"
               icon={Check}
               pending={accepting}
-              disabled={busy || error !== null || !proposal.trim()}
+              disabled={busy || error !== null || !proposal.trim() || unresolved}
               onClick={accept}
             >
               {t("conflicts.aiAccept")}

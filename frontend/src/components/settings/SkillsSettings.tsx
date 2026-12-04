@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open as openDialog } from "../../lib/bridge/dialog";
-import { ChevronDown, FolderInput, PackagePlus, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Eye, FolderInput, PackagePlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "../common/Button";
 import { IconButton } from "../common/IconButton";
 import {
@@ -23,8 +23,9 @@ import { confirmAction } from "../../state/confirmStore";
 import { useT } from "../../state/languageStore";
 import { Checkbox } from "../common/Checkbox";
 import { Skeleton } from "../common/Skeleton";
+import { renderMarkdown } from "../../lib/markdown";
+import { skillTemplate, withoutFrontmatter } from "../../lib/skillTemplate";
 
-const DEFAULT_SKILL_MD = "---\nname: my-skill\ndescription: What this skill does and when to use it.\n---\n\n# My skill\n\nInstructions for the model…\n";
 
 export function SkillsSettings() {
   const t = useT();
@@ -75,7 +76,7 @@ export function SkillsSettings() {
   const createSkill = async () => {
     if (!newName.trim()) return;
     try {
-      const created = await createCustomSkill(workspaceId, newName.trim(), DEFAULT_SKILL_MD);
+      const created = await createCustomSkill(workspaceId, newName.trim(), skillTemplate(newName.trim()));
       setNewName("");
       setCreating(false);
       await reload(workspaceId);
@@ -250,6 +251,8 @@ function SkillFilesEditor({ workspaceId, skillName }: { workspaceId: string; ski
   const [content, setContent] = useState("");
   const [addingName, setAddingName] = useState("");
   const [savedFlash, setSavedFlash] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const isMarkdown = !!selected && /\.(md|markdown)$/i.test(selected);
 
   const load = async (keep?: string) => {
     const list = await listSkillFiles(workspaceId, skillName);
@@ -318,19 +321,32 @@ function SkillFilesEditor({ workspaceId, skillName }: { workspaceId: string; ski
 
       {selected && (
         <>
-          <textarea
-            value={content}
-            aria-label={selected}
-            onChange={(e) => setContent(e.target.value)}
-            onBlur={() => void save()}
-            rows={12}
-            spellCheck={false}
-            className="w-full resize-y rounded-md border border-[var(--cf-border)] bg-transparent px-2.5 py-1.5 font-mono text-body leading-relaxed outline-none focus:border-[var(--cf-accent)]"
-          />
-          <div className="flex items-center justify-between">
-            <span className="text-badge text-[var(--cf-text-muted)]">
+          {isMarkdown && previewing ? (
+            // The app's own sanitising renderer, as the SDD guide uses.
+            <div
+              className="cf-markdown-preview max-h-[360px] overflow-auto rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] px-4 py-3 text-body"
+              dangerouslySetInnerHTML={{ __html: renderMarkdown(withoutFrontmatter(content)) }}
+            />
+          ) : (
+            <textarea
+              value={content}
+              aria-label={selected}
+              onChange={(e) => setContent(e.target.value)}
+              onBlur={() => void save()}
+              rows={12}
+              spellCheck={false}
+              className="w-full resize-y rounded-md border border-[var(--cf-border)] bg-transparent px-2.5 py-1.5 font-mono text-body leading-relaxed outline-none focus:border-[var(--cf-accent)]"
+            />
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex-1 text-badge text-[var(--cf-text-muted)]">
               {savedFlash ? t("settings.saved") : t("settings.templateAutosave")}
             </span>
+            {isMarkdown && (
+              <Button variant="ghost" size="sm" icon={previewing ? Pencil : Eye} onClick={() => setPreviewing(!previewing)}>
+                {t(previewing ? "settings.skillEdit" : "settings.skillPreview")}
+              </Button>
+            )}
             <Button variant="danger" size="sm" icon={Trash2} onClick={() => void removeFile(selected)}>
               {t("settings.skillDeleteFile")}
             </Button>

@@ -18,13 +18,6 @@ type Deps struct {
 	Paths platform.Paths
 }
 
-// promptDefaults maps a prompt kind to the embedded text that backs it. The same two kinds the
-// storage backfill seeds; kept in one place so the two cannot drift.
-var promptDefaults = map[string]string{
-	"review_standard": ai.PromptPRReviewStandard,
-	"pr_description":  ai.PromptPRDescription,
-}
-
 // Register adds the workspace, project, settings, prompt, context, agent and MCP commands.
 //
 // Parameter names are the renderer's own, camelCase: `workspaceId`, not `workspace_id`. The
@@ -61,8 +54,8 @@ func registerWorkspaces(r *bridge.Registry, deps Deps) {
 
 		// A new workspace is seeded with the current built-in prompts, in the same transaction
 		// that creates it — the backfill only covers workspaces that already existed.
-		seeds := make(map[string]string, len(promptDefaults))
-		for kind, prompt := range promptDefaults {
+		seeds := make(map[string]string, len(ai.WorkspacePromptKinds))
+		for kind, prompt := range ai.WorkspacePromptKinds {
 			seeds[kind] = ai.Prompt(prompt)
 		}
 		return deps.Store.CreateWorkspace(ctx, name, icon, colour, seeds)
@@ -366,6 +359,9 @@ func registerContexts(r *bridge.Registry, deps Deps) {
 		if mcp.Enabled, err2 = bridge.ArgOr(p, "enabled", true); err2 != nil {
 			return nil, err2
 		}
+		if strings.EqualFold(strings.TrimSpace(mcp.Name), ReservedMCPName) {
+			return nil, ErrReservedMCPName
+		}
 		return deps.Store.UpsertMCP(ctx, id, mcp)
 	})
 
@@ -391,6 +387,19 @@ func twoStrings(p bridge.Params, first, second string) (string, string, error) {
 	return a, b, nil
 }
 
+// ReservedMCPName is the name CodeFlow's own code-map server is handed under (CODEMAP-015). A
+// workspace server called the same used to be saved and then silently left out of every console;
+// it is refused when saved instead. Mirrors `codemap.MCPServerName`, which this package cannot
+// import without pulling the parser in — `app`'s tests hold the two equal.
+const ReservedMCPName = "codemap"
+
+// ErrReservedMCPName is what saving a server under that name answers.
+var ErrReservedMCPName = errors.New(`"codemap" is reserved for CodeFlow's own code map — choose another name`)
+
+// AgentInstructionsKind is the `workspace_prompts.kind` holding what every agent console of the
+// workspace is told on start (AGT-019).
+const AgentInstructionsKind = "agent_instructions"
+
 // defaultPrompt resolves a prompt kind to its built-in text.
 //
 // An unrecognised kind is **not an error**: 2.x answers the review methodology for anything it
@@ -399,10 +408,12 @@ func twoStrings(p bridge.Params, first, second string) (string, string, error) {
 // Returning an error here instead would turn an unknown kind into a red banner where the user
 // expects an editor.
 func defaultPrompt(kind string) string {
-	if kind == "sdd_stages" {
+	// Two text stores with no built-in default: the SDD stages, and the standing instructions an
+	// agent console is started with (AGT-019) — empty means "none".
+	if kind == "sdd_stages" || kind == AgentInstructionsKind {
 		return ""
 	}
-	if prompt, known := promptDefaults[kind]; known {
+	if prompt, known := ai.WorkspacePromptKinds[kind]; known {
 		return ai.Prompt(prompt)
 	}
 	return ai.Prompt(ai.PromptPRReviewStandard)

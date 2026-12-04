@@ -8,6 +8,7 @@ import { ReviewSettings } from "./ReviewSettings";
 import { SddSettings } from "./SddSettings";
 import { SkillsSettings } from "./SkillsSettings";
 import { McpSettings } from "./McpSettings";
+import { AgentConsoleSettings } from "./AgentConsoleSettings";
 import { GitSettings } from "./GitSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
@@ -123,6 +124,8 @@ function SectionPanel({ section }: { section: SettingsSectionId }) {
       return <SkillsSettings />;
     case "mcps":
       return <McpSettings />;
+    case "agentConsoles":
+      return <AgentConsoleSettings />;
   }
 }
 

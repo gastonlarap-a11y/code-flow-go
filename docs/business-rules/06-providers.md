@@ -602,6 +602,22 @@ is still working on it. An outage that outlasts the repeat reports the original 
 `StatusText.Reason` still finds the socket's own words for the message the user reads. `AI-055` is
 the same outage answered on the AI-CLI side.
 
+### PROV-050 An organisation's PAT is found whatever its capitals
+**Implementation**: `backend/app/registry.go` (`providerCredentials.ADOPAT`, `HasADOPAT`) ·
+`backend/app/adoorgs.go` · `frontend/src/lib/adoConnections.ts`
+**Behaviour**: written here, not ported (3.15). Azure DevOps treats organisation names without regard
+to case; the OS keychain does not, and `ado-pat:Achsdev` and `ado-pat:achsdev` are two entries. An org
+read off a remote URL (PROV-022) is lower-case, while the one typed in Settings may not be, so a
+lookup by the exact name alone reported "no token saved" for a connected organisation. Every read of
+an ADO PAT — providers and work items — tries the exact key first and, when absent, the organisation
+saved in Settings (`ado_connections`) that differs only in case. Settings keeps one entry per
+organisation: adding one that exists in other capitals replaces it and deletes the old key, and an
+edit (SEC-016) cannot rename onto another connection's name.
+**Edge cases**: two saved spellings of one organisation (made before this rule) resolve to the first
+in the list. An unreadable `ado_connections` is reported, not treated as "no token". The updater has
+no database and keeps the exact-name lookup — it reads GitHub tokens only.
+**Markers**: none.
+
 ## PR link parsing
 
 `src/CodeFlow.App/Providers/PrLink.cs` is pure — no network, no filesystem — parsing a **browser** URL (as opposed to

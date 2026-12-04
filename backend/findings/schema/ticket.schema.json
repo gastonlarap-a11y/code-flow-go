@@ -1,0 +1,87 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reviewed", "findings", "good", "notes", "relevance", "criteria", "coverage"],
+  "properties": {
+    "reviewed": {
+      "type": "string",
+      "description": "What you reviewed: how many files, the main ones by name, and the kinds of problem you looked for. In Spanish."
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "type", "category", "title", "file", "line_start", "line_end", "why", "suggestion", "example", "confidence"],
+        "properties": {
+          "severity": { "type": "string", "enum": ["Blocker", "Crítico", "Mayor", "Menor", "Info"] },
+          "type": { "type": "string", "enum": ["Bug", "Vulnerabilidad", "Security Hotspot", "Code Smell"] },
+          "category": { "type": "string", "description": "English kebab-case slug naming the defect, e.g. null-dereference." },
+          "title": { "type": "string", "description": "One line describing the specific problem. In Spanish." },
+          "file": { "type": "string", "description": "The file's path as the diff shows it (the +++ b/ side)." },
+          "line_start": { "type": ["integer", "null"], "description": "First line, on the new side, inside a range the diff shows." },
+          "line_end": { "type": ["integer", "null"], "description": "Last line; equal to line_start for one line." },
+          "why": { "type": "string", "description": "Why it is a problem, citing file and line; at most 80 words. In Spanish." },
+          "suggestion": { "type": "string", "description": "What exactly to change; one or two sentences. In Spanish." },
+          "example": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["language", "code"],
+            "properties": {
+              "language": { "type": "string" },
+              "code": { "type": "string" }
+            }
+          },
+          "confidence": { "type": "integer", "description": "0–100." }
+        }
+      }
+    },
+    "good": { "type": "array", "items": { "type": "string" }, "description": "Concrete, verifiable strengths. In Spanish. May be empty." },
+    "notes": { "type": "array", "items": { "type": "string" }, "description": "Non-blocking context that is not a finding. In Spanish. May be empty." },
+    "relevance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relevant", "reason"],
+      "properties": {
+        "relevant": { "type": "boolean", "description": "Whether the ticket, read as a whole, describes this change at all." },
+        "reason": { "type": "string", "description": "One line saying why. In Spanish." }
+      }
+    },
+    "criteria": {
+      "type": "array",
+      "description": "One entry per criterion, AC-1 … AC-N. Empty when the ticket is not about this change or states no verifiable requirement.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text", "verdict", "evidence", "confidence"],
+        "properties": {
+          "id": { "type": "string", "description": "AC-1, AC-2, … — the ticket's own ids in list mode." },
+          "text": { "type": "string", "description": "The criterion, as literally as possible." },
+          "verdict": { "type": "string", "enum": ["cumple", "no cumple", "parcial", "no verificable"] },
+          "evidence": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["file", "line_start", "line_end", "explanation"],
+            "properties": {
+              "file": { "type": "string" },
+              "line_start": { "type": ["integer", "null"] },
+              "line_end": { "type": ["integer", "null"] },
+              "explanation": { "type": "string", "description": "Why this shows the criterion; at most 60 words. In Spanish." }
+            }
+          },
+          "confidence": { "type": "integer", "description": "0–100: how sure you are of the verdict." }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["missing", "out_of_scope", "summary"],
+      "properties": {
+        "missing": { "type": "string", "description": "What the ticket asks and the diff does not bring; empty if nothing. In Spanish." },
+        "out_of_scope": { "type": "string", "description": "What the diff brings and the ticket did not ask; empty if nothing. In Spanish." },
+        "summary": { "type": "string", "description": "At most 80 words. In Spanish." }
+      }
+    }
+  }
+}

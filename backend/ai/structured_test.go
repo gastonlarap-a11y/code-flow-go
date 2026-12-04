@@ -1,0 +1,200 @@
+package ai_test
+
+import (
+	"encoding/json"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/code-flow/backend/review"
+	"github.com/gastonlarap-a11y/code-flow/backend/tickets"
+)
+
+// replyQueue answers each request with the next reply, repeating the last, and keeps every
+// message it was sent.
+type replyQueue struct {
+	mu       sync.Mutex
+	replies  []string
+	received []string
+}
+
+func (e *replyQueue) sent(t *testing.T, i int) string {
+	t.Helper()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	require.Greater(t, len(e.received), i)
+	var decoded struct {
+		Messages []struct {
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(e.received[i]), &decoded))
+	return decoded.Messages[len(decoded.Messages)-1].Content
+}
+
+func (e *replyQueue) calls() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.received)
+}
+
+func scriptedOperations(t *testing.T, extra settings, replies ...string) (ai.Operations, *replyQueue) {
+	t.Helper()
+	engine := &replyQueue{replies: replies}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		engine.mu.Lock()
+		reply := engine.replies[min(len(engine.received), len(engine.replies)-1)]
+		engine.received = append(engine.received, string(body))
+		engine.mu.Unlock()
+		_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":` + jsonString(reply) + `}}`))
+	}))
+	t.Cleanup(server.Close)
+
+	rows := settings{
+		"ai_provider":        "ollama",
+		"ollama_model":       "llama3.2",
+		"ollama_binary_path": server.URL,
+	}
+	maps.Copy(rows, extra)
+	return ai.NewOperations(ai.NewRouter(rows), nil, server.Client(), nil), engine
+}
+
+const validAnswer = `{"reviewed":"1 archivo: src/app.ts.","findings":[` +
+	`{"severity":"Mayor","type":"Bug","category":"off-by-one","title":"El bucle se salta el último elemento",` +
+	`"file":"src/app.ts","line_start":3,"line_end":4,"why":"src/app.ts:3 usa <.","suggestion":"Usar <=.",` +
+	`"example":null,"confidence":80},` +
+	`{"severity":"Info","type":"Code Smell","category":"confusing-naming","title":"x no dice nada",` +
+	`"file":"src/app.ts","line_start":1,"line_end":1,"why":"src/app.ts:1.","suggestion":"Renombrar.",` +
+	`"example":null,"confidence":90}],"good":[],"notes":[]}`
+
+var reviewRequest = ai.ReviewRequest{Title: "t", Diff: "diff", Level: "completo", Explorable: true}
+
+func TestAStructuredAnswerIsRenderedAsTheMarkdownTheParsersRead(t *testing.T) {
+	operations, engine := scriptedOperations(t, nil, "Aquí va:\n```json\n"+validAnswer+"\n```")
+
+	result, err := operations.Review(t.Context(), "run-1", reviewRequest)
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, engine.calls(), "a valid answer needs no repair")
+	assert.True(t, strings.HasPrefix(result.Text, "📈 CALIDAD: Fiabilidad=C Seguridad=A Mantenibilidad=A\n🚦 Quality Gate: PASSED"), result.Text)
+	parsed := review.ParseFindings(result.Text)
+	require.Len(t, parsed, 1, "`completo` leaves the Info finding out")
+	assert.Equal(t, "off-by-one", parsed[0].Categoria)
+
+	prompt := engine.sent(t, 0)
+	assert.Contains(t, prompt, "## NIVEL DE REVISIÓN ACTIVO: completo")
+	assert.Contains(t, prompt, "JSON SCHEMA:")
+	assert.NotContains(t, prompt, "📈 CALIDAD", "the model is no longer asked to write the markdown")
+}
+
+func TestABrokenAnswerIsSentBackWithWhatBroke(t *testing.T) {
+	broken := strings.Replace(validAnswer, `"Mayor"`, `"Alta"`, 1)
+	operations, engine := scriptedOperations(t, nil, broken, validAnswer)
+
+	result, err := operations.Review(t.Context(), "run-1", reviewRequest)
+	require.NoError(t, err)
+
+	require.Equal(t, 2, engine.calls())
+	repair := engine.sent(t, 1)
+	assert.Contains(t, repair, "YOUR PREVIOUS ANSWER WAS REJECTED")
+	assert.Contains(t, repair, `findings[0].severity: "Alta"`)
+	assert.Contains(t, repair, "PR TITLE: t", "the repair is a fresh run over the same payload")
+	assert.Len(t, review.ParseFindings(result.Text), 1)
+}
+
+func TestRepairStopsAfterTwoRoundsAndKeepsWhatIsValid(t *testing.T) {
+	// The second finding stays broken whatever the model is told; the first is fine.
+	broken := strings.Replace(validAnswer, `"confusing-naming"`, `"Nombre Confuso"`, 1)
+	operations, engine := scriptedOperations(t, nil, broken)
+
+	result, err := operations.Review(t.Context(), "run-1", ai.ReviewRequest{
+		Title: "t", Diff: "diff", Level: "ultra", Explorable: true,
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, 3, engine.calls(), "the answer and two repairs, no more")
+	parsed := review.ParseFindings(result.Text)
+	require.Len(t, parsed, 1)
+	assert.Equal(t, "off-by-one", parsed[0].Categoria)
+	assert.Contains(t, result.Text, "1 elemento(s) de la respuesta no cumplían el formato")
+}
+
+func TestAnAnswerThatIsNeverJSONIsShownAsItCame(t *testing.T) {
+	operations, engine := scriptedOperations(t, nil, "No puedo revisar esto.")
+
+	result, err := operations.Review(t.Context(), "run-1", reviewRequest)
+	require.NoError(t, err)
+
+	assert.Equal(t, 3, engine.calls())
+	assert.Equal(t, "No puedo revisar esto.", result.Text)
+}
+
+func TestTheLegacyModeAsksForTheMarkdownAndStoresItAsItComes(t *testing.T) {
+	answer := "📈 CALIDAD: Fiabilidad=A Seguridad=A Mantenibilidad=A\n🚦 Quality Gate: PASSED\n\n✅ nada."
+	operations, engine := scriptedOperations(t, settings{"review_output_mode": "legacy"}, answer)
+
+	result, err := operations.Review(t.Context(), "run-1", reviewRequest)
+	require.NoError(t, err)
+
+	assert.Equal(t, answer, result.Text)
+	prompt := engine.sent(t, 0)
+	assert.Contains(t, prompt, "📈 CALIDAD: Fiabilidad={A-E}")
+	assert.NotContains(t, prompt, "JSON SCHEMA:")
+}
+
+// A standard written before 3.15 spells out the markdown itself; appending a JSON contract after
+// it would hand the model two formats.
+func TestAStandardWithItsOwnFormatKeepsTheMarkdownPath(t *testing.T) {
+	operations, engine := scriptedOperations(t, nil, "📈 CALIDAD: Fiabilidad=A Seguridad=A Mantenibilidad=A")
+
+	_, err := operations.Review(t.Context(), "run-1", ai.ReviewRequest{
+		Title: "t", Diff: "diff", Level: "completo", Explorable: true,
+		Template: "Mi estándar.\n\n📈 CALIDAD: Fiabilidad={A-E} …",
+	})
+	require.NoError(t, err)
+
+	prompt := engine.sent(t, 0)
+	assert.NotContains(t, prompt, "JSON SCHEMA:")
+	assert.NotContains(t, prompt, "## OUTPUT FORMAT (mandatory and exact)")
+	assert.Equal(t, 1, engine.calls())
+}
+
+func TestATicketReviewRendersItsVerdict(t *testing.T) {
+	answer := `{"reviewed":"1 archivo.","findings":[],"good":[],"notes":[],` +
+		`"relevance":{"relevant":true,"reason":"El ticket pide esto."},` +
+		`"criteria":[{"id":"AC-1","text":"Exporta CSV","verdict":"cumple",` +
+		`"evidence":{"file":"src/csv.ts","line_start":1,"line_end":9,"explanation":"toCsv."},"confidence":90}],` +
+		`"coverage":{"missing":"","out_of_scope":"","summary":"Completo."}}`
+	operations, engine := scriptedOperations(t, nil, answer)
+
+	result, err := operations.ReviewAgainstTicket(t.Context(), "run-1", ai.TicketReviewRequest{
+		Ticket: ai.TicketBlock{ExternalID: "1", Title: "CSV", CriteriaMode: "list"},
+		Diff:   "diff", Level: "completo",
+	})
+	require.NoError(t, err)
+
+	verdict := tickets.ParseVerdict(result.Text)
+	require.NotNil(t, verdict)
+	require.Len(t, verdict.Criteria, 1)
+	assert.Equal(t, "completa", verdict.Coverage.Coverage)
+	assert.Contains(t, engine.sent(t, 0), "`relevance`: decide it FIRST")
+}
+
+func TestAnAnalysisFiltersNothing(t *testing.T) {
+	operations, _ := scriptedOperations(t, nil, validAnswer)
+
+	result, err := operations.AnalyzeChanges(t.Context(), "run-1", ai.AnalyzeRequest{Diff: "diff"})
+	require.NoError(t, err)
+
+	assert.Len(t, review.ParseFindings(result.Text), 2, "no depth selector, so the Info finding stays")
+}

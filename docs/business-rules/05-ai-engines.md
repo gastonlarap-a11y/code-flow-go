@@ -27,7 +27,7 @@ Contract (parameters, return types, injected state) is `01-ipc-surface.md`'s
 - `check_ai_provider` — Settings "available / not found" probe for one provider.
 - `resolve_conflict_with_ai` — proposes a merged file from a conflict's base/ours/theirs versions.
 - `default_commit_template` — returns `DEFAULT_COMMIT_TEMPLATE` verbatim.
-- `default_review_template` — returns `DEFAULT_REVIEW_PROMPT` verbatim.
+- ~~`default_review_template`~~ — retired in 3.15 with `DEFAULT_REVIEW_PROMPT`, which nothing sent.
 - `default_analyze_template` — returns `DEFAULT_ANALYZE_TEMPLATE` verbatim.
 - `default_pr_description_template` — returns `DEFAULT_PR_DESCRIPTION_TEMPLATE` verbatim.
 - `default_resolve_conflict_template` — returns `DEFAULT_RESOLVE_CONFLICT_TEMPLATE` verbatim.
@@ -592,6 +592,25 @@ cancelled) a job-history row is written (`"done"`/`text` or `"error"`/message).
 
 ## Prompt constants
 
+**The authoritative text is the files under `backend/ai/prompts/`, not the transcriptions below.**
+Since 3.15 those files are this repository's own and are improved like any other code; they are no
+longer `VERBATIM`. What still binds them is not their wording but two contracts: the finding format
+and the acceptance-criteria verdict block that two parsers read (XLANG-001, XLANG-016), and the
+digest identity of a seeded prompt — a change to `DEFAULT_PR_REVIEW_STANDARD`,
+`DEFAULT_TICKET_REVIEW_STANDARD` or `DEFAULT_PR_DESCRIPTION_TEMPLATE` appends the outgoing SHA-256 to
+`formerDefaults` (`backend/ai/prompts.go`) so unedited workspace rows are refreshed. Changes since
+the port:
+
+- `DEFAULT_REVIEW_PROMPT` and its `default_review_template` command are **retired**: a fourth copy
+  of the finding format that no review sent and no screen called (`retiredSincePort` in
+  `backend/app/contract_test.go`).
+- `DEFAULT_PR_DESCRIPTION_TEMPLATE` reads the branch's commit subjects and the repository's own pull
+  request template, which the body follows when present (AI-020).
+- `DEFAULT_RESOLVE_CONFLICT_TEMPLATE` leaves a genuinely incompatible region as a standard conflict
+  instead of picking a side; the dialog refuses to accept while markers remain (AI-021).
+
+The transcriptions that follow are the **2.x originals**, kept as the record of what was ported.
+
 Nine templates, each an embedded resource under `src/CodeFlow.App/Ai/Prompts/` loaded by
 `src/CodeFlow.App/Ai/Prompts.cs` — kept as files rather than C# literals so nothing passes through
 escaping and no transcription can alter their indentation. All are sent identically regardless of
@@ -1151,7 +1170,7 @@ ends, with no new IPC surface and no migration. A richer breakdown in the panel 
 
 ### AI-019 `generate_commit_message`
 **Implementation**: `backend/ai/operations.go`
-**Behaviour**: Errors immediately on an empty/whitespace-only diff. Truncates the diff to `MAX_DIFF_CHARS` (20,000 chars, by Unicode scalar count via `.chars().take()`). Uses the caller-resolved `model` and `prompt_template` (falling back to `DEFAULT_COMMIT_TEMPLATE` when blank) verbatim; returns the reply with any outer code fence stripped (`AI-018`) and no footer.
+**Behaviour**: Errors immediately on an empty/whitespace-only diff. The command reshapes the staged diff for a prompt first (GIT-031, `commitDiffBudget` = 40,000 characters): every file is represented, each trimmed on line boundaries, with a note naming what was left out — the port used to keep the first 20,000 characters and drop the rest unmarked, so a large commit was described by its first files. A backstop cut at 60,000 remains and appends `[truncated: N more characters not shown]`. Uses the caller-resolved `model` and `prompt_template` (falling back to `DEFAULT_COMMIT_TEMPLATE` when blank) verbatim; returns the reply with any outer code fence stripped (`AI-018`) and no footer.
 **Inputs / outputs**: `(engine, binary, model, diff, template) -> string`; error `"No staged changes to summarize"`.
 **Edge cases**: none beyond truncation and the fence stripping. A workspace that already stored its own `commit_template` keeps it — `Settings` only falls back to the built-in when the row is blank — so a change to `DEFAULT_COMMIT_TEMPLATE` reaches new workspaces and nobody's edited copy.
 **Frontend dependency**: `generate_commit_message` command.
@@ -1162,12 +1181,18 @@ ends, with no new IPC surface and no migration. A richer breakdown in the panel 
 **Behaviour**: Errors on an empty diff-between-branches (Spanish message). Truncates to `MAX_REVIEW_DIFF_CHARS` (120,000 chars). stdin payload is `"RAMA ORIGEN: {source}\nRAMA DESTINO: {target}\n\nDIFF:\n{diff}"`. Returns the raw `TITLE:`-prefixed reply — no footer; the command layer (`src/CodeFlow.App/Review/ReviewCommands.cs`) splits title/body.
 **Inputs / outputs**: `(engine, binary, model, source_branch, target_branch, diff, template) -> string`; error `"No hay diferencias entre las ramas para describir"`.
 **Edge cases**: none beyond truncation.
+**Which template**: the project's workspace `pr_description` prompt when it is not blank — the one
+Settings → Review → PR description edits — then the global `pr_description_template` /
+`claude_pr_description_template` settings, then `DEFAULT_PR_DESCRIPTION_TEMPLATE`. The port first read
+only the global settings, which no screen writes, so editing the template in Settings changed
+nothing (`TestAWorkspacePRTemplateReplacesTheBuiltIn`).
 **Frontend dependency**: `generate_pr_description` command (owned by `07-review-pipeline.md`).
 **Markers**: none
 
 ### AI-021 `resolve_conflict`
 **Implementation**: `backend/ai/operations.go`
-**Behaviour**: Each of base/ours/theirs is independently capped at `MAX_CONFLICT_SIDE_CHARS` (40,000 chars) — a side bigger than that is judged better merged by hand than fed whole to the model. stdin payload labels the three sections in Spanish. Returns `strip_code_fence(run.text)`; nothing is written to disk here.
+**Behaviour**: A side bigger than `MAX_CONFLICT_SIDE_CHARS` (40,000 chars) is **refused** with `"El archivo es demasiado grande para resolverlo con IA; resuélvelo a mano"` (`ErrConflictTooLarge`), and nothing is sent. The port cut each side at the cap instead, and the answer is a whole file the user may accept as the resolution — a model that saw half a side writes half a file. stdin payload labels the three sections in Spanish. Returns `strip_code_fence(run.text)`; nothing is written to disk here.
+**Undecidable regions**: the prompt tells the model to leave a genuinely incompatible region as a standard conflict (`<<<<<<< OURS` / `=======` / `>>>>>>> THEIRS`) with a one-line comment saying why, rather than pick a side. `ConflictResolveModal` detects markers at the start of a line (`hasConflictMarkers`), says so, and disables *Accept* until the user has decided them in the editor — a guess accepted as if it were a decision is what this replaces.
 **Inputs / outputs**: `(engine, binary, model, file_path, base, ours, theirs, template) -> string`.
 **Edge cases**: No empty-input guard (unlike the diff-based operations) — an empty conflict side is sent through as-is.
 **Frontend dependency**: `resolve_conflict_with_ai` command.
@@ -1180,6 +1205,14 @@ ends, with no new IPC surface and no migration. A richer breakdown in the panel 
 **Edge cases**: any unrecognised level string silently becomes `completo` — never an error.
 **Frontend dependency**: the review level selector, whatever it is named on the frontend.
 **Markers**: `VERBATIM` (the level headers `## NIVEL DE REVISIÓN ACTIVO: {level}`)
+
+**Changed in 3.15 — each directive names its lenses, and the bar is also applied in code.** "The first
+five lenses" pointed at a numbered list that the editable standard owns and a user may renumber; the
+directives now name them (`completo`: Correctness, Security, Performance, Contract / data integrity,
+Tests). `ultra` mentions `CODE AROUND THE CHANGES` conditionally ("when stdin carries it"), because a
+ticket review is explorable but never sends that section. On a structured run (AI-060) the same
+confidence bar is applied by `findings.Level.keeps` after the answer is validated, so it holds
+whatever the model did; findings it drops are counted in the review's notes.
 
 **Changed in 1.9.x — the directive knows whether there is a checkout, and the prose is English.**
 
@@ -1277,7 +1310,7 @@ which is the defect this replaced.
 
 ### AI-027 `inline_edit`: empty-selection guard, capped context
 **Implementation**: `backend/ai/operations.go`
-**Behaviour**: Errors immediately on an empty/whitespace-only selection (Spanish message). File content is capped at `MAX_DIFF_CHARS` for context. stdin payload labels `ARCHIVO`, `CONTENIDO DEL ARCHIVO (contexto)`, `FRAGMENTO SELECCIONADO`, `INSTRUCCIÓN`. System prompt is always `DEFAULT_INLINE_EDIT_PROMPT` (no override path). Result is `strip_code_fence`'d.
+**Behaviour**: Errors immediately on an empty/whitespace-only selection (Spanish message). File content is capped at `MAX_DIFF_CHARS` for context, and a cut says so (`[truncated: …]`). The instruction travels once, in the payload: the prompt line is a fixed sentence pointing at it, where it used to be the instruction itself, sent twice. stdin payload labels `ARCHIVO`, `CONTENIDO DEL ARCHIVO (contexto)`, `FRAGMENTO SELECCIONADO`, `INSTRUCCIÓN`. System prompt is always `DEFAULT_INLINE_EDIT_PROMPT` (no override path). Result is `strip_code_fence`'d.
 **Inputs / outputs**: `(engine, binary, model, file_path, file_content, selection, instruction) -> string`; error `"No hay código seleccionado para editar"`.
 **Edge cases**: none beyond truncation.
 **Frontend dependency**: `inline_edit_with_ai` command.
@@ -1371,6 +1404,11 @@ true of `--strict-mcp-config`.
 **Behaviour**: Same failure/quota/empty-output shape as Codex (stdout is the whole reply; stderr is status/banner noise on success). A successful, non-empty stdout always yields `session_id: Some(SESSION_SENTINEL)`.
 **Inputs / outputs**: `(success, status_label, stdout, stderr) -> AiRun`.
 **Edge cases**: none beyond AI-036.
+**Change note (3.15)**: the Go port had dropped the empty-output half of this rule, for agy and for
+Codex alike (`silentSuccess` restores it): an exit 0 with an empty stdout is an error carrying
+stderr's text, or "`<binary>` produced no output" when stderr is empty too. Found end to end: agy
+in headless mode denies a tool the model reaches for, prints "no output produced — a tool required
+the "command" permission…" on stderr and exits 0, which had been shown as an empty review.
 **Frontend dependency**: none beyond the shared quota contract.
 **Markers**: none
 
@@ -1537,7 +1575,33 @@ second bounded nothing — seventeen `Bash` calls in one measured review, with z
 **Inputs / outputs**: n/a (constants).
 **Edge cases**: none.
 **Frontend dependency**: the seven `default_*_template` commands; `DEFAULT_PR_REVIEW_STANDARD`'s output-format section additionally anchors two frontend parsers (see the "Prompt constants" section above).
-**Markers**: `VERBATIM` (all nine)
+**Markers**: `VERBATIM` (all nine) in 2.x. **Superseded in 3.15**: the prompts were rewritten for this product (the user's decision), are no longer VERBATIM, and `backend/ai/prompts/*.txt` is authoritative. The three judging standards no longer carry an output format; see AI-060.
+
+### AI-060 Judging runs answer structured JSON; CodeFlow writes the markdown
+**Implementation**: `backend/ai/structured.go` (`judgingPrompt`, `runJudging`, `CarriesOwnOutputFormat`) · `backend/findings/` (`Decode`, `Validate`, `Salvage`, `Render`, `schema/*.json`) · `backend/ai/prompts/OUTPUT_CONTRACT_*.txt`, `OUTPUT_FORMAT_*_MARKDOWN.txt` · `frontend/src/components/settings/ReviewOutputModeSetting.tsx`, `OwnOutputFormatNotice.tsx`
+**Behaviour**: written here, not ported. The three judging operations — `Review` (AI-023), `AnalyzeChanges` (AI-024) and `ReviewAgainstTicket` (WI-017) — compose their prompt as **the editable standard** (lenses, taxonomy, what to discard; the user's) + **the level directive** (none for the analysis) + **an output contract** (CodeFlow's, never seeded into a row):
+- `structured` (default): `OUTPUT_CONTRACT_FINDINGS` (+ `OUTPUT_CONTRACT_TICKET` for a ticket) and the JSON Schema. The answer is decoded with unknown fields refused and validated rule by rule (enumerations, kebab-case English slug, line range, confidence 0–100; for a ticket: relevance, coverage, unique `AC-n` ids, no `cumple` without evidence). A broken answer is sent back as a **fresh run** — the same prompt, the original payload plus `YOUR PREVIOUS ANSWER WAS REJECTED` with every broken rule and the answer quoted (≤ 30 000 chars) — at most twice. `findings.Render` then writes the XLANG-001/XLANG-016 markdown, computing what used to be asked of the model: A–E ratings, Quality Gate, coverage verdict, the level's confidence bar (AI-022; the analysis has none and keeps everything), the order (severity → confidence → file → line) and the `F-NNN` numbering. Findings the bar dropped are counted in a `🗒️ Notas` line.
+- After the last failed repair: an answer that decoded keeps its valid findings and criteria (`Salvage`) with a note saying how many were dropped; one that never decoded is stored **as it came**. Never an error — the model did review the change.
+- `legacy` (`review_output_mode` setting): `OUTPUT_FORMAT_FINDINGS_MARKDOWN` (+ `OUTPUT_FORMAT_TICKET_MARKDOWN`) is appended and the answer is stored as it comes, as before 3.15. The kill switch, without a release.
+- A stored standard that still spells out its own format (`📈 CALIDAD` or `VEREDICTO DE COBERTURA` in it — every customised standard written before 3.15) gets **nothing appended** and takes the markdown path: appending a JSON contract would hand the model two formats. Detected by structure rather than digest, so an edited standard is recognised too; Settings shows `settings.legacyFormatTitle` above it. Unedited seeded rows were refreshed by their `formerDefaults` digests (v3.14.0).
+**Inputs / outputs**: no wire change: `Result.Text` is markdown in every mode, so storage, history, reconciliation, posting and the renderer are untouched. The activity log (`ai:output`) gains `CodeFlow: …` lines for each repair round and for the give-up.
+**Edge cases**: a cancellation during a run ends the operation; between runs the context is checked before a repair starts. Repair rounds re-run the whole review, so `ultra` with tools can cost up to three times a run — the price of an answer that parses. The analysis template is a global setting with no seeding, so a pre-3.15 customised one simply stays on the markdown path.
+**Frontend dependency**: `ReviewSettings` (output-mode select on the Standard and Ticket tabs; notice on both editors), `PromptTemplates` (notice on the analysis template). `settings.reviewOutputMode` is in the section's search keywords.
+**Markers**: none. Golden files `backend/findings/testdata/*.golden.md` are asserted byte-for-byte in Go and parsed by both Go parsers there and by both TypeScript parsers in `frontend/src/lib/findingsRender.crosslang.test.ts`.
+
+### AI-061 The schema reaches each engine in its own dialect, and refusing it never refuses the run
+**Implementation**: `backend/ai/runner.go` (`Invocation.OutputSchema`) · `engine_claude.go` · `engine_cli.go` (`PrepareCodex`) · `engine_http.go` (`postWithSchema`) · `structured.go` (`rejectedTheSchemaFlag`)
+**Behaviour**: written here, not ported. A structured judging run (AI-060) sets `OutputSchema`:
+- **Claude**: `--json-schema '<schema>'`; the result event's `structured_output` becomes the reply instead of its `result` text (verified with Claude Code 2.1.336, with `--tools ""` and with `Read,Grep,Glob`).
+- **Codex**: the schema is written to a `codeflow-codex-schema-*.json` scratch file (removed on every exit path, claimed by the start-up sweep otherwise) and passed as `--output-schema`; stdout is then exactly the object (verified with codex-cli 0.153.2 and the findings schema).
+- **OpenAI-compatible**: `response_format: {type: json_schema, json_schema: {name: codeflow_answer, strict: true, schema}}`.
+- **Ollama**: `format: <schema>`.
+- **agy, opencode**: nothing — the prompt's contract and the validation carry them.
+An HTTP endpoint that answers **400** to a body carrying the field is asked once more without it; a CLI whose error names `--json-schema` or `--output-schema` (a release older than the flag) is run once more without it, with a line in the activity log. The schemas are written to OpenAI's strict dialect (every property required, `null` for optional, no additional properties), asserted by `TestTheSchemasAreValidJSONInTheStrictDialect`.
+**Inputs / outputs**: no wire change.
+**Edge cases**: the native schema is advisory — validation and repair (AI-060) run whatever the engine did. Claude's argv carries the schema (≈ 4 KB); well under Windows' 32 767-character command line alongside the prompt.
+**Frontend dependency**: none.
+**Markers**: none.
 
 ### AI-054 A broken stdin pipe never replaces the run, and never passes for a whole one
 **Implementation**: `backend/ai/engine_cli.go`, `backend/ai/runner.go`

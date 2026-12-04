@@ -183,6 +183,18 @@ describe("agentsStore", () => {
     api.getSetting.mockImplementation(() => Promise.resolve(null));
   });
 
+  it("sends an opening task on the first launch only, never storing it", async () => {
+    const key = await useAgentsStore
+      .getState()
+      .launch({ preset: claude, cwd: "/w", projectId: null, initialTask: "arregla el test" });
+
+    expect(api.openAgentTerminal).toHaveBeenLastCalledWith(
+      expect.objectContaining({ command: `${claude.command} -- 'arregla el test'` }),
+    );
+    const stored = useAgentsStore.getState().sessions.find((s) => s.key === key);
+    expect(stored?.command).toBe(claude.command);
+  });
+
   it("shows a console launched while another is maximized", async () => {
     const first = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
     useAgentsStore.getState().toggleMaximized(first);

@@ -72,6 +72,10 @@ func (ClaudeCommands) BuildCommand(inv Invocation) []string {
 	if inv.SessionID != "" {
 		args = append(args, "--resume", inv.SessionID)
 	}
+	// The answer then arrives validated as the result event's `structured_output` (AI-061).
+	if inv.OutputSchema != "" {
+		args = append(args, "--json-schema", inv.OutputSchema)
+	}
 	return args
 }
 
@@ -80,11 +84,13 @@ func (ClaudeCommands) StdinPayload(inv Invocation) string { return inv.StdinCont
 
 // claudeResult is the terminal event of the stream.
 type claudeResult struct {
-	Type       string `json:"type"`
-	IsError    bool   `json:"is_error"`
-	Result     string `json:"result"`
-	SessionID  string `json:"session_id"`
-	ModelUsage map[string]struct {
+	Type      string `json:"type"`
+	IsError   bool   `json:"is_error"`
+	Result    string `json:"result"`
+	SessionID string `json:"session_id"`
+	// StructuredOutput is the answer of a run given `--json-schema`, already validated by the CLI.
+	StructuredOutput json.RawMessage `json:"structured_output"`
+	ModelUsage       map[string]struct {
 		InputTokens int `json:"inputTokens"`
 	} `json:"modelUsage"`
 }
@@ -106,6 +112,11 @@ func (c ClaudeInterpreter) Interpret(stdout, stderr string, exitCode int) (Resul
 		text := strings.TrimSpace(payload.Result)
 		if payload.IsError {
 			return Result{}, errors.New(Classify(text, false))
+		}
+		// With a schema the text result is often a sentence about the answer; the object is the
+		// answer.
+		if structured := strings.TrimSpace(string(payload.StructuredOutput)); structured != "" && structured != "null" {
+			text = structured
 		}
 		return Result{Text: text, SessionID: payload.SessionID}, nil
 	}

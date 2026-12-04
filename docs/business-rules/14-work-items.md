@@ -449,6 +449,21 @@ own contribution out of the prompt. The criteria are exempt because they are wha
 judged against: truncating them turns "the model did not check AC-7" into a finding about the work
 rather than about the prompt.
 
+### WI-028 The verdict is answered as data and its coverage is computed
+**Implementation**: `backend/ai/changes.go` (`ReviewAgainstTicket`) · `backend/findings/` · `backend/ai/prompts/OUTPUT_CONTRACT_TICKET.txt`
+**Behaviour**: written here, not ported. In the default structured mode (`05-ai-engines.md` AI-060)
+the ticket review answers `relevance`, `criteria` and `coverage` as JSON. Validation refuses a missing
+relevance or coverage, a repeated or malformed `AC-n`, a verdict outside the four, and a `cumple`
+without evidence — the prohibitions the standard states, now enforced rather than hoped for.
+`Render` writes the two closing sections (XLANG-016): `Evidencia: sin evidencia en el diff` for a null
+evidence, `nada` for an empty `Faltante`/`Fuera de alcance`, and **`Cobertura:` computed from the
+criteria** by the rule the standard used to state (`completa` only when every criterion is `cumple`;
+`no verificable` when every one is, when there are none, or when the ticket is not about this change).
+A ticket that is not about this change gets no criterion rows at all (WI-026).
+**Edge cases**: the standard (`ticket_review_standard`) keeps the judgement — relevance first, the
+three criteria modes, the prohibitions — and no longer the format. A customised standard written
+before 3.15 keeps the markdown path (AI-060).
+
 ## Test coverage
 
 `tests/CodeFlow.Tests/Tickets/` — `TicketPathsTests`, `TicketBranchRefTests`, `TicketHtmlTests`,

@@ -58,6 +58,14 @@ var rendererCommandFiles = []string{
 // work, so it never moves — everything this repository adds afterwards is counted separately.
 const portedCommandCount = 246
 
+// retiredSincePort are ported commands deliberately removed afterwards, each with its reason. They
+// lower the expected total by exactly their number, so a deletion is a line somebody wrote down too.
+var retiredSincePort = []string{
+	// Returned DEFAULT_REVIEW_PROMPT, a fourth copy of the finding format that no review ever sent
+	// and no screen ever called — it could only drift from the three that are used.
+	"default_review_template",
+}
+
 // newSincePort are the commands this repository grew after the port: features the 2.x core never
 // had, so there is no C# original to compare them against and nothing to defer. A name belongs
 // here from the moment the renderer calls it, and its handler is registered like any other.
@@ -127,6 +135,10 @@ var newSincePort = []string{
 	"terminal_snapshot",
 	"list_terminals",
 	"terminal_ack",
+	// What a launch with the workspace's context would type, previewed (AGT-020).
+	"plan_agent_command",
+	// Renaming an Azure DevOps connection without the token leaving the keychain (SEC-016).
+	"rename_ado_pat",
 
 	// A git worktree per agent (04-git.md GIT-050..053), and merging one back into any local
 	// branch without touching the user's checkout.
@@ -260,8 +272,23 @@ func pendingCommands() map[string]string {
 // renderer side and this test's expectations need looking at rather than silently adjusting: a new
 // feature earns a line in `newSincePort`, and a deleted wrapper has to be explained.
 func TestRendererCallsTheExpectedNumberOfCommands(t *testing.T) {
-	assert.Len(t, rendererCommands(t), portedCommandCount+len(newSincePort),
-		"%d ported + %d added since the port", portedCommandCount, len(newSincePort))
+	assert.Len(t, rendererCommands(t), portedCommandCount-len(retiredSincePort)+len(newSincePort),
+		"%d ported − %d retired + %d added since the port",
+		portedCommandCount, len(retiredSincePort), len(newSincePort))
+}
+
+// A retired command is gone in both directions: no wrapper calls it and nothing answers it.
+func TestEveryRetiredCommandIsGoneInBothDirections(t *testing.T) {
+	registry := fullRegistry(t)
+	called := rendererCommands(t)
+
+	for _, name := range retiredSincePort {
+		t.Run(name, func(t *testing.T) {
+			assert.NotContains(t, called, name, "retired, but a renderer wrapper still calls it")
+			_, registered := registry.Lookup(name)
+			assert.False(t, registered, "retired, but something still registers it")
+		})
+	}
 }
 
 // `newSincePort` raises the expected total, so a name left in it after its wrapper was deleted
@@ -336,7 +363,8 @@ func TestDeferredCommandsAreNotRegistered(t *testing.T) {
 func TestTheThreeBucketsAccountForEveryCommand(t *testing.T) {
 	registry := fullRegistry(t)
 
-	assert.Equal(t, portedCommandCount+len(newSincePort), registry.Len()+len(deferred)+len(pendingCommands()),
+	assert.Equal(t, portedCommandCount-len(retiredSincePort)+len(newSincePort),
+		registry.Len()+len(deferred)+len(pendingCommands()),
 		"registered + deferred + not yet ported must equal what the renderer calls")
 }
 

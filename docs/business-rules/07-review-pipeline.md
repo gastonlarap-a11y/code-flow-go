@@ -967,7 +967,10 @@ prepended — is load-bearing for the final rendered shape.
 
 ### REVIEW-024 `parse_findings`: header/block segmentation and field extraction
 **Implementation**: `backend/review/memory.go` (`ParseFindings`, `SeverityOf`)
-**Behaviour**: see "Finding parsing" above.
+**Behaviour**: see "Finding parsing" above. Since 3.15 a structured review's text is written by
+`findings.Render` (`05-ai-engines.md` AI-060), so in the default mode this parser reads markdown
+CodeFlow produced, not the model; it still has to read every stored review and every legacy-mode or
+custom-format answer, so none of its tolerances were removed.
 **Inputs / outputs**: `review_md: string` → `IReadOnlyList<MemoryFinding>`.
 **Edge cases**: a finding block with no `📍`/`🎯` field simply leaves `archivo`/`lineas`/`confianza`
 as `None` — never an error, since the model's own adherence to the format is not guaranteed.

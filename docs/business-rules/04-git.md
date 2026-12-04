@@ -545,6 +545,11 @@ in
 **Behaviour**: none of the git2-based code in this domain ever constructs a `git2::RemoteCallbacks` or calls anything under `git2::Cred`. The only functions that touch a remote server over the network — clone, fetch, fetch_refspec, pull, push — are precisely the four in `src/CodeFlow.App/Git/GitNetwork.cs`, and all four shell out to the system `git` binary (`ProcessStartInfo`("git")`) rather than using libgit2's own (much more limited, painful-to-wire-up) network stack. This is stated as the file's own module doc comment: "the user's existing SSH keys, HTTPS credential manager, and global git config are reused as-is — never through a generic shell-exec surface exposed to the frontend" (the child process only ever runs the literal argv built in this file; there is no user-controlled shell string).
 **Inputs / outputs**: n/a.
 **Edge cases**: any repo whose auth depends on SSH agent forwarding, a platform credential manager (Git Credential Manager, `osxkeychain`, `libsecret`), or a conditional `includeIf`-scoped `.gitconfig` continues to work exactly as it would from a terminal, because it *is* the same `git` binary the terminal would invoke, inheriting the same environment and config resolution.
+**The flip side (3.15)**: with no helper able to answer for a host, git tries to prompt, finds no
+terminal and fails with "could not read Username for '…': Device not configured" — Azure DevOps over
+HTTPS on a Mac without Git Credential Manager is the common case, since ADO accepts no account
+password. The renderer (`lib/gitAuth.ts`, `withCredentialHint`) appends a translated line saying
+what to set up to that failure for clone, fetch, pull and push; the message itself is unchanged.
 **Frontend dependency**: none directly — this is why `git_clone`/`git_fetch`/`git_pull`/`git_push` never need any credential-related parameter, unlike a hypothetical libgit2-native implementation.
 **Markers**: `DIVERGENCE-GIT-c` — deliberate; the .NET port must likewise shell out (`git.exe`/`git`) for these four operations rather than using LibGit2Sharp's credential-callback API, to keep SSH keys/credential managers/`includeIf` working unchanged.
 

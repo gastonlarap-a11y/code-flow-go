@@ -148,6 +148,30 @@ func TestAgyReportsItsFixedSessionSentinel(t *testing.T) {
 	assert.Contains(t, argsOf(ai.AgyCommands{}, ai.Invocation{SessionID: "agy-last"}), "--continue")
 }
 
+// A CLI that exits 0 without a reply has failed (AI-037, AI-033). agy does it when the model reaches
+// for a tool headless mode denies; it was read as an empty review.
+func TestASilentSuccessIsAnError(t *testing.T) {
+	denied := "jetski: no output produced — a tool required the \"command\" permission that headless mode cannot prompt for, so it was auto-denied.\n"
+	tests := []struct {
+		name        string
+		interpreter ai.Interpreter
+		stderr      string
+		want        string
+	}{
+		{"agy says why on stderr", ai.AgyInterpreter{Binary: "agy"}, denied, "jetski: no output produced"},
+		{"agy says nothing", ai.AgyInterpreter{Binary: "agy"}, "  \n", "agy produced no output"},
+		{"codex says why on stderr", ai.CodexInterpreter{Binary: "codex"}, "stream disconnected\n", "stream disconnected"},
+		{"codex says nothing", ai.CodexInterpreter{Binary: "codex"}, "", "codex produced no output"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := tt.interpreter.Interpret(" \n", tt.stderr, 0)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
 // ---- opencode -------------------------------------------------------------------------------
 
 // The pointer must precede --file, which is variadic and would otherwise swallow it as another

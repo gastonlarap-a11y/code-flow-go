@@ -624,6 +624,22 @@ only as the header.
 **Frontend dependency**: `ArchifyPane`.
 **Markers**: none
 
+### SEC-016 `rename_ado_pat` moves a token to a new name without returning it
+**Implementation**: `backend/security/credentials.go` (`Store.Move`) · `backend/security/commands.go`
+**Behaviour**: written here, not ported (3.15). Settings → Integrations edits a saved Azure DevOps
+connection in place: the organisation's name, the token, or both. The token field starts empty and
+stays a password field; empty keeps the saved token. Since the renderer cannot read a token
+(SEC-006), a rename is `rename_ado_pat {from, to}`: the store reads `ado-pat:<from>`, writes it to
+`ado-pat:<to>`, then deletes the old key — the secret never crosses the bridge. A new token typed
+in the same edit is saved afterwards with `set_ado_pat` under the new name.
+**Edge cases**: `from == to` does nothing. A missing or empty source is `ErrNothingToMove`, reported
+to the renderer — unlike `ErrNoEntry` (SEC-003), because the caller asked to keep a token that is not
+there. A failed write leaves the old key in place; a failed delete leaves the token under both names,
+never under none. A rename to a name another connection holds (ignoring case, PROV-050) is refused in
+the renderer before anything is called.
+**Frontend dependency**: `AzureDevOpsSettings` through `lib/adoConnections.ts` (`editAdoConnection`).
+**Markers**: none
+
 ## Test coverage
 
 | extracted case | Source | Fixture | Kind |

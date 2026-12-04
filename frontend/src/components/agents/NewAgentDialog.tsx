@@ -9,8 +9,9 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { branchChoices, type BranchChoices } from "../../lib/agents/branches";
-import { contextCliOf } from "../../lib/agents/context";
+import { acceptsInitialTask, contextCliOf } from "../../lib/agents/context";
 import { listBranches } from "../../lib/ipc/commands";
+import { CommandPreview } from "./CommandPreview";
 import type { Project } from "../../types/domain";
 
 const FIELD =
@@ -36,6 +37,8 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
   // On by default where it applies: it costs nothing until the agent asks the map something.
   const [repoContext, setRepoContext] = useState(true);
   const contextCli = preset ? contextCliOf(preset.command) : null;
+  const [task, setTask] = useState("");
+  const takesTask = !!preset && acceptsInitialTask(preset.command);
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,6 +87,7 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
         title: title || undefined,
         repoContext: !!contextCli && repoContext,
         workspaceId,
+        initialTask: takesTask ? task : undefined,
       });
       onClose();
     } catch (e) {
@@ -97,6 +101,9 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
     <Modal
       title="agents.newTitle"
       icon={LayoutPanelLeft}
+      // The opening task and the command preview make it taller than a laptop screen; without
+      // scrolling, the Launch button went off the bottom.
+      scroll
       onClose={onClose}
       dismissible={!pending}
       footer={
@@ -169,10 +176,32 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
             />
           </label>
         )}
+        {takesTask && (
+          <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+            {t("agents.initialTask")}
+            <textarea
+              value={task}
+              onChange={(e) => setTask(e.target.value)}
+              rows={3}
+              placeholder={t("agents.initialTaskPlaceholder")}
+              className={`${FIELD} resize-y`}
+            />
+            <span className="text-badge">{t("agents.initialTaskHint")}</span>
+          </label>
+        )}
         <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
           {t("agents.titleOptional")}
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={preset?.label} className={FIELD} />
         </label>
+        {preset?.command && project && (
+          <CommandPreview
+            cwd={project.local_path}
+            command={preset.command}
+            workspaceId={workspaceId}
+            withContext={!!contextCli && repoContext}
+            task={takesTask ? task : ""}
+          />
+        )}
         {error && (
           <p role="alert" className="text-ui text-[var(--cf-danger)]">
             {error}

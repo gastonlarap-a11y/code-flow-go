@@ -19,7 +19,7 @@ import {
   type AgentPreset,
 } from "../lib/agents/presets";
 import { AGENTS_SETTING, parseAgents, serializeAgents, type AgentSessionRecord } from "../lib/agents/persist";
-import { takesRepoContext } from "../lib/agents/context";
+import { takesRepoContext, withInitialTask } from "../lib/agents/context";
 import { attentionKind, NOTIFY_SETTING, notifyEnabled, type AttentionKind } from "../lib/agents/attention";
 import { host } from "../lib/bridge/host";
 import type { AgentLayout } from "../lib/agents/layout";
@@ -46,6 +46,8 @@ export interface LaunchRequest {
   repoContext?: boolean | undefined;
   workspaceId?: string | null | undefined;
   title?: string | undefined;
+  /** An opening task for Claude or Codex, sent on this first launch only (AGT-020). */
+  initialTask?: string | undefined;
 }
 
 interface AgentsState {
@@ -182,8 +184,15 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
     ready: false,
 
     setNotify: async (on) => {
+      const before = get().notify;
       set({ notify: on });
-      await setSetting(NOTIFY_SETTING, on ? "true" : "false");
+      try {
+        await setSetting(NOTIFY_SETTING, on ? "true" : "false");
+      } catch (e) {
+        // Not stored: the checkbox goes back to what will hold after a restart.
+        set({ notify: before });
+        throw e;
+      }
     },
 
     init: async () => {
@@ -235,7 +244,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       }));
     },
 
-    launch: async ({ preset, cwd, projectId, worktree, title, repoContext, workspaceId }) => {
+    launch: async ({ preset, cwd, projectId, worktree, title, repoContext, workspaceId, initialTask }) => {
       let runIn = cwd;
       let worktreeRef: AgentSession["worktree"] = null;
       if (worktree) {
@@ -245,7 +254,9 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       }
 
       const context = { repoContext: !!repoContext && takesRepoContext(preset.command), workspaceId: workspaceId ?? null };
-      const sessionId = await openAgentTerminal({ cwd: runIn, command: preset.command, shellIntegration: true, ...context });
+      // The task rides on this launch only; the session below stores the preset's own command.
+      const command = withInitialTask(preset.command, initialTask ?? "");
+      const sessionId = await openAgentTerminal({ cwd: runIn, command, shellIntegration: true, ...context });
       const key = newKey();
       const session: AgentSession = {
         key,

@@ -94,6 +94,24 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		})
 	})
 
+	// New since the port (AGT-020): what open_agent_terminal would type with the context on, for
+	// the launch dialog to show before anything is written.
+	r.Add("plan_agent_command", func(ctx context.Context, p bridge.Params) (any, error) {
+		cwd, err := bridge.Arg[string](p, "cwd")
+		if err != nil {
+			return nil, err
+		}
+		command, err := bridge.ArgOr(p, "command", "")
+		if err != nil {
+			return nil, err
+		}
+		workspaceID, err := bridge.ArgOr(p, "workspace_id", "")
+		if err != nil {
+			return nil, err
+		}
+		return previewContext(ctx, sources, command, cwd, workspaceID)
+	})
+
 	// A pane saying it drew the batch starting at offset, or -1 when it unmounts (AGT-007).
 	r.Add("terminal_ack", func(_ context.Context, p bridge.Params) (any, error) {
 		id, err := bridge.Arg[string](p, "id")

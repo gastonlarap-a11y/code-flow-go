@@ -177,6 +177,10 @@ default, and optionally a *resume* command (`claude --continue`, `codex resume -
 `opencode --continue`, `agy --continue` — each checked against its CLI's `--help`) used when a restored console is started again (AGT-013). A user preset
 whose id collides with a built-in or an earlier one is dropped, and so is a malformed entry —
 never fatal.
+**Editing** (3.15): a user preset can be edited in place (its id kept, so restored consoles still
+find their resume command), and a built-in one with a command duplicated into the form as the
+start of a user preset. A preset needs a label, unique among all presets ignoring case and
+accents, and a command — the empty command is the built-in Shell's (`presetProblem`).
 **Not done**: presets are not dimmed when their CLI is missing — nothing probes for it.
 
 ### AGT-011 Layout
@@ -197,8 +201,9 @@ what needs the user first (attention, waiting, running, idle, stopped).
 **System notification**: while the window does not have focus, a console that starts asking
 (`attention`, from any other state) or finishes a turn (`running` → `waiting_input`) raises a
 system notification, "«title» needs you". Clicking it brings the window back, and the window's
-focus then opens *Agents* on that console. On by default; the presets dialog turns it off
-(`agents_notify` = `"false"`).
+focus then opens *Agents* on that console. On by default; Settings → Agent consoles turns it off
+(`agents_notify` = `"false"`; it lived in the presets dialog until 3.15). A write that fails puts
+the checkbox back and says why.
 **Edge cases**: Wails' notification service is started on first use, not as an application
 service: it refuses to start without a bundle identifier (`go run`, server mode), which as a
 service would stop the app starting. Then, or when the user denied the permission, `Notify` answers
@@ -290,3 +295,57 @@ lets the agent ask "who calls this, what breaks" when it needs to, instead of pa
 map in every conversation.
 **Not done**: OpenCode and Antigravity — neither takes a server on its command line; OpenCode's
 `OPENCODE_CONFIG_CONTENT` would mean adding to the environment.
+
+### AGT-019 The workspace's instructions and skills for an agent
+**Implementation**: `backend/terminal/context.go` (`prepareExtras`, `planContext`, `shellSubstitutes`)
+· `backend/app/agentcontext.go` (`Instructions`, `Skills`, `stageForClaude`, `syncForCodex`) ·
+`backend/workspaces/commands.go` (`AgentInstructionsKind`) · `backend/workspaces/skills.go`
+(`CopySkill`) · `frontend/src/components/settings/AgentConsoleSettings.tsx`
+**Behaviour**: written here, not ported. Under the same checkbox as AGT-018 (now "Give it the
+workspace's context"), a console launched in a workspace also gets:
+- **Instructions**: the workspace's `agent_instructions` prompt (Settings → Agent consoles; no
+  built-in default, blank means none). Written to `{base}/agents/instructions-<hash(cwd)>.md|.toml`,
+  mode 0600. Claude: `--append-system-prompt-file '<.md>'` (verified with Claude Code 2.1.336).
+  Codex: `-c "developer_instructions=$(cat '<.toml>')"`, the file holding the text already encoded
+  as one TOML basic string, which the shell substitutes into exactly one argument without expanding
+  anything inside it (asserted by running it through `sh`); Codex adds them to its own instructions
+  and AGENTS.md rather than replacing them. Only when the console's shell is bash, zsh, sh, dash,
+  ksh, mksh or fish; otherwise Codex gets no instructions.
+- **Skills**: the workspace's enabled skills. Claude: copied into
+  `{base}/agents/skills-<hash(workspace)>/.claude/skills/<name>` (rebuilt aside and renamed into
+  place on each launch) and granted with `--add-dir`, which loads them under the CLI's default
+  setting sources — nothing is written into the repository. Codex reads skills only from
+  `.agents/skills` between its working directory and the repository root, so they are copied into
+  `<cwd>/.agents/skills/<name>`, disabled ones removed, and `/.agents/skills/<name>/` added once to
+  the file `git rev-parse --git-path info/exclude` names (the shared one from a worktree), so
+  `git status` stays clean.
+**Edge cases**: the text never goes on a command line or into an environment (SEC-007). Codex's
+copy keeps WS-006's guards: only folders named after one of the workspace's skill rows are touched,
+and never one the repository tracks (`git ls-files`) — that is the project's own skill. A console
+**resumed** by Claude keeps the instructions of its first launch (`--system-prompt-snapshot`, on by
+default). Two consoles of one workspace launched at once each stage aside; the loser of the rename
+uses the winner's copy.
+**Not done (AGT-019)**: OpenCode and Antigravity, as in AGT-018. Skills for the review and chat runs (WS-006's
+original purpose) are not handed yet: those run with `--setting-sources user`, under which
+`--add-dir` loads no skills, and are left for a separate change.
+
+### AGT-020 An opening task, and the command previewed
+**Implementation**: `frontend/src/lib/agents/context.ts` (`acceptsInitialTask`, `withInitialTask`) ·
+`backend/terminal/preview.go` (`previewContext`) · command `plan_agent_command` ·
+`frontend/src/components/agents/CommandPreview.tsx`
+**Behaviour**: written here, not ported.
+- **Opening task**: for a Claude or Codex preset whose command has no subcommand (`codex resume`,
+  `claude mcp`…) and is not Claude's `-p`/`--print`, the launch dialog takes an optional task. It
+  is appended after `--`, single-quoted, as the CLI's positional prompt (`claude [prompt]`,
+  `codex [PROMPT]`) — without `--`, Claude's multi-valued `--add-dir` (AGT-019) read the task as
+  one more directory and started without it (found in the E2E run, Claude Code 2.1.336) — on
+  that first launch only: the console stores the preset's own command, so restarting it — which
+  uses the resume command — never sends the task again.
+- **Preview**: a collapsed "Show the command that will run" asks `plan_agent_command {cwd, command,
+  workspace_id}` for exactly what `open_agent_terminal` would type with the context on — the same
+  `planContext`, the same paths — plus the servers handed over, those Codex skips for carrying an
+  environment, whether the instructions go along (or why not) and the enabled skills. It writes no
+  file and copies no skill. With the context off it shows the preset's command; the task is added
+  in the renderer either way.
+**Edge cases**: the preview uses the project's folder; a console launched into a new worktree gets
+the same flags with that worktree's file paths (the hash of its folder).

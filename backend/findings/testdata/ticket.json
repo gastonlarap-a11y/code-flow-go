@@ -1,0 +1,38 @@
+{
+  "reviewed": "2 archivos: src/export/csv.ts y su test; busqué fallos de lógica y validación.",
+  "findings": [
+    {
+      "severity": "Mayor",
+      "type": "Bug",
+      "category": "missing-validation",
+      "title": "El separador no escapa las comillas dentro de un campo",
+      "file": "src/export/csv.ts",
+      "line_start": 18,
+      "line_end": 21,
+      "why": "src/export/csv.ts:19 une los campos con comas sin escapar comillas.",
+      "suggestion": "Duplicar las comillas y envolver el campo.",
+      "example": null,
+      "confidence": 85
+    }
+  ],
+  "good": [],
+  "notes": ["El ticket no menciona el formato de fechas."],
+  "relevance": { "relevant": true, "reason": "El ticket pide exportar a CSV y el diff agrega el exportador." },
+  "criteria": [
+    {
+      "id": "AC-1",
+      "text": "El usuario puede descargar la tabla como CSV",
+      "verdict": "cumple",
+      "evidence": { "file": "src/export/csv.ts", "line_start": 5, "line_end": 30, "explanation": "toCsv arma el archivo y el botón lo descarga." },
+      "confidence": 85
+    },
+    {
+      "id": "AC-2",
+      "text": "El archivo abre bien en Excel",
+      "verdict": "no verificable",
+      "evidence": null,
+      "confidence": 70
+    }
+  ],
+  "coverage": { "missing": "", "out_of_scope": "", "summary": "El exportador está, falta probarlo en Excel." }
+}

@@ -3,6 +3,7 @@ import { Database, MessageSquareText, ShieldCheck, SquarePen, Ticket, type Lucid
 import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
 import { ReviewContextEditor } from "./ReviewContextEditor";
 import { ReviewMemoriesSettings } from "./ReviewMemoriesSettings";
+import { ReviewOutputModeSetting } from "./ReviewOutputModeSetting";
 import { Tabs } from "../common/Tabs";
 import { tabPanelProps } from "../common/tabIds";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -51,12 +52,14 @@ export function ReviewSettings() {
       />
 
       <div {...tabPanelProps("cf-review-tab", tab)}>
+      {(tab === "standard" || tab === "ticket") && <ReviewOutputModeSetting />}
       {tab === "standard" && (
         <WorkspacePromptEditor
           kind="review_standard"
           hintKey="settings.reviewStandardHint"
           placeholderKey="settings.reviewStandardPlaceholder"
           resetConfirmKey="settings.reviewStandardResetConfirm"
+          warnOwnOutputFormat
         />
       )}
       {tab === "ticket" && (
@@ -65,6 +68,7 @@ export function ReviewSettings() {
           hintKey="settings.ticketStandardHint"
           placeholderKey="settings.ticketStandardPlaceholder"
           resetConfirmKey="settings.ticketStandardResetConfirm"
+          warnOwnOutputFormat
         />
       )}
       {tab === "context" && <ReviewContextEditor />}

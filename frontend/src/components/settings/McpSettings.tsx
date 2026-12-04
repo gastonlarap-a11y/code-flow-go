@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { Button } from "../common/Button";
 import { IconButton } from "../common/IconButton";
@@ -11,6 +11,9 @@ import { Checkbox } from "../common/Checkbox";
 import { useTaskProvider } from "../../state/aiProviderStore";
 import { isAgenticProvider } from "../../lib/aiProviders";
 
+/** How long typing must pause before a row is saved. */
+const MCP_SAVE_DELAY_MS = 500;
+
 export function McpSettings() {
   const t = useT();
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
@@ -19,10 +22,43 @@ export function McpSettings() {
   const agentic = isAgenticProvider(useTaskProvider("chat"));
   const [mcps, setMcps] = useState<WorkspaceMcp[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const pending = useRef(new Map<string, WorkspaceMcp>());
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const reload = async (id: string) => {
     setMcps(await listWorkspaceMcps(id));
   };
+
+  // Saves one row's latest edit, and says on the row when the backend refused it.
+  const flush = async (id: string) => {
+    timers.current.delete(id);
+    const row = pending.current.get(id);
+    if (!row) return;
+    pending.current.delete(id);
+    try {
+      await upsertWorkspaceMcp(row.id, row.workspace_id, row.name, row.command, row.args, row.env, row.enabled);
+      setErrors(({ [id]: _cleared, ...rest }) => rest);
+    } catch (err) {
+      setErrors((prev) => ({ ...prev, [id]: err instanceof Error ? err.message : String(err) }));
+    }
+  };
+
+  // Leaving Settings mid-typing still saves what was typed.
+  useEffect(() => {
+    const scheduled = timers.current;
+    const unsaved = pending.current;
+    return () => {
+      for (const timer of scheduled.values()) clearTimeout(timer);
+      scheduled.clear();
+      for (const row of unsaved.values()) {
+        void upsertWorkspaceMcp(row.id, row.workspace_id, row.name, row.command, row.args, row.env, row.enabled)
+          // Unmounted: nowhere left to show it, and the next visit shows the stored row.
+          .catch(() => undefined);
+      }
+      unsaved.clear();
+    };
+  }, []);
 
   useEffect(() => {
     if (workspaceId) void reload(workspaceId);
@@ -44,10 +80,23 @@ export function McpSettings() {
     setExpandedId(created.id);
   };
 
-  const update = async (mcp: WorkspaceMcp, patch: Partial<WorkspaceMcp>) => {
+  // Typing used to save on every keystroke — a write per character, and an error (a reserved
+  // name, say) thrown into nothing. Now the screen updates at once and the row is saved once the
+  // typing pauses; a checkbox saves straight away.
+  const update = (mcp: WorkspaceMcp, patch: Partial<WorkspaceMcp>, immediate = false) => {
     const next = { ...mcp, ...patch };
     setMcps((prev) => prev.map((m) => (m.id === mcp.id ? next : m)));
-    await upsertWorkspaceMcp(mcp.id, workspaceId, next.name, next.command, next.args, next.env, next.enabled);
+    pending.current.set(next.id, next);
+    const existing = timers.current.get(next.id);
+    if (existing) clearTimeout(existing);
+    if (immediate) {
+      void flush(next.id);
+      return;
+    }
+    timers.current.set(
+      next.id,
+      setTimeout(() => void flush(next.id), MCP_SAVE_DELAY_MS),
+    );
   };
 
   const remove = async (mcp: WorkspaceMcp) => {
@@ -100,7 +149,7 @@ export function McpSettings() {
                   )}
                 </button>
                 <label className="flex shrink-0 items-center gap-1.5 text-body text-[var(--cf-text-muted)]">
-                  <Checkbox checked={mcp.enabled} onChange={(checked) => update(mcp, { enabled: checked })} />
+                  <Checkbox checked={mcp.enabled} onChange={(checked) => update(mcp, { enabled: checked }, true)} />
                   {t("settings.enabled")}
                 </label>
                 {/* One row among many: a labelled 24px icon rather than a wide button, but the
@@ -148,6 +197,11 @@ export function McpSettings() {
                     className="w-full resize-none rounded-md border border-[var(--cf-border)] bg-transparent px-2 py-1 font-mono text-body outline-none focus:border-[var(--cf-accent)]"
                   />
                 </div>
+              )}
+              {errors[mcp.id] && (
+                <p role="alert" className="border-t border-[var(--cf-border)] px-3 py-1.5 text-body text-[var(--cf-danger)]">
+                  {errors[mcp.id]}
+                </p>
               )}
             </div>
           );

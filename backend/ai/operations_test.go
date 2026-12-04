@@ -148,15 +148,36 @@ func TestResolveConflictSendsAllThreeSidesEvenWhenOneIsEmpty(t *testing.T) {
 	}
 }
 
-// A side bigger than the cap is better merged by hand than fed whole to the model.
-func TestEachConflictSideIsCappedIndependently(t *testing.T) {
+// A side bigger than the cap is better merged by hand. It is refused, never cut: the answer is a
+// whole file the user may accept, and a model that saw half a side writes half a file.
+func TestAConflictWithAnOversizedSideIsRefusedNotCut(t *testing.T) {
 	operations, received := ollamaOperations(t, "merged")
 
 	huge := strings.Repeat("a", 50_000)
-	_, err := operations.ResolveConflict(t.Context(), "", "big.txt", huge, huge, huge)
+	_, err := operations.ResolveConflict(t.Context(), "", "big.txt", "base", huge, "theirs")
+
+	require.ErrorIs(t, err, ai.ErrConflictTooLarge)
+	assert.Empty(t, *received, "nothing was sent to the model")
+}
+
+// A cut that is made anyway says so, so the model does not describe the first part as the whole.
+func TestACommitDiffPastItsCapSaysItWasCut(t *testing.T) {
+	operations, received := ollamaOperations(t, "feat: x")
+
+	_, err := operations.GenerateCommitMessage(t.Context(), "", strings.Repeat("a", 100_000))
 
 	require.NoError(t, err)
-	assert.Less(t, len(*received), 3*50_000, "each side was cut before being sent")
+	assert.Contains(t, *received, "[truncated:")
+}
+
+// The instruction reaches the model once — in the payload — not as the prompt line as well.
+func TestTheInlineInstructionIsSentOnce(t *testing.T) {
+	operations, received := ollamaOperations(t, "rewritten")
+
+	_, err := operations.InlineEdit(t.Context(), "", "a.go", "file", "sel", "a-unique-instruction")
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(*received, "a-unique-instruction"))
 }
 
 // A backstop: the UI already hides "fix with AI" for a plain completion endpoint, which has no
