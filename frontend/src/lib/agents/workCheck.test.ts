@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { feedbackMessage, flagsAt, outcomeOf } from "./workCheck";
+import { commentAt, feedbackMessage, flagsAt, outcomeOf, withComment } from "./workCheck";
 import type { AgentWorkFlag, AgentWorkReport } from "../../types/domain";
 
 const flag = (fields: Partial<AgentWorkFlag>): AgentWorkFlag => ({ kind: "test_skipped", file: "a_test.go", line: 12, detail: "t.Skip()", ...fields });
@@ -25,6 +25,24 @@ describe("flagsAt", () => {
     // A flag about a whole file belongs to no line, not to every line numbered zero.
     expect(flagsAt(found, "a_test.go", 0)).toEqual([]);
     expect(flagsAt(null, "a_test.go", 12)).toEqual([]);
+  });
+});
+
+describe("withComment", () => {
+  const first = { path: "b.ts", line: 9, text: "Why?" };
+
+  it("keeps one comment per line, in the files' own order", () => {
+    const two = withComment(withComment([], first), { path: "a.go", line: 30, text: "Rename." });
+    expect(two.map((c) => `${c.path}:${c.line}`)).toEqual(["a.go:30", "b.ts:9"]);
+
+    const edited = withComment(two, { ...first, text: "Why not the helper?" });
+    expect(edited).toHaveLength(2);
+    expect(commentAt(edited, "b.ts", 9)?.text).toBe("Why not the helper?");
+  });
+
+  it("removes a comment left blank", () => {
+    expect(withComment([first], { ...first, text: "  " })).toEqual([]);
+    expect(commentAt([], "b.ts", 9)).toBeUndefined();
   });
 });
 
@@ -56,6 +74,18 @@ describe("feedbackMessage", () => {
     const message = feedbackMessage("", long, true);
     expect(message.endsWith("THE END")).toBe(true);
     expect(message.length).toBeLessThan(1700);
+  });
+
+  it("carries what was said about particular lines, each with its place", () => {
+    const comments = [
+      { path: "a.go", line: 12, text: "Use the store's clock,\nnot time.Now." },
+      { path: "b.ts", line: 3, text: "   " },
+      { path: "b.ts", line: 40, text: "Name this." },
+    ];
+    expect(feedbackMessage("Two things.", null, false, comments)).toBe(
+      "Two things. — Review comments: a.go:12 — Use the store's clock, not time.Now.; b.ts:40 — Name this.",
+    );
+    expect(feedbackMessage("", null, false, comments).startsWith("Review comments: a.go:12")).toBe(true);
   });
 
   it("is empty when there is nothing to send", () => {

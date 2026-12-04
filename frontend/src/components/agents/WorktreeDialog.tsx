@@ -5,7 +5,9 @@ import { Button } from "../common/Button";
 import { Select } from "../common/Select";
 import { DiffView, type DiffNotes } from "../git/DiffView";
 import { WorkCheckPanel } from "./WorkCheckPanel";
-import { FLAG_LABEL, flagsAt } from "../../lib/agents/workCheck";
+import { LineCommentNote } from "./LineCommentNote";
+import { Checkbox } from "../common/Checkbox";
+import { commentAt, FLAG_LABEL, flagsAt, withComment, type LineComment } from "../../lib/agents/workCheck";
 import { getStatus, listBranches, openInVsCode, worktreeDiff, worktreeList, worktreeMerge, worktreeRemove } from "../../lib/ipc/commands";
 import { branchChoices, defaultMergeTarget, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
@@ -43,6 +45,11 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
   // What the last check found, with the target it was made against: a check against another
   // branch says nothing about this one.
   const [report, setReport] = useState<{ target: string; found: AgentWorkReport } | null>(null);
+  // What the person wrote on lines of the diff, to send back with the note (AGT-024). They live as
+  // long as the dialog: they are a message being written, not a record.
+  const [comments, setComments] = useState<LineComment[]>([]);
+  const [commenting, setCommenting] = useState(false);
+  const [editing, setEditing] = useState<{ path: string; line: number } | null>(null);
 
   const target = load.kind === "ready" ? (picked ?? defaultMergeTarget(worktree?.base ?? null, load.choices)) : null;
 
@@ -76,17 +83,45 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
   // The flags of the last check, written under the lines they are about (AGT-023). Only when there
   // is one to write: a diff that carries notes can only be read unified.
   const checked = report?.target === target ? report.found : null;
-  const flagNotes: DiffNotes | undefined = checked?.flags.some((flag) => flag.line > 0)
-    ? {
-        line: (path, newLine) => {
-          const flags = flagsAt(checked, path, newLine);
-          if (flags.length === 0) return null;
-          return (
-            <p className="px-3 py-1 text-badge text-[var(--cf-warning)]">{flags.map((flag) => t(FLAG_LABEL[flag.kind])).join(" · ")}</p>
-          );
-        },
-      }
-    : undefined;
+  const hasLineFlags = !!checked?.flags.some((flag) => flag.line > 0);
+  // And the person's own comments, written the same way (AGT-024). While commenting, each line
+  // number is the button that opens one.
+  const diffNotes: DiffNotes | undefined =
+    hasLineFlags || commenting || comments.length > 0
+      ? {
+          line: (path, newLine) => {
+            const flags = flagsAt(checked, path, newLine);
+            const comment = commentAt(comments, path, newLine);
+            const isEditing = editing?.path === path && editing.line === newLine;
+            if (flags.length === 0 && !comment && !isEditing) return null;
+            return (
+              <>
+                {flags.length > 0 && (
+                  <p className="px-3 py-1 font-sans text-badge text-[var(--cf-warning)]">
+                    {flags.map((flag) => t(FLAG_LABEL[flag.kind])).join(" · ")}
+                  </p>
+                )}
+                {(comment || isEditing) && (
+                  <LineCommentNote
+                    // A new key per face, so the field starts from the comment as it now is.
+                    key={isEditing ? "edit" : "read"}
+                    text={comment?.text ?? ""}
+                    editing={isEditing}
+                    onEdit={() => setEditing({ path, line: newLine })}
+                    onSave={(text) => {
+                      setComments((all) => withComment(all, { path, line: newLine, text }));
+                      setEditing(null);
+                    }}
+                  />
+                )}
+              </>
+            );
+          },
+          ...(commenting
+            ? { pick: { label: t("agents.comment.onLine"), onPick: (path: string, line: number) => setEditing({ path, line }) } }
+            : {}),
+        }
+      : undefined;
   const choices = load.kind === "ready" ? load.choices : null;
   const intoCheckedOut = !!target && target === choices?.current;
   const changedFiles =
@@ -205,6 +240,7 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
             target={target}
             report={report?.target === target ? report.found : null}
             onReport={(found) => setReport(found ? { target, found } : null)}
+            comments={comments}
             onSent={() => {
               useToastStore.getState().pushToast(t("agents.check.sent"), "success");
               onClose();
@@ -212,7 +248,16 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
           />
           {load.kind === "ready" && info.ahead > 0 && (
             <section className="flex flex-col gap-1">
-              <h3 className="text-[var(--cf-text-muted)]">{t("agents.diffTitle")}</h3>
+              <div className="flex items-center gap-2">
+                <h3 className="flex-1 text-[var(--cf-text-muted)]">{t("agents.diffTitle")}</h3>
+                {typeof load.diff !== "string" && load.diff.length > 0 && (
+                  <label className="flex items-center gap-2 text-[var(--cf-text)]">
+                    <Checkbox checked={commenting} onChange={setCommenting} />
+                    {t("agents.comment.mode")}
+                  </label>
+                )}
+              </div>
+              {commenting && <p className="text-badge text-[var(--cf-text-muted)]">{t("agents.comment.hint")}</p>}
               {typeof load.diff === "string" ? (
                 <p role="alert" className="text-[var(--cf-danger)]">
                   {load.diff}
@@ -221,7 +266,7 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
                 <p className="text-[var(--cf-text-muted)]">{t("agents.diffEmpty", { target })}</p>
               ) : (
                 <div className="h-96 overflow-hidden rounded-md border border-[var(--cf-border)]">
-                  <DiffView files={load.diff} notes={flagNotes} />
+                  <DiffView files={load.diff} notes={diffNotes} />
                 </div>
               )}
             </section>

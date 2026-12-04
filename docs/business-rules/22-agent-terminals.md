@@ -540,6 +540,8 @@ precedes it — and its fixed wording is English, because the agent reads it.
 - Nothing is written by a check: no commit, no merge.
 **Security**: the command is the project owner's, typed into Settings for that repository — the
 same trust as a script in its `package.json`. It is never taken from the agent or from the diff.
+- With comments on lines (AGT-024), the message carries them too, between the note and the
+  findings.
 **Measured** (2026-12-04, macOS, the server-mode build): in a worktree whose one commit deleted a
 test file, the check answered "Changes to look at: 1 — test file deleted" with the file, and said
 the project had no verification command; sending put the findings into the console as one line,
@@ -547,3 +549,31 @@ submitted.
 **Not verified**: a verification command and flags under a line of the diff in the running app
 (tests only). Windows (`cmd /C`). The patterns are conventions, not parsers: a framework's
 unusual skip marker is missed, and a string literal that looks like one is flagged.
+
+### AGT-024 Comments on the lines of an agent's changes
+**Implementation**: `frontend/src/components/agents/WorktreeDialog.tsx` ·
+`frontend/src/components/agents/LineCommentNote.tsx` · `frontend/src/components/git/DiffView.tsx`
+(`DiffNotes.pick`) · `frontend/src/lib/agents/workCheck.ts` (`withComment`, `feedbackMessage`)
+**Behaviour**: written here, not ported. A note about the whole change (AGT-023) is the wrong
+shape for "this line": the worktree dialog's diff takes comments on its lines. With "Comment on
+lines" ticked, each line number on the new side is a button; pressing it opens a field under that
+line. Enter saves, Shift+Enter is a line break, Escape leaves the comment as it was. A saved
+comment is shown under its line with a way to edit it and a way to remove it.
+
+The comments are sent with the note, as part of the same one-line message (AGT-023):
+`Review comments: <path>:<line> — <text>; …`, in the order of the files and their lines, each
+comment's own line breaks turned into spaces. They are counted beside the Send button, and a
+message made of comments alone can be sent.
+
+**Edge cases**:
+- A line holds one comment; pressing its number again edits it. A comment saved blank is removed.
+- Only lines that exist on the new side can be commented: a deleted line has no number the agent
+  could find.
+- A diff that carries comments, or is being commented, is read unified — the split view has no
+  rows to write between. Unticking the box with no comment written gives the split view back.
+- Comments live as long as the dialog. They are a message being written, not a record: nothing
+  is stored, and closing the dialog without sending discards them.
+**Measured** (2026-12-04, macOS, the server-mode build): with the box ticked, pressing line 13 of
+a changed file opened the field; Enter saved the comment under the line; "With comments on lines:
+1" appeared beside Send, and sending put `Review comments: AGENTS.md:13 — …` into the console.
+**Not verified**: editing and removing a saved comment in the running app (component test only).

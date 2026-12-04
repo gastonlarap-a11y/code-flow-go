@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck, ListChecks, Send, TriangleAlert } from "lucid
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
 import { checkAgentWork, writeTerminal } from "../../lib/ipc/commands";
-import { feedbackMessage, FLAG_LABEL, outcomeOf, type CheckOutcome } from "../../lib/agents/workCheck";
+import { feedbackMessage, FLAG_LABEL, outcomeOf, type CheckOutcome, type LineComment } from "../../lib/agents/workCheck";
 import { useToastStore } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import type { AgentSession } from "../../state/agentsStore";
@@ -31,6 +31,7 @@ export function WorkCheckPanel({
   target,
   report,
   onReport,
+  comments,
   onSent,
 }: {
   session: AgentSession;
@@ -38,6 +39,8 @@ export function WorkCheckPanel({
   target: string;
   report: AgentWorkReport | null;
   onReport: (report: AgentWorkReport | null) => void;
+  /** What the person wrote on lines of the diff; sent along with the note (AGT-024). */
+  comments: readonly LineComment[];
   /** Called once the note is in the agent's console. */
   onSent: () => void;
 }) {
@@ -65,7 +68,7 @@ export function WorkCheckPanel({
   };
 
   const hasFindings = !!report && outcomeOf(report) !== "passed" && outcomeOf(report) !== "clean";
-  const message = feedbackMessage(note, report, withFindings && hasFindings);
+  const message = feedbackMessage(note, report, withFindings && hasFindings, comments);
   const sessionId = session.sessionId;
 
   const send = async () => {
@@ -154,8 +157,11 @@ export function WorkCheckPanel({
             {t("agents.check.includeFindings")}
           </label>
         )}
+        {comments.length > 0 && (
+          <span className="text-badge text-[var(--cf-text-muted)]">{t("agents.check.withComments", { n: comments.length })}</span>
+        )}
         <div className="flex-1" />
-        {!sessionId && <span className="text-badge text-[var(--cf-text-muted)]">{t("agents.check.consoleStopped")}</span>}
+        {!sessionId &&<span className="text-badge text-[var(--cf-text-muted)]">{t("agents.check.consoleStopped")}</span>}
         <Button size="sm" icon={Send} pending={sending} disabled={!sessionId || !message} onClick={() => void send()}>
           {t("agents.check.send")}
         </Button>

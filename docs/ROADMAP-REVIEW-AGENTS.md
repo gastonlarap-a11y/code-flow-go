@@ -344,8 +344,9 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > y lee el diff (commits y cambios sin commitear) buscando tests eliminados o saltados y chequeos
 > silenciados, sin gastar tokens — y devuelve una nota al agente como su siguiente turno, con lo
 > que encontró la verificación. Se abre también desde la tarjeta del tablero.
-> **Pendiente**: comentarios por línea sobre el diff (punto 1), revisión IA del worktree (2), PR
-> en borrador (4) y checkpoints por turno (5). Validado 2026-12-04: sin dependencias nuevas
+> Hecho también (resto del punto 1, `AGT-024`): comentarios por línea sobre el diff del worktree,
+> que viajan al agente en el mismo mensaje que la nota.
+> **Pendiente**: revisión IA del worktree (2), PR en borrador (4) y checkpoints por turno (5). Validado 2026-12-04: sin dependencias nuevas
 > (reutiliza `git`, `shared/proc` y el comando de verificación de AI-062).
 
 1. Pestaña **Cambios** de la tarea: diff del worktree (`WorktreeDiff`) con comentarios por línea;
