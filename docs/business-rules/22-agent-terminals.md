@@ -20,9 +20,9 @@ an xterm only for the panes on screen.
 - `backend/terminal/` — sessions, the output batching (`emit.go`), the retained output (`ring.go`),
   the escape-sequence scanner (`scan.go`), the state each session is in (`state.go`) and the shell
   integration (`shellinit.go`, `shellinit/`)
-- `backend/git/worktree.go` — a worktree per agent (`04-git.md`, GIT-050..052)
+- `backend/git/worktree.go` — a worktree per agent (`04-git.md`, GIT-050..054)
 - `frontend/src/components/agents/`, `frontend/src/lib/agents/`, `frontend/src/state/agentsStore.ts`
-  — the view, its rules (AGT-010..016)
+  — the view, its rules (AGT-010..018)
 
 ---
 
@@ -128,7 +128,7 @@ worse tool than none.
 
 ### AGT-006 A session can be opened to run a command
 **Implementation**: `backend/terminal/registry.go` (`OpenWith`) · `open_agent_terminal`
-**Behaviour**: `open_agent_terminal { cwd, command?, shell_integration?, cols?, rows? }` opens a
+**Behaviour**: `open_agent_terminal { cwd, command?, shell_integration?, cols?, rows?, repo_context?, workspace_id? }` (the last two: AGT-018) opens a
 shell, sized from the start when `cols` and `rows` are given, and types `command` as its first
 line. With the shell integration it waits for the first prompt mark (OSC 133;A) and then for the
 output to stay quiet 100 ms — the mark comes from precmd, before the prompt is drawn and the line
@@ -177,6 +177,10 @@ default, and optionally a *resume* command (`claude --continue`, `codex resume -
 `opencode --continue`, `agy --continue` — each checked against its CLI's `--help`) used when a restored console is started again (AGT-013). A user preset
 whose id collides with a built-in or an earlier one is dropped, and so is a malformed entry —
 never fatal.
+**Editing** (3.15): a user preset can be edited in place (its id kept, so restored consoles still
+find their resume command), and a built-in one with a command duplicated into the form as the
+start of a user preset. A preset needs a label, unique among all presets ignoring case and
+accents, and a command — the empty command is the built-in Shell's (`presetProblem`).
 **Not done**: presets are not dimmed when their CLI is missing — nothing probes for it.
 
 ### AGT-011 Layout
@@ -188,15 +192,28 @@ its retained output (AGT-002) when shown again. The list on the left is every co
 what needs the user first (attention, waiting, running, idle, stopped).
 
 ### AGT-012 Attention
-**Implementation**: `frontend/src/state/agentsStore.ts` (`attentionCount`, `announceAttention`)
+**Implementation**: `frontend/src/state/agentsStore.ts` (`attentionCount`, `announceAttention`,
+`notifySystem`) · `frontend/src/lib/agents/attention.ts` · `backend/desktop/notify.go`
+(`HostService.Notify`) · setting `agents_notify`
 **Behaviour**: a console in `attention` or `waiting_input` counts toward the rail's badge on
 *Agents* and the "Next waiting (n)" button, which cycles focus through them. The *transition* into
 `attention` — not its repetition — raises a toast, and only while the user is on another view.
-**Not done**: no OS notification; the toast and the badge are the whole signal.
+**System notification**: while the window does not have focus, a console that starts asking
+(`attention`, from any other state) or finishes a turn (`running` → `waiting_input`) raises a
+system notification, "«title» needs you". Clicking it brings the window back, and the window's
+focus then opens *Agents* on that console. On by default; Settings → Agent consoles turns it off
+(`agents_notify` = `"false"`; it lived in the presets dialog until 3.15). A write that fails puts
+the checkbox back and says why.
+**Edge cases**: Wails' notification service is started on first use, not as an application
+service: it refuses to start without a bundle identifier (`go run`, server mode), which as a
+service would stop the app starting. Then, or when the user denied the permission, `Notify` answers
+the reason and the renderer logs it once; the toast and the badge are unchanged. macOS asks for
+the permission the first time.
 
 ### AGT-013 Restoring the layout
 **Implementation**: `frontend/src/lib/agents/persist.ts` · setting `agents_layout` (version 1)
-**Behaviour**: the consoles (title, preset, command, cwd, project, worktree) and the layout are
+**Behaviour**: the consoles (title, preset, command, cwd, project, workspace, worktree, whether it
+gets the repository's map) and the layout are
 saved, debounced 300 ms after each change. On the next start they come back **stopped**: nothing
 is launched without the user. Starting one runs its preset's resume command when it has one,
 otherwise its command. Scrollback is not saved.
@@ -213,8 +230,22 @@ reached the shell as `ehco`.
 **Implementation**: `frontend/src/lib/agents/terminalTheme.ts` · `AgentTerminal.tsx`
 **Behaviour**: the terminal's palette is read from the app's `--cf-*` tokens, so it follows the
 theme. The font prefers an installed Nerd Font (`MesloLGS NF`, JetBrainsMono, Hack, FiraCode)
-before the system monospace, because prompt themes and agents print its glyphs. The WebGL renderer
-is used when available and dropped for the DOM one if its context is lost.
+before the system monospace, because prompt themes and agents print its glyphs. The first 12
+consoles on screen (`WEBGL_PANE_LIMIT`, `layout.ts`) draw with WebGL when available; the rest start
+on the DOM renderer, and a context lost anyway falls back to it.
+**Why the cap** (measured in Chrome, server mode, `auto` layout, shell consoles): browsers keep a
+fixed number of live WebGL contexts — Chromium 16. With 16 consoles none was lost; with 24 the
+8 *oldest* — the first consoles of the grid — lost theirs and were redrawn on the DOM renderer
+after xterm's ~3 s wait, with a console warning each. With the cap, 24 consoles open 12 contexts
+and lose none. Frames stayed at p50 8.3 ms / p99 10.3 ms with no long task in every case — idle,
+and with 4 consoles flooding (two on WebGL, two on the DOM renderer) — because the flow control
+(AGT-007) bounds what reaches xterm. WebKit's own cap was not measured.
+**Not changed**: `cursorBlink` stays on. xterm blinks only the focused terminal's cursor —
+measured: 16 idle consoles issued ~4 WebGL draws per second in all.
+**Why xterm.js**: inside a WebView it is the mature choice (VS Code's terminal), with the WebGL
+renderer, flow-control hooks (the write callback) and the addons used here. ghostty-web is a
+proof of concept without published benchmarks; wterm renders to the DOM; a native terminal view
+would put a second renderer beside the WebView on each OS.
 
 ### AGT-016 Blocks
 **Implementation**: `frontend/src/lib/agents/blocks.ts`
@@ -222,3 +253,99 @@ is used when available and dropped for the DOM one if its context is lost.
 the left edge, green for exit 0 and red otherwise. `Mod+↑/↓` jumps between blocks, `Mod+F`
 searches, a right-click copies the block's output.
 **Not done**: collapsing a block — xterm cannot hide lines of its buffer.
+
+### AGT-017 Where a worktree starts and where it is merged
+**Implementation**: `NewAgentDialog.tsx`, `WorktreeDialog.tsx`, `frontend/src/lib/agents/branches.ts`
+**Behaviour**: a console launched in a worktree starts from a branch the user picks — every local
+branch, the checked-out one first and preselected, then the remote-tracking ones (`origin/HEAD`
+left out). That base is saved with the console (AGT-013; `base: null` for one saved before it
+was kept). Its worktree dialog merges into a local branch the user picks, preselected as the base
+— for a remote base, its local namesake — else the checked-out branch. Ahead/behind are counted
+against the chosen branch (`worktree_list` `against`). The merge is `worktree_merge` (GIT-053):
+into the checked-out branch it is the ordinary merge and a conflict opens Changes; into any other
+it never touches the working copy, and a conflict writes nothing and tells the user to check that
+branch out and merge from there.
+Before merging, the dialog shows what the merge would bring in (`worktree_diff`, GIT-054) with
+the app's diff viewer, recomputed when the target changes.
+**Why**: with only "the current branch" at both ends, switching branch between launching and
+merging silently put the agent's work on another branch.
+
+### AGT-018 The repository's map for an agent
+**Implementation**: `backend/terminal/context.go` (`planContext`, `withContext`) ·
+`backend/app/agentcontext.go` · `frontend/src/lib/agents/context.ts` · `NewAgentDialog.tsx`
+**Behaviour**: a console whose command starts `claude` or `codex` (by its first word, a path or
+`.exe` included) can be launched with "Give it the repository's map", on by default. It is then
+handed, as MCP servers: CodeFlow's code map for the console's folder — this binary as
+`codemap-mcp --root <cwd>` (CODEMAP-015), the worktree when it has one — and the enabled MCP
+servers of the workspace it was launched in. The agent asks them when it needs to; nothing is put
+in its prompt. The choice is saved with the console and holds when it is started again.
+- **Claude Code**: `--mcp-config <file>` right after the program's name. The file is
+  `{base}/agents/mcp-<first 8 hex of sha256(cwd)>.json`, mode 0600, rewritten on each launch.
+  Without `--strict-mcp-config`, so the user's own servers stay.
+- **Codex**: one `-c 'mcp_servers.<name>={command=…,args=[…]}'` per server, before any subcommand.
+  A server with an environment is left out: on a command line its credentials would be visible to
+  every process. The dialog says so.
+- Any other command runs unchanged.
+**Edge cases**: a workspace server named `codemap` is left out, so it cannot replace the map
+unseen. With this binary's path unknown, only the workspace's servers are handed. Arguments are
+single-quoted for the POSIX shells consoles run in (resolveShell). SEC-007 holds: nothing is added
+to the process's environment.
+**Why the map rather than a prompt**: the repository-map pattern (aider, RepoMapper, codetree)
+lets the agent ask "who calls this, what breaks" when it needs to, instead of paying for the whole
+map in every conversation.
+**Not done**: OpenCode and Antigravity — neither takes a server on its command line; OpenCode's
+`OPENCODE_CONFIG_CONTENT` would mean adding to the environment.
+
+### AGT-019 The workspace's instructions and skills for an agent
+**Implementation**: `backend/terminal/context.go` (`prepareExtras`, `planContext`, `shellSubstitutes`)
+· `backend/app/agentcontext.go` (`Instructions`, `Skills`, `stageForClaude`, `syncForCodex`) ·
+`backend/workspaces/commands.go` (`AgentInstructionsKind`) · `backend/workspaces/skills.go`
+(`CopySkill`) · `frontend/src/components/settings/AgentConsoleSettings.tsx`
+**Behaviour**: written here, not ported. Under the same checkbox as AGT-018 (now "Give it the
+workspace's context"), a console launched in a workspace also gets:
+- **Instructions**: the workspace's `agent_instructions` prompt (Settings → Agent consoles; no
+  built-in default, blank means none). Written to `{base}/agents/instructions-<hash(cwd)>.md|.toml`,
+  mode 0600. Claude: `--append-system-prompt-file '<.md>'` (verified with Claude Code 2.1.336).
+  Codex: `-c "developer_instructions=$(cat '<.toml>')"`, the file holding the text already encoded
+  as one TOML basic string, which the shell substitutes into exactly one argument without expanding
+  anything inside it (asserted by running it through `sh`); Codex adds them to its own instructions
+  and AGENTS.md rather than replacing them. Only when the console's shell is bash, zsh, sh, dash,
+  ksh, mksh or fish; otherwise Codex gets no instructions.
+- **Skills**: the workspace's enabled skills. Claude: copied into
+  `{base}/agents/skills-<hash(workspace)>/.claude/skills/<name>` (rebuilt aside and renamed into
+  place on each launch) and granted with `--add-dir`, which loads them under the CLI's default
+  setting sources — nothing is written into the repository. Codex reads skills only from
+  `.agents/skills` between its working directory and the repository root, so they are copied into
+  `<cwd>/.agents/skills/<name>`, disabled ones removed, and `/.agents/skills/<name>/` added once to
+  the file `git rev-parse --git-path info/exclude` names (the shared one from a worktree), so
+  `git status` stays clean.
+**Edge cases**: the text never goes on a command line or into an environment (SEC-007). Codex's
+copy keeps WS-006's guards: only folders named after one of the workspace's skill rows are touched,
+and never one the repository tracks (`git ls-files`) — that is the project's own skill. A console
+**resumed** by Claude keeps the instructions of its first launch (`--system-prompt-snapshot`, on by
+default). Two consoles of one workspace launched at once each stage aside; the loser of the rename
+uses the winner's copy.
+**Not done (AGT-019)**: OpenCode and Antigravity, as in AGT-018. Skills for the review and chat runs (WS-006's
+original purpose) are not handed yet: those run with `--setting-sources user`, under which
+`--add-dir` loads no skills, and are left for a separate change.
+
+### AGT-020 An opening task, and the command previewed
+**Implementation**: `frontend/src/lib/agents/context.ts` (`acceptsInitialTask`, `withInitialTask`) ·
+`backend/terminal/preview.go` (`previewContext`) · command `plan_agent_command` ·
+`frontend/src/components/agents/CommandPreview.tsx`
+**Behaviour**: written here, not ported.
+- **Opening task**: for a Claude or Codex preset whose command has no subcommand (`codex resume`,
+  `claude mcp`…) and is not Claude's `-p`/`--print`, the launch dialog takes an optional task. It
+  is appended after `--`, single-quoted, as the CLI's positional prompt (`claude [prompt]`,
+  `codex [PROMPT]`) — without `--`, Claude's multi-valued `--add-dir` (AGT-019) read the task as
+  one more directory and started without it (found in the E2E run, Claude Code 2.1.336) — on
+  that first launch only: the console stores the preset's own command, so restarting it — which
+  uses the resume command — never sends the task again.
+- **Preview**: a collapsed "Show the command that will run" asks `plan_agent_command {cwd, command,
+  workspace_id}` for exactly what `open_agent_terminal` would type with the context on — the same
+  `planContext`, the same paths — plus the servers handed over, those Codex skips for carrying an
+  environment, whether the instructions go along (or why not) and the enabled skills. It writes no
+  file and copies no skill. With the context off it shows the preset's command; the task is added
+  in the renderer either way.
+**Edge cases**: the preview uses the project's folder; a console launched into a new worktree gets
+the same flags with that worktree's file paths (the hash of its folder).

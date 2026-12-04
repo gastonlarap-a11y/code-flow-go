@@ -11,7 +11,9 @@ import (
 // They take a registry rather than building one, because a terminal outlives the command that
 // opened it: the registry belongs to the application's lifetime, and its shutdown is what kills
 // the shells.
-func Register(r *bridge.Registry, registry *Registry) {
+//
+// sources is where an agent console's MCP servers come from (AGT-018); nil turns that off.
+func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 	r.Add("open_terminal", func(ctx context.Context, p bridge.Params) (any, error) {
 		cwd, err := bridge.Arg[string](p, "cwd")
 		if err != nil {
@@ -74,9 +76,40 @@ func Register(r *bridge.Registry, registry *Registry) {
 		if err != nil {
 			return nil, err
 		}
+		repoContext, err := bridge.ArgOr(p, "repo_context", false)
+		if err != nil {
+			return nil, err
+		}
+		workspaceID, err := bridge.ArgOr(p, "workspace_id", "")
+		if err != nil {
+			return nil, err
+		}
+		if repoContext && sources != nil && agentCLI(command) != "" {
+			if command, err = withContext(ctx, sources, command, cwd, workspaceID); err != nil {
+				return nil, err
+			}
+		}
 		return registry.OpenWith(ctx, Options{
 			Cwd: cwd, Command: command, ShellIntegration: integration, Cols: cols, Rows: rows, Agent: true,
 		})
+	})
+
+	// New since the port (AGT-020): what open_agent_terminal would type with the context on, for
+	// the launch dialog to show before anything is written.
+	r.Add("plan_agent_command", func(ctx context.Context, p bridge.Params) (any, error) {
+		cwd, err := bridge.Arg[string](p, "cwd")
+		if err != nil {
+			return nil, err
+		}
+		command, err := bridge.ArgOr(p, "command", "")
+		if err != nil {
+			return nil, err
+		}
+		workspaceID, err := bridge.ArgOr(p, "workspace_id", "")
+		if err != nil {
+			return nil, err
+		}
+		return previewContext(ctx, sources, command, cwd, workspaceID)
 	})
 
 	// A pane saying it drew the batch starting at offset, or -1 when it unmounts (AGT-007).

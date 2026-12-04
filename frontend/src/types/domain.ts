@@ -1125,6 +1125,20 @@ export interface RepoMapUsageReport {
 /** What a terminal session is doing, as Go derives it from its output (AGT-004). */
 export type TerminalState = "running" | "waiting_input" | "idle" | "attention" | "exited";
 
+/** What `plan_agent_command` answers: a launch with the workspace's context, previewed (AGT-020). */
+export interface AgentCommandPreview {
+  /** The line that would be typed, with this folder's file paths. */
+  command: string;
+  /** MCP servers handed over, the code map first. */
+  servers: string[];
+  /** Left out because Codex would need their credentials on the command line. */
+  skipped_servers: string[];
+  instructions: boolean;
+  /** There are instructions, but this shell cannot hand them to Codex. */
+  instructions_skipped: boolean;
+  skills: string[];
+}
+
 /** A session as `list_terminals` and the `terminal:state` event report it. */
 export interface TerminalStatus {
   id: string;

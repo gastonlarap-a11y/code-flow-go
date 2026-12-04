@@ -33,8 +33,13 @@ import (
 // It reads the embedded prompt and asserts, literal by literal, that everything `verdict.go`
 // matches is something the prompt actually demands. Byte-level on purpose: an accent dropped here
 // is an accent the parser tolerates by regex and a reader would never notice.
+//
+// Since 3.15 the format lives in CodeFlow's own files rather than in the editable standard: the
+// two markdown formats appended in legacy mode, read together exactly as a ticket run sends them.
+// A structured run never asks for the markdown — `findings.Render` writes it, and its golden file
+// is parsed by this package's parser in `backend/findings`.
 func TestTheTicketStandardAsksForWhatTheVerdictParserReads(t *testing.T) {
-	standard := ai.Prompt(ai.PromptTicketReviewStandard)
+	standard := ai.Prompt(ai.PromptOutputFindingsMarkdown) + ai.Prompt(ai.PromptOutputTicketMarkdown)
 	require.NotEmpty(t, standard)
 
 	for name, literal := range map[string]string{
@@ -74,7 +79,7 @@ func TestTheTicketStandardAsksForWhatTheVerdictParserReads(t *testing.T) {
 // the prompt's own worked example, which is the closest thing to an answer the prompt can produce
 // without a model.
 func TestTheStandardsOwnExampleParses(t *testing.T) {
-	standard := ai.Prompt(ai.PromptTicketReviewStandard)
+	standard := ai.Prompt(ai.PromptOutputTicketMarkdown)
 
 	parsed := tickets.ParseVerdict(standard)
 	require.NotNil(t, parsed, "the parser found neither closing section in the prompt that demands both")

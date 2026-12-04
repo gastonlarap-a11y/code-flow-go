@@ -1,0 +1,20 @@
+────────────────────────────────────────────────────────
+## OUTPUT (mandatory)
+
+Answer with ONE JSON object and nothing else: no prose before or after it, no Markdown fence around it. It must validate against the JSON Schema at the end of these instructions.
+
+CodeFlow turns your JSON into the review the reader sees. It computes the A–E ratings and the Quality Gate from your findings, sorts and numbers them, and applies the active level's confidence bar — so do not compute, mention or anticipate any of those. Your job is the judgement: which problems are real, how severe, how sure you are, and where they are.
+
+Field rules:
+- Every free-text field (`reviewed`, `title`, `why`, `suggestion`, `good`, `notes`) is written in SPANISH, whatever language the change, the code or its comments are in. Enumerated values are copied exactly as the schema lists them, accents included.
+- `category`: the English kebab-case slug naming the defect, as described above.
+- `title`: one line, a little longer than the category, naming the specific problem.
+- `file`: the path exactly as the diff shows it on its `+++ b/` side.
+- `line_start` / `line_end`: a real range on the NEW side of the diff, inside a hunk the diff shows. One line is `line_start` = `line_end`. Use `null` for both only when the finding is about the file as a whole. Never invent a line.
+- `why`: concrete, citing `archivo:línea` instead of reproducing the code; at most 80 words.
+- `suggestion`: what exactly to change, in one or two sentences.
+- `example`: a short code fragment showing the fix, with its language, when it makes the suggestion clearer; otherwise `null`. Code only — no fences.
+- `confidence`: an integer on the 0–100 scale above.
+- `reviewed`: always filled, two or three sentences — how many files, the main ones by name, and the kinds of problem you looked for. When there are no findings this is the whole answer the reader gets, so make it worth reading.
+- `good`: concrete, verifiable strengths of the change; `notes`: non-blocking context that is NOT a finding. Use `[]` when there is nothing real to say.
+- No real problem → `"findings": []`. Never invent a finding to fill the list.

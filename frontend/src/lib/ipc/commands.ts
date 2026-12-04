@@ -3,6 +3,7 @@ import { host, invoke } from "../bridge/host";
 import { openUrl } from "../bridge/shell";
 import type {
   ActivityLogEntry,
+  AgentCommandPreview,
   ArchifyAiKind,
   ArchifyClassDiagram,
   ArchifyDrawn,
@@ -312,7 +313,14 @@ export const worktreeAdd = (repoPath: string, name: string, base?: string) =>
   invoke<Worktree>("worktree_add", { repoPath, name, base: base ?? "" });
 
 /** The repository's worktrees, its own checkout first. */
-export const worktreeList = (repoPath: string) => invoke<Worktree[]>("worktree_list", { repoPath });
+/** Ahead/behind are counted against `against` (a local branch), or the checkout's HEAD. */
+export const worktreeList = (repoPath: string, against?: string) =>
+  invoke<Worktree[]>("worktree_list", { repoPath, against: against ?? "" });
+
+/** Merges an agent's branch into any local branch; the user's checkout is only touched when
+ * `target` is the branch it has checked out (GIT-053). */
+export const worktreeMerge = (repoPath: string, branch: string, target: string) =>
+  invoke<MergeOutcome>("worktree_merge", { repoPath, branch, target });
 
 /** Refused for uncommitted work unless `force`; only an `agent/` branch is ever deleted. */
 export const worktreeRemove = (repoPath: string, path: string, opts: { force: boolean; deleteBranch: boolean }) =>
@@ -336,6 +344,9 @@ export interface OpenAgentTerminalOptions {
   shellIntegration: boolean;
   cols?: number;
   rows?: number;
+  /** Hand a `claude`/`codex` command the code map and the workspace's MCP servers (AGT-018). */
+  repoContext?: boolean;
+  workspaceId?: string | null;
 }
 
 /** A session that runs a command, with the shell integration on request (AGT-006). */
@@ -346,7 +357,17 @@ export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
     shell_integration: opts.shellIntegration,
     cols: opts.cols ?? 0,
     rows: opts.rows ?? 0,
+    repo_context: opts.repoContext ?? false,
+    workspace_id: opts.workspaceId ?? "",
   });
+
+/** What launching `command` in `cwd` with the workspace's context would type and hand it (AGT-020). */
+export const planAgentCommand = (cwd: string, command: string, workspaceId: string | null) =>
+  invoke<AgentCommandPreview>("plan_agent_command", { cwd, command, workspace_id: workspaceId ?? "" });
+
+/** What merging an agent's branch into `target` would bring in (GIT-054). */
+export const worktreeDiff = (repoPath: string, branch: string, target: string) =>
+  invoke<FileDiffInfo[]>("worktree_diff", { repoPath, branch, target });
 
 /** What a session has printed, to rebuild a pane that was unmounted (AGT-002). */
 export const terminalSnapshot = (id: string) => invoke<TerminalSnapshot>("terminal_snapshot", { id });
@@ -562,6 +583,8 @@ export const setAdoPat = (org: string, pat: string) => invoke<void>("set_ado_pat
 export const hasAdoPat = (org: string) => invoke<boolean>("has_ado_pat", { org });
 
 export const deleteAdoPat = (org: string) => invoke<void>("delete_ado_pat", { org });
+// Moves the token to the new name inside the keychain; the renderer never sees it (SEC-016).
+export const renameAdoPat = (from: string, to: string) => invoke<void>("rename_ado_pat", { from, to });
 
 export const setGithubToken = (host: string, token: string) =>
   invoke<void>("set_github_token", { host, token });
@@ -603,8 +626,6 @@ export const deleteAiCheckpoint = (repoPath: string, checkpointId: string) =>
   invoke<void>("delete_ai_checkpoint", { repoPath, checkpointId });
 
 export const defaultCommitTemplate = () => invoke<string>("default_commit_template");
-
-export const defaultReviewTemplate = () => invoke<string>("default_review_template");
 
 export const defaultAnalyzeTemplate = () => invoke<string>("default_analyze_template");
 

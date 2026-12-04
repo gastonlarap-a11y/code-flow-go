@@ -85,7 +85,7 @@ func TestListWorktreesCountsTheAgentsWork(t *testing.T) {
 	repo.write("main.txt", "m\n")
 	repo.commit("main moved on")
 
-	all, err := git.ListWorktrees(ctx(t), repo.Path, root)
+	all, err := git.ListWorktrees(ctx(t), repo.Path, root, "")
 	require.NoError(t, err)
 	require.Len(t, all, 2)
 
@@ -142,7 +142,7 @@ func TestRemoveWorktree(t *testing.T) {
 		require.NoError(t, os.RemoveAll(wt.Path))
 
 		require.NoError(t, git.RemoveWorktree(ctx(t), repo.Path, root, wt.Path, false, false))
-		all, err := git.ListWorktrees(ctx(t), repo.Path, root)
+		all, err := git.ListWorktrees(ctx(t), repo.Path, root, "")
 		require.NoError(t, err)
 		assert.Len(t, all, 1)
 	})
@@ -175,4 +175,151 @@ func TestMergingAnAgentBranchUsesTheOrdinaryMerge(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, git.MergeFastForward, outcome.Status)
 	assert.FileExists(t, filepath.Join(repo.Path, "feature.txt"))
+}
+
+// mergeFixture is a repository on main with a `develop` branch, an agent worktree started from
+// develop with one commit of its own, and an uncommitted file in the user's checkout that no
+// merge into develop may disturb.
+func mergeFixture(t *testing.T) (*testRepo, string, git.Worktree) {
+	t.Helper()
+	repo := newTestRepo(t)
+	repo.seed()
+	repo.git("branch", "develop")
+	root := t.TempDir()
+	wt, err := git.AddWorktree(ctx(t), repo.Path, root, "task", "develop")
+	require.NoError(t, err)
+	agent := &testRepo{t: t, Path: wt.Path, env: repo.env}
+	agent.write("agent.txt", "from the agent\n")
+	agent.commit("agent work")
+	repo.write("draft.txt", "the user's unsaved work\n")
+	return repo, root, wt
+}
+
+func TestMergeWorktreeIntoABranchThatIsNotCheckedOut(t *testing.T) {
+	branchHead := func(repo *testRepo, branch string) string {
+		return strings.TrimSpace(repo.git("rev-parse", "refs/heads/"+branch))
+	}
+
+	t.Run("the worktree starts from the base it was given", func(t *testing.T) {
+		repo, _, wt := mergeFixture(t)
+		assert.Equal(t, branchHead(repo, "develop"), strings.TrimSpace(repo.git("rev-parse", wt.Branch+"~1")))
+	})
+
+	t.Run("a fast-forward moves the target and nothing else", func(t *testing.T) {
+		repo, root, wt := mergeFixture(t)
+		mainBefore := branchHead(repo, "main")
+
+		outcome, err := git.MergeWorktree(ctx(t), repo.Path, root, wt.Branch, "develop", nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, git.MergeFastForward, outcome.Status)
+		assert.Equal(t, branchHead(repo, wt.Branch), branchHead(repo, "develop"))
+		assert.Equal(t, mainBefore, branchHead(repo, "main"))
+		assert.NoFileExists(t, filepath.Join(repo.Path, "agent.txt"), "the user's checkout is untouched")
+		assert.Equal(t, "?? draft.txt\n", repo.git("status", "--porcelain"))
+
+		again, err := git.MergeWorktree(ctx(t), repo.Path, root, wt.Branch, "develop", nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, git.MergeUpToDate, again.Status)
+	})
+
+	t.Run("a diverged target gets a merge commit with both parents", func(t *testing.T) {
+		repo, root, wt := mergeFixture(t)
+		repo.git("checkout", "-q", "develop")
+		repo.write("other.txt", "develop moved on\n")
+		repo.git("add", "other.txt")
+		repo.git("commit", "-q", "-m", "develop work")
+		repo.git("checkout", "-q", "main")
+		developBefore := branchHead(repo, "develop")
+
+		outcome, err := git.MergeWorktree(ctx(t), repo.Path, root, wt.Branch, "develop", nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, git.MergeMerged, outcome.Status)
+		assert.Empty(t, outcome.Conflicts)
+
+		parents := strings.Fields(repo.git("log", "-1", "--format=%P", "develop"))
+		assert.Equal(t, []string{developBefore, branchHead(repo, wt.Branch)}, parents)
+		assert.Equal(t, "Merge branch 'agent/task' into develop", strings.TrimSpace(repo.git("log", "-1", "--format=%s", "develop")))
+		files := repo.git("ls-tree", "--name-only", "develop")
+		assert.Contains(t, files, "agent.txt")
+		assert.Contains(t, files, "other.txt")
+		assert.Equal(t, "?? draft.txt\n", repo.git("status", "--porcelain"), "the user's checkout is untouched")
+	})
+
+	t.Run("a conflict writes nothing and names the paths", func(t *testing.T) {
+		repo, root, wt := mergeFixture(t)
+		repo.git("checkout", "-q", "develop")
+		repo.write("agent.txt", "the same file, differently\n")
+		repo.git("add", "agent.txt")
+		repo.git("commit", "-q", "-m", "clash")
+		repo.git("checkout", "-q", "main")
+		developBefore := branchHead(repo, "develop")
+
+		outcome, err := git.MergeWorktree(ctx(t), repo.Path, root, wt.Branch, "develop", nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, git.MergeConflicts, outcome.Status)
+		assert.Equal(t, []string{"agent.txt"}, outcome.Conflicts)
+		assert.Equal(t, developBefore, branchHead(repo, "develop"))
+		assert.Equal(t, "?? draft.txt\n", repo.git("status", "--porcelain"))
+	})
+
+	t.Run("into the checked-out branch it is the ordinary merge", func(t *testing.T) {
+		repo, root, wt := mergeFixture(t)
+		repo.git("checkout", "-q", "develop")
+
+		outcome, err := git.MergeWorktree(ctx(t), repo.Path, root, wt.Branch, "develop", nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, git.MergeFastForward, outcome.Status)
+		assert.FileExists(t, filepath.Join(repo.Path, "agent.txt"), "the working tree follows, as merge_branch does")
+	})
+
+	t.Run("refusals", func(t *testing.T) {
+		repo, root, wt := mergeFixture(t)
+		other, err := git.AddWorktree(ctx(t), repo.Path, root, "other", "")
+		require.NoError(t, err)
+
+		_, err = git.MergeWorktree(ctx(t), repo.Path, root, wt.Branch, other.Branch, nil, nil)
+		require.ErrorContains(t, err, "is checked out in the worktree at")
+
+		_, err = git.MergeWorktree(ctx(t), repo.Path, root, wt.Branch, "no-such-branch", nil, nil)
+		require.ErrorContains(t, err, "no local branch 'no-such-branch'")
+	})
+
+	t.Run("the diff is the agent's own changes, not what the target gained since", func(t *testing.T) {
+		repo, _, wt := mergeFixture(t)
+		repo.git("checkout", "-q", "develop")
+		repo.write("other.txt", "develop moved on\n")
+		repo.git("add", "other.txt")
+		repo.git("commit", "-q", "-m", "develop work")
+		repo.git("checkout", "-q", "main")
+
+		files, err := git.WorktreeDiff(ctx(t), repo.Path, wt.Branch, "develop")
+		require.NoError(t, err)
+		require.Len(t, files, 1)
+		require.NotNil(t, files[0].NewPath)
+		assert.Equal(t, "agent.txt", *files[0].NewPath)
+
+		_, err = git.WorktreeDiff(ctx(t), repo.Path, wt.Branch, "no-such-branch")
+		require.ErrorContains(t, err, "no local branch 'no-such-branch'")
+	})
+
+	t.Run("ahead and behind are counted against the chosen branch", func(t *testing.T) {
+		repo, root, wt := mergeFixture(t)
+		repo.write("m.txt", "main only\n")
+		repo.git("add", "m.txt")
+		repo.git("commit", "-q", "-m", "main only")
+
+		against := func(branch string) git.Worktree {
+			all, err := git.ListWorktrees(ctx(t), repo.Path, root, branch)
+			require.NoError(t, err)
+			for _, w := range all {
+				if w.Branch == wt.Branch {
+					return w
+				}
+			}
+			t.Fatalf("worktree %s not listed", wt.Branch)
+			return git.Worktree{}
+		}
+		assert.Equal(t, [2]int{1, 1}, [2]int{against("").Ahead, against("").Behind}, "against main's HEAD")
+		assert.Equal(t, [2]int{1, 0}, [2]int{against("develop").Ahead, against("develop").Behind})
+	})
 }

@@ -196,6 +196,19 @@ drive/user profile the app itself is installed under.
 not a bug, and the whole persisted-state tree (`codeflow.db`, `workspaces/`, `repos/`) is rooted
 there.
 
+### WS-011 Each workspace remembers where its clones go
+**Implementation**: `frontend/src/lib/cloneDir.ts` · `frontend/src/components/layout/CloneRepoModal.tsx`
+· setting `clone_dir:<workspaceId>`
+**Behaviour**: written here, not ported (3.15). The clone dialog shows the folder a clone goes into
+and a "Choose folder…" button (the WS-001 picker). The choice is stored per workspace under
+`clone_dir:<workspaceId>`, so a work workspace's repositories land in their own tree — which is what
+a `includeIf "gitdir:…"` identity rule in the user's `~/.gitconfig` keys on — and personal ones stay
+where they were. A workspace that never chose a folder falls back to `default_clone_dir` above,
+unchanged. The folder name suggested from the URL is percent-decoded (an Azure DevOps URL writes a
+space as `%20`).
+**Edge cases**: a cancelled picker changes nothing. The setting is not removed when its workspace is
+deleted (WS-004 has no per-key cleanup); a stale key is never read again.
+
 ## Settings
 
 `app_settings` is a flat `key TEXT PRIMARY KEY, value TEXT NOT NULL` table
@@ -286,6 +299,14 @@ without an arm resolves to the PR methodology and nothing fails, so "restore def
 standard would have silently handed back a prompt that never mentions a work item — a review that
 quietly stops reporting acceptance criteria, which reads as the model refusing.
 `SettingsTests.The_ticket_review_standard_does_not_fall_through_to_the_pr_one` pins it (`WI-011`).
+
+**In Go the kinds with a builtin are one map**, `ai.WorkspacePromptKinds` (`backend/ai/prompts.go`),
+read by `create_workspace`'s seeding, by `default_workspace_prompt` and by the storage backfill. The
+port first had two copies of it — one in `backend/workspaces/commands.go`, one in
+`backend/storage/migrations.go` — and both had dropped `ticket_review_standard`, so the editor offered
+the pull request standard as the ticket one's default and the ticket rows were never seeded. Pinned by
+`TestEveryEditablePromptKindHasItsOwnDefault` (`backend/workspaces/workspaces_test.go`) and by the
+backfill assertion in `backend/storage/storage_test.go`.
 
 There is no third "global" step and no first-match-wins search across multiple candidate sources
 — it is exactly these two, and step 2 is a compile-time constant, not a stored/versioned row. A
@@ -394,6 +415,16 @@ rather than a JSON array so the settings UI can just be a single text input") an
 `created_at`. `upsert_workspace_mcp` is `INSERT … ON CONFLICT(id) DO UPDATE SET name, command,
 args, env, enabled`.
 
+`DIVERGENCE` (3.15), both written down here because each changed what a stored row means:
+- `args` is split by `workspaces.SplitArgs`, not on whitespace: single and double quotes group an
+  argument and are removed (`--root "/My Repo"` is two arguments, not three with stray quotes;
+  `\"` and `\\` escape inside double quotes; a backslash elsewhere is literal, so a Windows path
+  survives). A line without quotes splits exactly as before — no migration.
+- `upsert_workspace_mcp` refuses the name `codemap` (any case, trimmed) with
+  `ErrReservedMCPName`: CodeFlow hands its own code map under that name (AGT-018), and a server
+  called the same used to be saved and then silently left out. The settings editor shows the
+  refusal on the row, and saves a row once typing pauses (500 ms) rather than on every keystroke.
+
 Consumption (`src/CodeFlow.App/Review/ReviewCommands.cs`, `build_mcp_config`, outside this document's scope but describing
 exactly what a stored `WorkspaceMcp` row is *for*): only `enabled = true` rows are included; if
 none are enabled the function returns `null` and no config file is written or referenced at
@@ -486,6 +517,13 @@ had, or has none.
 skill" guarantee rests on; port the by-name matching exactly, including that it is scoped to
 directory entries only (`entry.file_type()?.is_dir()`, `:276`), so a stray file dropped directly
 under `.claude/skills` is never touched either.
+
+`DIVERGENCE-WS-006` (3.15): the sync into a project's `.claude/skills` was never ported. Its
+by-name rule now governs where skills actually reach an agent — `22-agent-terminals.md` AGT-019:
+a staging folder granted with `--add-dir` for Claude consoles (nothing written to the project),
+and `.agents/skills` for Codex consoles, with a tracked folder added as a second guard and
+`info/exclude` keeping the copies out of `git status`. Skills for the AI review and chat runs are
+still not handed.
 
 ### WS-007 `safe_skill_path` rejects `..` and empty path segments before any file-editing command touches disk
 **Implementation**: `backend/workspaces/skills.go`

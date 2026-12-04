@@ -78,7 +78,7 @@ func registry(t *testing.T) *bridge.Service {
 	return bridge.NewService(r, nil)
 }
 
-// Nine credential commands and the pre-commit gate. The gate shares this package because both are
+// Ten credential commands and the pre-commit gate. The gate shares this package because both are
 // the security domain, and nothing else: it never touches the keychain.
 func TestTheRegisteredCommands(t *testing.T) {
 	r := bridge.NewRegistry()
@@ -87,6 +87,7 @@ func TestTheRegisteredCommands(t *testing.T) {
 	assert.Equal(t, []string{
 		"delete_ado_pat", "delete_ai_api_key", "delete_github_token",
 		"has_ado_pat", "has_ai_api_key", "has_github_token",
+		"rename_ado_pat",
 		"scan_staged_secrets",
 		"set_ado_pat", "set_ai_api_key", "set_github_token",
 	}, r.Names())
@@ -108,6 +109,7 @@ func TestCommandsReportAMissingParameterByName(t *testing.T) {
 
 	for _, tc := range []struct{ method, missing string }{
 		{"set_ado_pat", "org"},
+		{"rename_ado_pat", "from"},
 		{"has_github_token", "host"},
 		{"delete_ai_api_key", "provider"},
 	} {

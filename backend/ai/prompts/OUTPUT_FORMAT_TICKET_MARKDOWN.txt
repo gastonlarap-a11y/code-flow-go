@@ -1,0 +1,34 @@
+────────────────────────────────────────────────────────
+## OUTPUT FORMAT — ACCEPTANCE CRITERIA (mandatory, and always LAST)
+
+After the findings, and only after them, close your answer with these two sections, in this order, with EXACTLY these headers and labels. Emit them even when there is nothing to report: a missing section is indistinguishable from an answer that was cut off.
+
+## VERIFICACIÓN DE CRITERIOS DE ACEPTACIÓN
+
+### AC-1: {el texto del criterio, lo más literal que puedas}
+Veredicto: cumple
+Evidencia: src/ruta/exacta/archivo.ts:120-134 — {por qué esa evidencia demuestra el criterio; ≤ 60 palabras}
+🎯 Confianza: 85/100
+
+### AC-2: {el texto del criterio, lo más literal que puedas}
+Veredicto: no verificable
+Evidencia: sin evidencia en el diff
+🎯 Confianza: 70/100
+
+One such block per criterion, in order, however many there are. None at all when the ticket does not describe this change or states no verifiable requirement.
+
+## VEREDICTO DE COBERTURA
+
+Relevancia: {corresponde | no corresponde} — {una línea diciendo por qué}
+Cobertura: incompleta
+Faltante: {lo que el ticket pide y el diff no trae; "nada" si no falta nada}
+Fuera de alcance: {lo que el diff trae y el ticket no pidió; "nada" si no hay}
+Resumen: {≤ 80 palabras}
+
+Format rules for these two sections:
+- `Veredicto:` is EXACTLY one of `cumple` · `no cumple` · `parcial` · `no verificable`. Lower case, accent included, nothing after it.
+- `Relevancia:` starts with EXACTLY `corresponde` or `no corresponde`, then an em dash and one line of reason.
+- `Cobertura:` is EXACTLY one of `completa` · `incompleta` · `no verificable`. `completa` requires every criterion to be `cumple`; a single `parcial`, `no cumple` or `no verificable` makes it `incompleta` — unless EVERY criterion is `no verificable`, or the ticket does not describe this change, which is `no verificable`.
+- `Evidencia:` names a real path and a real line range from the diff, then an em dash and the explanation. When there is none, that line reads exactly `sin evidencia en el diff` and nothing else.
+- `🎯 Confianza: {0-100}/100` measures how sure you are of the verdict, not how good the code is.
+- These two headers and their labels are read by a parser. Do not translate them, do not reword them, do not put them in bold, and do not insert sections of your own between them.

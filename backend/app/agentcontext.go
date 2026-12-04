@@ -1,0 +1,262 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/codemap"
+	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/code-flow/backend/platform"
+	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
+	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+)
+
+// agentContext is what an agent console is handed to ask about its repository (AGT-018): this
+// binary as the code map's MCP server for the console's folder, then the workspace's enabled MCP
+// servers. It lives in composition because it joins three features that do not know each other.
+type agentContext struct {
+	executable string // "" when this binary's path is unknown: no code map then
+	store      *workspaces.Store
+	paths      platform.Paths
+}
+
+func (a agentContext) Servers(ctx context.Context, root, workspaceID string) ([]terminal.MCPServer, error) {
+	servers := make([]terminal.MCPServer, 0, 4)
+	if a.executable != "" {
+		servers = append(servers, terminal.MCPServer{
+			Name:    codemap.MCPServerName,
+			Command: a.executable,
+			Args:    []string{codemap.MCPCommand, "--root", root},
+		})
+	}
+	if a.store == nil || workspaceID == "" {
+		return servers, nil
+	}
+	mcps, err := a.store.ListMCPs(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("listing the workspace's MCP servers: %w", err)
+	}
+	for _, mcp := range mcps {
+		// The code map keeps its name: a workspace server called the same would replace it unseen.
+		if !mcp.Enabled || mcp.Name == codemap.MCPServerName {
+			continue
+		}
+		servers = append(servers, terminal.MCPServer{
+			Name:    mcp.Name,
+			Command: mcp.Command,
+			Args:    workspaces.SplitArgs(mcp.Args),
+			Env:     workspaces.ParseEnvLines(mcp.Env),
+		})
+	}
+	return servers, nil
+}
+
+// ConfigPath is one file per console folder, overwritten on each launch: a folder's servers are
+// the same whichever console opens it, and a file a user can open when a server misbehaves.
+func (a agentContext) ConfigPath(root string) string {
+	return filepath.Join(a.paths.Base(), "agents", "mcp-"+shortHash(root)+".json")
+}
+
+// Instructions are the workspace's `agent_instructions` (AGT-019).
+func (a agentContext) Instructions(ctx context.Context, workspaceID string) (string, error) {
+	if a.store == nil || workspaceID == "" {
+		return "", nil
+	}
+	text, err := a.store.GetWorkspacePrompt(ctx, workspaceID, workspaces.AgentInstructionsKind)
+	if err != nil {
+		return "", fmt.Errorf("reading the workspace's agent instructions: %w", err)
+	}
+	return strings.TrimSpace(text), nil
+}
+
+// InstructionsPath is per console folder, like the MCP file and for the same reasons.
+func (a agentContext) InstructionsPath(root string) string {
+	return filepath.Join(a.paths.Base(), "agents", "instructions-"+shortHash(root))
+}
+
+// Skills hands the workspace's enabled skills to a console (AGT-019).
+//
+// Claude is granted a staging folder of its own with `--add-dir`, which loads the `.claude/skills`
+// inside it: nothing is written into the repository. Codex reads skills only from `.agents/skills`
+// between its working directory and the repository root, so they are copied there and kept out of
+// `git status` through the repository's own `info/exclude`.
+func (a agentContext) Skills(ctx context.Context, root, workspaceID, cli string) (string, error) {
+	if a.store == nil || workspaceID == "" {
+		return "", nil
+	}
+	skills, err := a.store.ListSkills(ctx, workspaceID)
+	if err != nil {
+		return "", fmt.Errorf("listing the workspace's skills: %w", err)
+	}
+	switch cli {
+	case "claude":
+		return a.stageForClaude(workspaceID, skills)
+	case "codex":
+		return "", a.syncForCodex(ctx, root, workspaceID, skills)
+	}
+	return "", nil
+}
+
+// EnabledSkills names the workspace's enabled skills, for the launch dialog's preview.
+func (a agentContext) EnabledSkills(ctx context.Context, workspaceID string) ([]string, error) {
+	names := make([]string, 0, 4)
+	if a.store == nil || workspaceID == "" {
+		return names, nil
+	}
+	skills, err := a.store.ListSkills(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("listing the workspace's skills: %w", err)
+	}
+	for _, skill := range skills {
+		if skill.Enabled {
+			names = append(names, skill.SkillName)
+		}
+	}
+	return names, nil
+}
+
+// SkillsPath is one staging folder per workspace: its skills are the same whichever console
+// launches them.
+func (a agentContext) SkillsPath(workspaceID string) string {
+	return filepath.Join(a.paths.Base(), "agents", "skills-"+shortHash(workspaceID))
+}
+
+// stageForClaude rebuilds `agents/skills-<ws>/.claude/skills` from the enabled skills, answering
+// the folder to grant, or "" when none is enabled.
+//
+// Built aside and then swapped in, so a console already running on the old folder loses it for the
+// time of one rename rather than for the whole copy.
+func (a agentContext) stageForClaude(workspaceID string, skills []workspaces.Skill) (string, error) {
+	dest := a.SkillsPath(workspaceID)
+	enabled := make([]string, 0, len(skills))
+	for _, skill := range skills {
+		if skill.Enabled {
+			enabled = append(enabled, skill.SkillName)
+		}
+	}
+	if len(enabled) == 0 {
+		if err := os.RemoveAll(dest); err != nil {
+			return "", fmt.Errorf("clearing the staged skills: %w", err)
+		}
+		return "", nil
+	}
+
+	staging := dest + ".new-" + uuid.NewString()[:8]
+	for _, name := range enabled {
+		if err := workspaces.CopySkill(a.paths, workspaceID, name, filepath.Join(staging, ".claude", "skills", name)); err != nil {
+			_ = os.RemoveAll(staging) // best effort: the copy error is the one to report
+			return "", fmt.Errorf("staging the skill %s: %w", name, err)
+		}
+	}
+	if err := os.RemoveAll(dest); err != nil {
+		_ = os.RemoveAll(staging) // best effort, as above
+		return "", fmt.Errorf("replacing the staged skills: %w", err)
+	}
+	if err := os.Rename(staging, dest); err != nil {
+		_ = os.RemoveAll(staging) // best effort, as above
+		// Another console of this workspace swapped its own copy in between: the same skills.
+		if _, statErr := os.Stat(dest); statErr == nil {
+			return dest, nil
+		}
+		return "", fmt.Errorf("installing the staged skills: %w", err)
+	}
+	return dest, nil
+}
+
+// syncForCodex copies the enabled skills into `<root>/.agents/skills` and removes disabled ones,
+// with WS-006's two guards: it only ever touches a folder named after one of the workspace's skill
+// rows, and never one the repository tracks — that is the project's own skill, not CodeFlow's.
+func (a agentContext) syncForCodex(ctx context.Context, root, workspaceID string, skills []workspaces.Skill) error {
+	repo := git.NewRunner(root)
+	exclude := excludeFile(ctx, repo)
+
+	for _, skill := range skills {
+		rel := path.Join(".agents", "skills", skill.SkillName)
+		tracked, err := repo.Run(ctx, "ls-files", "--", rel)
+		if err != nil {
+			return fmt.Errorf("checking whether %s is tracked: %w", rel, err)
+		}
+		if strings.TrimSpace(tracked.Stdout) != "" {
+			continue
+		}
+		dest := filepath.Join(root, filepath.FromSlash(rel))
+		if !skill.Enabled {
+			if err := os.RemoveAll(dest); err != nil {
+				return fmt.Errorf("removing the disabled skill %s: %w", skill.SkillName, err)
+			}
+			continue
+		}
+		if err := workspaces.CopySkill(a.paths, workspaceID, skill.SkillName, dest); err != nil {
+			return fmt.Errorf("copying the skill %s: %w", skill.SkillName, err)
+		}
+		if exclude != "" {
+			if err := ensureLine(exclude, "/"+rel+"/"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// excludeFile is the repository's `info/exclude` — the shared one from a worktree, which is what
+// `--git-path` resolves to — or "" outside a repository.
+func excludeFile(ctx context.Context, repo git.Runner) string {
+	result, err := repo.Run(ctx, "rev-parse", "--git-path", "info/exclude")
+	if err != nil || result.Failed() {
+		return ""
+	}
+	file := strings.TrimSpace(result.Stdout)
+	if file == "" {
+		return ""
+	}
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(repo.Repo(), file)
+	}
+	return file
+}
+
+// ensureLine appends line to file unless a line already says it.
+func ensureLine(file, line string) error {
+	existing, err := os.ReadFile(file) //nolint:gosec // the repository's own exclude file
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("reading %s: %w", file, err)
+	}
+	for current := range strings.SplitSeq(string(existing), "\n") {
+		if strings.TrimSpace(current) == line {
+			return nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(file), platform.DirPerm); err != nil {
+		return fmt.Errorf("creating %s: %w", filepath.Dir(file), err)
+	}
+	prefix := ""
+	if len(existing) > 0 && !strings.HasSuffix(string(existing), "\n") {
+		prefix = "\n"
+	}
+	handle, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, platform.FilePerm) //nolint:gosec // as above
+	if err != nil {
+		return fmt.Errorf("opening %s: %w", file, err)
+	}
+	if _, err := handle.WriteString(prefix + line + "\n"); err != nil {
+		_ = handle.Close() // the write error is the one to report
+		return fmt.Errorf("writing %s: %w", file, err)
+	}
+	if err := handle.Close(); err != nil {
+		return fmt.Errorf("closing %s: %w", file, err)
+	}
+	return nil
+}
+
+// shortHash names a per-folder or per-workspace file without putting the path in its name.
+func shortHash(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:4])
+}

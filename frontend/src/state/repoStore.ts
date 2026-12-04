@@ -5,6 +5,7 @@ import { chooseAction, tellUser } from "./confirmStore";
 import { useLanguageStore } from "./languageStore";
 import { translations, type TranslationKey } from "../lib/i18n/translations";
 import { uncommittedCount } from "../lib/fileStatus";
+import { withCredentialHint } from "../lib/gitAuth";
 import type {
   BranchInfo,
   CommitFileInfo,
@@ -128,7 +129,8 @@ async function guarded(
   try {
     await (refreshLabel ? withOneRetry(fn) : fn());
   } catch (e) {
-    const message = refreshLabel ? `${translate(refreshLabel)}: ${String(e)}` : String(e);
+    const failure = withCredentialHint(String(e));
+    const message = refreshLabel ? `${translate(refreshLabel)}: ${failure}` : failure;
     set({ error: message });
     pushErrorToast(message);
   } finally {
@@ -831,7 +833,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       await api.gitFetch(repoPath);
       await get().refreshBranches();
     } catch (e) {
-      const message = String(e);
+      const message = withCredentialHint(String(e));
       set({ error: message });
       pushErrorToast(message);
     } finally {

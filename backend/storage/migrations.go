@@ -373,12 +373,6 @@ func migrateReviewStandardsIntoPrompts(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// promptKinds maps a workspace_prompts.kind to the embedded default that seeds it.
-var promptKinds = map[string]string{
-	"review_standard": ai.PromptPRReviewStandard,
-	"pr_description":  ai.PromptPRDescription,
-}
-
 // backfillWorkspacePrompts seeds the built-in defaults into every workspace missing them, and
 // refreshes rows that still hold a superseded default (step 8).
 //
@@ -389,7 +383,7 @@ func backfillWorkspacePrompts(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 
-	for kind, prompt := range promptKinds {
+	for kind, prompt := range ai.WorkspacePromptKinds {
 		// Seed the workspaces that have no row of this kind at all.
 		if _, err := tx.ExecContext(ctx, `
 			INSERT OR IGNORE INTO workspace_prompts (workspace_id, kind, content, updated_at)

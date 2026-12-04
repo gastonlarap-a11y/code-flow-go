@@ -99,6 +99,26 @@ export function presetIdFor(label: string, taken: ReadonlySet<string>): string {
   return id;
 }
 
+/** Why a user preset cannot be saved as typed, or null when it can. */
+export type PresetProblem = "noLabel" | "duplicateLabel" | "noCommand";
+
+/**
+ * Checks a user preset against the others. A label must be unique — case and accents aside —
+ * because the launch dialog lists presets by it. A command is required: the empty command is the
+ * built-in shell's. Whether the CLI exists is not checked: the app's PATH is not the console shell's.
+ */
+export function presetProblem(
+  draft: { label: string; command: string },
+  others: readonly AgentPreset[],
+): PresetProblem | null {
+  const label = draft.label.trim();
+  if (!label) return "noLabel";
+  if (!draft.command.trim()) return "noCommand";
+  const fold = (s: string) => s.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  if (others.some((p) => fold(p.label) === fold(label))) return "duplicateLabel";
+  return null;
+}
+
 /** The command a session types when it is started again after the app was closed. */
 export function resumeCommandOf(preset: AgentPreset | undefined, fallback: string): string {
   return preset?.resumeCommand ?? preset?.command ?? fallback;

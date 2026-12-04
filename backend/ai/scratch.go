@@ -21,6 +21,8 @@ import (
 const (
 	openCodePrefix = "codeflow-opencode-"
 	agyPrefix      = "codeflow-agy-"
+	// codexSchemaPrefix names the JSON Schema `codex exec --output-schema` reads from a file.
+	codexSchemaPrefix = "codeflow-codex-schema-"
 )
 
 // OrphanAge is how old a scratch entry must be before the start-up sweep may claim it.
@@ -84,5 +86,6 @@ func IsScratchPath(path string) bool {
 }
 
 func isScratchName(name string) bool {
-	return strings.HasPrefix(name, openCodePrefix) || strings.HasPrefix(name, agyPrefix)
+	return strings.HasPrefix(name, openCodePrefix) || strings.HasPrefix(name, agyPrefix) ||
+		strings.HasPrefix(name, codexSchemaPrefix)
 }

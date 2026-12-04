@@ -33,7 +33,7 @@ func WriteMCPConfig(path string, mcps []MCP) string {
 			continue
 		}
 		server := map[string]any{"command": mcp.Command}
-		if args := strings.Fields(mcp.Args); len(args) > 0 {
+		if args := SplitArgs(mcp.Args); len(args) > 0 {
 			server["args"] = args
 		}
 		if env := ParseEnvLines(mcp.Env); len(env) > 0 {

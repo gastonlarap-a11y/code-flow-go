@@ -3,6 +3,7 @@ package ai_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -248,7 +249,7 @@ func TestAFailedHistoryWriteStillReturnsTheAnswer(t *testing.T) {
 func TestGeneratePRDescriptionSplitsTitleFromBody(t *testing.T) {
 	operations, received := ollamaOperations(t, "TITLE: Add the widget\n\nThis adds the widget.\n\n- one\n- two")
 
-	draft, err := operations.GeneratePRDescription(t.Context(), "", "feat/x", "main", "a real diff")
+	draft, err := operations.GeneratePRDescription(t.Context(), "", prRequest("a real diff"))
 
 	require.NoError(t, err)
 	assert.Equal(t, "Add the widget", draft.Title)
@@ -257,11 +258,56 @@ func TestGeneratePRDescriptionSplitsTitleFromBody(t *testing.T) {
 	assert.Contains(t, *received, "RAMA DESTINO: main")
 }
 
+// The template Settings → Review edits is the workspace's, and it is the one the draft follows.
+func TestAWorkspacePRTemplateReplacesTheBuiltIn(t *testing.T) {
+	operations, received := ollamaOperations(t, "TITLE: x")
+
+	request := prRequest("a diff")
+	request.WorkspaceTemplate = "OUR TEAM'S PR TEMPLATE"
+	_, err := operations.GeneratePRDescription(t.Context(), "", request)
+
+	require.NoError(t, err)
+	assert.Contains(t, *received, "OUR TEAM'S PR TEMPLATE")
+	assert.NotContains(t, *received, "TITLE:", "the built-in's own instructions are not sent too")
+}
+
+// The commits are the author's account of why, and the repository's template is the shape its
+// reviewers expect: both reach the model, in that order, before the diff.
+func TestAPRDescriptionReadsTheCommitsAndTheRepositoryTemplate(t *testing.T) {
+	operations, received := ollamaOperations(t, "TITLE: x")
+
+	request := prRequest("THE-DIFF")
+	request.Commits = []string{"feat: first", "fix: second"}
+	request.RepoTemplate = "## Ticket\n## Testing"
+	_, err := operations.GeneratePRDescription(t.Context(), "", request)
+
+	require.NoError(t, err)
+	// The request body is JSON, so the payload's newlines arrive escaped.
+	commits := strings.Index(*received, `- feat: first\n- fix: second`)
+	template := strings.Index(*received, `REPOSITORY PR TEMPLATE:\n## Ticket\n## Testing`)
+	diff := strings.Index(*received, `DIFF:\nTHE-DIFF`)
+	require.Positive(t, commits)
+	require.Positive(t, template)
+	assert.Less(t, commits, template)
+	assert.Less(t, template, diff)
+}
+
+// A workspace still holding the previous built-in description template is moved to the new one;
+// one the user edited is not.
+func TestTheFormerPRDescriptionDefaultIsRefreshed(t *testing.T) {
+	assert.Equal(t, "mine", ai.RefreshSeededPrompt(ai.PromptPRDescription, "mine"))
+	assert.Equal(t, ai.Prompt(ai.PromptPRDescription), ai.RefreshSeededPrompt(ai.PromptPRDescription, ""))
+}
+
+func prRequest(diff string) ai.PRDescriptionRequest {
+	return ai.PRDescriptionRequest{SourceBranch: "feat/x", TargetBranch: "main", Diff: diff}
+}
+
 // A wrong title is harder to notice than a missing one, because it looks deliberate.
 func TestAnAnswerWithNoTitleLineBecomesAllBody(t *testing.T) {
 	operations, _ := ollamaOperations(t, "Just a description with no title prefix.")
 
-	draft, err := operations.GeneratePRDescription(t.Context(), "", "feat/x", "main", "a diff")
+	draft, err := operations.GeneratePRDescription(t.Context(), "", prRequest("a diff"))
 
 	require.NoError(t, err)
 	assert.Empty(t, draft.Title)
@@ -271,7 +317,7 @@ func TestAnAnswerWithNoTitleLineBecomesAllBody(t *testing.T) {
 func TestGeneratePRDescriptionRefusesAnEmptyDiff(t *testing.T) {
 	operations, _ := ollamaOperations(t, "unused")
 
-	_, err := operations.GeneratePRDescription(t.Context(), "", "feat/x", "main", "  \n ")
+	_, err := operations.GeneratePRDescription(t.Context(), "", prRequest("  \n "))
 
 	// VERBATIM, Spanish.
 	assert.EqualError(t, err, "No hay diferencias entre las ramas para describir")

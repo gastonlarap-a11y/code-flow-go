@@ -11,6 +11,7 @@ import {
   Plug,
   RefreshCw,
   ShieldCheck,
+  SquareTerminal,
   Workflow,
   Zap,
   type LucideIcon,
@@ -111,6 +112,7 @@ export const SETTINGS_SECTIONS = [
       "settings.integrationsTitle",
       "settings.personalAccessToken",
       "settings.organization",
+      "settings.editConnection",
       "settings.githubHostLabel",
       "settings.ticketAccountTitle",
     ],
@@ -181,6 +183,7 @@ export const SETTINGS_SECTIONS = [
       "settings.reviewTabTicket",
       "settings.reviewTabContext",
       "settings.reviewTabMemories",
+      "settings.reviewOutputMode",
     ],
   },
   {
@@ -203,6 +206,13 @@ export const SETTINGS_SECTIONS = [
     icon: Plug,
     group: "workspace",
     keywords: ["settings.mcpsTitle", "settings.addMcp", "settings.mcpCommand", "settings.mcpArgs", "settings.mcpEnv"],
+  },
+  {
+    id: "agentConsoles",
+    labelKey: "settings.agentConsoles",
+    icon: SquareTerminal,
+    group: "workspace",
+    keywords: ["settings.agentInstructions", "settings.agentInstructionsHint", "agents.notifySetting"],
   },
 ] as const satisfies readonly SettingsSection[];
 

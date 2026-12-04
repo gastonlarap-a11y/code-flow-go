@@ -1,2 +1,2 @@
 ## NIVEL DE REVISIÓN ACTIVO: completo
-The working default: the first five lenses, and a bar that lets a solid edge case through. Report findings with confidence ≥ 60 (`Blocker` with ≥ 50). Include `Blocker`/`Crítico`/`Mayor`/`Menor`; leave `Info` out unless it is clearly useful. Do not invent trivial findings when the code is sound.
+The working default. Apply five lenses — Correctness, Security, Performance, Contract / data integrity and Tests — and leave Maintainability out unless a problem there causes a real defect. Report findings with confidence ≥ 60 (`Blocker` with ≥ 50), from `Blocker` to `Menor`; leave `Info` out. Do not invent trivial findings when the code is sound.

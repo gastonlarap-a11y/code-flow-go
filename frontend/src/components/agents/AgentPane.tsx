@@ -16,7 +16,16 @@ import { StateDot } from "./StateDot";
 const AgentTerminal = lazyRetry(() => import("./AgentTerminal").then((m) => ({ default: m.AgentTerminal })));
 
 /** One console in the grid: its header and either the live terminal or a way to start it. */
-export function AgentPane({ session, onReviewWorktree }: { session: AgentSession; onReviewWorktree: (key: string) => void }) {
+export function AgentPane({
+  session,
+  webgl,
+  onReviewWorktree,
+}: {
+  session: AgentSession;
+  /** Whether its console draws with WebGL — decided by the view, under the context cap (AGT-015). */
+  webgl: boolean;
+  onReviewWorktree: (key: string) => void;
+}) {
   const t = useT();
   const status = useAgentsStore((s) => (session.sessionId ? s.statuses[session.sessionId] : undefined));
   const focused = useAgentsStore((s) => s.focusedKey === session.key);
@@ -114,7 +123,7 @@ export function AgentPane({ session, onReviewWorktree }: { session: AgentSession
       <div className="relative min-h-0 flex-1">
         {session.sessionId ? (
           <Suspense fallback={null}>
-            <AgentTerminal agentKey={session.key} sessionId={session.sessionId} focused={focused} />
+            <AgentTerminal agentKey={session.key} sessionId={session.sessionId} focused={focused} webgl={webgl} />
           </Suspense>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center">

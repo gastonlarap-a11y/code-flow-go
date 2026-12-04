@@ -1,10 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_PRESETS, parseUserPresets, presetIdFor, resumeCommandOf, serializeUserPresets } from "./presets";
-import { gridShape, visibleKeys } from "./layout";
+import { BUILTIN_PRESETS, parseUserPresets, presetIdFor, presetProblem, resumeCommandOf, serializeUserPresets } from "./presets";
+import { gridShape, usesWebgl, visibleKeys, WEBGL_PANE_LIMIT } from "./layout";
 import { parseAgents, serializeAgents, type AgentSessionRecord } from "./persist";
 import { displayState, isValidWorktreeName, sinceLabel, worktreeNameFor } from "./status";
 import { blockHeight, unescapeCommand } from "./blocks";
 import type { TerminalStatus } from "../../types/domain";
+
+describe("presetProblem", () => {
+  const mine = { id: "aider", label: "Aider", command: "aider", worktree: true, builtin: false };
+  it.each([
+    [{ label: "  ", command: "x" }, "noLabel"],
+    [{ label: "Mine", command: " " }, "noCommand"],
+    [{ label: "  claude code ", command: "x" }, "duplicateLabel"],
+    [{ label: "AÍDER", command: "x" }, "duplicateLabel"],
+    [{ label: "Aider 2", command: "aider --yes" }, null],
+  ])("%j → %s", (draft, want) => {
+    expect(presetProblem(draft, [...BUILTIN_PRESETS, mine])).toBe(want);
+  });
+});
 
 describe("presets", () => {
   it("round-trips the user's presets and keeps the built-in ones out of storage", () => {
@@ -85,6 +98,16 @@ describe("layout", () => {
   });
 });
 
+describe("usesWebgl", () => {
+  it("gives the GPU to the first consoles on screen, under the browser's cap of 16 contexts", () => {
+    const flags = Array.from({ length: 24 }, (_, i) => usesWebgl(i));
+    expect(flags.filter(Boolean)).toHaveLength(WEBGL_PANE_LIMIT);
+    expect(flags.slice(0, WEBGL_PANE_LIMIT).every(Boolean)).toBe(true);
+    expect(WEBGL_PANE_LIMIT).toBeLessThan(16);
+    expect(usesWebgl(-1)).toBe(false);
+  });
+});
+
 describe("persistence", () => {
   const record: AgentSessionRecord = {
     key: "agent-1",
@@ -93,9 +116,24 @@ describe("persistence", () => {
     command: "claude",
     cwd: "/w/repo-wt",
     projectId: "p1",
-    worktree: { path: "/w/repo-wt", branch: "agent/fix", repoPath: "/w/repo" },
+    workspaceId: "ws1",
+    worktree: { path: "/w/repo-wt", branch: "agent/fix", repoPath: "/w/repo", base: "develop" },
+    repoContext: true,
     sessionId: "go-1",
   };
+
+  it("reads a console saved before the repository map as one without it", () => {
+    const { repoContext: _r, workspaceId: _w, ...old } = record;
+    const parsed = parseAgents(JSON.stringify({ version: 1, layout: "grid", sessions: [old] })).sessions[0]!;
+    expect(parsed.repoContext).toBe(false);
+    expect(parsed.workspaceId).toBeNull();
+  });
+
+  it("reads a worktree stored before its base was kept as having none", () => {
+    const { base: _dropped, ...old } = record.worktree!;
+    const raw = JSON.stringify({ version: 1, layout: "grid", sessions: [{ ...record, worktree: old }] });
+    expect(parseAgents(raw).sessions[0]!.worktree).toEqual({ ...old, base: null });
+  });
 
   it("round-trips the layout and the consoles, with the last Go session as a hint", () => {
     const raw = serializeAgents({ layout: "grid", sessions: [record] });

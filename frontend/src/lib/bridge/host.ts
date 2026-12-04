@@ -138,6 +138,8 @@ export const host = {
   clipboardWrite: (text: string) => callHost<void>("ClipboardWrite", text),
   openLogs: () => callHost<void>("OpenLogs"),
   quit: (reason: string) => callHost<void>("Quit", reason),
+  /** A system notification; rejects with the reason when none can be shown (AGT-012). */
+  notify: (title: string, body: string) => callHost<void>("Notify", title, body),
   sidecarStatus: () =>
     callHost<{ status: "starting" | "ready" | "down"; detail?: string; logsDirectory: string }>(
       "SidecarStatus",

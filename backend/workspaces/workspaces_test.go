@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gastonlarap-a11y/code-flow/backend/ai"
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
 	"github.com/gastonlarap-a11y/code-flow/backend/platform"
@@ -493,6 +494,51 @@ func TestUnknownPromptKindFallsBackRatherThanFailing(t *testing.T) {
 	assert.Equal(t, string(standard), string(unknown))
 
 	assert.Equal(t, `""`, string(call(t, svc, "default_workspace_prompt", `{"kind":"sdd_stages"}`)))
+}
+
+// WI-011's guard. Every kind the Settings → Review editor offers resolves to its **own** built-in
+// default. The ticket standard used to fall through to the pull request one, so "restore default"
+// handed the user a prompt without the acceptance-criteria verdict its parser needs.
+func TestTheCodeMapsServerNameIsRefusedWhenSaved(t *testing.T) {
+	svc, store := newService(t)
+	w := seedWorkspace(t, store)
+
+	for _, name := range []string{"codemap", " CodeMap "} {
+		_, err := svc.Invoke(t.Context(), "upsert_workspace_mcp", json.RawMessage(
+			`{"workspaceId":"`+w.ID+`","name":"`+name+`","command":"x"}`))
+		require.ErrorIs(t, err, workspaces.ErrReservedMCPName, name)
+	}
+	call(t, svc, "upsert_workspace_mcp", `{"workspaceId":"`+w.ID+`","name":"codemap-docs","command":"x"}`)
+}
+
+// The console instructions are a text store with no built-in: blank is "none", never the review
+// standard an unknown kind falls back to.
+func TestConsoleInstructionsDefaultToNothing(t *testing.T) {
+	svc, store := newService(t)
+	w := seedWorkspace(t, store)
+
+	got := call(t, svc, "get_workspace_prompt", `{"workspaceId":"`+w.ID+`","kind":"agent_instructions"}`)
+	assert.JSONEq(t, `""`, string(got))
+}
+
+func TestEveryEditablePromptKindHasItsOwnDefault(t *testing.T) {
+	svc, _ := newService(t)
+	cases := []struct {
+		kind   string
+		prompt string
+	}{
+		{"review_standard", ai.PromptPRReviewStandard},
+		{"ticket_review_standard", ai.PromptTicketReviewStandard},
+		{"pr_description", ai.PromptPRDescription},
+	}
+	for _, c := range cases {
+		t.Run(c.kind, func(t *testing.T) {
+			out := call(t, svc, "default_workspace_prompt", `{"kind":"`+c.kind+`"}`)
+			var got string
+			require.NoError(t, json.Unmarshal(out, &got))
+			assert.Equal(t, ai.Prompt(c.prompt), got)
+		})
+	}
 }
 
 // "Restore default" in the UI is a blank save, not a delete — and whitespace counts as blank.

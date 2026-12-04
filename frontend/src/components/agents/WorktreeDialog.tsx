@@ -2,37 +2,61 @@ import { useEffect, useState } from "react";
 import { FolderOpen, GitMerge, Trash2 } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
-import { getStatus, mergeBranch, openInVsCode, worktreeList, worktreeRemove } from "../../lib/ipc/commands";
+import { Select } from "../common/Select";
+import { DiffView } from "../git/DiffView";
+import { getStatus, listBranches, openInVsCode, worktreeDiff, worktreeList, worktreeMerge, worktreeRemove } from "../../lib/ipc/commands";
+import { branchChoices, defaultMergeTarget, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
 import { confirmAction } from "../../state/confirmStore";
 import { useToastStore } from "../../state/toastStore";
 import { useUiStore } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
-import type { RepoStatusInfo, Worktree } from "../../types/domain";
+import type { FileDiffInfo, RepoStatusInfo, Worktree } from "../../types/domain";
 
-type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; worktree: Worktree | null; status: RepoStatusInfo | null };
+type Load =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | {
+      kind: "ready";
+      worktree: Worktree | null;
+      status: RepoStatusInfo | null;
+      choices: BranchChoices;
+      /** What merging into the chosen target would bring in (GIT-054); the error when it failed. */
+      diff: FileDiffInfo[] | string;
+    };
 
 /**
- * An agent's worktree: what it did, and the two ways out — merge its branch into the repository's
- * current branch (GIT-052, the ordinary `merge_branch`), or throw it away.
+ * An agent's worktree: what it did, and the two ways out — merge its branch into a branch the user
+ * picks (GIT-053: the checked-out one through the ordinary merge, any other without touching the
+ * working copy), or throw it away.
  */
 export function WorktreeDialog({ session, onClose }: { session: AgentSession; onClose: () => void }) {
   const t = useT();
   const worktree = session.worktree;
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
+  // Null until the user picks; the offered default is derived from the loaded branches.
+  const [picked, setPicked] = useState<string | null>(null);
+
+  const target = load.kind === "ready" ? (picked ?? defaultMergeTarget(worktree?.base ?? null, load.choices)) : null;
 
   useEffect(() => {
     if (!worktree) return;
     let alive = true;
     void (async () => {
       try {
-        const [all, status] = await Promise.all([
-          worktreeList(worktree.repoPath),
+        const branches = mergeChoices(branchChoices(await listBranches(worktree.repoPath)), worktree.branch);
+        const against = picked ?? defaultMergeTarget(worktree.base, branches) ?? undefined;
+        const [all, status, diff] = await Promise.all([
+          worktreeList(worktree.repoPath, against),
           getStatus(worktree.path).catch(() => null),
+          // A diff that fails costs the preview, not the merge: said in its place, below.
+          against ? worktreeDiff(worktree.repoPath, worktree.branch, against).catch((e: unknown) => String(e)) : [],
         ]);
-        if (alive) setLoad({ kind: "ready", worktree: all.find((w) => w.branch === worktree.branch) ?? null, status });
+        if (alive) {
+          setLoad({ kind: "ready", worktree: all.find((w) => w.branch === worktree.branch) ?? null, status, choices: branches, diff });
+        }
       } catch (e) {
         if (alive) setLoad({ kind: "error", message: String(e) });
       }
@@ -40,36 +64,41 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
     return () => {
       alive = false;
     };
-  }, [worktree]);
+  }, [worktree, picked]);
 
   if (!worktree) return null;
   const info = load.kind === "ready" ? load.worktree : null;
+  const choices = load.kind === "ready" ? load.choices : null;
+  const intoCheckedOut = !!target && target === choices?.current;
   const changedFiles =
     load.kind === "ready" && load.status
       ? [...load.status.staged, ...load.status.unstaged, ...load.status.untracked].map((f) => f.path)
       : [];
 
   const merge = async () => {
+    if (!target) return;
     const ok = await confirmAction(
       info && info.changed > 0
-        ? t("agents.mergeConfirmDirty", { branch: worktree.branch, n: info.changed })
-        : t("agents.mergeConfirm", { branch: worktree.branch }),
+        ? t("agents.mergeConfirmDirty", { branch: worktree.branch, target, n: info.changed })
+        : t("agents.mergeConfirm", { branch: worktree.branch, target }),
       false,
       t("agents.merge"),
     );
     if (!ok) return;
     setBusy(true);
     try {
-      const outcome = await mergeBranch(worktree.repoPath, worktree.branch);
-      if (outcome.status === "conflicts") {
+      const outcome = await worktreeMerge(worktree.repoPath, worktree.branch, target);
+      if (outcome.status === "conflicts" && intoCheckedOut) {
         // The repository is mid-merge now; the conflict panel lives in Changes, on that project.
         useToastStore.getState().pushToast(t("agents.mergeConflicts", { n: outcome.conflicts.length }), "info");
-        const project = useWorkspaceStore
-          .getState()
-          .activeProject();
+        const project = useWorkspaceStore.getState().activeProject();
         if (project?.local_path === worktree.repoPath) useUiStore.getState().setActiveView("changes");
+      } else if (outcome.status === "conflicts") {
+        // Nothing was written: the conflicts are resolved where the target is checked out.
+        useToastStore.getState().pushToast(t("agents.mergeConflictsElsewhere", { n: outcome.conflicts.length, target }), "info");
+        return;
       } else {
-        useToastStore.getState().pushToast(t("agents.merged", { branch: worktree.branch }), "success");
+        useToastStore.getState().pushToast(t("agents.merged", { branch: worktree.branch, target }), "success");
       }
       onClose();
     } catch (e) {
@@ -105,7 +134,7 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
       titleText={worktree.branch}
       subtitle={worktree.path}
       icon={GitMerge}
-      size="lg"
+      size="3xl"
       scroll
       onClose={onClose}
       dismissible={!busy}
@@ -117,7 +146,7 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
           <Button icon={FolderOpen} disabled={busy} onClick={() => void openInVsCode(worktree.path).catch(() => {})}>
             {t("sidebar.openInVsCode")}
           </Button>
-          <Button icon={GitMerge} variant="primary" pending={busy} disabled={!info || info.ahead === 0} onClick={() => void merge()}>
+          <Button icon={GitMerge} variant="primary" pending={busy} disabled={!info || !target || info.ahead === 0} onClick={() => void merge()}>
             {t("agents.merge")}
           </Button>
         </>
@@ -130,17 +159,44 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
         </p>
       )}
       {load.kind === "ready" && !info && <p className="text-ui text-[var(--cf-text-muted)]">{t("agents.worktreeGone")}</p>}
-      {info && (
+      {info && choices && target && (
         <div className="flex flex-col gap-3 text-ui">
+          <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
+            {t("agents.mergeTarget")}
+            <Select
+              value={target}
+              onChange={setPicked}
+              ariaLabel={t("agents.mergeTarget")}
+              disabled={busy}
+              options={choices.local.map((b) => ({ value: b, label: b === choices.current ? t("agents.branchCurrent", { branch: b }) : b }))}
+            />
+            {!intoCheckedOut && <span className="text-badge">{t("agents.mergeOtherBranch", { target })}</span>}
+          </label>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <dt className="text-[var(--cf-text-muted)]">{t("agents.ahead")}</dt>
+            <dt className="text-[var(--cf-text-muted)]">{t("agents.ahead", { target })}</dt>
             <dd className="tabular-nums">{info.ahead}</dd>
-            <dt className="text-[var(--cf-text-muted)]">{t("agents.behind")}</dt>
+            <dt className="text-[var(--cf-text-muted)]">{t("agents.behind", { target })}</dt>
             <dd className="tabular-nums">{info.behind}</dd>
             <dt className="text-[var(--cf-text-muted)]">{t("agents.uncommitted")}</dt>
             <dd className="tabular-nums">{info.changed}</dd>
           </dl>
-          {info.ahead === 0 && <p className="text-[var(--cf-text-muted)]">{t("agents.nothingToMerge")}</p>}
+          {info.ahead === 0 && <p className="text-[var(--cf-text-muted)]">{t("agents.nothingToMerge", { target })}</p>}
+          {load.kind === "ready" && info.ahead > 0 && (
+            <section className="flex flex-col gap-1">
+              <h3 className="text-[var(--cf-text-muted)]">{t("agents.diffTitle")}</h3>
+              {typeof load.diff === "string" ? (
+                <p role="alert" className="text-[var(--cf-danger)]">
+                  {load.diff}
+                </p>
+              ) : load.diff.length === 0 ? (
+                <p className="text-[var(--cf-text-muted)]">{t("agents.diffEmpty", { target })}</p>
+              ) : (
+                <div className="h-96 overflow-hidden rounded-md border border-[var(--cf-border)]">
+                  <DiffView files={load.diff} />
+                </div>
+              )}
+            </section>
+          )}
           {changedFiles.length > 0 && (
             <ul className="max-h-60 overflow-auto rounded-md border border-[var(--cf-border)] p-2 font-mono text-badge">
               {changedFiles.map((path) => (

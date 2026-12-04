@@ -37,17 +37,20 @@ func installDirs() []string {
 		})
 	}
 
-	return existing([]string{
+	return existing(append([]string{
 		filepath.Join(home, ".local", "bin"),
 		filepath.Join(home, ".claude", "local"),
 		filepath.Join(home, ".opencode", "bin"),
 		filepath.Join(home, ".bun", "bin"),
 		filepath.Join(home, "Library", "pnpm"),
 		filepath.Join(home, ".npm-global", "bin"),
-		"/opt/homebrew/bin",
-		"/usr/local/bin",
-	})
+	}, systemInstallDirs...))
 }
+
+// systemInstallDirs are the install directories outside the user's home — Homebrew's, both
+// architectures. A variable only so a test can search without them: with a real `claude` there,
+// a test asking for one it planted (or for none) would find the machine's instead.
+var systemInstallDirs = []string{"/opt/homebrew/bin", "/usr/local/bin"}
 
 // existing drops entries whose home or environment variable was empty, so a missing %APPDATA%
 // does not produce a search of the filesystem root.

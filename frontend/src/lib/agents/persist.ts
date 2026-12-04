@@ -14,6 +14,8 @@ export interface AgentWorktreeRef {
   branch: string;
   /** The repository it belongs to — where it is merged back and removed from. */
   repoPath: string;
+  /** The branch it started from, offered as the merge target; null for one made before 3.15. */
+  base: string | null;
 }
 
 export interface AgentSessionRecord {
@@ -24,7 +26,11 @@ export interface AgentSessionRecord {
   command: string;
   cwd: string;
   projectId: string | null;
+  /** The workspace it was launched in, whose MCP servers it is handed; null when none. */
+  workspaceId: string | null;
   worktree: AgentWorktreeRef | null;
+  /** Whether it is handed the code map and the workspace's MCP servers (AGT-018). */
+  repoContext: boolean;
   /**
    * The Go session it ran in last, or null when stopped. Only a hint: it is kept on restore when Go
    * still lists that session alive — the renderer reloaded under a running app — and dropped
@@ -86,7 +92,10 @@ function toSession(entry: unknown): AgentSessionRecord | null {
     command: e.command,
     cwd: e.cwd,
     projectId,
+    workspaceId: typeof e.workspaceId === "string" && e.workspaceId !== "" ? e.workspaceId : null,
     worktree: toWorktree(e.worktree),
+    // Saved before 3.15: off, which is how those consoles ran.
+    repoContext: e.repoContext === true,
     sessionId,
   };
 }
@@ -95,5 +104,6 @@ function toWorktree(value: unknown): AgentWorktreeRef | null {
   if (typeof value !== "object" || value === null) return null;
   const w = value as Record<string, unknown>; // narrowed field by field below
   if (typeof w.path !== "string" || typeof w.branch !== "string" || typeof w.repoPath !== "string") return null;
-  return { path: w.path, branch: w.branch, repoPath: w.repoPath };
+  const base = typeof w.base === "string" && w.base !== "" ? w.base : null;
+  return { path: w.path, branch: w.branch, repoPath: w.repoPath, base };
 }

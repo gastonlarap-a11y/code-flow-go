@@ -23,43 +23,35 @@ import (
 // Found by the Phase 9 inventory audit: `Ai/PromptsTests` was the one C# class with no Go
 // counterpart, and these are its behaviours.
 
-// findingFormatStart and findingFormatEnd bracket the block the two review standards share.
+// Since 3.15 the format is no longer written into each standard. The standards are the user's
+// (lenses, taxonomy, criteria) and the format is CodeFlow's: one markdown file appended in legacy
+// mode, and `findings.Render` writing the same markdown from a structured answer. So all three
+// judging prompts — pull request, ticket and analysis — are held to one format by construction,
+// and the drift the old byte-comparison guarded against has nowhere left to happen.
 //
-// Anchored on their own headings rather than on line numbers, which is what keeps this test from
-// becoming false the first time somebody adds a paragraph above them.
-const (
-	findingFormatStart = "## Quality Gate"
-	findingFormatEnd   = "- Order the findings by severity (Blocker→Info) and, within each severity, by descending confidence."
-)
-
-// The pull-request standard and the ticket standard say the same thing about findings, and they say
-// it in the same bytes.
-//
-// They have to. `ReviewMemory` reconciles a *ticket* review and a *pull-request* review with one
-// parser, so a finding written under one standard is read by the code that expects the other. Two
-// prompts that drift apart give the same parser two dialects, and the symptom is not an error — it
-// is findings that quietly stop being recognised on re-review and are reported as new every time.
-func TestTheTwoReviewStandardsShareTheFindingFormatVerbatim(t *testing.T) {
-	pullRequest := ai.Prompt(ai.PromptPRReviewStandard)
-	ticket := ai.Prompt(ai.PromptTicketReviewStandard)
-
-	shared := between(t, pullRequest, findingFormatStart, findingFormatEnd)
-	require.Greater(t, len(shared), 1000, "the extracted block is too short to be the finding format")
-
-	assert.Contains(t, ticket, shared,
-		"the two standards have drifted apart; one parser reads both, so they cannot")
+// What remains to guard is that no built-in standard brings a format of its own again: one that
+// did would be routed down the markdown path for good (`ai.CarriesOwnOutputFormat`).
+func TestNoBuiltInStandardCarriesItsOwnOutputFormat(t *testing.T) {
+	for name, standard := range map[string]string{
+		"pull request": ai.Prompt(ai.PromptPRReviewStandard),
+		"ticket":       ai.Prompt(ai.PromptTicketReviewStandard),
+		"analysis":     ai.Prompt(ai.PromptAnalyze),
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.False(t, ai.CarriesOwnOutputFormat(standard))
+			assert.Contains(t, standard, "## Review lenses")
+			assert.Contains(t, standard, "SPANISH")
+		})
+	}
 }
 
-// And what those prompts ask for is what the parser matches.
+// What the markdown format asks for is what the parser matches.
 //
 // Byte-level, and each literal is one the parser would silently fail to find rather than complain
 // about: an emoji dropped from the header line, an accent added to `Ubicación`, a renamed afterword
 // heading. Every one of them degrades to "no findings" rather than to an error.
-func TestTheReviewStandardAsksForWhatTheFindingParserReads(t *testing.T) {
-	for _, standard := range []string{
-		ai.Prompt(ai.PromptPRReviewStandard),
-		ai.Prompt(ai.PromptTicketReviewStandard),
-	} {
+func TestTheMarkdownFormatAsksForWhatTheFindingParserReads(t *testing.T) {
+	for _, standard := range []string{ai.Prompt(ai.PromptOutputFindingsMarkdown)} {
 		for name, literal := range map[string]string{
 			"the location line":       "📍 Ubicación:",
 			"the confidence line":     "🎯 Confianza:",
@@ -128,18 +120,4 @@ func TestAnAnswerShapedLikeTheStandardParses(t *testing.T) {
 
 	require.NotNil(t, finding.Confianza, "the 🎯 Confianza line did not reach the field")
 	assert.Equal(t, int64(85), *finding.Confianza)
-}
-
-// between extracts the inclusive span from the first marker to the end of the line the second one
-// starts, failing loudly rather than returning an empty string that would make the caller pass.
-func between(t *testing.T, text, start, end string) string {
-	t.Helper()
-
-	from := strings.Index(text, start)
-	require.GreaterOrEqual(t, from, 0, "the standard no longer contains %q", start)
-
-	to := strings.Index(text[from:], end)
-	require.GreaterOrEqual(t, to, 0, "the standard no longer contains %q", end)
-
-	return text[from : from+to+len(end)]
 }

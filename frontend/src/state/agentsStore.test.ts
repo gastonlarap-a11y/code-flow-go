@@ -22,6 +22,25 @@ vi.mock("../lib/ipc/events", () => ({
     return Promise.resolve(() => {});
   }),
 }));
+// The window's focus, and the system notification it decides on (AGT-012). This file runs in the
+// node environment, so the two browser globals the store reads are stood in for here.
+const focusListeners: Array<() => void> = [];
+const windowState = { focused: true };
+vi.stubGlobal("window", {
+  addEventListener: (type: string, listener: () => void) => {
+    if (type === "focus") focusListeners.push(listener);
+  },
+});
+vi.stubGlobal("document", { hasFocus: () => windowState.focused });
+const notified: string[] = [];
+vi.mock("../lib/bridge/host", () => ({
+  host: {
+    notify: vi.fn((title: string) => {
+      notified.push(title);
+      return Promise.resolve();
+    }),
+  },
+}));
 const toasts: string[] = [];
 vi.mock("./toastStore", () => ({ useToastStore: { getState: () => ({ pushToast: (m: string) => toasts.push(m) }) } }));
 
@@ -67,12 +86,32 @@ describe("agentsStore", () => {
 
     const key = await useAgentsStore
       .getState()
-      .launch({ preset: claude, cwd: "/w/repo", projectId: "p1", worktree: { repoPath: "/w/repo", name: "fix" } });
+      .launch({
+        preset: claude,
+        cwd: "/w/repo",
+        projectId: "p1",
+        worktree: { repoPath: "/w/repo", name: "fix", base: "develop" },
+        repoContext: true,
+        workspaceId: "ws1",
+      });
 
-    expect(api.worktreeAdd).toHaveBeenCalledWith("/w/repo", "fix");
-    expect(api.openAgentTerminal).toHaveBeenCalledWith({ cwd: "/data/worktrees/repo-ab/fix", command: "claude", shellIntegration: true });
+    expect(api.worktreeAdd).toHaveBeenCalledWith("/w/repo", "fix", "develop");
+    expect(api.openAgentTerminal).toHaveBeenCalledWith({
+      cwd: "/data/worktrees/repo-ab/fix",
+      command: "claude",
+      shellIntegration: true,
+      repoContext: true,
+      workspaceId: "ws1",
+    });
     const session = useAgentsStore.getState().sessions[0]!;
-    expect(session).toMatchObject({ key, sessionId: "go-1", title: "Claude Code · fix", worktree: { branch: "agent/fix", repoPath: "/w/repo" } });
+    expect(session).toMatchObject({
+      key,
+      sessionId: "go-1",
+      title: "Claude Code · fix",
+      worktree: { branch: "agent/fix", repoPath: "/w/repo", base: "develop" },
+      repoContext: true,
+      workspaceId: "ws1",
+    });
     expect(useAgentsStore.getState().focusedKey).toBe(key);
   });
 
@@ -83,7 +122,20 @@ describe("agentsStore", () => {
           ? serializeAgents({
               layout: "grid",
               // A session id from the last run that Go no longer has: restored stopped.
-              sessions: [{ key: "k1", title: "Claude", presetId: "claude", command: "claude", cwd: "/w", projectId: null, worktree: null, sessionId: "go-old" }],
+              sessions: [
+                {
+                  key: "k1",
+                  title: "Claude",
+                  presetId: "claude",
+                  command: "claude",
+                  cwd: "/w",
+                  projectId: null,
+                  workspaceId: "ws1",
+                  worktree: null,
+                  repoContext: true,
+                  sessionId: "go-old",
+                },
+              ],
             })
           : null,
       ),
@@ -96,14 +148,21 @@ describe("agentsStore", () => {
     expect(api.openAgentTerminal).not.toHaveBeenCalled();
 
     await useAgentsStore.getState().start("k1");
-    expect(api.openAgentTerminal).toHaveBeenCalledWith({ cwd: "/w", command: "claude --continue", shellIntegration: true });
+    // Resumed with the map it was launched with (AGT-018).
+    expect(api.openAgentTerminal).toHaveBeenCalledWith({
+      cwd: "/w",
+      command: "claude --continue",
+      shellIntegration: true,
+      repoContext: true,
+      workspaceId: "ws1",
+    });
     expect(useAgentsStore.getState().sessions[0]!.sessionId).toBe("go-1");
     api.getSetting.mockImplementation(() => Promise.resolve(null));
   });
 
   it("reattaches to the sessions Go still runs after a renderer reload, and only to those", async () => {
     const record = (key: string, sessionId: string) => ({
-      key, title: key, presetId: "shell", command: "", cwd: "/w", projectId: null, worktree: null, sessionId,
+      key, title: key, presetId: "shell", command: "", cwd: "/w", projectId: null, workspaceId: null, worktree: null, repoContext: false, sessionId,
     });
     api.getSetting.mockImplementation((key: string) =>
       Promise.resolve(
@@ -122,6 +181,18 @@ describe("agentsStore", () => {
       ["done", null],
     ]);
     api.getSetting.mockImplementation(() => Promise.resolve(null));
+  });
+
+  it("sends an opening task on the first launch only, never storing it", async () => {
+    const key = await useAgentsStore
+      .getState()
+      .launch({ preset: claude, cwd: "/w", projectId: null, initialTask: "arregla el test" });
+
+    expect(api.openAgentTerminal).toHaveBeenLastCalledWith(
+      expect.objectContaining({ command: `${claude.command} -- 'arregla el test'` }),
+    );
+    const stored = useAgentsStore.getState().sessions.find((s) => s.key === key);
+    expect(stored?.command).toBe(claude.command);
   });
 
   it("shows a console launched while another is maximized", async () => {
@@ -181,6 +252,35 @@ describe("agentsStore", () => {
 
     handlers.state?.(status("go-1", "waiting_input"));
     expect(attentionCount(useAgentsStore.getState())).toBe(1);
+  });
+
+  it("notifies the system only with the window in the back, and shows that console when it returns", async () => {
+    const key = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null, title: "Builder" });
+    await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null, title: "Other" });
+    useUiStore.setState({ activeView: "home" });
+    notified.length = 0;
+
+    windowState.focused = true;
+    handlers.state?.(status("go-1", "running"));
+    handlers.state?.(status("go-1", "waiting_input"));
+    expect(notified).toEqual([]);
+
+    windowState.focused = false;
+    handlers.state?.(status("go-1", "running"));
+    handlers.state?.(status("go-1", "waiting_input")); // its turn ended
+    expect(notified).toHaveLength(1);
+    expect(notified[0]).toContain("Builder");
+
+    for (const listener of focusListeners) listener();
+    expect(useAgentsStore.getState().focusedKey).toBe(key);
+    expect(useUiStore.getState().activeView).toBe("agents");
+
+    await useAgentsStore.getState().setNotify(false);
+    handlers.state?.(status("go-1", "attention"));
+    expect(notified).toHaveLength(1);
+    expect(api.setSetting).toHaveBeenCalledWith("agents_notify", "false");
+    await useAgentsStore.getState().setNotify(true);
+    windowState.focused = true;
   });
 
   it("sends keystrokes in order, joining what is typed while a write is in flight", async () => {

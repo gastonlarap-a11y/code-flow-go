@@ -485,6 +485,18 @@ func importSkill(ctx context.Context, deps SkillDeps, workspaceID, srcDir string
 	return deps.Store.RecordSkill(ctx, workspaceID, name, SourceLocal)
 }
 
+// CopySkill replaces dest with a copy of one installed skill's folder. For the places a skill is
+// handed to an agent from (AGT-019): a staging folder, or a repository's `.agents/skills`.
+func CopySkill(paths platform.Paths, workspaceID, name, dest string) error {
+	if err := validSkillName(name); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(dest); err != nil {
+		return fmt.Errorf("replace the copy of %s: %w", name, err)
+	}
+	return copyTree(skillDir(paths, workspaceID, name), dest)
+}
+
 // copyTree copies a directory recursively. Symlinks are skipped rather than followed: a skill
 // folder is user-supplied, and following one would copy whatever it points at into the store.
 func copyTree(src, dest string) error {

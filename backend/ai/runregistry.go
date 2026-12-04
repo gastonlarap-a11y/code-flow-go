@@ -122,6 +122,15 @@ func (r *RunRegistry) Begin(id string, withTrace bool) *Run {
 	return run
 }
 
+// Note writes one line of CodeFlow's own into a run's activity log — between the engine runs of one
+// operation, when no process is speaking. Nothing is kept: the reply carries what matters.
+func (r *RunRegistry) Note(id, line string) {
+	if r == nil || id == "" {
+		return
+	}
+	r.emitter.Emit("ai:output", outputEvent{RunID: id, Stream: StreamStderr, Line: line})
+}
+
 // End removes a run. Safe to call for one that was already cancelled.
 func (r *RunRegistry) End(id string) {
 	r.mu.Lock()

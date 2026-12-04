@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -94,6 +95,23 @@ func (h HTTPEngine) post(ctx context.Context, url, bearer string, body any) ([]b
 	return content, response.StatusCode, err
 }
 
+// postWithSchema posts a body that may carry a structured-output field (AI-061) and, when the
+// endpoint answers 400 with it, posts once more without it. Not every server behind an
+// OpenAI-compatible URL — or every Ollama release — accepts a schema, and the answer is validated
+// afterwards anyway, so a refusal of the field must never become a refusal of the run.
+func (h HTTPEngine) postWithSchema(ctx context.Context, url, bearer string, body map[string]any, schemaField string) ([]byte, int, error) {
+	content, status, err := h.post(ctx, url, bearer, body)
+	if err != nil || status != http.StatusBadRequest {
+		return content, status, err
+	}
+	if _, carried := body[schemaField]; !carried {
+		return content, status, err
+	}
+	without := maps.Clone(body)
+	delete(without, schemaField)
+	return h.post(ctx, url, bearer, without)
+}
+
 // ---- OpenAI-compatible ------------------------------------------------------------------------
 
 // openAI completes against /v1/chat/completions.
@@ -119,8 +137,17 @@ func (h HTTPEngine) openAI(ctx context.Context, endpoint string, inv Invocation)
 		return Result{}, errors.New("Selecciona un modelo en Ajustes (por ejemplo gpt-5).") //nolint:staticcheck // ST1005: VERBATIM
 	}
 
-	body, status, err := h.post(ctx, strings.TrimSuffix(endpoint, "/")+"/chat/completions", key,
-		map[string]any{"model": inv.Model, "messages": composeMessages(inv), "stream": false})
+	request := map[string]any{"model": inv.Model, "messages": composeMessages(inv), "stream": false}
+	if inv.OutputSchema != "" {
+		request["response_format"] = map[string]any{
+			"type": "json_schema",
+			"json_schema": map[string]any{
+				"name": "codeflow_answer", "strict": true, "schema": json.RawMessage(inv.OutputSchema),
+			},
+		}
+	}
+	body, status, err := h.postWithSchema(ctx, strings.TrimSuffix(endpoint, "/")+"/chat/completions", key,
+		request, "response_format")
 	if err != nil {
 		return Result{}, err
 	}
@@ -187,8 +214,11 @@ func (h HTTPEngine) ollama(ctx context.Context, endpoint string, inv Invocation)
 		return Result{}, errors.New("Selecciona un modelo de Ollama en Ajustes.") //nolint:staticcheck // ST1005: VERBATIM
 	}
 
-	body, status, err := h.post(ctx, strings.TrimSuffix(endpoint, "/")+"/api/chat", "",
-		map[string]any{"model": model, "messages": composeMessages(inv), "stream": false})
+	request := map[string]any{"model": model, "messages": composeMessages(inv), "stream": false}
+	if inv.OutputSchema != "" {
+		request["format"] = json.RawMessage(inv.OutputSchema)
+	}
+	body, status, err := h.postWithSchema(ctx, strings.TrimSuffix(endpoint, "/")+"/api/chat", "", request, "format")
 	if err != nil {
 		return Result{}, err
 	}

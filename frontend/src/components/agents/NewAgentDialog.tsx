@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LayoutPanelLeft, Play } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
@@ -8,6 +8,10 @@ import { allPresets, useAgentsStore } from "../../state/agentsStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
+import { branchChoices, type BranchChoices } from "../../lib/agents/branches";
+import { acceptsInitialTask, contextCliOf } from "../../lib/agents/context";
+import { listBranches } from "../../lib/ipc/commands";
+import { CommandPreview } from "./CommandPreview";
 import type { Project } from "../../types/domain";
 
 const FIELD =
@@ -30,8 +34,35 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
   const [useWorktree, setUseWorktree] = useState(preset?.worktree ?? false);
   const [name, setName] = useState(() => worktreeNameFor(preset?.id ?? "agent", new Date()));
   const [title, setTitle] = useState("");
+  // On by default where it applies: it costs nothing until the agent asks the map something.
+  const [repoContext, setRepoContext] = useState(true);
+  const contextCli = preset ? contextCliOf(preset.command) : null;
+  const [task, setTask] = useState("");
+  const takesTask = !!preset && acceptsInitialTask(preset.command);
+  const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The branches of the chosen project, for the worktree's starting point (GIT-050). Loaded once a
+  // worktree is asked for. Both the list and the pick remember which repository they belong to, so
+  // switching project never offers — or launches from — another repository's branch; until the user
+  // picks, the base is the checked-out branch.
+  const repoPath = useWorktree ? project?.local_path : undefined;
+  const [branches, setBranches] = useState<{ repoPath: string; choices: BranchChoices } | null>(null);
+  const [picked, setBase] = useState<{ repoPath: string; branch: string } | null>(null);
+  const base = picked && picked.repoPath === repoPath ? picked.branch : "";
+  useEffect(() => {
+    if (!repoPath) return;
+    let alive = true;
+    listBranches(repoPath)
+      .then((list) => alive && setBranches({ repoPath, choices: branchChoices(list) }))
+      .catch(() => alive && setBranches({ repoPath, choices: { local: [], remote: [], current: null } }));
+    return () => {
+      alive = false;
+    };
+  }, [repoPath]);
+  const choices = branches && branches.repoPath === repoPath ? branches.choices : null;
+  const chosenBase = base || choices?.current || "";
 
   const pickPreset = (id: string) => {
     setPresetId(id);
@@ -52,8 +83,11 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
         preset,
         cwd: project.local_path,
         projectId: project.id,
-        worktree: useWorktree ? { repoPath: project.local_path, name } : undefined,
+        worktree: useWorktree ? { repoPath: project.local_path, name, base: chosenBase || undefined } : undefined,
         title: title || undefined,
+        repoContext: !!contextCli && repoContext,
+        workspaceId,
+        initialTask: takesTask ? task : undefined,
       });
       onClose();
     } catch (e) {
@@ -67,6 +101,9 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
     <Modal
       title="agents.newTitle"
       icon={LayoutPanelLeft}
+      // The opening task and the command preview make it taller than a laptop screen; without
+      // scrolling, the Launch button went off the bottom.
+      scroll
       onClose={onClose}
       dismissible={!pending}
       footer={
@@ -100,6 +137,17 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
             options={projects.map((p) => ({ value: p.id, label: p.name }))}
           />
         </label>
+        {contextCli && (
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
+              <Checkbox checked={repoContext} onChange={setRepoContext} />
+              {t("agents.repoContext")}
+            </label>
+            <span className="text-badge text-[var(--cf-text-muted)]">
+              {t(contextCli === "codex" ? "agents.repoContextHintCodex" : "agents.repoContextHint")}
+            </span>
+          </div>
+        )}
         <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
           <Checkbox checked={useWorktree} onChange={setUseWorktree} />
           {t("agents.useWorktree")}
@@ -113,10 +161,47 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
             </span>
           </label>
         )}
+        {useWorktree && (
+          <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+            {t("agents.baseBranch")}
+            <Select
+              value={chosenBase}
+              onChange={(value) => repoPath && setBase({ repoPath, branch: value })}
+              ariaLabel={t("agents.baseBranch")}
+              placeholder={choices ? t("agents.baseBranchHead") : t("agents.loading")}
+              options={[
+                ...(choices?.local ?? []).map((b) => ({ value: b, label: b === choices?.current ? t("agents.branchCurrent", { branch: b }) : b })),
+                ...(choices?.remote ?? []).map((b) => ({ value: b, label: b })),
+              ]}
+            />
+          </label>
+        )}
+        {takesTask && (
+          <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+            {t("agents.initialTask")}
+            <textarea
+              value={task}
+              onChange={(e) => setTask(e.target.value)}
+              rows={3}
+              placeholder={t("agents.initialTaskPlaceholder")}
+              className={`${FIELD} resize-y`}
+            />
+            <span className="text-badge">{t("agents.initialTaskHint")}</span>
+          </label>
+        )}
         <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
           {t("agents.titleOptional")}
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={preset?.label} className={FIELD} />
         </label>
+        {preset?.command && project && (
+          <CommandPreview
+            cwd={project.local_path}
+            command={preset.command}
+            workspaceId={workspaceId}
+            withContext={!!contextCli && repoContext}
+            task={takesTask ? task : ""}
+          />
+        )}
         {error && (
           <p role="alert" className="text-ui text-[var(--cf-danger)]">
             {error}

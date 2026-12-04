@@ -1,0 +1,72 @@
+{
+  "reviewed": "3 archivos: src/auth/session.ts, src/api/users.ts y su test; busqué fallos de lógica, inyección y validación.",
+  "findings": [
+    {
+      "severity": "Menor",
+      "type": "Code Smell",
+      "category": "leftover-debug",
+      "title": "Queda un console.log con el token de sesión",
+      "file": "src/auth/session.ts",
+      "line_start": 40,
+      "line_end": 40,
+      "why": "src/auth/session.ts:40 imprime el token en la consola del servidor.",
+      "suggestion": "Quitar la línea.",
+      "example": null,
+      "confidence": 90
+    },
+    {
+      "severity": "Crítico",
+      "type": "Vulnerabilidad",
+      "category": "sql-injection",
+      "title": "El id del usuario se concatena en la consulta SQL",
+      "file": "src/api/users.ts",
+      "line_start": 12,
+      "line_end": 14,
+      "why": "src/api/users.ts:12 arma la consulta con el parámetro de la ruta sin parametrizar.\nCualquiera puede leer otras filas.",
+      "suggestion": "Usar una consulta parametrizada.",
+      "example": { "language": "ts", "code": "db.query(\"SELECT * FROM users WHERE id = $1\", [id]);\n" },
+      "confidence": 95
+    },
+    {
+      "severity": "Mayor",
+      "type": "Bug",
+      "category": "null-dereference",
+      "title": "user puede ser null cuando la sesión expiró",
+      "file": "src/auth/session.ts",
+      "line_start": 22,
+      "line_end": null,
+      "why": "src/auth/session.ts:22 lee user.id sin comprobar el resultado de findUser.",
+      "suggestion": "Devolver 401 cuando findUser no encuentra al usuario.",
+      "example": null,
+      "confidence": 80
+    },
+    {
+      "severity": "Info",
+      "type": "Code Smell",
+      "category": "confusing-naming",
+      "title": "La variable tmp no dice qué guarda",
+      "file": "src/api/users.ts",
+      "line_start": 30,
+      "line_end": 30,
+      "why": "src/api/users.ts:30 usa tmp para la lista filtrada.",
+      "suggestion": "Renombrarla a activeUsers.",
+      "example": null,
+      "confidence": 70
+    },
+    {
+      "severity": "Mayor",
+      "type": "Bug",
+      "category": "off-by-one",
+      "title": "La paginación se salta el último elemento",
+      "file": "src/api/users.ts",
+      "line_start": 50,
+      "line_end": 52,
+      "why": "src/api/users.ts:51 corta con < en vez de <=.",
+      "suggestion": "Comparar con <=.",
+      "example": null,
+      "confidence": 55
+    }
+  ],
+  "good": ["Los tests nuevos cubren el caso del usuario borrado."],
+  "notes": []
+}

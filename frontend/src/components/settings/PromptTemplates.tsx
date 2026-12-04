@@ -20,6 +20,7 @@ import { useAiProviderStore } from "../../state/aiProviderStore";
 import { useT } from "../../state/languageStore";
 import type { TranslationKey } from "../../lib/i18n/translations";
 import { Skeleton } from "../common/Skeleton";
+import { OwnOutputFormatNotice } from "./OwnOutputFormatNotice";
 
 interface TemplateDef {
   /** Settings key holding the user's version. */
@@ -228,6 +229,7 @@ export function PromptTemplates() {
             {isOpen && (
               <div className="border-t border-[var(--cf-border)] p-3">
                 <p className="mb-2 text-badge leading-snug text-[var(--cf-text-muted)]">{t(tpl.hintKey)}</p>
+                {tpl.key === "analyze_template" && <OwnOutputFormatNotice standard={entry.value} />}
                 <textarea
                   aria-label={t(tpl.labelKey)}
                   value={entry.value}

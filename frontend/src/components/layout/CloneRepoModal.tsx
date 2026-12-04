@@ -1,20 +1,16 @@
 import { useEffect, useState } from "react";
-import { GitBranchPlus } from "lucide-react";
+import { FolderOpen, GitBranchPlus } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
 import { Tooltip } from "../common/Tooltip";
-import { defaultCloneDir, gitClone } from "../../lib/ipc/commands";
+import { gitClone, pickFolder } from "../../lib/ipc/commands";
 import { onGitProgress } from "../../lib/ipc/events";
+import { cloneDestination, cloneDirFor, deriveRepoName as deriveName, rememberCloneDir } from "../../lib/cloneDir";
+import { withCredentialHint } from "../../lib/gitAuth";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { pushErrorToast } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import type { Project } from "../../types/domain";
-
-function deriveName(url: string): string {
-  const trimmed = url.trim().replace(/\/+$/, "");
-  const last = trimmed.split(/[\\/]/).pop() ?? "repo";
-  return last.replace(/\.git$/i, "") || "repo";
-}
 
 export function CloneRepoModal({
   workspaceId,
@@ -43,13 +39,27 @@ export function CloneRepoModal({
   const [lines, setLines] = useState<string[]>([]);
 
   useEffect(() => {
-    void defaultCloneDir().then(setBaseDir);
-  }, []);
+    let alive = true;
+    cloneDirFor(workspaceId)
+      .then((dir) => alive && setBaseDir(dir))
+      .catch((e: unknown) => alive && pushErrorToast(String(e)));
+    return () => {
+      alive = false;
+    };
+  }, [workspaceId]);
+
+  // The folder the clone goes into, remembered for this workspace (WS-011).
+  const chooseFolder = async () => {
+    const dir = await pickFolder();
+    if (!dir) return;
+    setBaseDir(dir);
+    await rememberCloneDir(workspaceId, dir).catch((e: unknown) => pushErrorToast(String(e)));
+  };
 
   // Falls back to the repo's own name whenever the field is left blank — whether the
   // user never touched it, or cleared it out on purpose — rather than blocking Clone.
   const effectiveName = name.trim() || deriveName(url);
-  const dest = baseDir && effectiveName ? `${baseDir}/${effectiveName}` : "";
+  const dest = cloneDestination(baseDir, effectiveName);
 
   const clone = async () => {
     if (!url.trim() || !dest) return;
@@ -77,7 +87,7 @@ export function CloneRepoModal({
       onCloned?.(project);
       onClose();
     } catch (e) {
-      pushErrorToast(String(e));
+      pushErrorToast(withCredentialHint(String(e)));
     } finally {
       setCloning(false);
       unlistenProgress();
@@ -120,6 +130,18 @@ export function CloneRepoModal({
         placeholder="https://github.com/user/repo.git"
         className="cf-interactive mb-3 w-full overflow-x-auto rounded-[var(--radius-control)] border border-[var(--cf-border)] bg-transparent px-2 py-1.5 font-mono text-ui outline-none focus:border-[var(--cf-accent)] disabled:opacity-50"
       />
+
+      <span className="mb-1 block text-badge font-medium text-[var(--cf-text-muted)]">{t("clone.location")}</span>
+      <div className="mb-3 flex items-center gap-2">
+        <Tooltip label={baseDir}>
+          <p className="min-w-0 flex-1 truncate rounded-[var(--radius-control)] border border-[var(--cf-border)] px-2 py-1.5 font-mono text-ui text-[var(--cf-text-muted)]">
+            {baseDir || "…"}
+          </p>
+        </Tooltip>
+        <Button icon={FolderOpen} disabled={cloning} onClick={() => void chooseFolder()}>
+          {t("clone.chooseFolder")}
+        </Button>
+      </div>
 
       <label className="mb-1 block text-badge font-medium text-[var(--cf-text-muted)]">
         {t("clone.folderName")}

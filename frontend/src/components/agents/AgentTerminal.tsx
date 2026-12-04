@@ -32,10 +32,13 @@ export function AgentTerminal({
   agentKey,
   sessionId,
   focused,
+  webgl,
 }: {
   agentKey: string;
   sessionId: string;
   focused: boolean;
+  /** Draw with WebGL; read once, when the terminal is created. */
+  webgl: boolean;
 }) {
   const t = useT();
   const resolvedTheme = useThemeStore((s) => s.resolved);
@@ -46,6 +49,8 @@ export function AgentTerminal({
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const focusedRef = useLatestRef(focused);
+  // Read at creation only: switching renderer under a live terminal would rebuild it for nothing.
+  const webglRef = useLatestRef(webgl);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -74,15 +79,17 @@ export function AgentTerminal({
     term.unicode.activeVersion = "11";
     term.open(container);
 
-    // The GPU renderer, for the consoles on screen only — that is all that is ever mounted, which
-    // keeps the count of WebGL contexts under WebKit's cap. A lost context falls back to the DOM
-    // renderer rather than leaving the pane blank.
-    try {
-      const webgl = new WebglAddon();
-      webgl.onContextLoss(() => webgl.dispose());
-      term.loadAddon(webgl);
-    } catch {
-      // No WebGL2 here: the DOM renderer xterm started with stays.
+    // The GPU renderer for the first consoles on screen only (WEBGL_PANE_LIMIT): past the browser's
+    // cap of live contexts the oldest are lost, which are the first consoles of the grid. A context
+    // lost anyway falls back to the DOM renderer rather than leaving the pane blank.
+    if (webglRef.current) {
+      try {
+        const gpu = new WebglAddon();
+        gpu.onContextLoss(() => gpu.dispose());
+        term.loadAddon(gpu);
+      } catch {
+        // No WebGL2 here: the DOM renderer xterm started with stays.
+      }
     }
 
     const blocks = attachBlocks(term, { ok: theme.green ?? "#30a46c", failed: theme.red ?? "#e5484d" });

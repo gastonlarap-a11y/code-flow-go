@@ -12,7 +12,7 @@ type Deps struct {
 	Store *Store
 }
 
-// Register adds the nine credential commands.
+// Register adds the ten credential commands.
 //
 // Note what is absent: there is no `get_ado_pat`, no `get_github_token`, no `get_ai_api_key`.
 // Nothing here returns a secret to the renderer, ever. The UI only needs to know whether one is
@@ -58,6 +58,20 @@ func Register(r *bridge.Registry, deps Deps) {
 	}
 
 	register("ado_pat", "org", "pat", ADOPATKey)
+
+	// Renaming a connection (SEC-016). The renderer cannot read the token to save it again under
+	// the new name, so the store moves it; the answer carries nothing.
+	r.Add("rename_ado_pat", func(_ context.Context, p bridge.Params) (any, error) {
+		from, err := bridge.Arg[string](p, "from")
+		if err != nil {
+			return nil, err
+		}
+		to, err := bridge.Arg[string](p, "to")
+		if err != nil {
+			return nil, err
+		}
+		return nil, AsCommandError(deps.Store.Move(ADOPATKey(from), ADOPATKey(to)))
+	})
 	register("github_token", "host", "token", GitHubTokenKey)
 	register("ai_api_key", "provider", "key", AIAPIKey)
 
