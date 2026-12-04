@@ -1,9 +1,16 @@
 import { create } from "zustand";
-import { deleteAgentTask, listAgentTasks, saveAgentTask, startAgentTaskRun, stopAgentTaskRun } from "../lib/ipc/commands";
+import {
+  deleteAgentTask,
+  listAgentPipelines,
+  listAgentTasks,
+  saveAgentTask,
+  startAgentTaskRun,
+  stopAgentTaskRun,
+} from "../lib/ipc/commands";
 import { onAgentTaskChanged } from "../lib/ipc/events";
 import { isLive, openingPrompt, reconcile, resumeInConsole } from "../lib/agents/tasks";
 import { resumeCommandOf, type AgentPreset } from "../lib/agents/presets";
-import type { AgentTask } from "../types/domain";
+import type { AgentPipeline, AgentTask } from "../types/domain";
 import { allPresets, useAgentsStore } from "./agentsStore";
 
 /** What starting a task needs beyond the task itself: who works on it, and where. */
@@ -29,7 +36,10 @@ interface AgentTasksState {
   /** Launches a console on the task's goal and links the two (TASK-004). */
   start: (id: string, request: StartRequest) => Promise<void>;
   /** Begins a turn with no console (TASK-005); `message` is what to tell the agent after the first. */
-  startUnattended: (id: string, options: { worktree: boolean; message?: string }) => Promise<void>;
+  startUnattended: (id: string, options: { worktree: boolean; message?: string; pipeline?: string }) => Promise<void>;
+  /** The pipelines a task can be run through; empty until loaded (TASK-009). */
+  pipelines: AgentPipeline[];
+  loadPipelines: () => Promise<void>;
   /** Ends the task's unattended turn. */
   stopUnattended: (id: string) => Promise<void>;
   /**
@@ -84,6 +94,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     tasks: [],
     loading: false,
     error: null,
+    pipelines: [],
 
     load: async (workspaceId) => {
       watch();
@@ -129,8 +140,17 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       await get().save({ ...task, status: "active", console_key: key, result: "" });
     },
 
-    startUnattended: async (id, { worktree, message }) => {
-      put(await startAgentTaskRun({ task_id: id, worktree, message: message ?? "", provider: "", model: "" }));
+    startUnattended: async (id, { worktree, message, pipeline }) => {
+      put(await startAgentTaskRun({ task_id: id, worktree, message: message ?? "", provider: "", model: "", pipeline: pipeline ?? "" }));
+    },
+
+    loadPipelines: async () => {
+      if (get().pipelines.length > 0) return;
+      try {
+        set({ pipelines: await listAgentPipelines() });
+      } catch {
+        // Without the list the dialog offers a single turn, which always works.
+      }
     },
 
     stopUnattended: (id) => stopAgentTaskRun(id),

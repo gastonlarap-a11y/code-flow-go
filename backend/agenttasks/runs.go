@@ -41,6 +41,8 @@ type Run struct {
 	WorkPath string `json:"work_path"`
 	// Branch is the worktree's branch; empty when the turn ran in the project's folder.
 	Branch string `json:"branch"`
+	// Base is the commit the worktree was made from; empty when the turn ran in the project's folder.
+	Base   string `json:"base"`
 	Prompt string `json:"prompt"`
 	Text   string `json:"text"`
 	Error  string `json:"error"`
@@ -56,14 +58,14 @@ type Run struct {
 var ErrRunNotFound = errors.New("agent run not found")
 
 const runColumns = `id, task_id, state, step, provider, model, session_id, repo_path, work_path, branch,
-	prompt, text, error, billed_tokens, cached_tokens, cost_usd, started_at, ended_at`
+	base, prompt, text, error, billed_tokens, cached_tokens, cost_usd, started_at, ended_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanRun(row scanner) (Run, error) {
 	var run Run
 	err := row.Scan(&run.ID, &run.TaskID, &run.State, &run.Step, &run.Provider, &run.Model, &run.SessionID,
-		&run.RepoPath, &run.WorkPath, &run.Branch, &run.Prompt, &run.Text, &run.Error,
+		&run.RepoPath, &run.WorkPath, &run.Branch, &run.Base, &run.Prompt, &run.Text, &run.Error,
 		&run.BilledTokens, &run.CachedTokens, &run.CostUSD, &run.StartedAt, &run.EndedAt)
 	return run, err
 }
@@ -97,9 +99,9 @@ func (s *Store) BeginRun(ctx context.Context, run Run) (Run, error) {
 	run.EndedAt = ""
 	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO agent_task_runs (`+runColumns+`)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			run.ID, run.TaskID, run.State, run.Step, run.Provider, run.Model, run.SessionID,
-			run.RepoPath, run.WorkPath, run.Branch, run.Prompt, run.Text, run.Error,
+			run.RepoPath, run.WorkPath, run.Branch, run.Base, run.Prompt, run.Text, run.Error,
 			run.BilledTokens, run.CachedTokens, run.CostUSD, run.StartedAt, run.EndedAt)
 		if err != nil {
 			return fmt.Errorf("record agent run: %w", err)

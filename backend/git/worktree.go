@@ -339,6 +339,30 @@ func WorktreeChanges(ctx context.Context, worktree, target string) ([]FileDiff, 
 	return parseUnifiedDiff(result.Stdout), nil
 }
 
+// ChangesSince is what a checkout holds that commit does not: its commits since, and what is still
+// uncommitted in its tracked files (TASK-010). For a worktree whose starting commit is known, which
+// needs no branch to compare with.
+func ChangesSince(ctx context.Context, worktree, commit string) ([]FileDiff, error) {
+	runner := NewRunner(worktree)
+	verified, err := runner.Run(ctx, "rev-parse", "--verify", "--quiet", commit+"^{commit}")
+	if err != nil {
+		return nil, err
+	}
+	if verified.Failed() {
+		return nil, fmt.Errorf("commit %q not found", commit)
+	}
+	args := append([]string{"diff"}, fullFileArgs...)
+	args = append(args, strings.TrimSpace(verified.Stdout))
+	result, err := runner.Run(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	if result.Failed() {
+		return nil, fmt.Errorf("git diff failed: %s", result.Detail())
+	}
+	return parseUnifiedDiff(result.Stdout), nil
+}
+
 // localBranchCommit resolves a local branch, refusing anything else: a merge target is a branch the
 // user owns, never a remote-tracking ref or a commit.
 func localBranchCommit(ctx context.Context, runner Runner, branch string) (string, error) {

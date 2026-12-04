@@ -595,6 +595,7 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `review_agent_work` | `repoPath: string, branch: string, target: string, projectId: string, runId: string` | `Result&lt;string, string&gt;` — the review markdown; `22-agent-terminals.md` AGT-025 | — | `reviewAgentWork` |
 | `start_agent_task_run` | `request: AgentTaskRunRequest` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-006 | `agent-task:changed` | `startAgentTaskRun` |
 | `stop_agent_task_run` | `taskId: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-006 | — | `stopAgentTaskRun` |
+| `list_agent_pipelines` | — | `Result&lt;AgentPipeline[], string&gt;` — `23-agent-tasks.md` TASK-009 | — | `listAgentPipelines` |
 | `list_agent_task_runs` | `taskId: string` | `Result&lt;AgentTaskRun[], string&gt;` — `23-agent-tasks.md` TASK-006 | — | `listAgentTaskRuns` |
 | `list_agent_turns` | `repoPath: string` | `Result&lt;AgentTurn[], string&gt;` — `22-agent-terminals.md` AGT-027 | — | `listAgentTurns` |
 | `restore_agent_turn` | `repoPath: string, turnId: string, paths?: string[]` | `Result&lt;string[], string&gt;` — the paths written; `22-agent-terminals.md` AGT-027 | — | `restoreAgentTurn` |

@@ -382,6 +382,17 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
    revisor, seguridad. Reutiliza `workspace_agents`.
 5. Nota de trabajo en paralelo en el prompt cuando otro agente escribe en el mismo repo.
 
+> Validado 2026-12-04: sin dependencias nuevas — un pipeline es una lista de pasos recorrida por un
+> bucle sobre `Runner.turn` (B2), y el esquema del veredicto es una constante porque los motores
+> aceptan subconjuntos distintos de JSON Schema (queda pendiente generarlo con `jsonschema-go`).
+> Hecho (`TASK-009`…`TASK-011`): pasos `plan`/`work`/`review` en el worktree de la tarea, cada uno
+> en su conversación; verificación del proyecto tras escribir; veredicto del revisor con esquema;
+> reintentos por paso, tope de 32 turnos (no 128: cada turno cuesta del orden de un dólar),
+> minutos y USD; detección de ping-pong; reanudar donde se detuvo; ocho roles, reemplazables por
+> un agente del workspace con su propio modelo. Las dos plantillas están incluidas.
+> **Pendiente**: pipelines editables, pausa automática con `resume_at` (hoy una cuota agotada
+> detiene el pipeline y se reanuda a mano), nota de trabajo en paralelo (punto 5).
+
 ### B5. Carreras
 Mismo objetivo a N agentes/modelos, cada uno en su worktree. Comparación automática: resultado del
 comando de verificación, tamaño del diff, y un **juez IA** con esquema que ordena y justifica.

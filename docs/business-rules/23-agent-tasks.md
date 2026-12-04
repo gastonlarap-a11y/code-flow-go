@@ -33,10 +33,17 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
     console_key  TEXT NOT NULL DEFAULT '',
     result       TEXT NOT NULL DEFAULT '',
     created_at   TEXT NOT NULL,
-    updated_at   TEXT NOT NULL
+    updated_at   TEXT NOT NULL,
+    pipeline       TEXT NOT NULL DEFAULT '',   -- TASK-009
+    pipeline_state TEXT NOT NULL DEFAULT '',   -- TASK-009, JSON
+    group_id       TEXT NOT NULL DEFAULT ''    -- the race or team it is one of
 );
 CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace ON agent_tasks (workspace_id, created_at);
 ```
+
+The last three columns, and `agent_task_runs.base`, came after the tables shipped: a database that
+already has the tables gains them through the guarded step `agent orchestration columns`
+(`backend/storage/migrations.go`).
 
 `status` is one of `pending`, `active`, `review`, `done` — only what has to outlive the console.
 Whether an active task is *running* or *waiting on the person* is read from its console while it
@@ -208,8 +215,9 @@ report none, and their turns show none.
 
 | Command | Parameters | Result |
 |---|---|---|
-| `start_agent_task_run` | `request: { task_id, worktree, message, provider, model }` | the task as it now stands (`active`, `run.state = queued`); the turn outlives the call |
+| `start_agent_task_run` | `request: { task_id, worktree, message, provider, model, pipeline }` | the task as it now stands (`active`, `run.state = queued`); the turn outlives the call |
 | `stop_agent_task_run` | `taskId: string` | — ; not an error when nothing runs |
+| `list_agent_pipelines` | — | `AgentPipeline[]`, the built-in pipelines (TASK-009) |
 | `list_agent_task_runs` | `taskId: string` | `AgentTaskRun[]`, oldest first |
 
 `provider` and `model` override the routed engine; blank means as routed. `worktree` is read on
@@ -260,6 +268,99 @@ the turn's conversation on screen, and the worktree dialog showed the commit to 
 a turn, a failed turn and a queued one in the running app (tests only). Sending a task back from
 its form.
 
+### TASK-009 A task done in steps: pipelines
+**Implementation**: `backend/agenttasks/pipeline.go` (what a pipeline is) · `pipelinerun.go` (running
+one) · `runner.go` (`Start`, `beginPipeline`)
+**Behaviour**: `start_agent_task_run` with `pipeline: <id>` runs the task through that pipeline's
+steps instead of one turn. Every step is an unattended turn of its own (TASK-005) — its own row in
+`agent_task_runs` with `step` set, its own slot (TASK-007), its own conversation — and all of them
+work in the task's **one worktree**, always: a pipeline never runs in the project's own folder,
+because its work is committed step by step and reviewed against the commit the worktree started from
+(`agent_task_runs.base`).
+
+A step has a kind:
+
+| Kind | The turn | Passing |
+|---|---|---|
+| `plan` | read-only; told to write a plan | always; its answer is handed to the `work` steps after it |
+| `work` | writes; what it changed is committed (`feat(agent): <title>`) | when the step has `check` and the project has a verification command (AI-062), that command exiting zero in the worktree; otherwise always |
+| `review` | read-only; given the diff since `base`; held to the verdict schema (TASK-010) | verdict `ok` |
+
+A step that does not pass sends the work to its `on_fail` step — itself when blank — which is told
+why: the command and the end of its output, or the reviewer's requirements. That step goes on **in
+its own conversation** (the session of its last turn), so it does not read the repository again.
+A step may fail `retries` times; one more stops the pipeline.
+
+The two built in (`list_agent_pipelines`):
+
+| Id | Steps |
+|---|---|
+| `plan-implement-review` | `plan` (architect) → `implement` (developer, check, 2 retries) → `review` (reviewer, back to `implement`, 3 retries); 180 minutes |
+| `implement-verify-repair` | `implement` (developer, check, 3 retries); 120 minutes |
+
+Where it stands is stored on the task — `pipeline` (the id) and `pipeline_state` (JSON), read back
+as `progress: { step, step_index, steps, attempt, dispatches, state, note }` with `state` one of
+`running`, `done`, `halted`. Both are the runner's: `save_agent_task` never writes them.
+
+- **Done** — the last step passed: the card goes to `review` with the last `work` step's own account
+  and, under "Reviewer's notes:", what the reviewer said without requiring.
+- **Halted** — the task stays `active`, which the board shows as "Needs you", with `note` saying why.
+  It halts when: a turn failed or was stopped (the note is the turn's error, or `stopped`); a step
+  ran out of retries; a reviewer's answer is not a verdict, or is `fix` with nothing in `must`; the
+  reviewer required **the same fixes twice running** (two agents that will not agree); there is no
+  change to review; or a bound was hit — 32 turns in one run of the pipeline, its `max_minutes`,
+  its `max_usd`.
+- **Resuming** — starting a halted task again with no `pipeline` goes on at the step it halted at,
+  in the same worktree, each step in the conversation it already had, with fresh retries. `message`
+  is what that step is told; a `work` step with nothing said is told to continue. With the worktree
+  gone (merged or discarded) there is nothing to go on from and the pipeline starts over.
+
+A pipeline is validated before anything starts: 1–16 steps, unique ids, known kinds, and work only
+ever sent back to a step that exists — from a review, one that writes. An unknown id is
+`unknown pipeline: <id>`. Starting one turn on a task that was in a pipeline clears both columns.
+
+**Edge cases**:
+- An exhausted quota is a failed turn like any other: the pipeline halts with the engine's own
+  message and is resumed by the person when the quota is back. Nothing waits and retries by itself.
+- `max_usd` counts what the engines priced; an engine that reports no cost never reaches it.
+- A project without a verification command passes every `check`: `implement-verify-repair` is then
+  one turn and a commit.
+- Stopping (`stop_agent_task_run`) ends the turn that is running and halts the pipeline there.
+
+**Measured**: nothing yet in the running app — the rules above are covered by tests against a fake
+engine only (`pipeline_test.go`).
+
+### TASK-010 The reviewer's verdict
+**Implementation**: `backend/agenttasks/pipeline.go` (`Verdict`, `VerdictSchema`) ·
+`pipelinerun.go` (`parseVerdict`, `judge`)
+**Behaviour**: a `review` step answers
+
+```json
+{ "verdict": "ok" | "fix",
+  "must":   [{ "file": "…", "line": 0, "text": "…" }],
+  "should": [ … ], "nit": [ … ] }
+```
+
+`VerdictSchema` is passed to the engine as the turn's output schema (AI-061), so an engine that can
+be held to one is. One that cannot may wrap the object in prose or a fence: what is read is the text
+from the first `{` to the last `}`. Only `must` sends work back; `should` and `nit` end on the card.
+The reviewer is told that a change with nothing to require is `ok` — a valid result, not a failure
+to look — and to open the files the change touches before judging.
+
+### TASK-011 Roles
+**Implementation**: `backend/agenttasks/pipeline.go` (`Roles`) · `backend/app/agenttasks.go`
+(`taskWorkplace.Role`)
+**Behaviour**: a step names a role, and the role is a few sentences appended to the turn's system
+prompt. Eight are built in: `lead`, `architect`, `developer`, `backend`, `frontend`, `qa`,
+`reviewer`, `security`. A workspace **overrides** one with an agent of its own (Settings → Agents,
+`workspace_agents`): the first enabled agent whose `role` equals the role's id, case ignored, and
+whose prompt is not empty replaces the built-in sentences, and its `provider` and `model`, when set,
+are the engine that step runs on — which is how the reviewer is made a different model from the
+developer.
+
 ## Not here yet
+
+Editing a pipeline or writing one's own — the two built in are all there is. A note in the prompt
+when another agent is writing in the same repository at the same time.
 
 Agents other than Claude Code and Codex reporting through a protocol of their own. A separate change.

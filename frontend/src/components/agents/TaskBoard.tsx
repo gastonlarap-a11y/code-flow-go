@@ -14,6 +14,8 @@ import {
   COLUMN_LABEL,
   columnOf,
   draftTask,
+  haltNote,
+  isHalted,
   isLive,
   spentLabel,
   TASK_COLUMNS,
@@ -127,12 +129,26 @@ export function TaskBoard({
                   // Working with no console: queued for a slot, or in its turn (TASK-005).
                   const background = !!task.run && isLive(task.run);
                   const spent = spentLabel(task);
+                  const halt = haltNote(task);
                   return (
                     <li key={task.id} className="rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] p-2">
                       <p className="text-ui font-medium break-words">{task.title}</p>
                       <p className="truncate text-badge text-[var(--cf-text-muted)]">{project?.name ?? t("tasks.noProjectLeft")}</p>
                       {column === "needs_you" && (
-                        <p className="mt-1 text-badge text-[var(--cf-warning)]">{t(waitingReason(linked, task.run))}</p>
+                        <p className="mt-1 text-badge text-[var(--cf-warning)]">{t(waitingReason(linked, task.run, isHalted(task)))}</p>
+                      )}
+                      {background && task.pipeline && task.progress && (
+                        <p className="mt-1 text-badge tabular-nums text-[var(--cf-text-muted)]">
+                          {t(task.progress.attempt > 1 ? "tasks.pipeline.progressRetry" : "tasks.pipeline.progress", {
+                            index: task.progress.step_index,
+                            steps: task.progress.steps,
+                            step: task.progress.step,
+                            attempt: task.progress.attempt,
+                          })}
+                        </p>
+                      )}
+                      {!linked && column === "needs_you" && halt && (
+                        <p className="mt-1 line-clamp-4 text-badge break-words whitespace-pre-line text-[var(--cf-danger)]">{halt}</p>
                       )}
                       {background && (
                         <p className="mt-1 text-badge text-[var(--cf-text-muted)]">

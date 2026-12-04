@@ -66,10 +66,12 @@ export function reconcile(task: AgentTask, status: TerminalStatus | undefined): 
 }
 
 /** Why an active task waits on the person, in the board's words. */
-export function waitingReason(console: TaskConsole | undefined, run: AgentTaskRun | null = null): TranslationKey {
+export function waitingReason(console: TaskConsole | undefined, run: AgentTaskRun | null = null, halted = false): TranslationKey {
   // With no console, what there is to say is how its last unattended turn ended.
   if (!console && run?.state === "failed") return "tasks.reason.runFailed";
   if (!console && run?.state === "stopped") return "tasks.reason.runStopped";
+  // Its turns ended well and the pipeline still stopped: a check or a review that would not pass.
+  if (!console && halted) return "tasks.reason.pipelineHalted";
   if (!console && run) return "tasks.reason.turnOver";
   if (!console) return "tasks.reason.noConsole";
   if (!console.sessionId) return "tasks.reason.stopped";
@@ -106,7 +108,30 @@ export function draftTask(workspaceId: string, projectId: string | null): AgentT
     run: null,
     spent_tokens: 0,
     spent_usd: 0,
+    pipeline: "",
+    progress: null,
+    group_id: "",
   };
+}
+
+/** The built-in pipelines' names in the user's language; one not listed shows its own name. */
+export const PIPELINE_LABEL: Record<string, TranslationKey> = {
+  "plan-implement-review": "tasks.pipeline.planImplementReview",
+  "implement-verify-repair": "tasks.pipeline.implementVerifyRepair",
+};
+
+/** Whether the task's pipeline stopped short and can be gone on with (TASK-009). */
+export const isHalted = (task: Pick<AgentTask, "pipeline" | "progress">): boolean =>
+  task.pipeline !== "" && task.progress?.state === "halted";
+
+/**
+ * Why a halted pipeline halted, to show under the card's reason; "" when there is nothing to add —
+ * it was stopped by the person, or its turn failed and the turn's own error is already shown.
+ */
+export function haltNote(task: Pick<AgentTask, "pipeline" | "progress" | "run">): string {
+  if (!isHalted(task)) return "";
+  const note = task.progress?.note ?? "";
+  return note === "stopped" || note === task.run?.error ? "" : note;
 }
 
 /** Whether an unattended turn has not ended yet: waiting for a slot, or working. */

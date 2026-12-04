@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
@@ -40,6 +41,8 @@ func (e taskEngine) Stop(runID string) { e.ai.StopRun(runID) }
 type taskWorkplace struct {
 	projects *workspaces.Store
 	root     string
+	// verifyCommand is a project's verification command, "" when it has none.
+	verifyCommand func(ctx context.Context, projectID string) string
 }
 
 func (w taskWorkplace) ProjectPath(ctx context.Context, projectID string) (string, error) {
@@ -50,12 +53,47 @@ func (w taskWorkplace) ProjectPath(ctx context.Context, projectID string) (strin
 	return project.LocalPath, nil
 }
 
-func (w taskWorkplace) Open(ctx context.Context, repo, name string) (string, string, error) {
+func (w taskWorkplace) Open(ctx context.Context, repo, name string) (path, branch, base string, err error) {
 	worktree, err := git.AddWorktree(ctx, repo, w.root, name, "")
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	return worktree.Path, worktree.Branch, nil
+	// A worktree just made stands on the commit it was made from.
+	return worktree.Path, worktree.Branch, worktree.Head, nil
+}
+
+// Verify runs the command the project's fixes are checked with (AI-062), the same way.
+func (w taskWorkplace) Verify(ctx context.Context, projectID, dir string) (agenttasks.Check, bool) {
+	command := strings.TrimSpace(w.verifyCommand(ctx, projectID))
+	if command == "" {
+		return agenttasks.Check{}, false
+	}
+	passed, output := ai.RunVerification(ctx, dir, command)
+	return agenttasks.Check{Command: command, Passed: passed, Output: output}, true
+}
+
+// Changes is the diff a review step judges, cut to the budget every prompt's diff is (GIT-031).
+func (taskWorkplace) Changes(ctx context.Context, dir, base string) (string, error) {
+	files, err := git.ChangesSince(ctx, dir, base)
+	if err != nil {
+		return "", err
+	}
+	return git.RenderForPrompt(files, 0), nil
+}
+
+// Role is the workspace's enabled agent whose role is the one asked for, the first in its order.
+func (w taskWorkplace) Role(ctx context.Context, workspaceID, role string) (agenttasks.Role, bool) {
+	agents, err := w.projects.ListAgents(ctx, workspaceID)
+	if err != nil {
+		// A workspace whose agents cannot be read is one without its own: the built-in role does.
+		return agenttasks.Role{}, false
+	}
+	for _, agent := range agents {
+		if agent.Enabled && strings.EqualFold(strings.TrimSpace(agent.Role), role) && strings.TrimSpace(agent.Prompt) != "" {
+			return agenttasks.Role{ID: role, Prompt: agent.Prompt, Provider: agent.Provider, Model: agent.Model}, true
+		}
+	}
+	return agenttasks.Role{}, false
 }
 
 func (taskWorkplace) Commit(ctx context.Context, path, message string) (bool, error) {

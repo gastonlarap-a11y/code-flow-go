@@ -401,6 +401,36 @@ func TestEveryWorkspaceGetsExactlyOneGlobalsEnvironment(t *testing.T) {
 	}))
 }
 
+// A database from before pipelines has the two agent tables without what they keep on them; the
+// batch's CREATE IF NOT EXISTS does not touch a table that exists, so a guarded step must.
+func TestADatabaseFromBeforePipelinesGainsTheirColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codeflow.db")
+	before, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+	require.NoError(t, before.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		for _, statement := range []string{
+			`ALTER TABLE agent_tasks DROP COLUMN pipeline`,
+			`ALTER TABLE agent_tasks DROP COLUMN pipeline_state`,
+			`ALTER TABLE agent_tasks DROP COLUMN group_id`,
+			`ALTER TABLE agent_task_runs DROP COLUMN base`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	require.NotContains(t, columns(t, before, "agent_tasks"), "pipeline")
+	require.NoError(t, before.Close())
+
+	after, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = after.Close() })
+
+	assert.Subset(t, columns(t, after, "agent_tasks"), []string{"group_id", "pipeline", "pipeline_state"})
+	assert.Contains(t, columns(t, after, "agent_task_runs"), "base")
+}
+
 // ---- the real 2.7.1 database (§5.2) -----------------------------------------------------------
 
 // The drop-in proof. Opening a real 2.7.1 database with the Go layer must leave its schema

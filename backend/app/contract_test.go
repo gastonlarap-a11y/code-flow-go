@@ -183,6 +183,8 @@ var newSincePort = []string{
 	"start_agent_task_run",
 	"stop_agent_task_run",
 	"list_agent_task_runs",
+	// The pipelines a task can be run through (23-agent-tasks.md TASK-009).
+	"list_agent_pipelines",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

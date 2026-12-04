@@ -26,12 +26,20 @@ type fakeEngine struct {
 	halt    chan struct{}
 	outcome agenttasks.Outcome
 	err     error
+	// script, while it has any left, answers the turns in order instead of outcome.
+	script []agenttasks.Outcome
 }
 
 func (e *fakeEngine) Turn(_ context.Context, _ string, turn agenttasks.Turn) (agenttasks.Outcome, error) {
 	e.mu.Lock()
 	e.turns = append(e.turns, turn)
 	gate, halt := e.gate, e.halt
+	if len(e.script) > 0 {
+		next := e.script[0]
+		e.script = e.script[1:]
+		e.mu.Unlock()
+		return next, nil
+	}
 	e.mu.Unlock()
 	if gate != nil {
 		select {
@@ -66,15 +74,47 @@ type fakePlace struct {
 	worktree  string
 	opened    []string
 	committed []string
+	// checks are the verification command's results in order; the last one repeats. None is a
+	// project without a command.
+	checks []agenttasks.Check
+	// diff is what a review step is shown.
+	diff  string
+	roles map[string]agenttasks.Role
 }
 
 func (p *fakePlace) ProjectPath(context.Context, string) (string, error) { return p.repo, nil }
 
-func (p *fakePlace) Open(_ context.Context, _, name string) (string, string, error) {
+func (p *fakePlace) Open(_ context.Context, _, name string) (string, string, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.opened = append(p.opened, name)
-	return p.worktree, "agent/" + name, nil
+	return p.worktree, "agent/" + name, "base000", nil
+}
+
+func (p *fakePlace) Verify(context.Context, string, string) (agenttasks.Check, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.checks) == 0 {
+		return agenttasks.Check{}, false
+	}
+	check := p.checks[0]
+	if len(p.checks) > 1 {
+		p.checks = p.checks[1:]
+	}
+	return check, true
+}
+
+func (p *fakePlace) Changes(context.Context, string, string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.diff, nil
+}
+
+func (p *fakePlace) Role(_ context.Context, _, role string) (agenttasks.Role, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	found, has := p.roles[role]
+	return found, has
 }
 
 func (p *fakePlace) Commit(_ context.Context, path, message string) (bool, error) {

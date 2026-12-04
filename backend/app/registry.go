@@ -656,7 +656,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 			Store: taskStore,
 			Runner: agenttasks.NewRunner(taskStore,
 				taskEngine{ai: ai.NewOperations(aiRouter, runs, httpClient, credentials)},
-				taskWorkplace{projects: workspaceStore, root: deps.Paths.Worktrees()},
+				taskWorkplace{projects: workspaceStore, root: deps.Paths.Worktrees(), verifyCommand: aiRouter.FixVerifyCommand},
 				deps.Emitter),
 		})
 

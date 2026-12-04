@@ -86,10 +86,17 @@ type Engine interface {
 type Workplace interface {
 	// ProjectPath is the project's folder.
 	ProjectPath(ctx context.Context, projectID string) (string, error)
-	// Open makes a worktree of repo, on a branch of its own from where repo stands.
-	Open(ctx context.Context, repo, name string) (path, branch string, err error)
+	// Open makes a worktree of repo, on a branch of its own from where repo stands, and answers
+	// the commit it was made from.
+	Open(ctx context.Context, repo, name string) (path, branch, base string, err error)
 	// Commit records everything changed in a worktree, reporting whether anything was.
 	Commit(ctx context.Context, path, message string) (bool, error)
+	// Verify runs the project's verification command in dir; false when the project has none.
+	Verify(ctx context.Context, projectID, dir string) (Check, bool)
+	// Changes is what dir holds that the commit base does not, shaped for a prompt.
+	Changes(ctx context.Context, dir, base string) (string, error)
+	// Role is the workspace's own agent for a role, when it has one (TASK-011).
+	Role(ctx context.Context, workspaceID, role string) (Role, bool)
 }
 
 // Runner starts, follows and stops the unattended turns.
@@ -128,6 +135,9 @@ type StartRequest struct {
 	// Provider and Model override the routed engine; blank means as routed.
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
+	// Pipeline runs the task through a pipeline's steps instead of one turn (TASK-009); always in
+	// a worktree of its own. Blank on a task whose pipeline halted resumes it where it stopped.
+	Pipeline string `json:"pipeline"`
 }
 
 // Start begins a turn and answers the task as it now stands. The turn itself outlives the call.
@@ -136,12 +146,49 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Task, error) 
 	if err != nil {
 		return Task{}, err
 	}
+	// A pipeline that halted is gone on with, where it stopped, by starting the task again.
+	resuming := request.Pipeline == "" && task.Pipeline != "" && task.Progress != nil && task.Progress.State == ProgressHalted
+	if resuming {
+		request.Pipeline = task.Pipeline
+	}
+	var pipeline Pipeline
+	if request.Pipeline != "" {
+		if pipeline, err = pipelineByID(request.Pipeline); err != nil {
+			return Task{}, err
+		}
+		// Its steps are reviewed against the commit the worktree started from, and its work is
+		// committed step by step: neither belongs in the person's own checkout.
+		request.Worktree = true
+	}
+
 	jobCtx, err := r.claim(ctx, task.ID)
 	if err != nil {
 		return Task{}, err
 	}
+	begin := func() (func(), error) {
+		where, err := r.locate(ctx, task, request.Worktree)
+		if err != nil {
+			return nil, err
+		}
+		if request.Pipeline == "" {
+			run, err := r.store.BeginRun(ctx, Run{
+				TaskID: task.ID, State: RunQueued, Provider: request.Provider, Model: request.Model,
+				RepoPath: where.repo, WorkPath: where.path, Branch: where.branch, Base: where.base,
+				SessionID: where.session, Prompt: singlePrompt(task, request.Message, where.session != ""),
+			})
+			if err != nil {
+				return nil, err
+			}
+			// One turn leaves no pipeline behind: a task run through one before is not in one now.
+			if err := r.store.SetPipeline(ctx, task.ID, "", nil); err != nil {
+				return nil, err
+			}
+			return func() { r.work(jobCtx, task, run, request) }, nil
+		}
+		return r.beginPipeline(ctx, jobCtx, task, pipeline, where, request, resuming)
+	}
 
-	run, err := r.prepare(ctx, task, request)
+	work, err := begin()
 	if err != nil {
 		r.release(task.ID)
 		return Task{}, err
@@ -154,9 +201,59 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Task, error) 
 
 	safego.Go("agent-task-run", func() {
 		defer r.release(task.ID)
-		r.work(jobCtx, task, run, request)
+		work()
 	})
 	return r.store.Get(ctx, task.ID)
+}
+
+// beginPipeline records a pipeline's first turn — or the one it is resumed at — and answers the
+// work that runs the rest.
+func (r *Runner) beginPipeline(
+	ctx, jobCtx context.Context, task Task, pipeline Pipeline, where site, request StartRequest, resuming bool,
+) (func(), error) {
+	j := &job{
+		task: task, pipeline: pipeline, site: where, request: request, started: time.Now(),
+		sessions: make(map[string]string, len(pipeline.Steps)), fails: make(map[string]int, len(pipeline.Steps)),
+	}
+	index, feedback := 0, ""
+	// Resuming is going on in the place the pipeline worked. With that gone — the worktree merged
+	// or discarded — there is nothing to go on from, and it starts over.
+	if resuming && task.Run != nil && task.Run.WorkPath == where.path {
+		if at := pipeline.index(task.Progress.Step); at >= 0 {
+			index = at
+		}
+		// What its steps already know is in their conversations; they belong to the folder they
+		// were held in, so only the turns taken where the task works now count.
+		runs, err := r.store.Runs(ctx, task.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, past := range runs {
+			if past.Step == "" || past.WorkPath != where.path {
+				continue
+			}
+			if past.SessionID != "" {
+				j.sessions[past.Step] = past.SessionID
+			}
+			if pipeline.index(past.Step) >= 0 && pipeline.Steps[pipeline.index(past.Step)].Kind == StepPlan && past.State == RunDone {
+				j.plan = past.Text
+			}
+		}
+		// What the person wrote on resuming is what the step is told; a work step with nothing
+		// said is told to go on.
+		if feedback = strings.TrimSpace(request.Message); feedback == "" && pipeline.Steps[index].Kind == StepWork {
+			feedback = "Continue with the task: " + goalOf(task)
+		}
+	}
+
+	first, halt := r.beginStep(ctx, j, pipeline.Steps[index], feedback)
+	if halt != "" {
+		return nil, errors.New(halt)
+	}
+	return func() {
+		r.announce(jobCtx, task.ID)
+		r.runPipeline(jobCtx, j, index, first)
+	}, nil
 }
 
 // Stop ends what is running for a task, reporting whether anything was.
@@ -195,39 +292,44 @@ func (r *Runner) release(taskID string) {
 	}
 }
 
-// prepare decides where the turn works and what it is told, and records it as queued.
-func (r *Runner) prepare(ctx context.Context, task Task, request StartRequest) (Run, error) {
-	run := Run{TaskID: task.ID, State: RunQueued, Provider: request.Provider, Model: request.Model}
-
+// locate decides where the task is worked on.
+func (r *Runner) locate(ctx context.Context, task Task, worktree bool) (site, error) {
 	// A task that has worked somewhere goes on working there, in the same conversation — unless
 	// the place is gone, which is a worktree somebody merged or discarded.
 	if last := task.Run; last != nil && last.WorkPath != "" && isDir(last.WorkPath) {
-		run.RepoPath, run.WorkPath, run.Branch, run.SessionID = last.RepoPath, last.WorkPath, last.Branch, last.SessionID
-		run.Prompt = strings.TrimSpace(request.Message)
-		if run.Prompt == "" {
-			run.Prompt = "Continue with the task: " + goalOf(task)
-		}
-		return r.store.BeginRun(ctx, run)
+		return site{repo: last.RepoPath, path: last.WorkPath, branch: last.Branch, base: last.Base, session: last.SessionID}, nil
 	}
 
 	if task.ProjectID == nil {
-		return Run{}, ErrNoProject
+		return site{}, ErrNoProject
 	}
 	repo, err := r.place.ProjectPath(ctx, *task.ProjectID)
 	if err != nil {
-		return Run{}, err
+		return site{}, err
 	}
-	run.RepoPath, run.WorkPath = repo, repo
-	if request.Worktree {
-		if run.WorkPath, run.Branch, err = r.place.Open(ctx, repo, worktreeName(task.Title, time.Now())); err != nil {
-			return Run{}, err
+	where := site{repo: repo, path: repo}
+	if worktree {
+		if where.path, where.branch, where.base, err = r.place.Open(ctx, repo, worktreeName(task.Title, time.Now())); err != nil {
+			return site{}, err
 		}
 	}
-	run.Prompt = goalOf(task)
-	if message := strings.TrimSpace(request.Message); message != "" {
-		run.Prompt += "\n\n" + message
+	return where, nil
+}
+
+// singlePrompt is what a task's one turn is told: its goal the first time, and afterwards what the
+// person wrote, in the conversation that already knows the goal.
+func singlePrompt(task Task, message string, continuing bool) string {
+	message = strings.TrimSpace(message)
+	switch {
+	case continuing && message != "":
+		return message
+	case continuing:
+		return "Continue with the task: " + goalOf(task)
+	case message != "":
+		return goalOf(task) + "\n\n" + message
+	default:
+		return goalOf(task)
 	}
-	return r.store.BeginRun(ctx, run)
 }
 
 // work is the turn, start to finish, and what its end means for the task.

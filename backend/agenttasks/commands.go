@@ -74,6 +74,11 @@ func Register(r *bridge.Registry, deps Deps) {
 		return nil, nil
 	})
 
+	// The pipelines a task can be run through (TASK-009). Built in, so there is nothing to read.
+	r.Add("list_agent_pipelines", func(context.Context, bridge.Params) (any, error) {
+		return Pipelines(), nil
+	})
+
 	r.Add("list_agent_task_runs", func(ctx context.Context, p bridge.Params) (any, error) {
 		taskID, err := bridge.Arg[string](p, "taskId")
 		if err != nil {

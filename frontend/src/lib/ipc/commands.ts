@@ -5,6 +5,7 @@ import type {
   ActivityLogEntry,
   AgentCommandPreview,
   AgentTask,
+  AgentPipeline,
   AgentTaskRun,
   AgentTurn,
   AgentWorkReport,
@@ -407,7 +408,15 @@ export interface AgentTaskRunRequest {
   /** "" for the engine fixes are routed to. */
   provider: string;
   model: string;
+  /**
+   * A pipeline's id runs the task through its steps, always in a worktree (TASK-009). "" is one
+   * turn — or, on a task whose pipeline halted, going on with it where it stopped.
+   */
+  pipeline: string;
 }
+
+/** The pipelines a task can be run through (TASK-009). */
+export const listAgentPipelines = () => invoke<AgentPipeline[]>("list_agent_pipelines");
 
 /** Begins an unattended turn and answers the task as it now stands; the turn outlives the call. */
 export const startAgentTaskRun = (request: AgentTaskRunRequest) => invoke<AgentTask>("start_agent_task_run", { request });

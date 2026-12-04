@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ListTodo, Play, Save } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
@@ -10,7 +10,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { acceptsInitialTask } from "../../lib/agents/context";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
-import { isLive } from "../../lib/agents/tasks";
+import { isHalted, isLive, PIPELINE_LABEL } from "../../lib/agents/tasks";
 import type { AgentTask } from "../../types/domain";
 
 const FIELD =
@@ -39,6 +39,13 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
   // In a console the person watches and steers; in the background the agent works to the end of
   // its turn with nobody there, and the card says what it answered and spent (TASK-005).
   const [mode, setMode] = useState<"console" | "background">("console");
+  // In the background a task is one turn, or a pipeline's steps one after another (TASK-009).
+  const pipelines = useAgentTasksStore((s) => s.pipelines);
+  const [pipelineId, setPipelineId] = useState("");
+  useEffect(() => {
+    void useAgentTasksStore.getState().loadPipelines(); // answers nothing; a failure leaves one turn
+  }, []);
+  const halted = isHalted(task);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<"save" | "start" | "continue" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +67,7 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
       if (kind === "continue") {
         await tasks.startUnattended(saved.id, { worktree: false, message });
       } else if (kind === "start" && mode === "background") {
-        await tasks.startUnattended(saved.id, { worktree: useWorktree });
+        await tasks.startUnattended(saved.id, { worktree: useWorktree || pipelineId !== "", pipeline: pipelineId });
       } else if (kind === "start" && preset && project) {
         await tasks.start(saved.id, {
           preset,
@@ -158,10 +165,31 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                 />
               </label>
             )}
-            <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
-              <Checkbox checked={useWorktree} onChange={setUseWorktree} />
-              {t("agents.useWorktree")}
-            </label>
+            {mode === "background" && pipelines.length > 0 && (
+              <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+                {t("tasks.pipeline")}
+                <Select
+                  value={pipelineId}
+                  onChange={setPipelineId}
+                  ariaLabel={t("tasks.pipeline")}
+                  options={[
+                    { value: "", label: t("tasks.pipeline.single") },
+                    ...pipelines.map((p) => {
+                      const key = PIPELINE_LABEL[p.id];
+                      return { value: p.id, label: key ? t(key) : p.name };
+                    }),
+                  ]}
+                />
+                {pipelineId !== "" && <span className="text-badge">{t("tasks.pipeline.hint")}</span>}
+              </label>
+            )}
+            {/* A pipeline always works in a worktree of its own: there is nothing to choose. */}
+            {!(mode === "background" && pipelineId !== "") && (
+              <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
+                <Checkbox checked={useWorktree} onChange={setUseWorktree} />
+                {t("agents.useWorktree")}
+              </label>
+            )}
             {useWorktree && mode === "console" && (
               <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
                 {t("agents.worktreeName")}
@@ -177,25 +205,28 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
 
         {resumable && (
           <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-3">
-            <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.continue")}</legend>
+            <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t(halted ? "tasks.pipeline.resume" : "tasks.continue")}</legend>
             <textarea
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               rows={3}
-              aria-label={t("tasks.continue")}
+              aria-label={t(halted ? "tasks.pipeline.resume" : "tasks.continue")}
               placeholder={t("tasks.continuePlaceholder")}
               className={`${FIELD} resize-y`}
             />
             <div className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.continueHint")}</span>
+              <span className="min-w-0 flex-1 text-badge text-[var(--cf-text-muted)]">
+                {halted ? t("tasks.pipeline.resumeHint", { step: task.progress?.step ?? "" }) : t("tasks.continueHint")}
+              </span>
               <Button
                 size="sm"
                 icon={Play}
                 pending={pending === "continue"}
-                disabled={!canSave || message.trim() === ""}
+                // A halted pipeline goes on with nothing said; a single turn needs to be told what.
+                disabled={!canSave || (!halted && message.trim() === "")}
                 onClick={() => void run("continue")}
               >
-                {t("tasks.continueSend")}
+                {t(halted ? "tasks.pipeline.resumeSend" : "tasks.continueSend")}
               </Button>
             </div>
           </fieldset>

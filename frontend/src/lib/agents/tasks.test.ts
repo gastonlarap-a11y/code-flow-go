@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnOf, draftTask, openingPrompt, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
+import { columnOf, draftTask, haltNote, isHalted, openingPrompt, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
 import type { AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
 
 const task = (fields: Partial<AgentTask>): AgentTask => ({ ...draftTask("w1", "p1"), id: "t1", title: "Export CSV", ...fields });
@@ -113,6 +113,7 @@ const turn = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
   repo_path: "/repo",
   work_path: "/wt",
   branch: "agent/task-x",
+  base: "abc123",
   prompt: "",
   text: "",
   error: "",
@@ -122,6 +123,42 @@ const turn = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
   started_at: "",
   ended_at: "",
   ...fields,
+});
+
+// TASK-009: a task done in steps.
+describe("a task run through a pipeline", () => {
+  const progress = (fields: Partial<NonNullable<AgentTask["progress"]>>): AgentTask["progress"] => ({
+    step: "review",
+    step_index: 3,
+    steps: 3,
+    attempt: 1,
+    dispatches: 3,
+    state: "halted",
+    note: "",
+    ...fields,
+  });
+  const piped = (fields: Partial<AgentTask>) => task({ status: "active", pipeline: "plan-implement-review", ...fields });
+
+  it("is halted only while its pipeline says so", () => {
+    expect(isHalted(piped({ progress: progress({}) }))).toBe(true);
+    expect(isHalted(piped({ progress: progress({ state: "running" }) }))).toBe(false);
+    expect(isHalted(piped({ progress: null }))).toBe(false);
+    expect(isHalted(task({ progress: progress({}) }))).toBe(false);
+  });
+
+  it("says why it halted when its turns ended well", () => {
+    const stuck = piped({ run: turn({ state: "done" }), progress: progress({ note: "the reviewer required the same fixes twice" }) });
+    expect(waitingReason(undefined, stuck.run, isHalted(stuck))).toBe("tasks.reason.pipelineHalted");
+    expect(haltNote(stuck)).toBe("the reviewer required the same fixes twice");
+  });
+
+  it("adds nothing when the person stopped it or the turn's own error already says it", () => {
+    expect(haltNote(piped({ run: turn({ state: "stopped" }), progress: progress({ note: "stopped" }) }))).toBe("");
+    const failed = piped({ run: turn({ state: "failed", error: "usage limit" }), progress: progress({ note: "usage limit" }) });
+    expect(haltNote(failed)).toBe("");
+    expect(waitingReason(undefined, failed.run, true)).toBe("tasks.reason.runFailed");
+    expect(haltNote(task({}))).toBe("");
+  });
 });
 
 // TASK-005: a task can work with no console at all.

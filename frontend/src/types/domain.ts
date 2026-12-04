@@ -1214,6 +1214,43 @@ export interface AgentTask {
   /** Read only: what all of its turns spent, as far as their engines said. */
   spent_tokens: number;
   spent_usd: number;
+  /** Read only: the pipeline it is run through, "" for a single turn (TASK-009). */
+  pipeline: string;
+  /** Read only: where that pipeline stands; null before it starts. */
+  progress: AgentTaskProgress | null;
+  /** The race or team the task is one of; "" when it stands alone. */
+  group_id: string;
+}
+
+/** Where a task's pipeline stands (TASK-009). */
+export interface AgentTaskProgress {
+  /** The step it is on, or stopped at. */
+  step: string;
+  /** From 1. */
+  step_index: number;
+  steps: number;
+  /** Which try at the step this is, from 1. */
+  attempt: number;
+  dispatches: number;
+  state: "running" | "done" | "halted";
+  /** Why it halted. */
+  note: string;
+}
+
+/** A way of doing a task in steps, each an unattended turn (TASK-009). */
+export interface AgentPipeline {
+  id: string;
+  name: string;
+  steps: {
+    id: string;
+    kind: "work" | "plan" | "review";
+    role: string;
+    check: boolean;
+    on_fail: string;
+    retries: number;
+  }[];
+  max_minutes: number;
+  max_usd: number;
 }
 
 /** One unattended turn of an agent on a task (TASK-005). */
@@ -1232,6 +1269,8 @@ export interface AgentTaskRun {
   work_path: string;
   /** The worktree's branch; "" when it ran in the project's folder. */
   branch: string;
+  /** The commit the worktree was made from; "" in the project's folder. */
+  base: string;
   prompt: string;
   text: string;
   error: string;
