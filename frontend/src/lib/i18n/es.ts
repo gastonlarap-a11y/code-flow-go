@@ -2246,7 +2246,7 @@ export const es = {
   "agents.check.hint": "Corre el comando de verificación del proyecto en el worktree y busca tests eliminados o saltados y chequeos silenciados.",
   "agents.check.passed": "El comando de verificación pasa",
   "agents.check.clean": "Nada sospechoso en los cambios",
-  "agents.check.flagged": "{n} cambios para mirar",
+  "agents.check.flagged": "Cambios para mirar: {n}",
   "agents.check.failed": "El comando de verificación falla",
   "agents.check.noCommand": "Este proyecto no tiene comando de verificación (Ajustes → Revisión).",
   "agents.check.flag.testDeleted": "Archivo de test eliminado",

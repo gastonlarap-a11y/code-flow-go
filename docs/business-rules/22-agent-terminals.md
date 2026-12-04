@@ -540,5 +540,10 @@ precedes it — and its fixed wording is English, because the agent reads it.
 - Nothing is written by a check: no commit, no merge.
 **Security**: the command is the project owner's, typed into Settings for that repository — the
 same trust as a script in its `package.json`. It is never taken from the agent or from the diff.
-**Not verified**: Windows (`cmd /C`). The patterns are conventions, not parsers: a framework's
+**Measured** (2026-12-04, macOS, the server-mode build): in a worktree whose one commit deleted a
+test file, the check answered "Changes to look at: 1 — test file deleted" with the file, and said
+the project had no verification command; sending put the findings into the console as one line,
+submitted.
+**Not verified**: a verification command and flags under a line of the diff in the running app
+(tests only). Windows (`cmd /C`). The patterns are conventions, not parsers: a framework's
 unusual skip marker is missed, and a string literal that looks like one is flagged.
