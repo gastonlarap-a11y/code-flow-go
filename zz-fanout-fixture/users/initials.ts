@@ -1,3 +1,3 @@
 export function initials(name: string): string {
-  return name.split(" ").map((part) => part[0]).join("");
+  return name.split(" ").filter(Boolean).map((part) => part[0]).join("");
 }

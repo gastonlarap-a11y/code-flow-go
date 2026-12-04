@@ -1,3 +1,3 @@
-export function applyDiscount(total: number, percent: number): number {
-  return total - (total * percent) / 100;
+export function applyDiscount(total: number, discount: { percent: number }): number {
+  return total - (total * discount.percent) / 100;
 }

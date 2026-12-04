@@ -1,5 +1,5 @@
 import type { Item } from "./cart";
 
 export function countItems(items: Item[]): number {
-  return items.reduce((n, item) => n + item.quantity, 0);
+  return items.reduce((count, item) => count + item.quantity, 0);
 }

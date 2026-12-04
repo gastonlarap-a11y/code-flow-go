@@ -4,6 +4,5 @@ export interface Session {
 }
 
 export function displayName(session: Session): string {
-  if (!session.user) return "invitado";
-  return session.user.name;
+  return session.user.name.trim();
 }
