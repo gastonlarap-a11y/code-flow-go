@@ -82,6 +82,7 @@ carries the id it belongs to).
 | `terminal:output` | `src/CodeFlow.App/Terminal/TerminalRegistry.cs` | `{ id, data, offset }` | PTY bytes read, decoded lossily as UTF-8. Go joins a burst into one event of up to 64 KiB (AGT-001); `offset` is new since the port and additive (AGT-002). |
 | `terminal:exit` | `src/CodeFlow.App/Terminal/TerminalRegistry.cs` | `{ id }` | The PTY reader hit EOF. |
 | `terminal:state` | `backend/terminal/registry.go` | `TerminalStatus { id, state, title, cwd, command, exit_code, shell_integration, started_at, last_output_at, exact, asking, asking_tool, agent_session, declared, note }` | A session's state, title, directory or last exit code changed, or what its agent reported or declared about itself did (AGT-021, AGT-022) — on transitions only (AGT-004). Not from 2.x. |
+| `agent-task:changed` | `backend/agenttasks/runner.go` | `AgentTask` (with its latest `run`) | New since the port (`23-agent-tasks.md` TASK-006): a task's unattended turn left the queue, ended, or moved its card. |
 | `debug:paused` | not implemented (deferred) | `PausedEvent { reason, frames[] }` | DAP adapter reported a stop and the stack trace resolved. |
 | `debug:paused` | not implemented (deferred) | `PausedEvent { reason, frames[] }` | V8 Inspector `Debugger.paused`. |
 | `debug:resumed` | not implemented (deferred) | `()` | Execution continued. |
@@ -592,6 +593,9 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `resolve_finding_in_worktree` | `projectId: string, findingPrompt: string, branch: string, label?: string, runId?: string` | `Result&lt;WorktreeFix, string&gt;` — `05-ai-engines.md` AI-062 | — | `resolveFindingInWorktree` |
 | `check_agent_work` | `repoPath: string, branch: string, target: string, projectId?: string` | `Result&lt;AgentWorkReport, string&gt;` — `22-agent-terminals.md` AGT-023 | — | `checkAgentWork` |
 | `review_agent_work` | `repoPath: string, branch: string, target: string, projectId: string, runId: string` | `Result&lt;string, string&gt;` — the review markdown; `22-agent-terminals.md` AGT-025 | — | `reviewAgentWork` |
+| `start_agent_task_run` | `request: AgentTaskRunRequest` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-006 | `agent-task:changed` | `startAgentTaskRun` |
+| `stop_agent_task_run` | `taskId: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-006 | — | `stopAgentTaskRun` |
+| `list_agent_task_runs` | `taskId: string` | `Result&lt;AgentTaskRun[], string&gt;` — `23-agent-tasks.md` TASK-006 | — | `listAgentTaskRuns` |
 | `list_agent_turns` | `repoPath: string` | `Result&lt;AgentTurn[], string&gt;` — `22-agent-terminals.md` AGT-027 | — | `listAgentTurns` |
 | `restore_agent_turn` | `repoPath: string, turnId: string, paths?: string[]` | `Result&lt;string[], string&gt;` — the paths written; `22-agent-terminals.md` AGT-027 | — | `restoreAgentTurn` |
 | `list_agent_tasks` | `workspaceId: string` | `Result&lt;AgentTask[], string&gt;` — `23-agent-tasks.md` TASK-002 | — | `listAgentTasks` |

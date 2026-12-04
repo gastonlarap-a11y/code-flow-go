@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, SquareTerminal, Trash2 } from "lucide-react";
+import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, Square, SquareTerminal, Trash2 } from "lucide-react";
 import { Button } from "../common/Button";
 import { EmptyState } from "../common/EmptyState";
 import { IconButton } from "../common/IconButton";
@@ -10,7 +10,17 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { confirmAction } from "../../state/confirmStore";
 import { pushErrorToast } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
-import { COLUMN_LABEL, columnOf, draftTask, TASK_COLUMNS, waitingReason, type TaskColumn, type TaskConsole } from "../../lib/agents/tasks";
+import {
+  COLUMN_LABEL,
+  columnOf,
+  draftTask,
+  isLive,
+  spentLabel,
+  TASK_COLUMNS,
+  waitingReason,
+  type TaskColumn,
+  type TaskConsole,
+} from "../../lib/agents/tasks";
 import type { AgentTask } from "../../types/domain";
 
 /** The token each column is marked with: the same ones the consoles' state dots use. */
@@ -72,7 +82,7 @@ export function TaskBoard({
       pushErrorToast(String(e));
     }
   };
-  const { save, remove } = useAgentTasksStore.getState();
+  const { save, remove, stopUnattended, openInConsole } = useAgentTasksStore.getState();
   const moveTo = (task: AgentTask, status: AgentTask["status"]) => act(() => save({ ...task, status }));
   const removeTask = async (task: AgentTask) => {
     if (!(await confirmAction(t("tasks.confirmDelete", { title: task.title })))) return;
@@ -114,18 +124,45 @@ export function TaskBoard({
                   const linked = consoleOf(task);
                   const project = projects.find((p) => p.id === task.project_id);
                   const said = linked?.status?.note || task.result;
+                  // Working with no console: queued for a slot, or in its turn (TASK-005).
+                  const background = !!task.run && isLive(task.run);
+                  const spent = spentLabel(task);
                   return (
                     <li key={task.id} className="rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] p-2">
                       <p className="text-ui font-medium break-words">{task.title}</p>
                       <p className="truncate text-badge text-[var(--cf-text-muted)]">{project?.name ?? t("tasks.noProjectLeft")}</p>
                       {column === "needs_you" && (
-                        <p className="mt-1 text-badge text-[var(--cf-warning)]">{t(waitingReason(linked))}</p>
+                        <p className="mt-1 text-badge text-[var(--cf-warning)]">{t(waitingReason(linked, task.run))}</p>
+                      )}
+                      {background && (
+                        <p className="mt-1 text-badge text-[var(--cf-text-muted)]">
+                          {t(task.run?.state === "queued" ? "tasks.run.queued" : "tasks.run.running")}
+                        </p>
+                      )}
+                      {!linked && task.run?.state === "failed" && column === "needs_you" && (
+                        <p className="mt-1 line-clamp-3 text-badge break-words text-[var(--cf-danger)]">{task.run.error}</p>
                       )}
                       {said && column !== "pending" && <p className="mt-1 line-clamp-3 text-badge break-words">{said}</p>}
+                      {spent && <p className="mt-1 text-badge tabular-nums text-[var(--cf-text-muted)]">{spent}</p>}
                       <div className="mt-2 flex items-center gap-0.5">
                         {column === "pending" && <IconButton label="tasks.start" icon={Play} onClick={() => setEditing(task)} />}
+                        {background && (
+                          <IconButton label="tasks.run.stop" icon={Square} onClick={() => void act(() => stopUnattended(task.id))} />
+                        )}
                         {linked && (
                           <IconButton label="tasks.openConsole" icon={SquareTerminal} onClick={() => onOpenConsole(task.console_key)} />
+                        )}
+                        {!linked && task.run && !background && (
+                          <IconButton
+                            label="tasks.openInConsole"
+                            icon={SquareTerminal}
+                            onClick={() =>
+                              void act(async () => {
+                                const key = await openInConsole(task.id);
+                                if (key) onOpenConsole(key);
+                              })
+                            }
+                          />
                         )}
                         {hasWorktree(task) && column !== "pending" && (
                           <IconButton label="agents.reviewWorktree" icon={GitMerge} onClick={() => onReviewWork(task.console_key)} />

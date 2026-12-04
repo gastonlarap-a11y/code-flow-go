@@ -319,8 +319,13 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > pasa sola a Revisión cuando el agente llama `task_done` y vuelve a En curso si se le responde.
 > Iniciar una tarea lanza una consola (worktree propio por defecto) con el objetivo como primer
 > prompt. El aviso del sistema al necesitar a la persona ya lo da la consola (AGT-012).
-> **Pendiente**: puntos 2 y 3 — ejecución headless con tokens y costo por tarea, y gobernador —
-> y ACP para Gemini/OpenCode; van como cambio aparte. Validado 2026-12-04: sin dependencias
+> Hecho (puntos 2 y 3, `TASK-005`…`TASK-008`): una tarea puede correr **en segundo plano**, sin
+> consola — un turno hasta el final en su propio worktree, con el motor al que se enrutan los
+> arreglos — y la tarjeta muestra lo que respondió y gastó (tokens y costo equivalente de API, de
+> Claude Code). Tabla `agent_task_runs`, tres comandos, evento `agent-task:changed`, gobernador
+> (6 turnos a la vez, 3 por modelo; el resto hace cola). «Continuar en una consola» retoma la
+> conversación por su id. Se adelantó a B4–B6 porque es su base.
+> **Pendiente**: ACP para Gemini/OpenCode. Validado 2026-12-04: sin dependencias
 > nuevas (SDK oficial de MCP ya en uso, sin las tres capacidades deprecadas; la tabla usa el
 > `storage` propio).
 

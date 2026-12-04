@@ -192,6 +192,8 @@ func TestTheCommandsSpeakTheRenderersShape(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{
 		"id", "workspace_id", "project_id", "title", "goal", "status", "console_key", "result", "created_at", "updated_at",
+		// What a save never writes: the task's unattended turns (TASK-005).
+		"run", "spent_tokens", "spent_usd",
 	}, keys)
 	assert.Nil(t, task["project_id"])
 

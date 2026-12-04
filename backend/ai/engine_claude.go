@@ -93,6 +93,30 @@ type claudeResult struct {
 	ModelUsage       map[string]struct {
 		InputTokens int `json:"inputTokens"`
 	} `json:"modelUsage"`
+	// What the run spent (measured 2026-12-04, Claude Code 2.1.336): present on every result,
+	// whatever the account — a subscription still gets a list-price `total_cost_usd`.
+	TotalCostUSD *float64 `json:"total_cost_usd"`
+	Usage        *struct {
+		InputTokens         int64 `json:"input_tokens"`
+		OutputTokens        int64 `json:"output_tokens"`
+		CacheCreationTokens int64 `json:"cache_creation_input_tokens"`
+		CacheReadTokens     int64 `json:"cache_read_input_tokens"`
+	} `json:"usage"`
+}
+
+// spent is the run's usage, nil when the event carried none.
+func (r claudeResult) spent() *Usage {
+	if r.Usage == nil {
+		return nil
+	}
+	usage := &Usage{
+		BilledTokens: r.Usage.InputTokens + r.Usage.OutputTokens + r.Usage.CacheCreationTokens,
+		CachedTokens: r.Usage.CacheReadTokens,
+	}
+	if r.TotalCostUSD != nil {
+		usage.CostUSD = *r.TotalCostUSD
+	}
+	return usage
 }
 
 // ClaudeInterpreter turns the stream into a reply.
@@ -118,7 +142,7 @@ func (c ClaudeInterpreter) Interpret(stdout, stderr string, exitCode int) (Resul
 		if structured := strings.TrimSpace(string(payload.StructuredOutput)); structured != "" && structured != "null" {
 			text = structured
 		}
-		return Result{Text: text, SessionID: payload.SessionID}, nil
+		return Result{Text: text, SessionID: payload.SessionID, Usage: payload.spent()}, nil
 	}
 
 	if exitCode != 0 {

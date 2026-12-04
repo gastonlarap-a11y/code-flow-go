@@ -188,6 +188,23 @@ func TestClaudeWithNoResultEventAndAFailureReportsTheStreams(t *testing.T) {
 	assert.Contains(t, err.Error(), "command not found")
 }
 
+// The result event's own account of the run (measured 2026-12-04, Claude Code 2.1.336): cache
+// reads are kept apart from what is billed in full, and a result with no usage reports none.
+func TestTheReplyCarriesWhatTheRunSpent(t *testing.T) {
+	measured := `{"type":"result","result":"ok","session_id":"s1","total_cost_usd":0.00299656,` +
+		`"usage":{"input_tokens":2,"cache_creation_input_tokens":14250,"cache_read_input_tokens":9836,"output_tokens":96}}`
+	result, err := ai.ClaudeInterpreter{Binary: "claude"}.Interpret(measured, "", 0)
+	require.NoError(t, err)
+	require.NotNil(t, result.Usage)
+	assert.Equal(t, int64(2+14250+96), result.Usage.BilledTokens)
+	assert.Equal(t, int64(9836), result.Usage.CachedTokens)
+	assert.InDelta(t, 0.00299656, result.Usage.CostUSD, 1e-12)
+
+	result, err = ai.ClaudeInterpreter{Binary: "claude"}.Interpret(`{"type":"result","result":"ok"}`, "", 0)
+	require.NoError(t, err)
+	assert.Nil(t, result.Usage, "an unmeasured run must not read as a free one")
+}
+
 // A run that fanned out across several models has no single honest answer, and naming one of them
 // would be a guess the caller stores as fact.
 func TestTheModelUsedIsOnlyReportedWhenThereIsOne(t *testing.T) {

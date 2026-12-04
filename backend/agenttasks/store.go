@@ -62,6 +62,12 @@ type Task struct {
 	Result    string `json:"result"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+
+	// Read, never written by a save: the task's latest unattended turn — null when it has had
+	// none — and what all of them spent, as far as their engines said (TASK-005).
+	Run         *Run    `json:"run"`
+	SpentTokens int64   `json:"spent_tokens"`
+	SpentUSD    float64 `json:"spent_usd"`
 }
 
 var (
@@ -112,9 +118,37 @@ func (s *Store) List(ctx context.Context, workspaceID string) ([]Task, error) {
 			}
 			out = append(out, task)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return attachRuns(ctx, db, out)
 	})
 	return out, err
+}
+
+// Get returns one task, with its latest turn.
+func (s *Store) Get(ctx context.Context, id string) (Task, error) {
+	var task Task
+	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
+		err := db.QueryRowContext(ctx, `
+			SELECT id, workspace_id, project_id, title, goal, status, console_key, result, created_at, updated_at
+			  FROM agent_tasks WHERE id = ?`, id).
+			Scan(&task.ID, &task.WorkspaceID, &task.ProjectID, &task.Title, &task.Goal,
+				&task.Status, &task.ConsoleKey, &task.Result, &task.CreatedAt, &task.UpdatedAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("read agent task: %w", err)
+		}
+		one := []Task{task}
+		if err := attachRuns(ctx, db, one); err != nil {
+			return err
+		}
+		task = one[0]
+		return nil
+	})
+	return task, err
 }
 
 // Save creates a task when its id is empty and replaces it otherwise, answering the row as stored.
@@ -182,7 +216,8 @@ func (s *Store) Save(ctx context.Context, task Task) (Task, error) {
 	if err != nil {
 		return Task{}, err
 	}
-	return task, nil
+	// Read back whole: what a save never writes — the task's turns — belongs in the answer too.
+	return s.Get(ctx, task.ID)
 }
 
 // Delete removes a task. Removing one that is not there is not an error: the board deletes a card

@@ -1,0 +1,208 @@
+package agenttasks
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// RunState is where one unattended turn stands (TASK-005).
+type RunState string
+
+// The five states. `queued` is a turn waiting for a slot (TASK-007).
+const (
+	RunQueued  RunState = "queued"
+	RunRunning RunState = "running"
+	RunDone    RunState = "done"
+	RunFailed  RunState = "failed"
+	RunStopped RunState = "stopped"
+)
+
+// live reports whether the turn has not ended yet.
+func (s RunState) live() bool { return s == RunQueued || s == RunRunning }
+
+// Run is one unattended turn of an agent on a task, as the renderer reads it.
+type Run struct {
+	ID     string   `json:"id"`
+	TaskID string   `json:"task_id"`
+	State  RunState `json:"state"`
+	// Step is the pipeline step the turn belonged to; empty outside a pipeline.
+	Step     string `json:"step"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	// SessionID is the engine's conversation, to continue it from — here or in a console.
+	SessionID string `json:"session_id"`
+	RepoPath  string `json:"repo_path"`
+	// WorkPath is where the agent worked: a worktree of its own, or the project's folder.
+	WorkPath string `json:"work_path"`
+	// Branch is the worktree's branch; empty when the turn ran in the project's folder.
+	Branch string `json:"branch"`
+	Prompt string `json:"prompt"`
+	Text   string `json:"text"`
+	Error  string `json:"error"`
+	// The usage is null when the engine reported none.
+	BilledTokens *int64   `json:"billed_tokens"`
+	CachedTokens *int64   `json:"cached_tokens"`
+	CostUSD      *float64 `json:"cost_usd"`
+	StartedAt    string   `json:"started_at"`
+	EndedAt      string   `json:"ended_at"`
+}
+
+// ErrRunNotFound is returned when a run a command names does not exist.
+var ErrRunNotFound = errors.New("agent run not found")
+
+const runColumns = `id, task_id, state, step, provider, model, session_id, repo_path, work_path, branch,
+	prompt, text, error, billed_tokens, cached_tokens, cost_usd, started_at, ended_at`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanRun(row scanner) (Run, error) {
+	var run Run
+	err := row.Scan(&run.ID, &run.TaskID, &run.State, &run.Step, &run.Provider, &run.Model, &run.SessionID,
+		&run.RepoPath, &run.WorkPath, &run.Branch, &run.Prompt, &run.Text, &run.Error,
+		&run.BilledTokens, &run.CachedTokens, &run.CostUSD, &run.StartedAt, &run.EndedAt)
+	return run, err
+}
+
+// Runs returns a task's turns, oldest first.
+func (s *Store) Runs(ctx context.Context, taskID string) ([]Run, error) {
+	out := make([]Run, 0, 4)
+	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
+		rows, err := db.QueryContext(ctx,
+			`SELECT `+runColumns+` FROM agent_task_runs WHERE task_id = ? ORDER BY started_at, rowid`, taskID)
+		if err != nil {
+			return fmt.Errorf("list agent runs: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			run, err := scanRun(rows)
+			if err != nil {
+				return fmt.Errorf("scan agent run: %w", err)
+			}
+			out = append(out, run)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// BeginRun records a turn that is about to start, and answers it with its id and start time.
+func (s *Store) BeginRun(ctx context.Context, run Run) (Run, error) {
+	run.ID = uuid.NewString()
+	run.StartedAt = s.clock.Now()
+	run.EndedAt = ""
+	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO agent_task_runs (`+runColumns+`)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, run.TaskID, run.State, run.Step, run.Provider, run.Model, run.SessionID,
+			run.RepoPath, run.WorkPath, run.Branch, run.Prompt, run.Text, run.Error,
+			run.BilledTokens, run.CachedTokens, run.CostUSD, run.StartedAt, run.EndedAt)
+		if err != nil {
+			return fmt.Errorf("record agent run: %w", err)
+		}
+		return nil
+	})
+	return run, err
+}
+
+// UpdateRun replaces what a turn's row says. A turn that is no longer live is stamped with when it
+// ended, once.
+func (s *Store) UpdateRun(ctx context.Context, run Run) (Run, error) {
+	if !run.State.live() && run.EndedAt == "" {
+		run.EndedAt = s.clock.Now()
+	}
+	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `
+			UPDATE agent_task_runs
+			   SET state = ?, provider = ?, model = ?, session_id = ?, work_path = ?, branch = ?, text = ?,
+			       error = ?, billed_tokens = ?, cached_tokens = ?, cost_usd = ?, ended_at = ?
+			 WHERE id = ?`,
+			run.State, run.Provider, run.Model, run.SessionID, run.WorkPath, run.Branch, run.Text,
+			run.Error, run.BilledTokens, run.CachedTokens, run.CostUSD, run.EndedAt, run.ID)
+		if err != nil {
+			return fmt.Errorf("update agent run: %w", err)
+		}
+		if changed, err := result.RowsAffected(); err != nil {
+			return fmt.Errorf("update agent run: %w", err)
+		} else if changed == 0 {
+			// The task was deleted while its turn ran: there is nothing left to say it to.
+			return ErrRunNotFound
+		}
+		return nil
+	})
+	return run, err
+}
+
+// CloseAbandoned is AbandonRuns for start-up, where there is no call to inherit a context from and
+// nobody to report to: a failure costs a card that says "running" until it is started again.
+func (s *Store) CloseAbandoned() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, _ = s.AbandonRuns(ctx)
+}
+
+// AbandonRuns closes every turn still marked live, and answers how many there were.
+//
+// Called once at start-up: no turn outlives the application, so a row that says otherwise belongs
+// to a process that died with the last one.
+func (s *Store) AbandonRuns(ctx context.Context) (int64, error) {
+	var abandoned int64
+	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `
+			UPDATE agent_task_runs
+			   SET state = ?, error = ?, ended_at = ?
+			 WHERE state IN (?, ?)`,
+			RunStopped, "CodeFlow was closed while this turn ran", s.clock.Now(), RunQueued, RunRunning)
+		if err != nil {
+			return fmt.Errorf("close abandoned agent runs: %w", err)
+		}
+		abandoned, err = result.RowsAffected()
+		return err
+	})
+	return abandoned, err
+}
+
+// attachRuns fills in each task's latest turn and what all of its turns spent.
+func attachRuns(ctx context.Context, db *sql.DB, tasks []Task) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+	byID := make(map[string]*Task, len(tasks))
+	for i := range tasks {
+		byID[tasks[i].ID] = &tasks[i]
+	}
+
+	// Oldest first, so the last one seen for a task is its latest.
+	rows, err := db.QueryContext(ctx, `
+		SELECT `+runColumns+`
+		  FROM agent_task_runs
+		 WHERE task_id IN (SELECT id FROM agent_tasks WHERE workspace_id = ?)
+		 ORDER BY started_at, rowid`, tasks[0].WorkspaceID)
+	if err != nil {
+		return fmt.Errorf("list agent runs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		run, err := scanRun(rows)
+		if err != nil {
+			return fmt.Errorf("scan agent run: %w", err)
+		}
+		task, wanted := byID[run.TaskID]
+		if !wanted {
+			continue
+		}
+		task.Run = &run
+		if run.BilledTokens != nil {
+			task.SpentTokens += *run.BilledTokens
+		}
+		if run.CostUSD != nil {
+			task.SpentUSD += *run.CostUSD
+		}
+	}
+	return rows.Err()
+}

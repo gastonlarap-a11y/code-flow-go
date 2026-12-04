@@ -1209,6 +1209,38 @@ export interface AgentTask {
   result: string;
   created_at: string;
   updated_at: string;
+  /** Read only: the task's latest unattended turn, null when it has had none (TASK-005). */
+  run: AgentTaskRun | null;
+  /** Read only: what all of its turns spent, as far as their engines said. */
+  spent_tokens: number;
+  spent_usd: number;
+}
+
+/** One unattended turn of an agent on a task (TASK-005). */
+export interface AgentTaskRun {
+  id: string;
+  task_id: string;
+  state: "queued" | "running" | "done" | "failed" | "stopped";
+  /** The pipeline step it belonged to; "" outside a pipeline. */
+  step: string;
+  provider: string;
+  model: string;
+  /** The engine's conversation, to continue it from. */
+  session_id: string;
+  repo_path: string;
+  /** Where the agent worked: a worktree of its own, or the project's folder. */
+  work_path: string;
+  /** The worktree's branch; "" when it ran in the project's folder. */
+  branch: string;
+  prompt: string;
+  text: string;
+  error: string;
+  /** null when the engine reported no usage. */
+  billed_tokens: number | null;
+  cached_tokens: number | null;
+  cost_usd: number | null;
+  started_at: string;
+  ended_at: string;
 }
 
 /** A change that makes a check pass without the work being right (AGT-023). */

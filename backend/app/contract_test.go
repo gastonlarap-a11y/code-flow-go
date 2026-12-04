@@ -177,6 +177,12 @@ var newSincePort = []string{
 	// file at a time (22-agent-terminals.md AGT-027).
 	"list_agent_turns",
 	"restore_agent_turn",
+
+	// A task run with no console: one unattended turn, what it answered and what it spent
+	// (23-agent-tasks.md TASK-005, TASK-006).
+	"start_agent_task_run",
+	"stop_agent_task_run",
+	"list_agent_task_runs",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

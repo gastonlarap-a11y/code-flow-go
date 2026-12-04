@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { columnOf, draftTask, openingPrompt, reconcile, waitingReason, type TaskConsole } from "./tasks";
-import type { AgentTask, TerminalStatus } from "../../types/domain";
+import { columnOf, draftTask, openingPrompt, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
+import type { AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
 
 const task = (fields: Partial<AgentTask>): AgentTask => ({ ...draftTask("w1", "p1"), id: "t1", title: "Export CSV", ...fields });
 
@@ -99,5 +99,59 @@ describe("openingPrompt", () => {
 
   it("falls back to the title when there is no goal", () => {
     expect(openingPrompt({ title: "Export CSV", goal: "  " }).startsWith("Export CSV — ")).toBe(true);
+  });
+});
+
+const turn = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
+  id: "r1",
+  task_id: "t1",
+  state: "running",
+  step: "",
+  provider: "claude",
+  model: "opus",
+  session_id: "0f8fad5b-d9cb-469f-a165-70867728950e",
+  repo_path: "/repo",
+  work_path: "/wt",
+  branch: "agent/task-x",
+  prompt: "",
+  text: "",
+  error: "",
+  billed_tokens: null,
+  cached_tokens: null,
+  cost_usd: null,
+  started_at: "",
+  ended_at: "",
+  ...fields,
+});
+
+// TASK-005: a task can work with no console at all.
+describe("a task running in the background", () => {
+  it("is in progress while its turn is queued or working, with no console", () => {
+    expect(columnOf(task({ status: "active", run: turn({ state: "running" }) }), undefined)).toBe("running");
+    expect(columnOf(task({ status: "active", run: turn({ state: "queued" }) }), undefined)).toBe("running");
+  });
+
+  it("needs the person once the turn ended without landing in review, and says how", () => {
+    const failed = task({ status: "active", run: turn({ state: "failed" }) });
+    expect(columnOf(failed, undefined)).toBe("needs_you");
+    expect(waitingReason(undefined, failed.run)).toBe("tasks.reason.runFailed");
+    expect(waitingReason(undefined, turn({ state: "stopped" }))).toBe("tasks.reason.runStopped");
+    expect(waitingReason(undefined, turn({ state: "done" }))).toBe("tasks.reason.turnOver");
+    // A console that took the task over speaks for it from then on.
+    expect(waitingReason({ sessionId: null, status: undefined }, failed.run)).toBe("tasks.reason.stopped");
+  });
+
+  it("is continued in a console by its conversation's id, for Claude only", () => {
+    expect(resumeInConsole(turn({}))).toBe("claude --resume 0f8fad5b-d9cb-469f-a165-70867728950e");
+    expect(resumeInConsole(turn({ provider: "codex" }))).toBeNull();
+    expect(resumeInConsole(turn({ session_id: "" }))).toBeNull();
+    // It is typed into a shell: what is not plainly an id is never put there.
+    expect(resumeInConsole(turn({ session_id: "abc; rm -rf ~ #-----" }))).toBeNull();
+  });
+
+  it("says what its turns spent, and nothing when no engine said", () => {
+    expect(spentLabel({ spent_tokens: 0, spent_usd: 0 })).toBe("");
+    expect(spentLabel({ spent_tokens: 15_300, spent_usd: 0 }, "en")).toBe("15.3K tokens");
+    expect(spentLabel({ spent_tokens: 15_300, spent_usd: 0.4249 }, "en")).toBe("15.3K tokens · ≈ USD 0.42 API");
   });
 });

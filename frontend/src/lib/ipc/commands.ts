@@ -5,6 +5,7 @@ import type {
   ActivityLogEntry,
   AgentCommandPreview,
   AgentTask,
+  AgentTaskRun,
   AgentTurn,
   AgentWorkReport,
   ArchifyAiKind,
@@ -395,6 +396,27 @@ export const listAgentTasks = (workspaceId: string) => invoke<AgentTask[]>("list
 export const saveAgentTask = (task: AgentTask) => invoke<AgentTask>("save_agent_task", { task });
 
 export const deleteAgentTask = (id: string) => invoke<void>("delete_agent_task", { id });
+
+/** What one unattended turn is asked (TASK-005). */
+export interface AgentTaskRunRequest {
+  task_id: string;
+  /** A worktree of its own; only read on the task's first turn. */
+  worktree: boolean;
+  /** What to tell the agent on a turn after the first. */
+  message: string;
+  /** "" for the engine fixes are routed to. */
+  provider: string;
+  model: string;
+}
+
+/** Begins an unattended turn and answers the task as it now stands; the turn outlives the call. */
+export const startAgentTaskRun = (request: AgentTaskRunRequest) => invoke<AgentTask>("start_agent_task_run", { request });
+
+/** Ends what is running for a task. Not an error when nothing is. */
+export const stopAgentTaskRun = (taskId: string) => invoke<void>("stop_agent_task_run", { taskId });
+
+/** A task's unattended turns, oldest first. */
+export const listAgentTaskRuns = (taskId: string) => invoke<AgentTaskRun[]>("list_agent_task_runs", { taskId });
 
 /** What merging an agent's branch into `target` would bring in (GIT-054). */
 export const worktreeDiff = (repoPath: string, branch: string, target: string) =>

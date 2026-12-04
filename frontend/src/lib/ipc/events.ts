@@ -1,7 +1,7 @@
 import { listen } from "../bridge/host";
 // Re-exported so components can type an unsubscribe handle without reaching into lib/bridge.
 export type { UnlistenFn } from "../bridge/host";
-import type { CodemapProgressEvent, GitDoneEvent, GitProgressEvent, TerminalStatus } from "../../types/domain";
+import type { AgentTask, CodemapProgressEvent, GitDoneEvent, GitProgressEvent, TerminalStatus } from "../../types/domain";
 import type {
   StreamMessage as ApiStreamMessage,
   StreamStatusEvent as ApiStreamStatusEvent,
@@ -32,7 +32,11 @@ export const onTerminalExit = (handler: (event: { id: string }) => void) =>
 export const onTerminalState = (handler: (event: TerminalStatus) => void) =>
   listen<TerminalStatus>("terminal:state", (e) => handler(e.payload));
 
-export const onRepoFsChanged = (handler: (event: { repo_path: string }) => void) =>
+/** A task whose stored half changed without the renderer asking: an unattended turn began or ended (TASK-005). */
+export const onAgentTaskChanged = (handler: (task: AgentTask) => void) =>
+  listen<AgentTask>("agent-task:changed", (e) => handler(e.payload));
+
+export const onRepoFsChanged =(handler: (event: { repo_path: string }) => void) =>
   listen<{ repo_path: string }>("repo:fs-changed", (e) => handler(e.payload));
 
 export const onSkillsProgress = (handler: (event: { line: string }) => void) =>

@@ -26,6 +26,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/requirements"
 	"github.com/gastonlarap-a11y/code-flow/backend/review"
 	"github.com/gastonlarap-a11y/code-flow/backend/security"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
 	"github.com/gastonlarap-a11y/code-flow/backend/storage"
 	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
 	"github.com/gastonlarap-a11y/code-flow/backend/tickets"
@@ -645,7 +646,19 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 
 		// What the user asked agents to do (23-agent-tasks.md). Stored only: a task's live half is
 		// its console's, which the terminal registry owns.
-		agenttasks.Register(registry, agenttasks.Deps{Store: agenttasks.NewStore(deps.DB, clock)})
+		//
+		// The other way to run one has no console (TASK-005): the runner hands its turns to the AI
+		// layer and tells the renderer what became of them. A turn the last run of the app left
+		// marked as going is closed here — none outlives the process — off the start-up path.
+		taskStore := agenttasks.NewStore(deps.DB, clock)
+		safego.Go("agent-runs-abandoned", taskStore.CloseAbandoned)
+		agenttasks.Register(registry, agenttasks.Deps{
+			Store: taskStore,
+			Runner: agenttasks.NewRunner(taskStore,
+				taskEngine{ai: ai.NewOperations(aiRouter, runs, httpClient, credentials)},
+				taskWorkplace{projects: workspaceStore, root: deps.Paths.Worktrees()},
+				deps.Emitter),
+		})
 
 		// The providers read and write the project row and file a decision in the project's
 		// history, so they need the database.

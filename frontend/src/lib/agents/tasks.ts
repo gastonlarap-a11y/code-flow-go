@@ -1,5 +1,5 @@
 import type { TranslationKey } from "../i18n/translations";
-import type { AgentTask, TerminalStatus } from "../../types/domain";
+import type { AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
 
 /**
  * Where a task sits on the board (TASK-003). Five columns over four stored statuses: `running`
@@ -36,7 +36,9 @@ export function columnOf(task: AgentTask, console: TaskConsole | undefined): Tas
     // back to work, which the reconciliation below turns `active` again.
     return task.status;
   }
-  // Active. Running only while its console says so; everything else is the person's move: a turn
+  // Active. A turn running without a console is running, whatever else is true (TASK-005).
+  if (task.run && isLive(task.run)) return "running";
+  // Otherwise running only while its console says so; everything else is the person's move: a turn
   // that ended, a question, a console that stopped or is gone.
   const state = console?.sessionId ? console.status?.state : undefined;
   if (state === "running") return "running";
@@ -64,7 +66,11 @@ export function reconcile(task: AgentTask, status: TerminalStatus | undefined): 
 }
 
 /** Why an active task waits on the person, in the board's words. */
-export function waitingReason(console: TaskConsole | undefined): TranslationKey {
+export function waitingReason(console: TaskConsole | undefined, run: AgentTaskRun | null = null): TranslationKey {
+  // With no console, what there is to say is how its last unattended turn ended.
+  if (!console && run?.state === "failed") return "tasks.reason.runFailed";
+  if (!console && run?.state === "stopped") return "tasks.reason.runStopped";
+  if (!console && run) return "tasks.reason.turnOver";
   if (!console) return "tasks.reason.noConsole";
   if (!console.sessionId) return "tasks.reason.stopped";
   const status = console.status;
@@ -97,5 +103,31 @@ export function draftTask(workspaceId: string, projectId: string | null): AgentT
     result: "",
     created_at: "",
     updated_at: "",
+    run: null,
+    spent_tokens: 0,
+    spent_usd: 0,
   };
+}
+
+/** Whether an unattended turn has not ended yet: waiting for a slot, or working. */
+export const isLive = (run: AgentTaskRun): boolean => run.state === "queued" || run.state === "running";
+
+/**
+ * The command that continues an unattended turn's conversation in a console, or null when the
+ * engine's own "continue the last one" is all there is (TASK-008).
+ *
+ * Only Claude Code is resumed by id here: it is the one whose flag was measured. The id goes into
+ * a shell command, so anything that is not plainly an id is refused rather than quoted.
+ */
+export function resumeInConsole(run: AgentTaskRun): string | null {
+  if (run.provider !== "claude" || !/^[A-Za-z0-9-]{8,64}$/.test(run.session_id)) return null;
+  return `claude --resume ${run.session_id}`;
+}
+
+/** What a task's turns spent, in the card's words; "" when no engine said. */
+export function spentLabel(task: Pick<AgentTask, "spent_tokens" | "spent_usd">, locale?: string): string {
+  if (task.spent_tokens <= 0) return "";
+  const tokens = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(task.spent_tokens);
+  // List price, not an invoice: a subscription is not charged per token.
+  return task.spent_usd > 0 ? `${tokens} tokens · ≈ USD ${task.spent_usd.toFixed(2)} API` : `${tokens} tokens`;
 }

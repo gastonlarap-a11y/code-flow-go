@@ -1,9 +1,10 @@
 import { create } from "zustand";
-import { deleteAgentTask, listAgentTasks, saveAgentTask } from "../lib/ipc/commands";
-import { openingPrompt, reconcile } from "../lib/agents/tasks";
-import type { AgentPreset } from "../lib/agents/presets";
+import { deleteAgentTask, listAgentTasks, saveAgentTask, startAgentTaskRun, stopAgentTaskRun } from "../lib/ipc/commands";
+import { onAgentTaskChanged } from "../lib/ipc/events";
+import { isLive, openingPrompt, reconcile, resumeInConsole } from "../lib/agents/tasks";
+import { resumeCommandOf, type AgentPreset } from "../lib/agents/presets";
 import type { AgentTask } from "../types/domain";
-import { useAgentsStore } from "./agentsStore";
+import { allPresets, useAgentsStore } from "./agentsStore";
 
 /** What starting a task needs beyond the task itself: who works on it, and where. */
 export interface StartRequest {
@@ -27,6 +28,15 @@ interface AgentTasksState {
   remove: (id: string) => Promise<void>;
   /** Launches a console on the task's goal and links the two (TASK-004). */
   start: (id: string, request: StartRequest) => Promise<void>;
+  /** Begins a turn with no console (TASK-005); `message` is what to tell the agent after the first. */
+  startUnattended: (id: string, options: { worktree: boolean; message?: string }) => Promise<void>;
+  /** Ends the task's unattended turn. */
+  stopUnattended: (id: string) => Promise<void>;
+  /**
+   * Opens a console where the task's unattended turns worked, continuing their conversation, and
+   * links it to the task (TASK-008) — from there on the task is the console's, like any other.
+   */
+  openInConsole: (id: string) => Promise<string | null>;
 }
 
 let watching = false;
@@ -61,6 +71,11 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     useAgentsStore.subscribe((agents, before) => {
       if (agents.statuses === before.statuses) return;
       for (const task of get().tasks) settle(task);
+    });
+    // An unattended turn began or ended (TASK-005): the row comes whole, from Go. For the app's
+    // lifetime, so the unsubscribe handle is not kept.
+    void onAgentTaskChanged((task) => {
+      if (task.workspace_id === get().workspaceId) put(task);
     });
   };
 
@@ -112,6 +127,35 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       });
       // The console exists whatever happens next; a link that fails to store is said, not hidden.
       await get().save({ ...task, status: "active", console_key: key, result: "" });
+    },
+
+    startUnattended: async (id, { worktree, message }) => {
+      put(await startAgentTaskRun({ task_id: id, worktree, message: message ?? "", provider: "", model: "" }));
+    },
+
+    stopUnattended: (id) => stopAgentTaskRun(id),
+
+    openInConsole: async (id) => {
+      const task = get().tasks.find((t) => t.id === id);
+      const run = task?.run;
+      if (!task || !run || isLive(run)) return null;
+      const agents = useAgentsStore.getState();
+      const preset = allPresets(agents.userPresets).find((p) => p.id === run.provider) ?? allPresets(agents.userPresets)[0];
+      if (!preset) return null;
+      const key = await agents.launch({
+        preset,
+        cwd: run.work_path,
+        projectId: task.project_id,
+        // Shown as the console's own worktree, so its changes, the check and the merge are where
+        // they are for any other agent (AGT-023).
+        existingWorktree: run.branch ? { path: run.work_path, branch: run.branch, repoPath: run.repo_path, base: null } : undefined,
+        repoContext: true,
+        workspaceId: task.workspace_id,
+        title: task.title,
+        openingCommand: resumeInConsole(run) ?? resumeCommandOf(preset, preset.command),
+      });
+      await get().save({ ...task, console_key: key });
+      return key;
     },
   };
 });

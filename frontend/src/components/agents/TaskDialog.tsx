@@ -10,6 +10,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { acceptsInitialTask } from "../../lib/agents/context";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
+import { isLive } from "../../lib/agents/tasks";
 import type { AgentTask } from "../../types/domain";
 
 const FIELD =
@@ -35,22 +36,33 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
   const preset = presets.find((p) => p.id === presetId);
   const [useWorktree, setUseWorktree] = useState(true);
   const [name, setName] = useState(() => worktreeNameFor(presets[0]?.id ?? "agent", new Date()));
-  const [pending, setPending] = useState<"save" | "start" | null>(null);
+  // In a console the person watches and steers; in the background the agent works to the end of
+  // its turn with nobody there, and the card says what it answered and spent (TASK-005).
+  const [mode, setMode] = useState<"console" | "background">("console");
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState<"save" | "start" | "continue" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const project = projects.find((p) => p.id === projectId);
   const startable = task.status === "pending";
-  const nameValid = !useWorktree || isValidWorktreeName(name);
+  // A task whose background turn is over, and that no console took over, can be sent back to it.
+  const resumable = !startable && !!task.run && !isLive(task.run) && !task.console_key && task.status !== "done";
+  const nameValid = mode === "background" || !useWorktree || isValidWorktreeName(name);
   const canSave = title.trim() !== "" && pending === null;
-  const canStart = canSave && startable && !!preset && !!project && nameValid;
+  const canStart = canSave && startable && !!project && nameValid && (mode === "background" || !!preset);
 
-  const run = async (kind: "save" | "start") => {
+  const run = async (kind: "save" | "start" | "continue") => {
     setPending(kind);
     setError(null);
     try {
-      const saved = await useAgentTasksStore.getState().save({ ...task, title, goal, project_id: projectId || null });
-      if (kind === "start" && preset && project) {
-        await useAgentTasksStore.getState().start(saved.id, {
+      const tasks = useAgentTasksStore.getState();
+      const saved = await tasks.save({ ...task, title, goal, project_id: projectId || null });
+      if (kind === "continue") {
+        await tasks.startUnattended(saved.id, { worktree: false, message });
+      } else if (kind === "start" && mode === "background") {
+        await tasks.startUnattended(saved.id, { worktree: useWorktree });
+      } else if (kind === "start" && preset && project) {
+        await tasks.start(saved.id, {
           preset,
           cwd: project.local_path,
           worktree: useWorktree ? { name } : undefined,
@@ -119,23 +131,38 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
           <fieldset className="flex flex-col gap-3 rounded-md border border-[var(--cf-border)] p-3">
             <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.startWith")}</legend>
             <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
-              {t("agents.preset")}
+              {t("tasks.mode")}
               <Select
-                value={presetId}
-                onChange={(id) => {
-                  setPresetId(id);
-                  setName(worktreeNameFor(id, new Date()));
-                }}
-                ariaLabel={t("agents.preset")}
-                placeholder={t("tasks.noAgent")}
-                options={presets.map((p) => ({ value: p.id, label: `${p.label} — ${p.command}` }))}
+                value={mode}
+                onChange={(next) => setMode(next === "background" ? "background" : "console")}
+                ariaLabel={t("tasks.mode")}
+                options={[
+                  { value: "console", label: t("tasks.mode.console") },
+                  { value: "background", label: t("tasks.mode.background") },
+                ]}
               />
+              <span className="text-badge">{t(mode === "background" ? "tasks.mode.backgroundHint" : "tasks.mode.consoleHint")}</span>
             </label>
+            {mode === "console" && (
+              <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+                {t("agents.preset")}
+                <Select
+                  value={presetId}
+                  onChange={(id) => {
+                    setPresetId(id);
+                    setName(worktreeNameFor(id, new Date()));
+                  }}
+                  ariaLabel={t("agents.preset")}
+                  placeholder={t("tasks.noAgent")}
+                  options={presets.map((p) => ({ value: p.id, label: `${p.label} — ${p.command}` }))}
+                />
+              </label>
+            )}
             <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
               <Checkbox checked={useWorktree} onChange={setUseWorktree} />
               {t("agents.useWorktree")}
             </label>
-            {useWorktree && (
+            {useWorktree && mode === "console" && (
               <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
                 {t("agents.worktreeName")}
                 <input value={name} onChange={(e) => setName(e.target.value)} className={FIELD} aria-invalid={!nameValid} />
@@ -145,6 +172,32 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
               </label>
             )}
             {!project && <span className="text-badge text-[var(--cf-text-muted)]">{t("tasks.needsProject")}</span>}
+          </fieldset>
+        )}
+
+        {resumable && (
+          <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-3">
+            <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.continue")}</legend>
+            <textarea
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              rows={3}
+              aria-label={t("tasks.continue")}
+              placeholder={t("tasks.continuePlaceholder")}
+              className={`${FIELD} resize-y`}
+            />
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.continueHint")}</span>
+              <Button
+                size="sm"
+                icon={Play}
+                pending={pending === "continue"}
+                disabled={!canSave || message.trim() === ""}
+                onClick={() => void run("continue")}
+              >
+                {t("tasks.continueSend")}
+              </Button>
+            </div>
           </fieldset>
         )}
 
