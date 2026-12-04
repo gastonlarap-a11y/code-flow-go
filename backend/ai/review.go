@@ -31,6 +31,14 @@ type ReviewContext struct {
 	Content string
 }
 
+// BriefingSection is one self-explaining block of the payload: a heading the model can cite, one
+// line saying what the block is for, and the block.
+type BriefingSection struct {
+	Heading string
+	Purpose string
+	Body    string
+}
+
 // ReviewRequest is everything one pull-request review needs.
 type ReviewRequest struct {
 	Title       string
@@ -52,8 +60,15 @@ type ReviewRequest struct {
 	Explorable bool
 	// Sources are the changed files each finding is held against before it is shown (REVIEW-041).
 	// Nil skips the check: a caller with no parsed diff has nothing to check against.
-	Sources   findings.Sources
-	MCPConfig string
+	Sources findings.Sources
+	// Briefing is what the reviewer should know before reading the change, beyond the workspace's
+	// standing contexts: the repository's own conventions, what people have already said on the
+	// pull request, what this repository has dismissed before (REVIEW-043). Each section explains
+	// itself; they reach the model in this order, ahead of the diff.
+	Briefing []BriefingSection
+	// Calibration raises the bar for categories this repository keeps dismissing (REVIEW-043).
+	Calibration findings.Calibration
+	MCPConfig   string
 	// AgentOverride routes this run through an agent's own provider and model instead of the
 	// per-task cascade.
 	Agent *AgentOverride
@@ -96,12 +111,13 @@ func (o Operations) Review(ctx context.Context, runID string, request ReviewRequ
 		// transient network failure — and to run again to repair its answer.
 		ReadOnly: true,
 	}, judging{
-		structured: structured,
-		kind:       findings.KindReview,
-		level:      findings.ParseLevel(request.Level),
-		sources:    request.Sources,
-		verify:     true,
-		explorable: request.Explorable,
+		structured:  structured,
+		kind:        findings.KindReview,
+		level:       findings.ParseLevel(request.Level),
+		sources:     request.Sources,
+		calibration: request.Calibration,
+		verify:      true,
+		explorable:  request.Explorable,
 	})
 }
 
@@ -123,6 +139,14 @@ func reviewPayload(request ReviewRequest) string {
 	if block := renderContexts(request.Contexts); block != "" {
 		payload.WriteString("\nPROJECT REVIEW CONTEXT:\n")
 		payload.WriteString(block)
+	}
+
+	for _, section := range request.Briefing {
+		body := strings.TrimSpace(section.Body)
+		if body == "" {
+			continue
+		}
+		fmt.Fprintf(payload, "\n%s\n(%s)\n%s\n", section.Heading, section.Purpose, body)
 	}
 
 	payload.WriteString("\nDIFF:\n")

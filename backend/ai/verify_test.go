@@ -157,6 +157,38 @@ func TestAReviewWithNoCheckoutIsVerifiedFromWhatItWasGiven(t *testing.T) {
 	assert.NotContains(t, brief, "Open another file only when")
 }
 
+// REVIEW-043: the briefing is read after the standing contexts and before the change; a calibrated
+// category is filtered before the verifier is paid to read it.
+func TestTheBriefingReachesTheModelAheadOfTheDiff(t *testing.T) {
+	operations, engine := scriptedOperations(t, nil, validAnswer)
+
+	request := reviewRequest
+	request.Briefing = []ai.BriefingSection{
+		{Heading: "PROJECT CONVENTIONS:", Purpose: "The repository's own rules.", Body: "Never log a token.\n"},
+		{Heading: "EXISTING DISCUSSION:", Purpose: "p", Body: "   "},
+	}
+	_, err := operations.Review(t.Context(), "run-1", request)
+	require.NoError(t, err)
+
+	sent := engine.sent(t, 0)
+	assert.Contains(t, sent, "\nPROJECT CONVENTIONS:\n(The repository's own rules.)\nNever log a token.\n\nDIFF:\n")
+	assert.NotContains(t, sent, "EXISTING DISCUSSION:", "a section with nothing in it is not announced")
+}
+
+func TestACalibratedFindingIsLeftOutBeforeItIsVerified(t *testing.T) {
+	operations, engine := scriptedOperations(t, nil, twoSeriousFindings,
+		`{"verdicts":[{"id":"V-1","verdict":"confirmed","reason":"r"}]}`)
+
+	request := verifiableRequest("completo")
+	request.Calibration = findings.Calibration{"sql-injection": 90}
+	result, err := operations.Review(t.Context(), "run-1", request)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"null-dereference", "leftover-debug"}, categoriesOf(result.Text))
+	assert.Contains(t, result.Text, "1 hallazgo(s) no se muestran por el historial de descartes del repositorio: `sql-injection` en src/app.ts:3")
+	assert.Contains(t, engine.sent(t, 1), "FINDINGS TO VERIFY: 1", "the verifier is not paid to read it")
+}
+
 // The verifier inherits the review's engine and is overridden by its own two keys.
 func TestTheVerifierRunsWhereTheReviewDidUnlessToldOtherwise(t *testing.T) {
 	reviewed := ai.Config{Provider: "claude", Model: "opus", Binary: "/bin/claude"}

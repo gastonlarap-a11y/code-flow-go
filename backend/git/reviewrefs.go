@@ -107,6 +107,26 @@ func BranchDiffFiles(ctx context.Context, repo, base, head string) ([]FileDiff, 
 	return parseUnifiedDiff(result.Stdout), nil
 }
 
+// FileAtRef reads one file as a ref has it, and reports whether it is there.
+//
+// At the ref and not from the working tree on purpose: a review judges a pull request's head, and
+// the user's checkout is usually on another branch. A path the ref does not hold answers
+// `found == false` with no error — "this repository has no such file" is an ordinary answer.
+func FileAtRef(ctx context.Context, repo, ref, path string) (content string, found bool, err error) {
+	sha, err := ResolveSHA(ctx, repo, ref)
+	if err != nil {
+		return "", false, err
+	}
+	result, err := NewRunner(repo).Run(ctx, "show", sha+":"+path)
+	if err != nil {
+		return "", false, err
+	}
+	if result.Failed() {
+		return "", false, nil
+	}
+	return result.Stdout, true, nil
+}
+
 // PullRequestHeadRefspec is the one fetch a GitHub review makes for itself.
 //
 // A pull request's head can live in a fork, where it is not on `origin` under any branch name at

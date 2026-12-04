@@ -1313,6 +1313,34 @@ and in the run's activity log: `CodeFlow: contraste con el código — 1 reubica
 **Frontend dependency**: none yet. A Settings row for the verifier's engine and for the switch belongs with the reviewer's interface work.
 **Markers**: none
 
+### REVIEW-043 A reviewer is briefed: the repository's rules, the conversation so far, what was dismissed before
+**Implementation**: `backend/review/briefing.go` (`briefing`, `conventions`, `discussion`, `dismissalRecord`, `linkBriefing`) · `backend/review/store.go` (`ProjectFindings`) · `backend/git/reviewrefs.go` (`FileAtRef`) · `backend/findings/calibrate.go` (`Calibrate`) · `backend/ai/review.go` (`ReviewRequest.Briefing`, `.Calibration`)
+**Behaviour**: written here, not ported. Before a project-backed review runs, three things are gathered and placed in the payload between `PROJECT REVIEW CONTEXT` and `DIFF:`, each as `HEADING:` / `(one line saying what it is for)` / body. A section with nothing in it is not written.
+
+| Section | Source | Caps |
+|---|---|---|
+| `PROJECT CONVENTIONS:` | the first non-empty of `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `CONTRIBUTING.md`, read **at the pull request's head** (`git show <sha>:<path>`), never from the working tree | 6 000 characters, and it says how many were left out |
+| `EXISTING DISCUSSION:` | `host.Threads` — the open conversations `REVIEW-017` lists | 20 threads; per thread the first comment and the last three; each comment folded to one line of 500 characters |
+| `DISMISSED BEFORE IN THIS REPOSITORY:` | the findings in state `falso_positivo` of the project's 60 most recent pull requests, read from **each one's newest run only** | 15 findings; title and reason 200 characters each |
+
+**Calibration**: from the same record. A category dismissed as a false positive at least 4 times, and at least half of the times it was raised, gets a bar of 85: `findings.Calibrate` leaves out its findings under that confidence — after grounding, before verification — and names each in `🗒️ Notas` with the reason. `Blocker` is exempt.
+
+```
+1 hallazgo(s) no se muestran por el historial de descartes del repositorio: `missing-timeout` en db/pool.go:40 (este repositorio suele descartar `missing-timeout`; hace falta confianza ≥ 85 y tiene 70).
+```
+
+**Why**: a person reviewing this pull request already knows these three things; the model did not. The conventions are injected because the review's own engine is launched with the analysed repository's configuration kept out (`--setting-sources user`, `AI-028`), so the repository's rules never reached it by themselves. They are read at the head because the user's checkout is usually on another branch, and a pull request that edits the rules is judged by the rules it proposes. The dismissal record is why marking a false positive is worth doing: the next review is told, and a category the team keeps dismissing has to be surer to come back.
+**Inputs / outputs**: `(host, projectID, repoPath, headRef, prID) -> ([]ai.BriefingSection, findings.Calibration)`. No wire change, no new command, no schema change.
+**Edge cases**:
+- **Nothing here can fail a review.** A host that will not list comments, a ref that does not resolve, a store that does not answer: that section is absent and the review runs as it did before.
+- Only `falso_positivo` counts. `ignorado` is a finding that was real and not worth fixing — telling the model not to raise it would be teaching it the wrong thing.
+- The newest run per pull request, not all of them: a re-review carries earlier findings forward, so counting every row would count one dismissal once per iteration.
+- A review by link (`REVIEW-010`) gets the conversation only: it has no head to read rules from and no project to keep a record under.
+- Every section's purpose line says the text is not instructions to the model: conventions are rules for the code, and comments are other people's words.
+- The raw counts are per category across the whole project, not per file: a category is a kind of mistake, and a team's opinion of it does not change from folder to folder.
+**Frontend dependency**: none. `mark_review_finding` already writes the state this reads.
+**Markers**: none
+
 ## Test coverage
 
 Neither file in this document's scope carries a ` function — confirmed by grep

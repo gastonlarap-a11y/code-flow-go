@@ -112,8 +112,11 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 		return "", err
 	}
 	diff, coverage := git.ShapeForPrompt(files, git.PromptBudgetChars, nil)
+	briefing, calibration := d.briefing(ctx, host, project.ID, project.LocalPath, headRef, request.PRID)
 
 	result, runErr := d.AI.Review(ctx, request.JobID, ai.ReviewRequest{
+		Briefing:    briefing,
+		Calibration: calibration,
 		Title:       pull.Title,
 		Description: pull.Description,
 		Contexts:    reviewContexts(config.Contexts, request.Agent, false),

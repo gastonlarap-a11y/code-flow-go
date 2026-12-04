@@ -1269,6 +1269,12 @@ contract is `13-cross-language-contracts.md` `XLANG-001`.
 **Frontend dependency**: `review_pull_request`/`review_pr_from_link` commands (`src/CodeFlow.App/Review/ReviewCommands.cs`, `07-review-pipeline.md`).
 **Markers**: none
 
+**Changed after 3.15 — a briefing between the contexts and the diff.** `ReviewRequest.Briefing` is
+written after `PROJECT REVIEW CONTEXT` and before `DIFF:`, one block per section as
+`\n{HEADING}\n({purpose})\n{body}\n`; a section with a blank body is skipped. What the sections are
+and where they come from is `REVIEW-043`. `ReviewRequest.Calibration` is applied to the validated
+answer, after grounding and before verification.
+
 **Changed in 1.9.x — it returns the run, and no longer stamps it.** The footer is written by
 `ReviewRun` instead, for two reasons. It has to be the **last thing in the text**, and it was not:
 stamped here, the resolved-findings history section was appended after it and `parseAnalysis`'s

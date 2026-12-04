@@ -82,6 +82,8 @@ type judging struct {
 	level      findings.Level
 	// sources is nil for a run with no parsed diff to check against; grounding is then skipped.
 	sources findings.Sources
+	// calibration raises the bar of the categories the repository keeps dismissing (REVIEW-043).
+	calibration findings.Calibration
 	// verify puts the serious findings to a second reviewer (REVIEW-042). Only a pull-request
 	// review asks for it.
 	verify bool
@@ -183,6 +185,13 @@ func (o Operations) settle(ctx context.Context, runID string, config Config, inv
 	report.Notes = append(report.Notes, grounding.Notes()...)
 	if summary := grounding.Summary(); summary != "" {
 		o.runs.Note(runID, summary)
+	}
+
+	// The repository's own record next: free as well, and what it leaves out is not verified either.
+	report, uncalibrated := findings.Calibrate(report, how.calibration)
+	if note := findings.CalibrationNote(uncalibrated); note != "" {
+		report.Notes = append(report.Notes, note)
+		o.runs.Note(runID, fmt.Sprintf("CodeFlow: historial de descartes — %d hallazgo(s) bajo el listón del repositorio.", len(uncalibrated)))
 	}
 
 	if how.verify {

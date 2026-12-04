@@ -119,6 +119,15 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 5. Tests: `verify_test.go` con motor falso (patrón de `structured_test.go`).
 
 ### A3. Contexto mejor
+
+> **Estado: puntos 1, 3 y 5 implementados** — regla `REVIEW-043`. Pendientes: 2 (radio de impacto),
+> 4 (re-juicio estructurado) y 6 (pre-escaneo), que van en un segundo commit de esta misma fase.
+> Validado 2026-12-04: sin dependencias nuevas; las convenciones se leen con `git show <sha>:<ruta>`
+> en el head del PR (no del árbol de trabajo) y se inyectan siempre, porque el motor corre con
+> `--setting-sources user` y nunca las cargaba. Cambios respecto de lo planificado abajo: tope de
+> 6 000 caracteres y `CONTRIBUTING.md` como último candidato; solo `falso_positivo` cuenta como
+> descarte (un `ignorado` era un hallazgo real); se cuenta la última revisión de cada PR, no todas;
+> `Blocker` queda exento de la calibración; una revisión por enlace recibe solo la conversación.
 1. **Convenciones del repo**: bloque `PROJECT CONVENTIONS` con el primero que exista de `AGENTS.md`,
    `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` (primeros 4 000 caracteres), solo
    cuando el motor no lo carga por sí mismo (nuestro argv de Claude usa `--setting-sources user`:
