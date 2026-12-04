@@ -348,7 +348,9 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > que viajan al agente en el mismo mensaje que la nota.
 > Hecho (punto 2, `AGT-025`): revisión IA del worktree — el análisis de cambios locales apuntado al
 > checkout del agente, sin dejar fila en el historial; sus hallazgos vuelven al agente en el mensaje.
-> **Pendiente**: PR en borrador (4) y checkpoints por turno (5). Validado 2026-12-04: sin dependencias nuevas
+> Hecho (punto 4, `AGT-026`): entregar el trabajo como PR en borrador — push de la rama del
+> worktree y el formulario de PR de siempre, sin comandos nuevos.
+> **Pendiente**: checkpoints por turno (5). Validado 2026-12-04: sin dependencias nuevas
 > (reutiliza `git`, `shared/proc` y el comando de verificación de AI-062).
 
 1. Pestaña **Cambios** de la tarea: diff del worktree (`WorktreeDiff`) con comentarios por línea;

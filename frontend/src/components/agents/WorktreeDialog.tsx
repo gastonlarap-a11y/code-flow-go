@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { FolderOpen, GitMerge, Trash2 } from "lucide-react";
+import { FolderOpen, GitMerge, GitPullRequest, Trash2 } from "lucide-react";
+import { CreatePrModal } from "../layout/CreatePrModal";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
 import { Select } from "../common/Select";
@@ -9,7 +10,7 @@ import { WorkReviewPanel } from "./WorkReviewPanel";
 import { LineCommentNote } from "./LineCommentNote";
 import { Checkbox } from "../common/Checkbox";
 import { commentAt, FLAG_LABEL, flagsAt, withComment, type LineComment } from "../../lib/agents/workCheck";
-import { getStatus, listBranches, openInVsCode, worktreeDiff, worktreeList, worktreeMerge, worktreeRemove } from "../../lib/ipc/commands";
+import { getStatus, gitPush, listBranches, openInVsCode, worktreeDiff, worktreeList, worktreeMerge, worktreeRemove } from "../../lib/ipc/commands";
 import { branchChoices, defaultMergeTarget, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
 import { confirmAction } from "../../state/confirmStore";
@@ -54,6 +55,11 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
   // long as the dialog: they are a message being written, not a record.
   // What the AI's review found (AGT-025), kept with its target for the same reason as the check.
   const [review, setReview] = useState<{ target: string; found: ParsedAnalysis } | null>(null);
+  const [delivering, setDelivering] = useState(false);
+  // A pull request is opened on a project's host: a console launched outside any project has none.
+  const project = useWorkspaceStore((s) =>
+    session.projectId ? (Object.values(s.projectsByWorkspace).flat().find((p) => p.id === session.projectId) ?? null) : null,
+  );
   const [comments, setComments] = useState<LineComment[]>([]);
   const [commenting, setCommenting] = useState(false);
   const [editing, setEditing] = useState<{ path: string; line: number } | null>(null);
@@ -191,6 +197,28 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
     }
   };
 
+  // The third way out (AGT-026): neither merged here nor thrown away, but offered for review on the
+  // project's host. Only what is committed travels, so anything that is not is said first.
+  const deliver = async () => {
+    if (info && info.changed > 0 && !(await confirmAction(t("agents.draftPrUncommitted", { n: info.changed }), false, t("agents.draftPr")))) {
+      return;
+    }
+    setDelivering(true);
+  };
+
+  if (delivering && project && target) {
+    return (
+      <CreatePrModal
+        project={project}
+        delivery={{ source: worktree.branch, target, push: () => gitPush(worktree.path, true) }}
+        // Back to the worktree: cancelling the pull request is not closing what was being looked at.
+        onClose={() => setDelivering(false)}
+        // The worktree stays: its branch is the pull request's, and the agent may be sent back to it.
+        onCreated={onClose}
+      />
+    );
+  }
+
   return (
     <Modal
       titleText={worktree.branch}
@@ -208,6 +236,11 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
           <Button icon={FolderOpen} disabled={busy} onClick={() => void openInVsCode(worktree.path).catch(() => {})}>
             {t("sidebar.openInVsCode")}
           </Button>
+          {project && (
+            <Button icon={GitPullRequest} disabled={busy || !info || !target || info.ahead === 0} onClick={() => void deliver()}>
+              {t("agents.draftPr")}
+            </Button>
+          )}
           <Button icon={GitMerge} variant="primary" pending={busy} disabled={!info || !target || info.ahead === 0} onClick={() => void merge()}>
             {t("agents.merge")}
           </Button>

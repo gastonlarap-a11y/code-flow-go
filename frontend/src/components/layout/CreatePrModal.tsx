@@ -10,10 +10,23 @@ import { Select } from "../common/Select";
 import { currentBranch, preferredBaseBranch } from "../../lib/branches";
 import type { BranchInfo, Project } from "../../types/domain";
 
+/**
+ * An agent's work, handed over as a pull request (AGT-026): its branch into the branch it was
+ * looked at against, as a draft unless unticked. The branch lives in a worktree and has usually
+ * never been pushed, so `push` is run before the pull request is opened.
+ */
+export interface AgentWorkDelivery {
+  source: string;
+  target: string;
+  push: () => Promise<void>;
+}
+
 interface CreatePrModalProps {
   project: Project;
   onClose: () => void;
   onCreated: () => void;
+  /** Opens the form on an agent's work rather than on the checked-out branch. */
+  delivery?: AgentWorkDelivery | undefined;
 }
 
 /**
@@ -21,7 +34,7 @@ interface CreatePrModalProps {
  * disk (so it works for any linked project, not only the active one); "Generate with AI" drafts a
  * title + description from the diff between the chosen branches and prefills the form.
  */
-export function CreatePrModal({ project, onClose, onCreated }: CreatePrModalProps) {
+export function CreatePrModal({ project, onClose, onCreated, delivery }: CreatePrModalProps) {
   const t = useT();
   const createPr = usePrStore((s) => s.createPr);
 
@@ -34,7 +47,8 @@ export function CreatePrModal({ project, onClose, onCreated }: CreatePrModalProp
   const descriptionFieldId = useId();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [draft, setDraft] = useState(false);
+  // An agent's work arrives as a draft: it is offered for review, not declared ready.
+  const [draft, setDraft] = useState(!!delivery);
   const [generating, setGenerating] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -46,9 +60,9 @@ export function CreatePrModal({ project, onClose, onCreated }: CreatePrModalProp
       .then((list) => {
         if (cancelled) return;
         setBranches(list);
-        const src = currentBranch(list);
+        const src = delivery?.source ?? currentBranch(list);
         setSource(src);
-        setTarget(preferredBaseBranch(list, src));
+        setTarget(delivery?.target ?? preferredBaseBranch(list, src));
       })
       .catch((e) => {
         if (!cancelled) {
@@ -59,6 +73,9 @@ export function CreatePrModal({ project, onClose, onCreated }: CreatePrModalProp
     return () => {
       cancelled = true;
     };
+    // The delivery is read once, when the branches arrive: it names where the form starts, and the
+    // person may change either branch afterwards.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.local_path]);
 
   const sameBranch = source !== "" && source === target;
@@ -84,6 +101,8 @@ export function CreatePrModal({ project, onClose, onCreated }: CreatePrModalProp
     if (!canSubmit) return;
     setCreating(true);
     try {
+      // Only while the source is still the agent's branch: pushing it is no help to another one.
+      if (delivery && source === delivery.source) await delivery.push();
       await createPr(project.id, {
         title: title.trim(),
         description,
@@ -164,6 +183,9 @@ export function CreatePrModal({ project, onClose, onCreated }: CreatePrModalProp
               </div>
             </div>
             {sameBranch && <p className="-mt-2 mb-2 text-badge text-[var(--cf-danger)]">{t("createPr.sameBranch")}</p>}
+            {delivery && source === delivery.source && (
+              <p className="-mt-2 mb-2 text-badge text-[var(--cf-text-muted)]">{t("createPr.pushesFirst", { branch: delivery.source })}</p>
+            )}
 
             <div className="mb-1 flex items-center justify-between">
               <label htmlFor={titleFieldId} className="text-badge font-medium text-[var(--cf-text-muted)]">
