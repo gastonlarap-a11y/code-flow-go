@@ -38,17 +38,46 @@ const FLAG_FOR_AGENT: Record<AgentWorkFlag["kind"], string> = {
 /** How much of a failing command's output goes back to the agent, from its end. */
 const OUTPUT_FOR_AGENT = 1500;
 
+/** Something the person said about one line of the agent's changes (AGT-024). */
+export interface LineComment {
+  path: string;
+  /** On the new side of the file. */
+  line: number;
+  text: string;
+}
+
+/** The comment on a line, if it has one: a line holds one, edited in place. */
+export const commentAt = (comments: readonly LineComment[], path: string, line: number) =>
+  comments.find((c) => c.path === path && c.line === line);
+
+/** Sets a line's comment; blank text removes it. The order is the files' and lines' own. */
+export function withComment(comments: readonly LineComment[], comment: LineComment): LineComment[] {
+  const rest = comments.filter((c) => !(c.path === comment.path && c.line === comment.line));
+  const next = comment.text.trim() ? [...rest, comment] : rest;
+  return next.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
+}
+
 /**
- * What is typed into the agent's console as its next turn: the person's note, then — when asked
- * for — what the check found.
+ * What is typed into the agent's console as its next turn: the person's note, what they said
+ * about particular lines, then — when asked for — what the check found.
  *
  * One line. It is written into a terminal, where a line break would submit the first line alone
  * and leave the rest as a second prompt. "" when there is nothing to send.
  */
-export function feedbackMessage(note: string, report: AgentWorkReport | null, withFindings: boolean): string {
+export function feedbackMessage(
+  note: string,
+  report: AgentWorkReport | null,
+  withFindings: boolean,
+  comments: readonly LineComment[] = [],
+): string {
   const parts: string[] = [];
   const said = oneLine(note);
   if (said) parts.push(said);
+
+  const onLines = comments.filter((c) => oneLine(c.text));
+  if (onLines.length > 0) {
+    parts.push(`Review comments: ${onLines.map((c) => `${c.path}:${c.line} — ${oneLine(c.text)}`).join("; ")}`);
+  }
 
   if (report && withFindings) {
     const verification = report.verification;

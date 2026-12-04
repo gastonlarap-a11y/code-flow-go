@@ -86,6 +86,11 @@ export interface DiffNotes {
   file?: (path: string) => ReactNode;
   /** Under the line that is `newLine` on the new side of `path`. */
   line?: (path: string, newLine: number) => ReactNode;
+  /**
+   * Makes each new-side line number a button — the way to say something about that line. `label`
+   * names the button, already translated: a line number alone says where, not what pressing does.
+   */
+  pick?: { label: string; onPick: (path: string, newLine: number) => void };
 }
 
 function DiffViewImpl({ files, notes }: { files: FileDiffInfo[]; notes?: DiffNotes | undefined }) {
@@ -192,9 +197,20 @@ function DiffViewImpl({ files, notes }: { files: FileDiffInfo[]; notes?: DiffNot
                           <span className="w-8 shrink-0 select-none text-right text-[var(--cf-text-muted)]">
                             {line.old_lineno ?? ""}
                           </span>
-                          <span className="w-8 shrink-0 select-none text-right text-[var(--cf-text-muted)]">
-                            {line.new_lineno ?? ""}
-                          </span>
+                          {notes?.pick && line.new_lineno !== null ? (
+                            <button
+                              type="button"
+                              aria-label={`${notes.pick.label} ${line.new_lineno}`}
+                              onClick={() => line.new_lineno !== null && notes.pick?.onPick(path, line.new_lineno)}
+                              className="w-8 shrink-0 cursor-pointer select-none rounded-sm text-right text-[var(--cf-text-muted)] hover:bg-overlay-hover hover:text-[var(--cf-accent)]"
+                            >
+                              {line.new_lineno}
+                            </button>
+                          ) : (
+                            <span className="w-8 shrink-0 select-none text-right text-[var(--cf-text-muted)]">
+                              {line.new_lineno ?? ""}
+                            </span>
+                          )}
                           <span className="whitespace-pre-wrap break-all">
                             {line.origin === "+" || line.origin === "-" ? line.origin : " "}
                             {line.content}
