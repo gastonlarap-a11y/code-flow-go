@@ -409,6 +409,106 @@ func TestAnAgentConsoleAdvertisesTrueColourAsItsOwnTerminal(t *testing.T) {
 	}), "the dock terminal keeps the environment it was ported with")
 }
 
+// AGT-021: a console that launches Claude Code hands it hook settings of the session's own, and
+// what the agent reports through them becomes the session's state.
+//
+// The agent here is a script that does what Claude Code's hooks end up doing — an event file in
+// the folder its `--settings` file lives in — so the wiring is exercised without the real CLI.
+func TestAnAgentConsoleFollowsWhatItsAgentReports(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in agent is a POSIX script")
+	}
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("HOME", t.TempDir())
+
+	bin := t.TempDir()
+	agent := filepath.Join(bin, "claude")
+	script := `#!/bin/sh
+[ "$1" = "--settings" ] || { echo "no settings handed over: $*"; exit 1; }
+[ -f "$2" ] || { echo "settings file missing"; exit 1; }
+dir=$(dirname "$2")
+report() { printf '%s' "$2" > "$dir/$1.tmp" && mv "$dir/$1.tmp" "$dir/$1.json"; }
+report 00000000000000000001-1 '{"hook_event_name":"SessionStart","session_id":"conv-7"}'
+report 00000000000000000002-1 '{"hook_event_name":"UserPromptSubmit","session_id":"conv-7"}'
+report 00000000000000000003-1 '{"hook_event_name":"PermissionRequest","session_id":"conv-7","tool_name":"Bash"}'
+echo "agent-args: $3"
+sleep 60
+`
+	require.NoError(t, os.WriteFile(agent, []byte(script), 0o700))
+
+	hooksRoot := filepath.Join(t.TempDir(), "hooks")
+	recorder := newCollector()
+	registry := terminal.NewRegistry(recorder)
+	registry.EnableAgentHooks("/Applications/CodeFlow.app/Contents/MacOS/CodeFlow", hooksRoot)
+	t.Cleanup(registry.CloseAll)
+
+	command := agent + " --continue"
+	id, err := registry.OpenWith(t.Context(), terminal.Options{Cwd: t.TempDir(), Command: command, Agent: true})
+	require.NoError(t, err)
+
+	require.True(t, waitFor(t, 10*time.Second, func() bool {
+		status, ok := recorder.lastState(id)
+		return ok && status.State == terminal.StateAttention && status.Asking == "permission"
+	}), "got: %q", recorder.text())
+
+	status, _ := recorder.lastState(id)
+	assert.True(t, status.Exact)
+	assert.Equal(t, "Bash", status.AskingTool)
+	assert.Equal(t, "conv-7", status.AgentSession)
+	assert.Equal(t, command, status.Command, "the status keeps the command as it was asked for")
+	assert.Contains(t, recorder.text(), "agent-args: --continue", "the flag goes before the command's own arguments")
+
+	// Typing answers the permission, and the turn the agent reported is still running.
+	require.NoError(t, registry.Write(id, "y"))
+	require.True(t, waitFor(t, 10*time.Second, func() bool {
+		status, ok := recorder.lastState(id)
+		return ok && status.State == terminal.StateRunning && status.Asking == ""
+	}))
+
+	sessionDir := filepath.Join(hooksRoot, id)
+	_, err = os.Stat(filepath.Join(sessionDir, "settings.json"))
+	require.NoError(t, err)
+	registry.Close(id)
+	_, err = os.Stat(sessionDir)
+	assert.True(t, os.IsNotExist(err), "a session's folder goes with it")
+}
+
+// AGT-021: a console that does not launch an agent that reports, or a registry never told where
+// this binary is, types the command untouched.
+func TestOnlyAnAgentThatReportsIsHandedHooks(t *testing.T) {
+	hooksRoot := filepath.Join(t.TempDir(), "hooks")
+	tests := []struct {
+		name string
+		opts terminal.Options
+	}{
+		{"not an agent console", terminal.Options{Command: "echo claude-$((1+1))"}},
+		{"an agent console running something else", terminal.Options{Command: "echo other-$((1+1))", Agent: true}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				t.Skip("needs /bin/sh")
+			}
+			t.Setenv("SHELL", "/bin/sh")
+			t.Setenv("HOME", t.TempDir())
+			recorder := newCollector()
+			registry := terminal.NewRegistry(recorder)
+			registry.EnableAgentHooks("/x/CodeFlow", hooksRoot)
+			t.Cleanup(registry.CloseAll)
+			test.opts.Cwd = t.TempDir()
+			id, err := registry.OpenWith(t.Context(), test.opts)
+			require.NoError(t, err)
+
+			require.True(t, waitFor(t, 10*time.Second, func() bool {
+				return strings.Contains(recorder.text(), "-2")
+			}), "got: %q", recorder.text())
+			assert.NotContains(t, recorder.text(), "--settings")
+			_, err = os.Stat(filepath.Join(hooksRoot, id))
+			assert.True(t, os.IsNotExist(err))
+		})
+	}
+}
+
 func TestFlowControlHoldsAFloodToWhatThePaneHasDrawn(t *testing.T) {
 	registry, recorder, id := openWith(t, "/bin/sh", terminal.Options{})
 	const highWater, batch = 512 << 10, 64 << 10

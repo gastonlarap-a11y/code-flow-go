@@ -61,6 +61,10 @@ const status = (id: string, state: TerminalStatus["state"]): TerminalStatus => (
   shell_integration: true,
   started_at: 1,
   last_output_at: 2,
+  exact: false,
+  asking: "",
+  asking_tool: "",
+  agent_session: "",
 });
 
 beforeEach(async () => {

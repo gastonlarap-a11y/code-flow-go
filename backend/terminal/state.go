@@ -2,7 +2,8 @@ package terminal
 
 import "time"
 
-// State is what a session is doing, as far as its output tells (AGT-004).
+// State is what a session is doing: as far as its output tells (AGT-004), or as the agent in it
+// reports when it can (AGT-021).
 type State string
 
 const (
@@ -41,7 +42,27 @@ type Status struct {
 	ShellIntegration bool  `json:"shell_integration"`
 	StartedAt        int64 `json:"started_at"`     // Unix milliseconds
 	LastOutputAt     int64 `json:"last_output_at"` // Unix milliseconds; 0 before any output
+	// Exact says the state is what the agent itself reported, not what its output suggests
+	// (AGT-021). False for a plain shell, for a CLI that reports nothing, and once the agent ends.
+	Exact bool `json:"exact"`
+	// Asking is why an agent that reports its state needs the person: `permission` or `input`.
+	// Empty when it does not, or when attention came from a bell.
+	Asking string `json:"asking"`
+	// AskingTool is the tool a permission is asked for; empty when the agent did not say.
+	AskingTool string `json:"asking_tool"`
+	// AgentSession is the agent's own id for its conversation, which resuming it takes; empty
+	// until the agent reports one.
+	AgentSession string `json:"agent_session"`
 }
+
+// What an agent can be waiting on the person for (AGT-021).
+const (
+	askingPermission = "permission"
+	askingInput      = "input"
+
+	// questionTool is the tool Claude Code asks the person a question with.
+	questionTool = "AskUserQuestion"
+)
 
 // tracker derives a session's State from what the scanner sees and when.
 //
@@ -57,6 +78,8 @@ type tracker struct {
 	// prompts counts the prompts the shell integration has marked: the first one is the shell
 	// ready to read a line (AGT-006).
 	prompts int
+	// working is the agent's own word for being in a turn; read only while status.Exact.
+	working bool
 }
 
 func newTracker(id, cwd, command string, integration bool, now time.Time) *tracker {
@@ -91,13 +114,74 @@ func (t *tracker) output(chunk string, now time.Time) (statusChanged, printed bo
 
 // input records that the user typed into the session: whatever asked for attention has had it.
 func (t *tracker) input() bool {
-	if !t.attention {
+	if !t.attention && t.status.Asking == "" {
 		return false
 	}
 	before := t.status
 	t.attention = false
+	t.answered()
 	t.derive()
 	return changed(before, t.status)
+}
+
+// hook records an event the agent reported about itself (AGT-021).
+//
+// From the first one on, the agent's word replaces what its output suggests: it is working from
+// the prompt it was given until it says it stopped, however long it prints nothing, and it is not
+// working merely because the terminal redrew.
+func (t *tracker) hook(event hookEvent) bool {
+	before := t.status
+	if event.Session != "" {
+		t.status.AgentSession = event.Session
+	}
+
+	switch event.Name {
+	case "SessionStart":
+		t.status.Exact = true
+		t.working = false
+		t.answered()
+	case "UserPromptSubmit":
+		t.status.Exact = true
+		t.working = true
+		t.answered()
+	case "PermissionRequest":
+		t.status.Exact = true
+		if event.Tool == questionTool {
+			// The agent's question to the person arrives as a permission for the tool that asks
+			// it (measured 2026-12-04, Claude Code 2.1.336). It is a question, and is named one.
+			t.status.Asking, t.status.AskingTool = askingInput, ""
+		} else {
+			t.status.Asking, t.status.AskingTool = askingPermission, event.Tool
+		}
+	case "Notification":
+		// The two kinds that mean "waiting on the person". A permission prompt is announced again
+		// here some seconds after PermissionRequest; the tool named then is kept.
+		switch event.Kind {
+		case "permission_prompt":
+			if t.status.Asking == "" {
+				t.status.Asking = askingPermission
+			}
+		case "agent_needs_input", "elicitation_dialog":
+			t.status.Asking, t.status.AskingTool = askingInput, ""
+		}
+	case "Stop":
+		t.status.Exact = true
+		t.working = false
+		t.answered()
+	case "SessionEnd":
+		// The agent is gone and the shell is back: its output is all there is to go by again.
+		t.status.Exact = false
+		t.working = false
+		t.answered()
+	}
+
+	t.derive()
+	return changed(before, t.status)
+}
+
+// answered clears what the agent was asking the person for.
+func (t *tracker) answered() {
+	t.status.Asking, t.status.AskingTool = "", ""
 }
 
 // silence records that quietAfter passed with no output.
@@ -137,8 +221,12 @@ func (t *tracker) derive() {
 	switch {
 	case t.exited:
 		t.status.State = StateExited
-	case t.attention:
+	case t.attention || t.status.Asking != "":
 		t.status.State = StateAttention
+	case t.status.Exact && t.working:
+		t.status.State = StateRunning
+	case t.status.Exact:
+		t.status.State = StateWaitingInput
 	case !t.quiet:
 		t.status.State = StateRunning
 	case t.inCommand:
@@ -152,6 +240,9 @@ func (t *tracker) derive() {
 // every chunk, and publishing on it would turn one event per transition into one per chunk.
 func changed(a, b Status) bool {
 	if a.State != b.State || a.Title != b.Title || a.Cwd != b.Cwd {
+		return true
+	}
+	if a.Exact != b.Exact || a.Asking != b.Asking || a.AskingTool != b.AskingTool || a.AgentSession != b.AgentSession {
 		return true
 	}
 	if (a.ExitCode == nil) != (b.ExitCode == nil) {

@@ -14,7 +14,7 @@ import { useAgentsStore, needsUser, type AgentSession } from "../../state/agents
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { gridShape, usesWebgl, visibleKeys, type AgentLayout } from "../../lib/agents/layout";
-import { displayState, sinceLabel, STATE_LOOK, STATE_RANK } from "../../lib/agents/status";
+import { displayState, sinceLabel, stateLabel, STATE_RANK } from "../../lib/agents/status";
 import type { TranslationKey } from "../../lib/i18n/translations";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
@@ -140,6 +140,7 @@ export function AgentsView() {
                 const state = stateOf(session);
                 const status = session.sessionId ? statuses[session.sessionId] : undefined;
                 const active = session.key === focusedKey;
+                const named = stateLabel(state, status);
                 return (
                   <li key={session.key}>
                     <button
@@ -151,7 +152,7 @@ export function AgentsView() {
                       }}
                       className={`flex w-full items-center gap-2 px-3 py-1.5 text-left ${active ? "bg-[var(--cf-accent-soft)]" : "hover:bg-overlay-hover"}`}
                     >
-                      <StateDot state={state} label={t(STATE_LOOK[state].labelKey)} />
+                      <StateDot state={state} label={t(named.key, named.params)} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-ui">{session.title}</span>
                         <span className="block truncate text-badge text-[var(--cf-text-muted)]">

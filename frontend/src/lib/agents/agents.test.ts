@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BUILTIN_PRESETS, parseUserPresets, presetIdFor, presetProblem, resumeCommandOf, serializeUserPresets } from "./presets";
 import { gridShape, usesWebgl, visibleKeys, WEBGL_PANE_LIMIT } from "./layout";
 import { parseAgents, serializeAgents, type AgentSessionRecord } from "./persist";
-import { displayState, isValidWorktreeName, sinceLabel, worktreeNameFor } from "./status";
+import { displayState, isValidWorktreeName, sinceLabel, stateLabel, worktreeNameFor } from "./status";
 import { blockHeight, unescapeCommand } from "./blocks";
 import type { TerminalStatus } from "../../types/domain";
 
@@ -165,6 +165,26 @@ describe("status", () => {
     expect(displayState(null, status("attention"))).toBe("stopped");
     expect(displayState("id", undefined)).toBe("running");
     expect(displayState("id", status("waiting_input"))).toBe("waiting_input");
+  });
+
+  it("names what an agent that reports its state is asking for", () => {
+    const reported = (fields: Partial<TerminalStatus>) => ({ exact: true, asking: "", asking_tool: "", ...fields }) as TerminalStatus;
+
+    expect(stateLabel("attention", reported({ asking: "permission", asking_tool: "Bash" }))).toEqual({
+      key: "agents.state.permissionFor",
+      params: { tool: "Bash" },
+    });
+    expect(stateLabel("attention", reported({ asking: "permission" }))).toEqual({ key: "agents.state.permission" });
+    expect(stateLabel("attention", reported({ asking: "input" }))).toEqual({ key: "agents.state.needsInput" });
+    expect(stateLabel("waiting_input", reported({}))).toEqual({ key: "agents.state.turnOver" });
+    expect(stateLabel("running", reported({}))).toEqual({ key: "agents.state.running" });
+  });
+
+  it("keeps the inferred names for a console that reports nothing", () => {
+    const inferred = { exact: false, asking: "", asking_tool: "" } as TerminalStatus; // only the fields read
+    expect(stateLabel("attention", inferred)).toEqual({ key: "agents.state.attention" });
+    expect(stateLabel("waiting_input", inferred)).toEqual({ key: "agents.state.waiting" });
+    expect(stateLabel("stopped", undefined)).toEqual({ key: "agents.state.stopped" });
   });
 
   it("says how long ago, compactly", () => {

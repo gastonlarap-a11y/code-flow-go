@@ -10,6 +10,7 @@ import (
 	"context"
 	"embed"
 	"os"
+	"path/filepath"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
 	"github.com/gastonlarap-a11y/code-flow/backend/app"
@@ -57,6 +58,12 @@ func main() {
 		os.Exit(codemap.RunMCP(context.Background(), os.Args[2:], version, maps, os.Stdin, os.Stdout, os.Stderr))
 	}
 
+	// And for an agent console's hooks (AGT-021): the agent runs this binary at each step of its
+	// turn to say what it is doing, so it has to record the event and be gone.
+	if len(os.Args) > 1 && os.Args[1] == terminal.HookCommand {
+		os.Exit(terminal.RunHook(os.Args[2:], os.Stdin))
+	}
+
 	paths := platform.DefaultPaths()
 	shellLog := diagnostics.NewShellLog(paths.Logs())
 	errorLog := diagnostics.NewErrorLog(paths.Logs())
@@ -97,6 +104,12 @@ func main() {
 	opener := desktop.NewOpener()
 	watchers := files.NewWatcherRegistry(emitter)
 	terminals := terminal.NewRegistry(emitter)
+	// Without its own path the consoles still open; their state is read from the output (AGT-004).
+	if executable, err := os.Executable(); err == nil {
+		terminals.EnableAgentHooks(executable, filepath.Join(paths.Base(), "agents", "hooks"))
+	} else {
+		shellLog.Error("[shell] agent hooks off: " + err.Error())
+	}
 	aiRuns := ai.NewRunRegistry(emitter, 0)
 
 	// The feature wiring lives in app.BuildRegistry so the contract test can inspect the real
