@@ -131,6 +131,7 @@ export const SETTINGS_SECTIONS = [
       "settings.baseModel",
       "settings.allowedTools",
       "settings.taskRoutingTitle",
+      "task.reviewVerify",
       "settings.templatesTitle",
     ],
   },

@@ -103,7 +103,8 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 > leía; el verificador **hereda el motor de la revisión** (incluido el override de un agente) y se
 > cambia con `ai_provider_review_verify` / `{provider}_review_verify_model`; interruptor
 > `review_verification=off`. El verificador nunca hace fallar una revisión.
-> Pendiente para A5: fila en Ajustes para el motor del verificador y para el interruptor.
+> Hecho en A5: el interruptor (Ajustes → Revisión) y la fila «Verificación de la revisión» en el
+> enrutamiento por tarea, que hereda de la revisión.
 1. `backend/review/contract.go` (nuevo): `LevelContract{Lenses, Severities, MinConfidence,
    MinConfidenceBlocker, Verify []Severity, Effort, Explorable}` para `basico|completo|ultra`. Los
    `REVIEW_LEVEL_*.txt` pasan a usar marcadores (`{{MIN_CONFIDENCE}}`…) rellenados desde el
@@ -190,8 +191,8 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 > nada (`REVIEW-047`) — y punto 4 — `replacement` como texto completo de las líneas del hallazgo,
 > conservado solo si el grounding demuestra que encaja; en GitHub sale como bloque `suggestion`, en
 > Azure DevOps como bloque normal que dice qué líneas reemplaza (`REVIEW-048`).
-> Pendiente: 1 (hallazgos en línea sobre el diff), 5 (arreglar en worktree) y la fila de
-> motor/modelo del verificador.
+> La fila de motor/modelo del verificador también está (enrutamiento por tarea).
+> Pendiente: 1 (hallazgos en línea sobre el diff) y 5 (arreglar en worktree).
 1. **Hallazgos en línea sobre el diff** del PR (decoraciones de Monaco + tarjeta al margen).
 2. **Descartar desde la tarjeta** (`FindingCard.tsx`): falso positivo / ignorar / deuda técnica,
    con alcance "este PR" o "todo el repo" (`mark_review_finding` ya existe).

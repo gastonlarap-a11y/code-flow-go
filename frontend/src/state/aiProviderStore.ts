@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { getSetting, setSetting } from "../lib/ipc/commands";
 import { AI_PROVIDERS, DEFAULT_AI_PROVIDER, resolveTaskModel } from "../lib/aiProviders";
-import { AI_TASKS } from "../lib/aiTasks";
+import { AI_TASKS, effectiveTaskProvider } from "../lib/aiTasks";
 
 const KEY = "ai_provider";
 
@@ -45,16 +45,24 @@ interface AiProviderState {
 async function loadRouting(defaultProvider: string) {
   const taskProviders: Record<string, string> = {};
   const taskModels: Record<string, string> = {};
+  // Every provider first: a task that follows another one needs that one's choice to know its own.
   await Promise.all(
     AI_TASKS.map(async ({ key }) => {
-      const routed = (await read(taskProviderKey(key)))?.trim() ?? "";
-      taskProviders[key] = routed;
-      const provider = routed || defaultProvider;
-      const [override, base] = await Promise.all([
+      taskProviders[key] = (await read(taskProviderKey(key)))?.trim() ?? "";
+    }),
+  );
+  await Promise.all(
+    AI_TASKS.map(async ({ key, inherits }) => {
+      const provider = effectiveTaskProvider(key, taskProviders, defaultProvider);
+      // On its parent's provider a task with no model of its own runs the parent's model, not the
+      // provider's base one (`Router.VerifierConfig`).
+      const parent = inherits ? effectiveTaskProvider(inherits, taskProviders, defaultProvider) : null;
+      const [override, followed, base] = await Promise.all([
         read(taskModelKey(provider, key)),
+        inherits && parent === provider ? read(taskModelKey(provider, inherits)) : Promise.resolve(null),
         read(modelKey(provider)),
       ]);
-      taskModels[key] = resolveTaskModel({ task: key, provider, override, base });
+      taskModels[key] = resolveTaskModel({ task: key, provider, override: override?.trim() ? override : followed, base });
     }),
   );
   return { taskProviders, taskModels };

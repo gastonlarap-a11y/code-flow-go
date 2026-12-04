@@ -3,7 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import { getSetting, setSetting } from "../../lib/ipc/commands";
 import { useAiModelsStore } from "../../state/aiModelsStore";
 import { AI_PROVIDERS, isAgenticProvider, modelDisplayLabel, resolveTaskModel } from "../../lib/aiProviders";
-import { AI_TASKS, canRunTask } from "../../lib/aiTasks";
+import { AI_TASKS, canRunTask, effectiveTaskProvider } from "../../lib/aiTasks";
 import { useAiProviderStore } from "../../state/aiProviderStore";
 import { useProviderStatusStore } from "../../state/providerStatusStore";
 import { useT } from "../../state/languageStore";
@@ -43,7 +43,11 @@ export function TaskRouting() {
   const [custom, setCustom] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
 
-  const effectiveProvider = (task: string) => taskProviders[task]?.trim() || defaultProvider;
+  const effectiveProvider = (task: string) => effectiveTaskProvider(task, taskProviders, defaultProvider);
+  const labelOf = (key: string) => {
+    const task = AI_TASKS.find((candidate) => candidate.key === key);
+    return task ? t(task.labelKey) : key;
+  };
 
   const providerLabel = (id: string) => {
     const p = AI_PROVIDERS.find((x) => x.id === id);
@@ -54,6 +58,12 @@ export function TaskRouting() {
   // What the empty choice runs. For most rows that is the provider's own model; the commit row on
   // Claude runs a fast model instead, and saying "provider default" there was BUG-XLANG-a.
   const defaultModelLabel = (task: string, provider: string) => {
+    // A row that follows another task also follows its model, as long as it is on that task's
+    // provider; on a provider of its own the empty choice is that provider's model, as anywhere.
+    const parent = AI_TASKS.find((candidate) => candidate.key === task)?.inherits;
+    if (parent && provider === effectiveProvider(parent)) {
+      return t("settings.taskModelSameAs", { task: labelOf(parent) });
+    }
     const fast = resolveTaskModel({ task, provider, override: null, base: null });
     return fast
       ? t("settings.taskModelFastDefault", { model: modelDisplayLabel(provider, fast, t) })
@@ -142,7 +152,12 @@ export function TaskRouting() {
                   value={taskProviders[task.key]?.trim() ?? ""}
                   onChange={(v) => void setTaskProvider(task.key, v)}
                   options={[
-                    { value: "", label: t("settings.taskInherit", { provider: providerLabel(defaultProvider) }) },
+                    {
+                      value: "",
+                      label: t("settings.taskInherit", {
+                        provider: providerLabel(task.inherits ? effectiveProvider(task.inherits) : defaultProvider),
+                      }),
+                    },
                     // Providers that aren't installed stay listed but disabled — so it's clear they
                     // exist and what's missing, rather than silently vanishing from the list.
                     ...AI_PROVIDERS.filter((p) => p.available)
