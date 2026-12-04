@@ -237,3 +237,51 @@ func TestAnAnalysisFiltersNothing(t *testing.T) {
 
 	assert.Len(t, review.ParseFindings(result.Text), 2, "no depth selector, so the Info finding stays")
 }
+
+// REVIEW-041 reaches the analysis of local changes and the review against a work item too: a
+// finding is moved to the line it quotes, and one about code the change did not touch is left out.
+func TestAnAnalysisAndATicketReviewAreGroundedToo(t *testing.T) {
+	const answer = `{"reviewed":"1 archivo.","findings":[` +
+		`{"severity":"Mayor","type":"Bug","category":"off-by-one","title":"t","file":"src/app.ts",` +
+		`"line_start":9,"line_end":9,"why":"w","suggestion":"s","example":null,` +
+		`"evidence":"for (let i = 0; i < items.length - 1; i++) {","confidence":80},` +
+		`{"severity":"Menor","type":"Code Smell","category":"confusing-naming","title":"t","file":"src/app.ts",` +
+		`"line_start":40,"line_end":40,"why":"w","suggestion":"s","example":null,"evidence":"","confidence":80}],` +
+		`"good":[],"notes":[]}`
+	sources := findings.Sources{"src/app.ts": {
+		Lines: []findings.SourceLine{
+			{Number: 1, Text: "export function total(items: Item[]) {"},
+			{Number: 2, Text: "  let sum = 0;"},
+			{Number: 3, Text: "  for (let i = 0; i < items.length - 1; i++) {"},
+		},
+		Changed: []findings.LineRange{{Start: 1, End: 3}},
+		Removed: []string{},
+	}}
+
+	t.Run("analysis", func(t *testing.T) {
+		operations, _ := scriptedOperations(t, nil, answer)
+		result, err := operations.AnalyzeChanges(t.Context(), "run-1", ai.AnalyzeRequest{Diff: "diff", Sources: sources})
+		require.NoError(t, err)
+
+		parsed := review.ParseFindings(result.Text)
+		require.Len(t, parsed, 1)
+		assert.Contains(t, result.Text, "📍 Ubicación: src/app.ts:3\n")
+	})
+
+	t.Run("ticket review", func(t *testing.T) {
+		ticketAnswer := strings.TrimSuffix(answer, "}") +
+			`,"relevance":{"relevant":true,"reason":"El ticket pide esto."},` +
+			`"criteria":[{"id":"AC-1","text":"Suma","verdict":"cumple",` +
+			`"evidence":{"file":"src/app.ts","line_start":1,"line_end":3,"explanation":"total."},"confidence":90}],` +
+			`"coverage":{"missing":"","out_of_scope":"","summary":"Completo."}}`
+		operations, _ := scriptedOperations(t, nil, ticketAnswer)
+		result, err := operations.ReviewAgainstTicket(t.Context(), "run-1", ai.TicketReviewRequest{
+			Diff: "diff", Level: "ultra", Sources: sources,
+			Ticket: ai.TicketBlock{ExternalID: "1", Title: "t", CriteriaMode: "list"},
+		})
+		require.NoError(t, err)
+		assert.Contains(t, result.Text, "📍 Ubicación: src/app.ts:3\n")
+		assert.Len(t, review.ParseFindings(result.Text), 1, "the one about untouched code is left out, and said in the notes")
+		assert.NotNil(t, tickets.ParseVerdict(result.Text), "and the criteria are read as before")
+	})
+}
