@@ -39,6 +39,9 @@ func write(t *testing.T, dir, name, content string) {
 func TestCheckAgainstARealWorktree(t *testing.T) {
 	repo, root := t.TempDir(), t.TempDir()
 	run(t, repo, "init", "--quiet", "--initial-branch=main")
+	// Git for Windows turns line endings on checkout unless told not to, and the worktree's files
+	// then read as modified before the test has touched them. The worktree shares this setting.
+	run(t, repo, "config", "core.autocrlf", "false")
 	write(t, repo, "a_test.go", "package a\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) {}\n\nfunc TestTwo(t *testing.T) {}\n")
 	write(t, repo, "old_test.go", "package a\n")
 	write(t, repo, "a.go", "package a\n\nfunc F() int { return 1 }\n")
