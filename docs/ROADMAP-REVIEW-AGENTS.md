@@ -186,8 +186,11 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 > **Estado: en curso.** Hecho: punto 2 — descartar desde la tarjeta (`REVIEW-046`), sin selector de
 > alcance: un falso positivo ya cuenta para todo el repo por sí solo (`REVIEW-043`) — y el
 > interruptor de verificación en Ajustes → Revisión (pendiente de A2).
-> Pendiente: 1 (hallazgos en línea sobre el diff), 3 (chat sobre un hallazgo), 4 (sugerencia
-> aplicable, que necesita el campo `replacement`), 5 (arreglar en worktree) y la fila de
+> Hecho también: punto 3 — *Preguntar* en la tarjeta abre el chat con el hallazgo citado, sin enviar
+> nada (`REVIEW-047`) — y punto 4 — `replacement` como texto completo de las líneas del hallazgo,
+> conservado solo si el grounding demuestra que encaja; en GitHub sale como bloque `suggestion`, en
+> Azure DevOps como bloque normal que dice qué líneas reemplaza (`REVIEW-048`).
+> Pendiente: 1 (hallazgos en línea sobre el diff), 5 (arreglar en worktree) y la fila de
 > motor/modelo del verificador.
 1. **Hallazgos en línea sobre el diff** del PR (decoraciones de Monaco + tarjeta al margen).
 2. **Descartar desde la tarjeta** (`FindingCard.tsx`): falso positivo / ignorar / deuda técnica,

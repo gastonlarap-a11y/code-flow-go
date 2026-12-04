@@ -209,6 +209,31 @@ describe("what reaches the pull request", () => {
     expect(comment).toContain("🎯 Confianza: 95/100");
   });
 
+  // REVIEW-048: the `suggestion` fence is an instruction to the host, written only where the host
+  // will carry it out on the finding's own lines.
+  test("a replacement is an applicable suggestion only on a host that applies it", () => {
+    const [firstFinding] = parseAnalysis(REVIEW).findings;
+    if (!firstFinding) throw new Error("expected a finding");
+    const finding = {
+      ...firstFinding,
+      exampleLang: "suggestion",
+      exampleCode: "  return total;\n",
+      location: { file: "src/price.ts", startLine: 18, endLine: 19 },
+    };
+
+    expect(formatFindingAsComment(finding, { applicable: true })).toContain(
+      // No blank line before the closing fence: applied, it would become an empty line in the file.
+      "🛠️ Cambio propuesto:\n```suggestion\n  return total;\n```",
+    );
+    const plain = formatFindingAsComment(finding);
+    expect(plain).not.toContain("```suggestion");
+    expect(plain).toContain("🛠️ Cambio propuesto (reemplaza src/price.ts:18-19):\n```\n  return total;");
+    // Unanchored, the fence would replace nothing: the same plain block, on any host.
+    expect(formatFindingAsComment({ ...finding, location: null }, { applicable: true })).toContain(
+      "🛠️ Cambio propuesto:\n```\n  return total;",
+    );
+  });
+
   test("an unanchored summary comes first, then one anchored comment per finding", () => {
     const comments = buildReviewComments(parseAnalysis(REVIEW), "2026-07-30");
 

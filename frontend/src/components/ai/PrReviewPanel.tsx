@@ -23,9 +23,11 @@ import {
   parseAnalysis,
   buildFixpack,
   formatFindingAsComment,
+  formatFindingAsQuestion,
   formatSummaryComment,
   SHORT_SUMMARY_MAX,
 } from "../../lib/parseAnalysis";
+import { useAiPanelStore } from "../../state/aiPanelStore";
 import { Checkbox } from "../common/Checkbox";
 import { FindingCard, QualityGateBadges, ReviewAfterword, SeverityCountBadges } from "./FindingCard";
 import { useFindingMarks, type FindingMark } from "./useFindingMarks";
@@ -138,6 +140,7 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
     }
   };
 
+  const askInChat = useAiPanelStore((s) => s.askInChat);
   const [fixpackCopied, copyFixpack] = useCopy();
   const runReview = () => reviewPr(target, pr.id);
   const publish = async () => {
@@ -149,7 +152,8 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
     const items = chosen.map((f) => ({
       file: f.location?.file ?? null,
       category: f.category,
-      content: formatFindingAsComment(f),
+      // Only GitHub reads a `suggestion` fence as a change the author can apply (REVIEW-048).
+      content: formatFindingAsComment(f, { applicable: pr.provider === "github" }),
       location: f.location,
     }));
     // `chosen`, not every finding: the summary describes what actually gets posted.
@@ -368,6 +372,8 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
                         projectId={projectId}
                         prSourceBranch={pr.source_branch}
                         resolutionKey={job ? `job:${job.id}:${finding.id}` : undefined}
+                        // The chat belongs to a project, so a review reached by a link has none to ask in.
+                        onAsk={projectId ? () => askInChat(formatFindingAsQuestion(finding)) : undefined}
                         estado={marks.states[finding.id]}
                         onMark={marks.canMark ? (estado) => void markFinding(finding.id, estado) : undefined}
                       />

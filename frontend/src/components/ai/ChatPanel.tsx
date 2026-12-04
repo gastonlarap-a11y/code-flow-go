@@ -7,6 +7,7 @@ import { StopSquare } from "../../lib/ui/icons";
 import { renderMarkdown } from "../../lib/markdown";
 import { parseClaudeError } from "../../lib/claudeError";
 import { useUiStore } from "../../state/uiStore";
+import { useAiPanelStore } from "../../state/aiPanelStore";
 import { useChatStore, EMPTY_CHAT, type ChatMessage } from "../../state/chatStore";
 import { useChatHistoryStore, EMPTY_CONVERSATIONS } from "../../state/activityStore";
 import { useLanguageStore, useT } from "../../state/languageStore";
@@ -171,6 +172,23 @@ export function ChatSection({ projectId }: { projectId: string }) {
   const conversations = useChatHistoryStore((s) => s.byProject[projectId] ?? EMPTY_CONVERSATIONS);
   const chatLoaded = useChatHistoryStore((s) => s.loaded[projectId] ?? false);
   const [input, setInput] = useState("");
+  // A question started elsewhere — "ask about this finding" (REVIEW-047) — lands in the input for
+  // the person to finish. Taken during render, keyed on the request, so the text is there on the
+  // first paint and a second request with the same words is still noticed.
+  const chatDraft = useAiPanelStore((s) => s.chatDraft);
+  const [draftTaken, setDraftTaken] = useState<number | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  if (chatDraft && chatDraft.request !== draftTaken) {
+    setDraftTaken(chatDraft.request);
+    setInput(chatDraft.text);
+  }
+  useEffect(() => {
+    if (draftTaken === null) return;
+    // The caret goes after the quoted finding, where the question is typed.
+    const field = inputRef.current;
+    field?.focus();
+    field?.setSelectionRange(field.value.length, field.value.length);
+  }, [draftTaken]);
   // Collapsed by default: the newest line is enough to know it's alive, and the full log is one
   // click away for when it isn't going well.
   const [logExpanded, setLogExpanded] = useState(false);
@@ -254,6 +272,7 @@ export function ChatSection({ projectId }: { projectId: string }) {
       <div className="border-t border-[var(--cf-border)] p-2.5">
         <div className="flex flex-col gap-1.5 rounded-xl border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] p-1.5">
           <textarea
+            ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -264,7 +283,8 @@ export function ChatSection({ projectId }: { projectId: string }) {
             }}
             placeholder={t("chat.placeholder")}
             aria-label={t("chat.placeholder")}
-            rows={2}
+            // Two lines for a typed question; a quoted finding gets room to be read.
+            rows={input.includes("\n") ? 8 : 2}
             className="resize-none bg-transparent px-1.5 py-1 text-ui outline-none"
           />
           <div className="flex items-center gap-1.5 px-0.5">

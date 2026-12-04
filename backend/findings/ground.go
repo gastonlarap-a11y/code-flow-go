@@ -94,22 +94,26 @@ const (
 func Ground(report Report, sources Sources, level Level) (Report, Grounding) {
 	grounding := Grounding{Doubted: make([]Finding, 0), Discarded: make([]Discarded, 0)}
 	if len(sources) == 0 || len(report.Findings) == 0 {
-		return report, grounding
+		return dropReplacements(report), grounding
 	}
 
 	kept := make([]Finding, 0, len(report.Findings))
 	for _, finding := range report.Findings {
 		path, known := sources.resolve(finding.File)
 		if !known {
+			vetReplacement(&finding, SourceFile{}, false, placement{})
 			kept = append(kept, finding)
 			continue
 		}
 		file := sources[path]
 
+		var where placement
 		if quote := quoteOf(finding.Evidence); quote != "" {
 			switch hits, real := sources.locate(path, quote); {
 			case len(hits) > 0:
+				where.located = true
 				if relocate(&finding, hits, file.lastLine()) {
+					where.moved = true
 					grounding.Relocated++
 				}
 			case real:
@@ -130,6 +134,7 @@ func Ground(report Report, sources Sources, level Level) (Report, Grounding) {
 			grounding.Discarded = append(grounding.Discarded, Discarded{Finding: finding, Reason: reasonPreexisting})
 			continue
 		}
+		vetReplacement(&finding, file, true, where)
 		kept = append(kept, finding)
 	}
 

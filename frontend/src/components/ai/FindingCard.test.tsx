@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { AnalysisFinding } from "../../lib/parseAnalysis";
+import { formatFindingAsQuestion, locationLabel, type AnalysisFinding } from "../../lib/parseAnalysis";
+import { useAiPanelStore } from "../../state/aiPanelStore";
 import { translate } from "../../state/languageStore";
 import { FindingCard } from "./FindingCard";
 import { isDismissed, statesOf } from "./useFindingMarks";
@@ -68,6 +69,46 @@ describe("marking a finding from its card", () => {
     expect(screen.queryByRole("button", { name: translate("finding.unmark") })).toBeNull();
     expect(screen.queryByText(translate("finding.markedIgnored"))).toBeNull();
     expect(screen.getByRole("button", { name: translate("finding.markFalse") })).toBeTruthy();
+  });
+});
+
+// REVIEW-047: a question about a finding starts from the finding.
+describe("asking about a finding", () => {
+  it("offers it only where there is a chat to ask in", async () => {
+    const { rerender } = render(<FindingCard finding={finding} defaultOpen />);
+    expect(screen.queryByRole("button", { name: translate("finding.ask") })).toBeNull();
+
+    const onAsk = vi.fn();
+    rerender(<FindingCard finding={finding} defaultOpen onAsk={onAsk} />);
+    await userEvent.click(screen.getByRole("button", { name: translate("finding.ask") }));
+
+    expect(onAsk).toHaveBeenCalledTimes(1);
+  });
+
+  it("quotes the finding with its location and leaves the question open", () => {
+    const located = { ...finding, location: { file: "db/pool.go", startLine: 40, endLine: 42 } };
+
+    expect(formatFindingAsQuestion(located)).toBe(
+      "Sobre este hallazgo de la revisión:\n\n" +
+        "Hallazgo F-001 (warning): La llamada no tiene timeout\n" +
+        `Ubicación: ${locationLabel(located.location)}\n` +
+        "Por qué: Puede colgarse.\n" +
+        "Sugerencia: Añadir un timeout.\n\n" +
+        "Mi pregunta: ",
+    );
+  });
+
+  it("puts the text in the chat and notices the same question asked twice", () => {
+    const { askInChat } = useAiPanelStore.getState();
+
+    askInChat("sobre F-001");
+    const first = useAiPanelStore.getState();
+    askInChat("sobre F-001");
+    const second = useAiPanelStore.getState();
+
+    expect(first.tab).toBe("chat");
+    expect(first.chatDraft?.text).toBe("sobre F-001");
+    expect(second.chatDraft?.request).not.toBe(first.chatDraft?.request);
   });
 });
 

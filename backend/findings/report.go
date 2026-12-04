@@ -55,8 +55,12 @@ type Finding struct {
 	// Evidence is one line of code quoted from the file, which Ground looks for (REVIEW-041). It
 	// is never rendered: the markdown contract has no field for it, and it has done its work by
 	// the time there is markdown.
-	Evidence   string `json:"evidence"`
-	Confidence int    `json:"confidence"`
+	Evidence string `json:"evidence"`
+	// Replacement is the complete new text of lines LineStart–LineEnd, when the fix is a drop-in
+	// rewrite of exactly those lines (REVIEW-048). Nil otherwise, and nil once grounding could not
+	// show it sits where it says.
+	Replacement *string `json:"replacement,omitempty"`
+	Confidence  int     `json:"confidence"`
 }
 
 // Example is a short fix, in the file's language.

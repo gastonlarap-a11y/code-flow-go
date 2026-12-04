@@ -10,6 +10,7 @@ import {
   EyeOff,
   Info,
   MapPin,
+  MessageSquare,
   Undo2,
   Wand2,
   X,
@@ -23,6 +24,7 @@ import {
   findingSeverityLabel,
   formatFindingAsComment,
   formatFindingAsFixPrompt,
+  isReplacement,
   locationLabel,
   type AnalysisFinding,
   type QualityGrades,
@@ -238,7 +240,11 @@ export function FindingCard({
   resolutionKey,
   estado,
   onMark,
+  onAsk,
 }: {
+  /** Opens the chat with this finding quoted, for a question about it (REVIEW-047). Omit where
+   * there is no project for a chat to be about. */
+  onAsk?: (() => void) | undefined;
   finding: AnalysisFinding;
   defaultOpen: boolean;
   /** The finding's stored state in the saved review it belongs to, when it has been set aside. */
@@ -338,6 +344,11 @@ export function FindingCard({
               <InlineMarkdown text={finding.suggestion} className="cf-markdown-inline text-[var(--cf-text-muted)]" />
             </p>
           )}
+          {isReplacement(finding) && finding.location && (
+            <p className="font-medium text-[var(--cf-text)]">
+              🛠️ {t("finding.replacement", { where: locationLabel(finding.location) })}
+            </p>
+          )}
           {finding.exampleCode && (
             /* Selectable: it is a code fragment meant to be lifted into an editor, and the
                markdown classes that carry `user-select` do not reach a bare `<pre>`. */
@@ -355,6 +366,13 @@ export function FindingCard({
                 onClick={() => void resolve(formatFindingAsFixPrompt(finding))}
                 onClear={clearResolution}
               />
+            )}
+            {onAsk && (
+              <Tooltip label={t("finding.askHint")}>
+                <Button variant="ghost" size="sm" icon={MessageSquare} onClick={onAsk}>
+                  {t("finding.ask")}
+                </Button>
+              </Tooltip>
             )}
             {onMark &&
               (dismissed ? (

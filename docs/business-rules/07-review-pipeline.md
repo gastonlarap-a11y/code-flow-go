@@ -1420,6 +1420,44 @@ On a re-review (a previous run exists):
 **Frontend dependency**: this rule is the frontend.
 **Markers**: none
 
+### REVIEW-047 A question about a finding starts from the finding
+**Implementation**: `frontend/src/state/aiPanelStore.ts` (`askInChat`, `chatDraft`) · `frontend/src/lib/parseAnalysis.ts` (`formatFindingAsQuestion`) · `frontend/src/components/ai/ChatPanel.tsx` · `FindingCard.tsx` (`onAsk`)
+**Behaviour**: written here, not ported. A finding's card carries *Preguntar*. It opens the chat tab with the finding quoted in the input — id, severity, title, location, why, suggestion and code, exactly as the fix prompt states it — followed by `Mi pregunta: ` and the caret.
+
+- **Nothing is sent.** The button starts the message; the person finishes it and presses Enter. A run that costs tokens is never started by opening a tab.
+- No new command: the message goes through the project's ordinary chat, which already works in the repository.
+- The request is numbered, so asking twice about the same finding fills the input twice.
+
+**Edge cases**:
+- A review reached by a link has no project and so no chat: the card does not offer the button.
+- Text already typed in the chat's input is replaced by the quoted finding.
+**Frontend dependency**: this rule is the frontend.
+**Markers**: none
+
+### REVIEW-048 A fix that is exactly a rewrite of the finding's lines can be applied with a click
+**Implementation**: `backend/findings/replacement.go` (`vetReplacement`, `SuggestionLanguage`) · `backend/findings/ground.go` · `render.go` · `schema/review.schema.json` · `backend/ai/prompts/OUTPUT_CONTRACT_FINDINGS.txt` · `frontend/src/lib/parseAnalysis.ts` (`isReplacement`, `formatFindingAsComment`)
+**Behaviour**: written here, not ported. A finding may carry `replacement`: the **complete new text** of lines `line_start`–`line_end`, or `null`. The model is told to fill it only when the whole fix is rewriting those lines and nothing else.
+
+A host commits an applied suggestion as written, so a replacement is kept only when grounding (`REVIEW-041`) can show it fits. It is dropped — the finding stays, with its prose — unless **all** of this holds:
+
+| Condition | Why |
+|---|---|
+| The file is one the change includes, and there is code to check against | Nothing to hold it against otherwise |
+| The finding has a range of at most 8 lines, every one present in the file as read | A longer rewrite is a refactor; a missing line means the range is not real |
+| Its `evidence` was found in the file, **within the range it named** (the `REVIEW-041` slack) | A finding that had to be moved was written against the wrong lines, and so was its rewrite |
+| The range lies inside a declaration the change sits in | Not a click-through rewrite of code the change never touched |
+| The text is at most 12 lines, not blank, contains no fence, and differs from the current lines (trailing whitespace aside) | |
+
+A surviving replacement is rendered in the example's place under the fence language `suggestion`; the stored markdown and every parser are unchanged, since the example's language was always free text. A finding with a replacement does not also show its `example`.
+
+**Publishing**: on **GitHub**, a finding posted on its own lines writes the block as ```` ```suggestion ````, which GitHub offers as *Apply suggestion*. On Azure DevOps, in the copy button, and for a finding posted without an anchor, the same text is a plain block headed `Cambio propuesto (reemplaza archivo:líneas)`. The parsed code's trailing newline is removed first: inside a `suggestion` it would be applied as an empty line.
+
+**Edge cases**:
+- The ticket review's schema has no `replacement`; the re-review schema inherits it.
+- A finding the scan detects (`REVIEW-044`) never carries one.
+**Frontend dependency**: the card labels the block *Cambio propuesto: reemplaza archivo:líneas*.
+**Markers**: none
+
 ## Test coverage
 
 Neither file in this document's scope carries a ` function — confirmed by grep
