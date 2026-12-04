@@ -103,6 +103,8 @@ position (`CSI ? 6 n`) five times a second, and counting those bytes kept it `ru
 session opened to run a command counts as inside it, and a plain shell counts as at its prompt.
 `terminal:state` is emitted on a change of state, title, directory or exit code, never on output
 alone. `list_terminals` returns every running session, oldest first.
+
+An agent that reports its own state replaces this inference for as long as it runs (AGT-021).
 **Why**: the grid exists to say which agent needs the person. One goroutine per session owns the
 state — output, the quiet timer and typing all arrive at it — so there is no polling and no lock
 around the state.
@@ -348,4 +350,81 @@ original purpose) are not handed yet: those run with `--setting-sources user`, u
   file and copies no skill. With the context off it shows the preset's command; the task is added
   in the renderer either way.
 **Edge cases**: the preview uses the project's folder; a console launched into a new worktree gets
-the same flags with that worktree's file paths (the hash of its folder).
+the same flags with that worktree's file paths (the hash of its folder). The `--settings` flag a
+Claude console is also launched with (AGT-021) is not in the preview: its file lives in a folder
+named after a session that does not exist yet.
+
+### AGT-021 An agent that reports its own state
+**Implementation**: `backend/terminal/hooks.go` (`RunHook`, `prepareHooks`, `drainHookEvents`) ·
+`backend/terminal/state.go` (`tracker.hook`) · `backend/terminal/registry.go` (`EnableAgentHooks`,
+the emit loop's hook tick) · `main.go` (`--agent-hook`) · `frontend/src/lib/agents/status.ts`
+(`stateLabel`)
+**Behaviour**: written here, not ported. AGT-004 infers an agent's state from its output. Claude
+Code runs hooks at each step of its own lifecycle, so a console that launches it — an agents-view
+session whose command's first word is `claude`, and which carries no `--settings` of its own — is
+typed with `--settings '<file>'` right after the program's name. The file is the session's own
+(`~/CodeFlow/agents/hooks/<session id>/settings.json`, 0600) and registers one `command` hook for
+each of `SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `Notification`, `Stop` and
+`SessionEnd`. `--settings` adds to the user's settings: their own hooks keep running, and nothing
+is written into `~/.claude` or the repository.
+
+Each hook runs **this binary** as `CodeFlow --agent-hook <session folder>`. It reads the event on
+stdin, writes a file holding only `hook_event_name`, `session_id`, `notification_type` and
+`tool_name` into the folder (under a temporary name, then renamed), and exits 0 — before a window,
+a log or the database is touched. The session's emit loop reads the folder every 200 ms, oldest
+event first, and removes what it read.
+
+| Event | Effect on the session |
+|---|---|
+| `SessionStart` | `exact` on; not in a turn |
+| `UserPromptSubmit` | `exact` on; in a turn |
+| `PermissionRequest` | `asking = permission`, `asking_tool` = the tool — except for `AskUserQuestion`, the agent's question to the person, which is `asking = input` |
+| `Notification` `permission_prompt` | `asking = permission` when nothing is being asked yet; otherwise nothing (it announces again what `PermissionRequest` already said) |
+| `Notification` `agent_needs_input`, `elicitation_dialog` | `asking = input` |
+| any other `Notification` | nothing |
+| `Stop` | not in a turn |
+| `SessionEnd` | `exact` off: the agent is gone and the output is all there is again |
+
+While `exact` is on, the state is decided in this order: `exited` · `attention` (a bell, or
+`asking` not empty) · `running` (in a turn) · `waiting_input`. The quiet timer and the printed
+output no longer decide anything: a turn that prints nothing for a minute is still `running`, and a
+prompt box redrawn while the agent waits is not. `asking` is cleared by typing into the session and
+by `SessionStart`, `UserPromptSubmit`, `Stop` and `SessionEnd`. Every `session_id` reported is kept
+as `agent_session`, and outlives `SessionEnd`.
+
+The renderer names the dot from these: *Asking for permission to use Bash*, *Needs your answer*,
+and — for a `waiting_input` that is `exact` — *Finished its turn* instead of *Waiting for input*.
+**Why**: "quiet for 1.5 s inside a command" is a guess that is wrong both ways — an agent thinking
+without printing reads as waiting, and one redrawing its prompt reads as working — and it cannot
+tell a finished turn from a permission dialog, which is the one state the grid exists to surface.
+**Why a `command` hook and a folder**: measured 2026-12-04 with Claude Code 2.1.336, an `http` hook
+to `127.0.0.1` was answered `HTTP 403` and never reached its listener on a machine whose Claude
+Code sandboxes network access, while the `command` hook ran. A folder needs no port, no token and
+no socket, and is the same on every platform.
+**Why not the tool events**: every hook is a process. `PreToolUse` and `PostToolUse` would be two
+per tool call, for nothing the other events do not already say.
+**Edge cases**:
+- A hook never fails the agent: `RunHook` answers 0 for a missing folder, unreadable input or an
+  unknown event — an exit code of 2 would block a prompt or keep a turn from ending, and a state
+  dot is not worth that. A lost event costs the exactness of the dot until the next one.
+- Setting the hooks up fails (the folder cannot be written) → the console opens with its command
+  untouched and AGT-004 applies. The same when the registry was never told where this binary is.
+- A command that already has `--settings` is left alone: a second one would compete with the user's.
+- The status's `command` is the command as asked for, without the flag — it is what restarting the
+  console types, and the folder it names is gone by then.
+- A session's folder is removed when the session ends, and the whole hooks folder at start-up: no
+  session outlives the application.
+- Codex and every other CLI report nothing and stay on AGT-004.
+**Security**: the prompt, the tool's input and the assistant's message arrive on the hook's stdin
+and are **not** written to disk. No variable is added to the agent's environment (SEC-007): the
+folder travels in the hook's own command line. An event file is the user's own data in a 0700
+folder; forging one moves a state dot and nothing else.
+**Measured** (2026-12-04, macOS, Claude Code 2.1.336, the server-mode build): a console opened on
+`claude -- '<task>'` went `idle` → `running` (exact) → `waiting_input` (exact) with the agent's
+session id; a question from the agent turned it to `attention` within a second, and answering it
+back to `running`; `/exit` returned it to the inferred `idle`; closing it removed its folder. One
+hook costs about 0.1 s of this binary starting, six times a turn at most.
+**Not verified**: Windows — the hook's command line is double-quoted there, for cmd and Git Bash
+alike, and has not been run. A permission dialog for a tool other than the agent's question was
+not provoked in the real run (the test machine's permission mode approves on its own); it is
+covered by the unit tests only.

@@ -1,0 +1,190 @@
+package terminal
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+)
+
+// An agent console's state is inferred from its output (AGT-004): quiet inside a command reads as
+// "its turn is over". For Claude Code there is no need to infer. It runs hooks at each step of its
+// own lifecycle, so a console that launches it is told what the agent is doing by the agent itself
+// (AGT-021).
+//
+// The hooks are `command` hooks that run this same binary with HookCommand, which writes the event
+// into a folder of the session's; the session's emit loop reads the folder. No socket and no port:
+// measured 2026-12-04 with Claude Code 2.1.336, an `http` hook to 127.0.0.1 was answered 403 and
+// never reached its listener on a machine whose Claude Code sandboxes network access, while a
+// `command` hook ran. A folder is also the one transport that is the same on every platform.
+
+// HookCommand is the argument that makes this binary record one hook event and exit, before
+// anything else of the application starts.
+const HookCommand = "--agent-hook"
+
+const (
+	// hookInputLimit caps what one event may be on stdin. A `Stop` event carries the assistant's
+	// last message and a tool event its whole response; none of that is kept, but it has to be
+	// read to be parsed.
+	hookInputLimit = 8 << 20
+	// hookPoll is how often a session's folder is read. An event is a file a process the agent
+	// started has finished writing, so there is nothing to wait on but the directory itself.
+	hookPoll = 200 * time.Millisecond
+	// hookTimeoutSeconds is what Claude Code waits for the hook before going on without it.
+	hookTimeoutSeconds = 5
+
+	hookSettingsFile = "settings.json"
+	hookEventSuffix  = ".json"
+)
+
+// hookEvents are the events a console asks for. The tool events are left out on purpose: each hook
+// is a process, and two per tool call would be paid by every command the agent runs for nothing the
+// other events do not already say.
+var hookEvents = []string{"SessionStart", "UserPromptSubmit", "PermissionRequest", "Notification", "Stop", "SessionEnd"}
+
+// hookEvent is what is kept of an event: which one, and the few fields the state needs. The prompt,
+// the tool's input and the assistant's message are never written to disk.
+type hookEvent struct {
+	Name string `json:"hook_event_name"`
+	// Session is Claude Code's own id for the conversation, which `--resume` takes.
+	Session string `json:"session_id"`
+	// Kind is a Notification's `notification_type`.
+	Kind string `json:"notification_type,omitempty"`
+	// Tool is the tool a PermissionRequest asks about.
+	Tool string `json:"tool_name,omitempty"`
+}
+
+// RunHook records the hook event on stdin into the folder named by the first argument.
+//
+// It answers 0 whatever happens. A hook's exit code is read by the agent — 2 blocks a prompt or
+// keeps a turn from ending — and a console's state dot is never worth interfering with the agent
+// for; a failure here costs the exactness of the dot and nothing else.
+func RunHook(args []string, stdin io.Reader) int {
+	if len(args) == 0 {
+		return 0
+	}
+	raw, err := io.ReadAll(io.LimitReader(stdin, hookInputLimit))
+	if err != nil {
+		return 0
+	}
+	var event hookEvent
+	if json.Unmarshal(raw, &event) != nil || event.Name == "" {
+		return 0
+	}
+	_ = writeHookEvent(args[0], event, time.Now(), os.Getpid())
+	return 0
+}
+
+// writeHookEvent writes one event as a file whose name sorts by when it happened.
+//
+// Written under another name and renamed, so the reader never sees half a file.
+func writeHookEvent(dir string, event hookEvent, now time.Time, pid int) error {
+	raw, err := json.Marshal(event)
+	if err != nil {
+		return fmt.Errorf("encoding the hook event: %w", err)
+	}
+	name := fmt.Sprintf("%020d-%d", now.UnixNano(), pid)
+	partial := filepath.Join(dir, name+".tmp")
+	if err := os.WriteFile(partial, raw, 0o600); err != nil {
+		return fmt.Errorf("writing the hook event: %w", err)
+	}
+	if err := os.Rename(partial, filepath.Join(dir, name+hookEventSuffix)); err != nil {
+		_ = os.Remove(partial)
+		return fmt.Errorf("publishing the hook event: %w", err)
+	}
+	return nil
+}
+
+// drainHookEvents reads and removes the events waiting in dir, oldest first.
+//
+// A file that cannot be parsed is removed like any other: it would otherwise be read again on
+// every poll for as long as the session lives.
+func drainHookEvents(dir string) []hookEvent {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if name := entry.Name(); !entry.IsDir() && name != hookSettingsFile && strings.HasSuffix(name, hookEventSuffix) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+
+	events := make([]hookEvent, 0, len(names))
+	for _, name := range names {
+		path := filepath.Join(dir, name)
+		raw, readErr := os.ReadFile(path) //nolint:gosec // G304: a name ReadDir just listed in the session's own folder
+		_ = os.Remove(path)
+		var event hookEvent
+		if readErr == nil && json.Unmarshal(raw, &event) == nil && event.Name != "" {
+			events = append(events, event)
+		}
+	}
+	return events
+}
+
+// hookSettings is the settings file a console's Claude Code is started with: one `command` hook
+// per event, all running this binary.
+//
+// `--settings` adds to the user's own settings rather than replacing them, so their hooks keep
+// running beside these, and nothing is written into `~/.claude` or the repository.
+func hookSettings(executable, dir string) ([]byte, error) {
+	handler := map[string]any{
+		"type":    "command",
+		"command": hookCommandLine(executable, dir),
+		"timeout": hookTimeoutSeconds,
+	}
+	hooks := make(map[string]any, len(hookEvents))
+	for _, event := range hookEvents {
+		hooks[event] = []any{map[string]any{"hooks": []any{handler}}}
+	}
+	raw, err := json.MarshalIndent(map[string]any{"hooks": hooks}, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("encoding the console's hook settings: %w", err)
+	}
+	return raw, nil
+}
+
+// hookCommandLine is the line Claude Code hands to a shell for each event.
+//
+// Single quotes for a POSIX shell. On Windows the shell may be cmd or Git Bash, and double quotes
+// are the one form both read as a single argument; a Windows path holds no character that means
+// anything inside them to either.
+func hookCommandLine(executable, dir string) string {
+	if runtime.GOOS == "windows" {
+		return `"` + executable + `" ` + HookCommand + ` "` + dir + `"`
+	}
+	return shellQuote(executable) + " " + HookCommand + " " + shellQuote(dir)
+}
+
+// hookable reports whether command starts a CLI whose hooks a console can ask for, and does not
+// already bring settings of its own: a second `--settings` would compete with the user's.
+func hookable(command string) bool {
+	return agentCLI(command) == "claude" && !slices.Contains(strings.Fields(command), "--settings")
+}
+
+// withHooks answers command with the session's hook settings handed to it.
+func withHooks(command, settingsPath string) string {
+	program, rest := splitProgram(command)
+	return program + " --settings " + shellQuote(settingsPath) + rest
+}
+
+// prepareHooks creates a session's folder with its settings file, and answers the command to type.
+func prepareHooks(command, executable, dir string) (string, error) {
+	settings, err := hookSettings(executable, dir)
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, hookSettingsFile)
+	if err := writePrivate(path, settings); err != nil {
+		return "", err
+	}
+	return withHooks(command, path), nil
+}

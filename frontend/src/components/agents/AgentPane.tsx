@@ -2,7 +2,7 @@ import { Suspense, useState } from "react";
 import { GitBranch, GitMerge, Link2, Maximize2, Minimize2, Play, X } from "lucide-react";
 import { StopSquare } from "../../lib/ui/icons";
 import { lazyRetry } from "../../lib/lazyRetry";
-import { displayState, STATE_LOOK } from "../../lib/agents/status";
+import { displayState, stateLabel } from "../../lib/agents/status";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
 import { useT } from "../../state/languageStore";
 import { confirmAction } from "../../state/confirmStore";
@@ -37,7 +37,7 @@ export function AgentPane({
   const [starting, setStarting] = useState(false);
 
   const state = displayState(session.sessionId, status);
-  const look = STATE_LOOK[state];
+  const named = stateLabel(state, status);
 
   const run = async (action: () => Promise<void>) => {
     try {
@@ -61,7 +61,7 @@ export function AgentPane({
       }`}
     >
       <header className="flex h-8 shrink-0 items-center gap-1.5 border-b border-[var(--cf-border)] px-2">
-        <StateDot state={state} label={t(look.labelKey)} />
+        <StateDot state={state} label={t(named.key, named.params)} />
         {renaming ? (
           <input
             autoFocus

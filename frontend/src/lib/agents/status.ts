@@ -27,6 +27,28 @@ export function displayState(sessionId: string | null, status: TerminalStatus | 
   return status?.state ?? "running";
 }
 
+/** A state's name as a translation key and its parameters. */
+export interface StateLabel {
+  key: TranslationKey;
+  params?: Record<string, string>;
+}
+
+/**
+ * What a console's dot is called. An agent that reports its own state (AGT-021) says more than the
+ * five states do: which tool it wants permission for, and that a quiet console is a finished turn
+ * rather than a guess at one.
+ */
+export function stateLabel(state: AgentDisplayState, status: TerminalStatus | undefined): StateLabel {
+  if (state === "attention" && status?.asking === "permission") {
+    return status.asking_tool
+      ? { key: "agents.state.permissionFor", params: { tool: status.asking_tool } }
+      : { key: "agents.state.permission" };
+  }
+  if (state === "attention" && status?.asking === "input") return { key: "agents.state.needsInput" };
+  if (state === "waiting_input" && status?.exact) return { key: "agents.state.turnOver" };
+  return { key: STATE_LOOK[state].labelKey };
+}
+
 /** Sorting rank: the consoles that want the user first (AGT-012). */
 export const STATE_RANK: Record<AgentDisplayState, number> = {
   attention: 0,

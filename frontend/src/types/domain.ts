@@ -1156,6 +1156,14 @@ export interface TerminalStatus {
   started_at: number;
   /** Unix milliseconds; 0 before any output. */
   last_output_at: number;
+  /** The state is what the agent itself reported, not what its output suggests (AGT-021). */
+  exact: boolean;
+  /** Why an agent that reports its state needs the person; "" when it does not. */
+  asking: "" | "permission" | "input";
+  /** The tool a permission is asked for; "" when the agent did not say. */
+  asking_tool: string;
+  /** The agent's own id for its conversation; "" until it reports one. */
+  agent_session: string;
 }
 
 /** One `git worktree list` entry, as the agents view shows it (GIT-051). */

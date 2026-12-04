@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -96,9 +98,33 @@ const (
 type Registry struct {
 	emitter     bridge.Emitter
 	integration integrationDir
+	// hooks is where agent consoles report their state from (AGT-021); the zero value is off.
+	hooks hookTransport
 
 	mu       sync.Mutex
 	sessions map[string]*session
+}
+
+// hookTransport is what a console needs to be told its agent's state: the binary the agent's
+// hooks run, and the folder each session gets a folder of its own under.
+type hookTransport struct {
+	executable string
+	root       string
+}
+
+func (h hookTransport) enabled() bool { return h.executable != "" && h.root != "" }
+
+// EnableAgentHooks turns on the exact state of agent consoles (AGT-021): executable is this
+// binary, root a folder of its own. Call it once, before any session is opened.
+//
+// What a previous run left under root is removed: no session outlives the application, so
+// anything there belongs to an agent that is gone.
+func (r *Registry) EnableAgentHooks(executable, root string) {
+	if executable == "" || root == "" {
+		return
+	}
+	_ = os.RemoveAll(root)
+	r.hooks = hookTransport{executable: executable, root: root}
 }
 
 type session struct {
@@ -189,22 +215,37 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 	}
 	cmd.AdoptStarted()
 
+	id := uuid.NewString()
+
+	// An agent that can report its own state is asked to (AGT-021). Failing to set that up costs
+	// the exactness of the state, never the console: it falls back to reading the output.
+	typed, hookDir := opts.Command, ""
+	if opts.Agent && r.hooks.enabled() && hookable(opts.Command) {
+		dir := filepath.Join(r.hooks.root, id)
+		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir); hookErr == nil {
+			typed, hookDir = hooked, dir
+		}
+	}
+
 	// With the integration, the command waits for the first prompt (the emit loop types it); without
 	// it there is no telling when the shell is ready, so it goes now and the terminal driver holds
 	// it until the shell reads its first line. Typed that early the driver also echoes it, and the
 	// line shows twice — which is why the integrated path waits.
 	deferred := ""
-	if opts.Command != "" && integrated {
-		deferred = opts.Command
-	} else if opts.Command != "" {
-		if _, err := pty.Write([]byte(opts.Command + "\r")); err != nil {
+	if typed != "" && integrated {
+		deferred = typed
+	} else if typed != "" {
+		if _, err := pty.Write([]byte(typed + "\r")); err != nil {
 			_ = cmd.KillTree()
 			_ = pty.Close()
+			if hookDir != "" {
+				_ = os.RemoveAll(hookDir)
+			}
 			return "", err
 		}
 	}
 
-	id := uuid.NewString()
+	// The status keeps the command as it was asked for: the flag added for the hooks is plumbing.
 	states := newTracker(id, opts.Cwd, opts.Command, integrated, time.Now())
 	current := &session{
 		pty: pty, cmd: cmd, done: make(chan struct{}), typed: make(chan struct{}, 1), acks: make(chan struct{}, 1),
@@ -246,7 +287,7 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 		}
 	})
 
-	safego.Go("terminal-emit", func() { r.emitLoop(id, current, states, output, deferred) })
+	safego.Go("terminal-emit", func() { r.emitLoop(id, current, states, output, deferred, hookDir) })
 
 	return id, nil
 }
@@ -256,8 +297,19 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 //
 // command, when not empty, is typed at the first prompt the integration marks — or after
 // commandFallback, should the user's rc files never let a prompt through.
-func (r *Registry) emitLoop(id string, current *session, states *tracker, output <-chan chunk, command string) {
+//
+// hookDir, when not empty, is the folder the session's agent reports its state into (AGT-021). It
+// is read here, on a ticker, for the same reason everything else arrives here: one owner.
+func (r *Registry) emitLoop(id string, current *session, states *tracker, output <-chan chunk, command, hookDir string) {
 	defer close(current.done)
+
+	var hookTick <-chan time.Time
+	if hookDir != "" {
+		ticker := time.NewTicker(hookPoll)
+		defer ticker.Stop()
+		defer func() { _ = os.RemoveAll(hookDir) }()
+		hookTick = ticker.C
+	}
 
 	quiet := time.NewTimer(quietAfter)
 	quiet.Stop()
@@ -376,6 +428,14 @@ loop:
 			typeCommand()
 		case <-current.typed:
 			if states.input() {
+				publish()
+			}
+		case <-hookTick:
+			reported := false
+			for _, event := range drainHookEvents(hookDir) {
+				reported = states.hook(event) || reported
+			}
+			if reported {
 				publish()
 			}
 		}
