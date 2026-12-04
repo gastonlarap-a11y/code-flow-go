@@ -4,6 +4,7 @@ import { openUrl } from "../bridge/shell";
 import type {
   ActivityLogEntry,
   AgentCommandPreview,
+  AgentTask,
   ArchifyAiKind,
   ArchifyClassDiagram,
   ArchifyDrawn,
@@ -364,6 +365,14 @@ export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
 /** What launching `command` in `cwd` with the workspace's context would type and hand it (AGT-020). */
 export const planAgentCommand = (cwd: string, command: string, workspaceId: string | null) =>
   invoke<AgentCommandPreview>("plan_agent_command", { cwd, command, workspace_id: workspaceId ?? "" });
+
+/** A workspace's agent tasks, oldest first (TASK-002). */
+export const listAgentTasks = (workspaceId: string) => invoke<AgentTask[]>("list_agent_tasks", { workspaceId });
+
+/** Creates a task when its id is "", replaces it otherwise; answers the row as stored. */
+export const saveAgentTask = (task: AgentTask) => invoke<AgentTask>("save_agent_task", { task });
+
+export const deleteAgentTask = (id: string) => invoke<void>("delete_agent_task", { id });
 
 /** What merging an agent's branch into `target` would bring in (GIT-054). */
 export const worktreeDiff = (repoPath: string, branch: string, target: string) =>

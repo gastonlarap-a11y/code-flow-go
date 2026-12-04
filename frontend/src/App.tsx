@@ -40,6 +40,7 @@ import { useUpdateStore, CHECK_INTERVAL_MS } from "./state/updateStore";
 import { useNavigationStore } from "./state/navigationStore";
 import { useTerminalStore } from "./state/terminalStore";
 import { useAgentsStore } from "./state/agentsStore";
+import { useAgentTasksStore } from "./state/agentTasksStore";
 import { useShortcutsStore } from "./state/shortcutsStore";
 import { useDensityStore } from "./state/densityStore";
 import { useSidecarStore } from "./state/sidecarStore";
@@ -274,6 +275,12 @@ export default function App() {
       .init()
       .catch(() => {});
   }, []);
+
+  // The tasks are loaded with the workspace, not with the board: an agent that calls its task done
+  // while another view is open must still move its card (TASK-003).
+  useEffect(() => {
+    if (workspaceId) void useAgentTasksStore.getState().load(workspaceId); // load keeps its own error
+  }, [workspaceId]);
 
   // Re-apply the chosen accent whenever the resolved theme or the accent selection changes,
   // since the actual hex differs per theme (a lighter shade is used on dark backgrounds).
