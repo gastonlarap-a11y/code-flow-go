@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BUILTIN_PRESETS, parseUserPresets, presetIdFor, presetProblem, resumeCommandOf, serializeUserPresets } from "./presets";
 import { gridShape, usesWebgl, visibleKeys, WEBGL_PANE_LIMIT } from "./layout";
 import { parseAgents, serializeAgents, type AgentSessionRecord } from "./persist";
-import { displayState, isValidWorktreeName, sinceLabel, stateLabel, worktreeNameFor } from "./status";
+import { displayState, isValidWorktreeName, sinceLabel, stateLabel, withNote, worktreeNameFor } from "./status";
 import { blockHeight, unescapeCommand } from "./blocks";
 import type { TerminalStatus } from "../../types/domain";
 
@@ -178,6 +178,17 @@ describe("status", () => {
     expect(stateLabel("attention", reported({ asking: "input" }))).toEqual({ key: "agents.state.needsInput" });
     expect(stateLabel("waiting_input", reported({}))).toEqual({ key: "agents.state.turnOver" });
     expect(stateLabel("running", reported({}))).toEqual({ key: "agents.state.running" });
+  });
+
+  it("calls a console ready once its agent declared the task done, hooks or not", () => {
+    const done = (exact: boolean) => ({ exact, asking: "", asking_tool: "", declared: "done", note: "Exported." }) as TerminalStatus;
+    expect(stateLabel("waiting_input", done(true))).toEqual({ key: "agents.state.ready" });
+    expect(stateLabel("waiting_input", done(false))).toEqual({ key: "agents.state.ready" });
+    expect(stateLabel("running", done(true))).toEqual({ key: "agents.state.running" });
+
+    expect(withNote("Ready for review", done(true))).toBe("Ready for review — Exported.");
+    expect(withNote("Working", { note: "" } as TerminalStatus)).toBe("Working");
+    expect(withNote("Stopped", undefined)).toBe("Stopped");
   });
 
   it("keeps the inferred names for a console that reports nothing", () => {

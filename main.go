@@ -55,7 +55,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == codemap.MCPCommand {
 		// The file index reads the cache the app keeps, and never writes one (REPOMAP-010).
 		maps := repomap.NewReadOnlyService(repomap.CacheDir(platform.DefaultPaths().Base()))
-		os.Exit(codemap.RunMCP(context.Background(), os.Args[2:], version, maps, os.Stdin, os.Stdout, os.Stderr))
+		// Started from an agent console, it also carries the tools the agent declares its state
+		// with (AGT-022); the console's folder is in the environment the agent inherited.
+		declare := codemap.MCPExtension{}
+		if tools := terminal.AgentTools(os.Getenv(terminal.SessionEnv)); tools != nil {
+			declare = codemap.MCPExtension{Instructions: terminal.AgentToolsInstructions, Tools: tools}
+		}
+		os.Exit(codemap.RunMCP(context.Background(), os.Args[2:], version, maps, declare, os.Stdin, os.Stdout, os.Stderr))
 	}
 
 	// And for an agent console's hooks (AGT-021): the agent runs this binary at each step of its

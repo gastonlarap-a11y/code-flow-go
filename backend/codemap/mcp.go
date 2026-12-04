@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -97,8 +98,21 @@ const filesOverviewChars = 7_000
 
 // NewMCPServer exposes the map of root as read-only MCP tools: the symbol graph's, and — when maps
 // is given — the file index's (REPOMAP-010).
-func NewMCPServer(ctx context.Context, service *Service, maps *repomap.Service, root, version string) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: MCPServerName, Version: version}, &mcp.ServerOptions{Instructions: mcpInstructions})
+//
+// extensions add tools that are not the map's — what the process serving it was started for
+// decides them, and this package knows none.
+func NewMCPServer(ctx context.Context, service *Service, maps *repomap.Service, root, version string, extensions ...MCPExtension) *mcp.Server {
+	var instructions strings.Builder
+	instructions.WriteString(mcpInstructions)
+	for _, extension := range extensions {
+		instructions.WriteString(extension.Instructions)
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: MCPServerName, Version: version}, &mcp.ServerOptions{Instructions: instructions.String()})
+	for _, extension := range extensions {
+		if extension.Tools != nil {
+			extension.Tools(server)
+		}
+	}
 	graph := func(callCtx context.Context) (*Graph, Status, error) { return awaitGraph(ctx, callCtx, service, root) }
 	if maps != nil {
 		addMapTools(server, maps, root)
@@ -169,6 +183,14 @@ func single(g *Graph, name string) (*Node, error) {
 		refs = append(refs, ref(n))
 	}
 	return nil, fmt.Errorf("%q names several symbols; ask again with one of these IDs:\n%s", name, renderIDs(refs)) //nolint:err113 // the candidates are the message
+}
+
+// MCPExtension is what the composition adds to the server beside the map's tools.
+type MCPExtension struct {
+	// Instructions are appended to the server's own.
+	Instructions string
+	// Tools registers the extra tools; nil adds none.
+	Tools func(*mcp.Server)
 }
 
 type graphFunc func(context.Context) (*Graph, Status, error)
@@ -261,7 +283,7 @@ func awaitGraph(serverCtx, callCtx context.Context, service *Service, root strin
 // RunMCP serves the map of the repository named by `--root` over stdio until the client goes away,
 // and answers the process's exit code. maps is the file index, read-only in this process: it reads
 // the cache the app keeps and writes nothing of the user's (CODEMAP-015).
-func RunMCP(ctx context.Context, args []string, version string, maps *repomap.Service, stdin io.ReadCloser, stdout io.WriteCloser, stderr io.Writer) int {
+func RunMCP(ctx context.Context, args []string, version string, maps *repomap.Service, extension MCPExtension, stdin io.ReadCloser, stdout io.WriteCloser, stderr io.Writer) int {
 	flags := flag.NewFlagSet(MCPCommand, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	root := flags.String("root", "", "the repository to map")
@@ -273,7 +295,7 @@ func RunMCP(ctx context.Context, args []string, version string, maps *repomap.Se
 	// Warm the map before the first question arrives; a failure here resurfaces on that question.
 	safego.Go("codemap-mcp-warm", func() { _, _, _ = service.Graph(ctx, *root) })
 
-	server := NewMCPServer(ctx, service, maps, *root, version)
+	server := NewMCPServer(ctx, service, maps, *root, version, extension)
 	if err := server.Run(ctx, &mcp.IOTransport{Reader: stdin, Writer: stdout}); err != nil && !errors.Is(err, context.Canceled) {
 		_, _ = fmt.Fprintln(stderr, "codemap mcp:", err)
 		return 1

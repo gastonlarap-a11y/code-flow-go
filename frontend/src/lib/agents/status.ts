@@ -45,8 +45,15 @@ export function stateLabel(state: AgentDisplayState, status: TerminalStatus | un
       : { key: "agents.state.permission" };
   }
   if (state === "attention" && status?.asking === "input") return { key: "agents.state.needsInput" };
+  // Said by the agent itself (AGT-022), so it outranks "its turn is over", which is only when.
+  if (state === "waiting_input" && status?.declared === "done") return { key: "agents.state.ready" };
   if (state === "waiting_input" && status?.exact) return { key: "agents.state.turnOver" };
   return { key: STATE_LOOK[state].labelKey };
+}
+
+/** A state's name followed by what the agent said along with it, when it said anything. */
+export function withNote(label: string, status: TerminalStatus | undefined): string {
+  return status?.note ? `${label} — ${status.note}` : label;
 }
 
 /** Sorting rank: the consoles that want the user first (AGT-012). */

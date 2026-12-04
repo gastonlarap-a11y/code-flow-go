@@ -473,16 +473,18 @@ sleep 60
 	assert.True(t, os.IsNotExist(err), "a session's folder goes with it")
 }
 
-// AGT-021: a console that does not launch an agent that reports, or a registry never told where
-// this binary is, types the command untouched.
+// AGT-021, AGT-022: a console that does not launch a CLI that takes hook settings types the command
+// untouched; an agent console still gets the folder its agent's tools report into.
 func TestOnlyAnAgentThatReportsIsHandedHooks(t *testing.T) {
 	hooksRoot := filepath.Join(t.TempDir(), "hooks")
 	tests := []struct {
 		name string
 		opts terminal.Options
+		// folder: an agent console has one to report into whatever it runs (AGT-022).
+		folder bool
 	}{
-		{"not an agent console", terminal.Options{Command: "echo claude-$((1+1))"}},
-		{"an agent console running something else", terminal.Options{Command: "echo other-$((1+1))", Agent: true}},
+		{"not an agent console", terminal.Options{Command: "echo claude-$((1+1))-[$CODEFLOW_AGENT_DIR]"}, false},
+		{"an agent console running something else", terminal.Options{Command: "echo other-$((1+1))-[$CODEFLOW_AGENT_DIR]", Agent: true}, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -503,8 +505,25 @@ func TestOnlyAnAgentThatReportsIsHandedHooks(t *testing.T) {
 				return strings.Contains(recorder.text(), "-2")
 			}), "got: %q", recorder.text())
 			assert.NotContains(t, recorder.text(), "--settings")
-			_, err = os.Stat(filepath.Join(hooksRoot, id))
-			assert.True(t, os.IsNotExist(err))
+
+			sessionDir := filepath.Join(hooksRoot, id)
+			_, err = os.Stat(sessionDir)
+			if !test.folder {
+				assert.True(t, os.IsNotExist(err))
+				assert.Contains(t, recorder.text(), "-2-[]", "and its shell is told of none")
+				return
+			}
+			require.NoError(t, err)
+			_, err = os.Stat(filepath.Join(sessionDir, "settings.json"))
+			assert.True(t, os.IsNotExist(err), "hook settings are for a CLI that takes them")
+			assert.Contains(t, recorder.text(), "-2-["+sessionDir+"]", "the folder reaches whatever the shell starts")
+
+			// What the agent's tools write there becomes the console's state.
+			require.NoError(t, terminal.Declare(sessionDir, terminal.DeclareAsk, "Which database?"))
+			require.True(t, waitFor(t, 10*time.Second, func() bool {
+				status, ok := recorder.lastState(id)
+				return ok && status.State == terminal.StateAttention && status.Note == "Which database?"
+			}))
 		})
 	}
 }

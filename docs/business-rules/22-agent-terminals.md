@@ -362,8 +362,9 @@ the emit loop's hook tick) · `main.go` (`--agent-hook`) · `frontend/src/lib/ag
 **Behaviour**: written here, not ported. AGT-004 infers an agent's state from its output. Claude
 Code runs hooks at each step of its own lifecycle, so a console that launches it — an agents-view
 session whose command's first word is `claude`, and which carries no `--settings` of its own — is
-typed with `--settings '<file>'` right after the program's name. The file is the session's own
-(`~/CodeFlow/agents/hooks/<session id>/settings.json`, 0600) and registers one `command` hook for
+typed with `--settings '<file>'` right after the program's name. Every agents-view console has a
+folder of its own, `~/CodeFlow/agents/hooks/<session id>/` (0700; AGT-022 uses it too); the file is
+`settings.json` in it (0600) and registers one `command` hook for
 each of `SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `Notification`, `Stop` and
 `SessionEnd`. `--settings` adds to the user's settings: their own hooks keep running, and nothing
 is written into `~/.claude` or the repository.
@@ -416,9 +417,9 @@ per tool call, for nothing the other events do not already say.
   session outlives the application.
 - Codex and every other CLI report nothing and stay on AGT-004.
 **Security**: the prompt, the tool's input and the assistant's message arrive on the hook's stdin
-and are **not** written to disk. No variable is added to the agent's environment (SEC-007): the
-folder travels in the hook's own command line. An event file is the user's own data in a 0700
-folder; forging one moves a state dot and nothing else.
+and are **not** written to disk. The hooks need nothing from the environment: the folder travels
+in the hook's own command line. An event file is the user's own data in a 0700 folder; forging one
+moves a state dot and nothing else.
 **Measured** (2026-12-04, macOS, Claude Code 2.1.336, the server-mode build): a console opened on
 `claude -- '<task>'` went `idle` → `running` (exact) → `waiting_input` (exact) with the agent's
 session id; a question from the agent turned it to `attention` within a second, and answering it
@@ -428,3 +429,60 @@ hook costs about 0.1 s of this binary starting, six times a turn at most.
 alike, and has not been run. A permission dialog for a tool other than the agent's question was
 not provoked in the real run (the test machine's permission mode approves on its own); it is
 covered by the unit tests only.
+
+### AGT-022 What an agent declares about itself
+**Implementation**: `backend/terminal/agenttools.go` (`AgentTools`) · `backend/terminal/hooks.go`
+(`Declare`, `SessionEnv`) · `backend/terminal/state.go` (`tracker.hook`) · `main.go` (the
+`codemap-mcp` branch) · `backend/codemap/mcp.go` (`MCPExtension`) ·
+`frontend/src/lib/agents/status.ts` (`stateLabel`, `withNote`)
+**Behaviour**: written here, not ported. Three things about an agent cannot be read from its output
+or its hooks: that the task it was given is *finished* (a turn ending is not that), that it cannot
+go on without the person, and that something deserves their eye while it keeps working. It says
+them through three tools on the MCP server every agent console with the repository's map is
+already handed (AGT-018), so Claude Code and Codex alike can call them:
+
+| Tool | Argument | Effect on the console |
+|---|---|---|
+| `task_done` | `summary` | `declared = done`, `note` = the summary. The state is unchanged — the turn still ends when it ends — and a `waiting_input` console is then named *Ready for review* |
+| `ask_user` | `question` | `asking = input`, `note` = the question → `attention`. It **outlives the end of the turn**, unlike a permission left open, because asking is why the turn ended |
+| `notify` | `message` | `attention`, as a bell is; `note` = the message unless a question or a finished task is already being shown |
+
+The text is trimmed, refused when blank (the tool answers an error the model reads) and cut at 600
+bytes on a character boundary. Each tool answers one sentence telling the agent what to do next:
+end the turn, stop and wait, or carry on. The server's instructions gain four lines saying when to
+call each.
+
+**How a tool finds its console**: every agents-view console — whatever it runs — gets the folder
+AGT-021 describes and its path in `CODEFLOW_AGENT_DIR`, in the shell's environment. The agent's CLI
+inherits it and so does the MCP server that CLI starts; `main` reads it there and adds the tools
+only when it is set. A declaration is an event file in that folder, read by the same loop, under
+names no CLI's hooks use (`CodeFlowTaskDone`, `CodeFlowAskUser`, `CodeFlowNotify`). A declaration
+does not make the state `exact`: for a CLI with no hooks the rest is still inferred.
+
+**What clears it**:
+- `declared` and its note: the next `UserPromptSubmit` for an agent that reports its turns; for one
+  that does not, the person typing into the console — the only sign there is of a new task.
+- A question and its note: the person typing, or the next `UserPromptSubmit`.
+- A notice: the person typing, like any other attention.
+
+The renderer shows the note on the console's row in the list, under its project, and after the
+state's name in the dot's tooltip.
+**Why tools rather than parsing the output**: "done" in an agent's prose is not a commitment, and
+a question mark is not a question to the person. A tool call is the agent choosing to say it.
+**Edge cases**:
+- A console launched without the repository's map has no server to carry the tools; its state is
+  what AGT-004 and AGT-021 give it.
+- The same binary serving the map for an AI run CodeFlow started itself (ARCHIFY-007, `codemap_ask`)
+  has no `CODEFLOW_AGENT_DIR` and offers the nine map tools only.
+- Claude Code asks permission before an MCP tool's first use unless the user allowed the server;
+  that request shows as a permission for `mcp__codemap__task_done` (AGT-021) until answered.
+**Security**: `CODEFLOW_AGENT_DIR` names a folder under `~/CodeFlow/agents/hooks/`, never a
+credential (SEC-007 is about those). The note is the agent's own words about its own work; it is
+kept in memory for the life of the session, emitted in `terminal:state`, and never stored.
+**Measured** (2026-12-04, macOS, Claude Code 2.1.336, the server-mode build): asked to call
+`task_done`, the agent did; the console showed `declared = done` with its summary while still
+`running`, then `waiting_input`. The next prompt cleared it. Asked to call `ask_user`, the console
+went to `attention` with the question and **stayed there after the turn ended**, until a key was
+typed. No permission was asked for either tool on that machine.
+**Not verified**: an agent calling the tools *unprompted* — in the real run it was told to. Codex.
+Windows. `notify` in a real run (in-memory MCP connection and unit tests only).

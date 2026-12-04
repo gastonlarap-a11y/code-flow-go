@@ -187,6 +187,22 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 	if opts.Agent {
 		env = append(env, agentEnvironment...)
 	}
+
+	id := uuid.NewString()
+
+	// An agent console gets a folder of its own to report into (AGT-021, AGT-022). Failing to set
+	// it up costs what the agent would have said about itself, never the console: its state falls
+	// back to reading the output.
+	typed, hookDir := opts.Command, ""
+	if opts.Agent && r.hooks.enabled() {
+		dir := filepath.Join(r.hooks.root, id)
+		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir); hookErr == nil {
+			typed, hookDir = hooked, dir
+			// Names a folder, not a credential (SEC-007): it is how the tools an agent is handed
+			// find the console they were called from.
+			env = append(env, SessionEnv+"="+dir)
+		}
+	}
 	integrated := false
 	if opts.ShellIntegration {
 		// A failure to write the scripts costs the blocks, not the terminal.
@@ -211,21 +227,12 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 	// Without that, closing a terminal kills the shell and orphans whatever it was running.
 	if err := pty.Start(cmd.Cmd); err != nil {
 		_ = pty.Close()
+		if hookDir != "" {
+			_ = os.RemoveAll(hookDir)
+		}
 		return "", err
 	}
 	cmd.AdoptStarted()
-
-	id := uuid.NewString()
-
-	// An agent that can report its own state is asked to (AGT-021). Failing to set that up costs
-	// the exactness of the state, never the console: it falls back to reading the output.
-	typed, hookDir := opts.Command, ""
-	if opts.Agent && r.hooks.enabled() && hookable(opts.Command) {
-		dir := filepath.Join(r.hooks.root, id)
-		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir); hookErr == nil {
-			typed, hookDir = hooked, dir
-		}
-	}
 
 	// With the integration, the command waits for the first prompt (the emit loop types it); without
 	// it there is no telling when the shell is ready, so it goes now and the terminal driver holds

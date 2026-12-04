@@ -331,6 +331,11 @@ read-only tools answer text that cites file:line, clipped to 8 000 bytes on a li
   `codemap_files`, `codemap_outline`, `codemap_declarations`, `codemap_name_usages` (REPOMAP-010).
   Their index is read-only in this process: it reads the cache the app keeps, parses what changed
   since, and writes nothing.
+
+Started from an agent console — `CODEFLOW_AGENT_DIR` is in its environment — the same server
+carries three more tools that are not the map's and are not read-only: `task_done`, `ask_user`
+and `notify` (`22-agent-terminals.md`, AGT-022). The composition adds them (`MCPExtension`); this
+package knows none of them, and a run that draws a diagram or answers `codemap_ask` never sees them.
 **Inputs / outputs**: MCP over newline-delimited JSON-RPC on stdin/stdout. Exit `2` without
 `--root`.
 **Edge cases**: a name several symbols share answers their IDs, so the model can ask again
