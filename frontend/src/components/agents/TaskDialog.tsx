@@ -11,7 +11,8 @@ import { useT } from "../../state/languageStore";
 import { acceptsInitialTask } from "../../lib/agents/context";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { isHalted, isLive, PIPELINE_LABEL } from "../../lib/agents/tasks";
-import type { AgentTask } from "../../types/domain";
+import { AI_PROVIDERS, isAgenticProvider, providerDisplayLabel } from "../../lib/aiProviders";
+import type { AgentContender, AgentTask } from "../../types/domain";
 
 const FIELD =
   "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
@@ -45,6 +46,10 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
   useEffect(() => {
     void useAgentTasksStore.getState().loadPipelines(); // answers nothing; a failure leaves one turn
   }, []);
+  // More than one is a race: the same goal to each, in a worktree of its own (TASK-012).
+  const [contenders, setContenders] = useState<AgentContender[]>([]);
+  const racing = mode === "background" && contenders.length > 1;
+  const engines = AI_PROVIDERS.filter((p) => p.available && isAgenticProvider(p.id));
   const halted = isHalted(task);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<"save" | "start" | "continue" | null>(null);
@@ -66,6 +71,8 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
       const saved = await tasks.save({ ...task, title, goal, project_id: projectId || null });
       if (kind === "continue") {
         await tasks.startUnattended(saved.id, { worktree: false, message });
+      } else if (kind === "start" && mode === "background" && contenders.length > 1) {
+        await tasks.startRace(saved.id, contenders, pipelineId);
       } else if (kind === "start" && mode === "background") {
         await tasks.startUnattended(saved.id, { worktree: useWorktree || pipelineId !== "", pipeline: pipelineId });
       } else if (kind === "start" && preset && project) {
@@ -183,8 +190,55 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                 {pipelineId !== "" && <span className="text-badge">{t("tasks.pipeline.hint")}</span>}
               </label>
             )}
-            {/* A pipeline always works in a worktree of its own: there is nothing to choose. */}
-            {!(mode === "background" && pipelineId !== "") && (
+            {mode === "background" && (
+              <div className="flex flex-col gap-2">
+                <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+                  {t("tasks.race")}
+                  <Select
+                    value={String(Math.max(contenders.length, 1))}
+                    onChange={(count) => {
+                      const n = Number(count);
+                      // Keeps what was already chosen for the contenders that stay.
+                      setContenders(n < 2 ? [] : Array.from({ length: n }, (_, i) => contenders[i] ?? { provider: "", model: "" }));
+                    }}
+                    ariaLabel={t("tasks.race")}
+                    options={[
+                      { value: "1", label: t("tasks.race.one") },
+                      ...[2, 3, 4].map((n) => ({ value: String(n), label: t("tasks.race.many", { count: n }) })),
+                    ]}
+                  />
+                  {racing && <span className="text-badge">{t("tasks.race.hint")}</span>}
+                </label>
+                {racing &&
+                  contenders.map((contender, i) => (
+                    // The position is the identity: contenders are a list of slots, never reordered.
+                    <div key={i} className="flex items-center gap-2">
+                      <span className="w-4 shrink-0 text-badge tabular-nums text-[var(--cf-text-muted)]">{i + 1}</span>
+                      <div className="min-w-0 flex-1">
+                        <Select
+                          value={contender.provider}
+                          onChange={(provider) => setContenders(contenders.map((c, at) => (at === i ? { ...c, provider } : c)))}
+                          ariaLabel={t("tasks.race.engine", { n: i + 1 })}
+                          options={[
+                            { value: "", label: t("tasks.race.routed") },
+                            ...engines.map((p) => ({ value: p.id, label: providerDisplayLabel(p.id, t) })),
+                          ]}
+                        />
+                      </div>
+                      <input
+                        value={contender.model}
+                        onChange={(e) => setContenders(contenders.map((c, at) => (at === i ? { ...c, model: e.target.value.trim() } : c)))}
+                        aria-label={t("tasks.race.model", { n: i + 1 })}
+                        placeholder={t("tasks.race.modelPlaceholder")}
+                        maxLength={80}
+                        className={`${FIELD} min-w-0 flex-1`}
+                      />
+                    </div>
+                  ))}
+              </div>
+            )}
+            {/* A pipeline and a race always work in worktrees of their own: nothing to choose. */}
+            {!(mode === "background" && (pipelineId !== "" || racing)) && (
               <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
                 <Checkbox checked={useWorktree} onChange={setUseWorktree} />
                 {t("agents.useWorktree")}

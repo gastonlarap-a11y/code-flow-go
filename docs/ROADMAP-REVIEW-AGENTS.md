@@ -398,6 +398,15 @@ Mismo objetivo a N agentes/modelos, cada uno en su worktree. Comparación autom�
 comando de verificación, tamaño del diff, y un **juez IA** con esquema que ordena y justifica.
 "Quedarse con este" fusiona uno y elimina los demás worktrees.
 
+> Validado 2026-12-04: sin dependencias nuevas — un contendiente es una tarea corriente (B2/B4) y
+> la carrera es solo lo que tienen en común (`agent_task_groups`).
+> Hecho (`TASK-012`, `TASK-013`): 2–4 contendientes por motor y modelo, cada uno en su worktree, de
+> un turno o por pipeline; comparación con verificación del proyecto, tamaño del cambio y juez con
+> esquema (los intentos van por letra); «Quedarse con este» descarta worktree, rama y tarjeta de
+> los demás. **Cambio respecto del plan**: el elegido **no se fusiona solo** — queda en Revisión y
+> se fusiona o se entrega como PR con el flujo de siempre (una fusión en el checkout del usuario
+> puede dar conflictos y es decisión suya).
+
 ### B6. Equipo con líder (última, opcional)
 El líder emite un **plan con esquema** (`items[{id, role, goal, depends_on[]}]`), validado antes de
 ejecutar; el planificador lo corre como grafo sobre la infraestructura de B2–B4 (un worktree por

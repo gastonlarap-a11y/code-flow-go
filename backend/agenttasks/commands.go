@@ -79,6 +79,56 @@ func Register(r *bridge.Registry, deps Deps) {
 		return Pipelines(), nil
 	})
 
+	// ---- races (TASK-012, TASK-013) -----------------------------------------------------------
+
+	// Answers the contenders, and an error when one of them could not be started.
+	r.Add("start_agent_race", func(ctx context.Context, p bridge.Params) (any, error) {
+		if deps.Runner == nil {
+			return nil, errNoRunner
+		}
+		request, err := bridge.Arg[RaceRequest](p, "request")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Runner.StartRace(ctx, request)
+	})
+
+	// The last comparison made of a race; null when none was.
+	r.Add("get_agent_race", func(ctx context.Context, p bridge.Params) (any, error) {
+		if deps.Runner == nil {
+			return nil, errNoRunner
+		}
+		groupID, err := bridge.Arg[string](p, "groupId")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Runner.Race(ctx, groupID)
+	})
+
+	// Measures the contenders and waits for the judge.
+	r.Add("compare_agent_race", func(ctx context.Context, p bridge.Params) (any, error) {
+		if deps.Runner == nil {
+			return nil, errNoRunner
+		}
+		groupID, err := bridge.Arg[string](p, "groupId")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Runner.Compare(ctx, groupID)
+	})
+
+	// Discards every other contender's worktree and task; answers the one kept.
+	r.Add("keep_agent_race_contender", func(ctx context.Context, p bridge.Params) (any, error) {
+		if deps.Runner == nil {
+			return nil, errNoRunner
+		}
+		taskID, err := bridge.Arg[string](p, "taskId")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Runner.Keep(ctx, taskID)
+	})
+
 	r.Add("list_agent_task_runs", func(ctx context.Context, p bridge.Params) (any, error) {
 		taskID, err := bridge.Arg[string](p, "taskId")
 		if err != nil {

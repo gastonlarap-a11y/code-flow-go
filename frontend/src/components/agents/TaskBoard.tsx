@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, Square, SquareTerminal, Trash2 } from "lucide-react";
+import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, Square, SquareTerminal, Trash2, Trophy } from "lucide-react";
+import { RaceDialog } from "./RaceDialog";
 import { Button } from "../common/Button";
 import { EmptyState } from "../common/EmptyState";
 import { IconButton } from "../common/IconButton";
@@ -60,6 +61,8 @@ export function TaskBoard({
   const sessions = useAgentsStore((s) => s.sessions);
   const statuses = useAgentsStore((s) => s.statuses);
   const [editing, setEditing] = useState<AgentTask | null>(null);
+  // The race whose comparison is open, by its group.
+  const [racing, setRacing] = useState<string | null>(null);
 
   const consoleOf = (task: AgentTask): TaskConsole | undefined => {
     const session = task.console_key ? sessions.find((s) => s.key === task.console_key) : undefined;
@@ -183,6 +186,9 @@ export function TaskBoard({
                         {hasWorktree(task) && column !== "pending" && (
                           <IconButton label="agents.reviewWorktree" icon={GitMerge} onClick={() => onReviewWork(task.console_key)} />
                         )}
+                        {task.group_id && column !== "pending" && (
+                          <IconButton label="tasks.race.open" icon={Trophy} onClick={() => setRacing(task.group_id)} />
+                        )}
                         {(column === "needs_you" || column === "review" || column === "running") && (
                           <IconButton label="tasks.markDone" icon={Check} onClick={() => void moveTo(task, "done")} />
                         )}
@@ -208,6 +214,7 @@ export function TaskBoard({
       )}
 
       {editing && <TaskDialog task={editing} onClose={() => setEditing(null)} />}
+      {racing && <RaceDialog groupId={racing} onClose={() => setRacing(null)} />}
     </div>
   );
 }

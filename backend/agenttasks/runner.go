@@ -93,8 +93,13 @@ type Workplace interface {
 	Commit(ctx context.Context, path, message string) (bool, error)
 	// Verify runs the project's verification command in dir; false when the project has none.
 	Verify(ctx context.Context, projectID, dir string) (Check, bool)
-	// Changes is what dir holds that the commit base does not, shaped for a prompt.
-	Changes(ctx context.Context, dir, base string) (string, error)
+	// Changes is what dir holds that the commit base does not, shaped for a prompt within budget
+	// characters; zero is the usual budget of a prompt's diff.
+	Changes(ctx context.Context, dir, base string, budget int) (string, error)
+	// Measure is how much dir changed since the commit base.
+	Measure(ctx context.Context, dir, base string) (Size, error)
+	// Discard removes a worktree and its branch, whatever it holds.
+	Discard(ctx context.Context, repo, path string) error
 	// Role is the workspace's own agent for a role, when it has one (TASK-011).
 	Role(ctx context.Context, workspaceID, role string) (Role, bool)
 }

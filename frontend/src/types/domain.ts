@@ -1237,6 +1237,40 @@ export interface AgentTaskProgress {
   note: string;
 }
 
+/** Who runs one copy of a raced task: "" is as routed (TASK-012). */
+export interface AgentContender {
+  provider: string;
+  model: string;
+}
+
+/** One contender in a race's comparison (TASK-013). */
+export interface AgentRaceStanding {
+  task_id: string;
+  title: string;
+  /** Its work reached review; only those are ranked. */
+  finished: boolean;
+  /** false when the project has no verification command, or the contender did not finish. */
+  check_ran: boolean;
+  check_passed: boolean;
+  size: { files: number; added: number; removed: number };
+  spent_usd: number;
+  /** 1 is best; 0 is unranked. */
+  rank: number;
+  reason: string;
+}
+
+/** A race's contenders, side by side (TASK-013). */
+export interface AgentRace {
+  group_id: string;
+  standings: AgentRaceStanding[];
+  /** The task ranked first; "" when nobody was ranked. */
+  winner: string;
+  summary: string;
+  /** Why there is no ranking, when there is none. */
+  judge_note: string;
+  compared_at: string;
+}
+
 /** A way of doing a task in steps, each an unattended turn (TASK-009). */
 export interface AgentPipeline {
   id: string;

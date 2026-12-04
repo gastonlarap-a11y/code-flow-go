@@ -185,6 +185,12 @@ var newSincePort = []string{
 	"list_agent_task_runs",
 	// The pipelines a task can be run through (23-agent-tasks.md TASK-009).
 	"list_agent_pipelines",
+	// A race: one goal to several agents, compared and ended in favour of one
+	// (23-agent-tasks.md TASK-012, TASK-013).
+	"start_agent_race",
+	"get_agent_race",
+	"compare_agent_race",
+	"keep_agent_race_contender",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

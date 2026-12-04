@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,9 +20,15 @@ import (
 )
 
 // tickingClock answers a later second on every call, so "oldest first" has something to order by.
-type tickingClock struct{ at time.Time }
+// Locked: a race's contenders stamp their rows from goroutines of their own.
+type tickingClock struct {
+	mu sync.Mutex
+	at time.Time
+}
 
 func (c *tickingClock) Now() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.at = c.at.Add(time.Second)
 	return c.at.UTC().Format(storage.TimestampLayout)
 }

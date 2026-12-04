@@ -428,6 +428,16 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace ON agent_tasks (workspace_id, created_at);
 
+-- What several tasks are together: a race (the same goal given to several agents, TASK-012) or a
+-- team (a lead's plan, TASK-014). `state` is JSON whose shape belongs to the kind.
+CREATE TABLE IF NOT EXISTS agent_task_groups (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL,
+    state        TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL
+);
+
 -- One unattended turn of an agent on a task (TASK-005): where it worked, the conversation it can
 -- be resumed from, what it answered and what it spent.
 --

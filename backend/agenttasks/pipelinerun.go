@@ -182,7 +182,7 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 	case StepReview:
 		diffCtx, cancel := after(ctx, time.Minute)
 		defer cancel()
-		changes, err := r.place.Changes(diffCtx, j.site.path, j.site.base)
+		changes, err := r.place.Changes(diffCtx, j.site.path, j.site.base, 0)
 		if err != nil {
 			return "", "the change could not be read for review: " + err.Error()
 		}

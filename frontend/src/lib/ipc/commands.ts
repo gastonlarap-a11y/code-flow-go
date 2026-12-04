@@ -5,7 +5,9 @@ import type {
   ActivityLogEntry,
   AgentCommandPreview,
   AgentTask,
+  AgentContender,
   AgentPipeline,
+  AgentRace,
   AgentTaskRun,
   AgentTurn,
   AgentWorkReport,
@@ -417,6 +419,22 @@ export interface AgentTaskRunRequest {
 
 /** The pipelines a task can be run through (TASK-009). */
 export const listAgentPipelines = () => invoke<AgentPipeline[]>("list_agent_pipelines");
+
+/**
+ * Turns a task into the first contender of a race and starts them all, each in a worktree of its
+ * own (TASK-012). Answers the contenders; rejects when one of them could not be started.
+ */
+export const startAgentRace = (request: { task_id: string; contenders: AgentContender[]; pipeline: string }) =>
+  invoke<AgentTask[]>("start_agent_race", { request });
+
+/** The last comparison made of a race; null when none was. */
+export const getAgentRace = (groupId: string) => invoke<AgentRace | null>("get_agent_race", { groupId });
+
+/** Measures a race's contenders and waits for the judge's ranking (TASK-013). */
+export const compareAgentRace = (groupId: string) => invoke<AgentRace>("compare_agent_race", { groupId });
+
+/** Ends a race in favour of one contender: the others' worktrees and tasks are discarded. */
+export const keepAgentRaceContender = (taskId: string) => invoke<AgentTask>("keep_agent_race_contender", { taskId });
 
 /** Begins an unattended turn and answers the task as it now stands; the turn outlives the call. */
 export const startAgentTaskRun = (request: AgentTaskRunRequest) => invoke<AgentTask>("start_agent_task_run", { request });

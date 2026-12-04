@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import {
   deleteAgentTask,
+  keepAgentRaceContender,
   listAgentPipelines,
+  startAgentRace,
   listAgentTasks,
   saveAgentTask,
   startAgentTaskRun,
@@ -10,7 +12,7 @@ import {
 import { onAgentTaskChanged } from "../lib/ipc/events";
 import { isLive, isStaleAnswer, openingPrompt, reconcile, resumeInConsole } from "../lib/agents/tasks";
 import { resumeCommandOf, type AgentPreset } from "../lib/agents/presets";
-import type { AgentPipeline, AgentTask } from "../types/domain";
+import type { AgentContender, AgentPipeline, AgentTask } from "../types/domain";
 import { allPresets, useAgentsStore } from "./agentsStore";
 
 /** What starting a task needs beyond the task itself: who works on it, and where. */
@@ -37,6 +39,10 @@ interface AgentTasksState {
   start: (id: string, request: StartRequest) => Promise<void>;
   /** Begins a turn with no console (TASK-005); `message` is what to tell the agent after the first. */
   startUnattended: (id: string, options: { worktree: boolean; message?: string; pipeline?: string }) => Promise<void>;
+  /** Gives the task to several agents at once, each in a worktree of its own (TASK-012). */
+  startRace: (id: string, contenders: AgentContender[], pipeline: string) => Promise<void>;
+  /** Ends a race in favour of one contender; the others are discarded (TASK-013). */
+  keepContender: (taskId: string) => Promise<void>;
   /** The pipelines a task can be run through; empty until loaded (TASK-009). */
   pipelines: AgentPipeline[];
   loadPipelines: () => Promise<void>;
@@ -151,6 +157,29 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       });
       // The turn's own event may have arrived first, and says more.
       if (!isStaleAnswer(get().tasks.find((t) => t.id === id), answered)) put(answered);
+    },
+
+    startRace: async (id, contenders, pipeline) => {
+      const workspaceId = get().workspaceId;
+      try {
+        const started = await startAgentRace({ task_id: id, contenders, pipeline });
+        for (const task of started) {
+          if (!isStaleAnswer(get().tasks.find((t) => t.id === task.id), task)) put(task);
+        }
+      } catch (e) {
+        // Some contenders may have been made and started all the same: show what there is.
+        if (workspaceId) await get().load(workspaceId);
+        throw e;
+      }
+    },
+
+    keepContender: async (taskId) => {
+      const kept = await keepAgentRaceContender(taskId);
+      // The others are gone from the database; drop them from the board with it.
+      const groupId = get().tasks.find((t) => t.id === taskId)?.group_id;
+      set((s) => ({
+        tasks: s.tasks.filter((t) => t.id === taskId || !groupId || t.group_id !== groupId).map((t) => (t.id === taskId ? kept : t)),
+      }));
     },
 
     loadPipelines: async () => {

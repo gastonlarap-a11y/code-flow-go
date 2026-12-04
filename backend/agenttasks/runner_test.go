@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -74,6 +75,9 @@ type fakePlace struct {
 	worktree  string
 	opened    []string
 	committed []string
+	discarded []string
+	// another makes the folder of a worktree after the first.
+	another func() string
 	// checks are the verification command's results in order; the last one repeats. None is a
 	// project without a command.
 	checks []agenttasks.Check
@@ -88,7 +92,12 @@ func (p *fakePlace) Open(_ context.Context, _, name string) (string, string, str
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.opened = append(p.opened, name)
-	return p.worktree, "agent/" + name, "base000", nil
+	// The first worktree is the one the tests know; each one after it is a folder of its own.
+	dir := p.worktree
+	if len(p.opened) > 1 && p.another != nil {
+		dir = p.another()
+	}
+	return dir, "agent/" + name, "base000", nil
 }
 
 func (p *fakePlace) Verify(context.Context, string, string) (agenttasks.Check, bool) {
@@ -104,10 +113,21 @@ func (p *fakePlace) Verify(context.Context, string, string) (agenttasks.Check, b
 	return check, true
 }
 
-func (p *fakePlace) Changes(context.Context, string, string) (string, error) {
+func (p *fakePlace) Changes(context.Context, string, string, int) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.diff, nil
+}
+
+func (p *fakePlace) Measure(context.Context, string, string) (agenttasks.Size, error) {
+	return agenttasks.Size{Files: 2, Added: 30, Removed: 4}, nil
+}
+
+func (p *fakePlace) Discard(_ context.Context, _, path string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.discarded = append(p.discarded, path)
+	return os.RemoveAll(path)
 }
 
 func (p *fakePlace) Role(_ context.Context, _, role string) (agenttasks.Role, bool) {
@@ -162,7 +182,7 @@ func newBench(t *testing.T) *bench {
 	b := &bench{
 		store:  store,
 		engine: &fakeEngine{},
-		place:  &fakePlace{repo: t.TempDir(), worktree: t.TempDir()},
+		place:  &fakePlace{repo: t.TempDir(), worktree: t.TempDir(), another: t.TempDir},
 		events: &changes{},
 	}
 	b.runner = agenttasks.NewRunner(store, b.engine, b.place, b.events)

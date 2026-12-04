@@ -73,12 +73,40 @@ func (w taskWorkplace) Verify(ctx context.Context, projectID, dir string) (agent
 }
 
 // Changes is the diff a review step judges, cut to the budget every prompt's diff is (GIT-031).
-func (taskWorkplace) Changes(ctx context.Context, dir, base string) (string, error) {
+func (taskWorkplace) Changes(ctx context.Context, dir, base string, budget int) (string, error) {
 	files, err := git.ChangesSince(ctx, dir, base)
 	if err != nil {
 		return "", err
 	}
-	return git.RenderForPrompt(files, 0), nil
+	return git.RenderForPrompt(files, budget), nil
+}
+
+// Measure counts the files a checkout changed since base, and the lines added and removed.
+func (taskWorkplace) Measure(ctx context.Context, dir, base string) (agenttasks.Size, error) {
+	files, err := git.ChangesSince(ctx, dir, base)
+	if err != nil {
+		return agenttasks.Size{}, err
+	}
+	size := agenttasks.Size{Files: len(files)}
+	for _, file := range files {
+		for _, hunk := range file.Hunks {
+			for _, line := range hunk.Lines {
+				switch line.Origin {
+				case "+":
+					size.Added++
+				case "-":
+					size.Removed++
+				}
+			}
+		}
+	}
+	return size, nil
+}
+
+// Discard removes a worktree with whatever it holds, and its agent branch (GIT-052): the losing
+// side of a race is thrown away on the person's word.
+func (w taskWorkplace) Discard(ctx context.Context, repo, path string) error {
+	return git.RemoveWorktree(ctx, repo, w.root, path, true, true)
 }
 
 // Role is the workspace's enabled agent whose role is the one asked for, the first in its order.

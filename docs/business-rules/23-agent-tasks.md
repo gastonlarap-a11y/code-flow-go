@@ -367,6 +367,70 @@ whose prompt is not empty replaces the built-in sentences, and its `provider` an
 are the engine that step runs on — which is how the reviewer is made a different model from the
 developer.
 
+### TASK-012 A race: one goal, several agents
+**Implementation**: `backend/agenttasks/race.go` (`StartRace`) · `groups.go` ·
+`frontend/src/components/agents/TaskDialog.tsx`
+**Behaviour**: `start_agent_race` gives one task to 2–4 **contenders** at once — each an engine and
+a model, blank for as routed — and each works in a worktree of its own.
+
+A contender is an ordinary task, which is the whole design: it runs, is stopped, is continued in a
+console and is reviewed like any other. The task the race was started from becomes the first
+contender; a copy of it (same goal, same project) is made for each of the others; every title gains
+` · <provider model>` (or ` · #n` with neither); all carry the same `group_id`, the id of a row in
+
+```sql
+CREATE TABLE IF NOT EXISTS agent_task_groups (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL,              -- 'race' | 'team'
+    state        TEXT NOT NULL DEFAULT '',   -- JSON; for a race, its last comparison
+    created_at   TEXT NOT NULL
+);
+```
+
+Each contender is then started as a background turn in a worktree (TASK-005), or through
+`pipeline` when one is named (TASK-009), on its own engine. They share the slots of TASK-007.
+
+**Edge cases**:
+- Fewer than 2 or more than 4 contenders, an unknown pipeline, a task with no project, or a task
+  that has already run, has a console or is in a group: refused before anything is made.
+- A contender that cannot be started — its engine cannot write, say — does not stop the others:
+  the command answers an error naming it, and that task stays on the board, pending.
+
+### TASK-013 Comparing a race, and keeping one
+**Implementation**: `backend/agenttasks/race.go` (`Compare`, `rank`, `Keep`) ·
+`frontend/src/components/agents/RaceDialog.tsx`
+**Behaviour**: `compare_agent_race` is refused while any contender's turn is live
+(`some contenders are still working; stop them or wait`). Otherwise, for every contender whose work
+**finished** — its task is under review or done, and its worktree is still there — it:
+
+1. runs the project's verification command (AI-062) in the worktree, when the project has one;
+2. measures the change since the worktree's base commit: files, lines added, lines removed;
+3. with two or more finished, asks a **judge**: one read-only turn in the project's folder, held to
+   `JudgeSchema` — `{ ranking: [{ id, rank, reason }], summary }` — and shown, per attempt, the
+   check's result, the size, the contender's own account and its diff (60 000 characters each).
+   Attempts are named `A`, `B`, … so a title never stands where an id does. It is told to rank by
+   which it would merge: correct and does the task, then the check, then the smaller change.
+
+The answer — `standings[]` (one per contender, finished or not), `winner`, `summary`, `judge_note`,
+`compared_at` — is stored as the group's state and read back by `get_agent_race` (null before the
+first comparison). With one finished contender it is ranked first without a judge; with none,
+`judge_note` is `no contender finished`. A judge that cannot be asked, or whose answer is not a
+ranking, leaves the facts unranked and `judge_note` saying why: the comparison is still an answer.
+
+`keep_agent_race_contender` ends the race in favour of one task: every other contender's worktree
+is removed with its branch (forced — GIT-052), its task deleted, and the group forgotten. The one
+kept leaves the group and **stays as it is**: under review, in its worktree, to be merged or handed
+over as a draft pull request like any agent's work (AGT-023, AGT-026). It is not merged for the
+person — a merge into their checkout is theirs to start, and can conflict. It is refused while a
+contender is working, and a worktree that cannot be removed stops it there, with what was already
+discarded gone.
+
+The dialog compares only when asked: it runs a check per contender and spends a turn.
+
+**Measured**: nothing yet in the running app — tests against a fake engine (`race_test.go`,
+`RaceDialog.test.tsx`).
+
 ## Not here yet
 
 Editing a pipeline or writing one's own — the two built in are all there is. A note in the prompt

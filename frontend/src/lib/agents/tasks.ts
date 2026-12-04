@@ -1,5 +1,5 @@
 import type { TranslationKey } from "../i18n/translations";
-import type { AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
+import type { AgentRaceStanding, AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
 
 /**
  * Where a task sits on the board (TASK-003). Five columns over four stored statuses: `running`
@@ -132,6 +132,12 @@ export function haltNote(task: Pick<AgentTask, "pipeline" | "progress" | "run">)
   if (!isHalted(task)) return "";
   const note = task.progress?.note ?? "";
   return note === "stopped" || note === task.run?.error ? "" : note;
+}
+
+/** A race's standings as they are read: ranked first, best first; then the unranked, as they came. */
+export function orderStandings(standings: readonly AgentRaceStanding[]): AgentRaceStanding[] {
+  const ranked = standings.filter((s) => s.rank > 0).sort((a, b) => a.rank - b.rank);
+  return [...ranked, ...standings.filter((s) => s.rank <= 0)];
 }
 
 const RUN_ORDER: Record<AgentTaskRun["state"], number> = { queued: 0, running: 1, done: 2, failed: 2, stopped: 2 };
