@@ -199,7 +199,9 @@ null), `spent_tokens` and `spent_usd` (the sums over its turns that reported usa
 Claude Code's own (`usage` and `total_cost_usd` of its result event, measured 2026-12-04 on
 2.1.336): `billed_tokens` is fresh input + output + cache writes, `cached_tokens` the cache reads,
 and `cost_usd` list price — an equivalent, not an invoice, on a subscription. The other engines
-report none, and their turns show none.
+report none, and their turns show none — except OpenCode driven over the Agent Client Protocol
+(`AI-063`, opt-in), whose turns report tokens and the session's cost, and report them for a turn
+that failed or was stopped as well.
 
 **Edge cases**:
 - A task with no project, or whose project is gone: `this task has no project to work in`.

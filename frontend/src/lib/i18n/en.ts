@@ -2226,6 +2226,11 @@ export const en = {
   "agents.initialTaskPlaceholder": "What it should do as soon as it starts…",
   "agents.initialTaskHint": "Sent as the first message on this launch only; restarting the console does not repeat it.",
   "settings.agentConsoles": "Agent consoles",
+  "settings.agentTransport": "Background tasks on OpenCode",
+  "settings.agentTransportHint":
+    "How a turn is handed to OpenCode. Over the protocol (ACP) the card shows the cost, a read-only step cannot write, and stopping the task is heard by the agent. Other engines are unchanged.",
+  "settings.agentTransportCli": "Run command (default)",
+  "settings.agentTransportAcp": "ACP protocol",
   "settings.agentInstructions": "Console instructions",
   "settings.agentInstructionsHint":
     "Instructions every Claude or Codex console of this workspace that gets its context starts with: conventions, what not to touch, how to verify. Claude receives them as an appended system prompt and Codex as developer instructions; they never go through the command line. A resumed console keeps the ones it first started with.",

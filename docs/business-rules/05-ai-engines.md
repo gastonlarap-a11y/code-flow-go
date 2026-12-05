@@ -1698,6 +1698,40 @@ Nothing is merged or pushed. The worktree is one of the agents view's own, so it
 **Frontend dependency**: the card asks before starting ("your checkout is not on …; the fix will be made in a separate copy"), and afterwards says where the change is and how the command judged it.
 **Markers**: none
 
+### AI-063 A background agent turn on OpenCode can go over the Agent Client Protocol
+**Implementation**: `backend/ai/acp.go` (the protocol: `runACPTurn`, `acpClient`, `acpTurn`) · `backend/ai/acpprocess.go` (`Runner.ExecuteACP`, `SpeaksACP`) · `backend/ai/agentturn.go` (`Operations.agentTurn`, `Router.AgentsOverACP`) · `frontend/src/components/settings/AgentTransportSetting.tsx` · `frontend/src/lib/agentTransport.ts`
+**Behaviour**: written here, not ported. An unattended agent turn (`TASK-005`) on OpenCode is run as `opencode run` unless the app setting `agent_transport` is `acp` (case-insensitive, trimmed; anything else is the run command). With it, the turn is driven over the Agent Client Protocol — newline-delimited JSON-RPC 2.0 on the stdio of `opencode acp`, protocol version 1 — by a client written here over `shared/proc`. No SDK: the one Go SDK is before 1.0. Only agent turns take this path, and only on a provider listed in `acpArgs` (today `opencode`); reviews, fixes, chat and every other engine are untouched.
+
+One turn, one process:
+
+1. `initialize` with `protocolVersion: 1` and **no client capability** — the agent reads and writes the checkout itself, and a request for a file or a terminal through the client is answered `-32601`. An agent answering another protocol version is refused.
+2. `session/load` when the turn continues a conversation and the agent declares `loadSession`; otherwise `session/new`. Both carry the absolute checkout as `cwd` and no MCP servers. A load that fails is the same sentence a dead `opencode run` session gets. What a loaded session replays is not this turn's answer and is not shown.
+3. `session/set_config_option` on the option of category `model` when the turn names one — a model the agent does not list refuses the turn before anything is asked — and, for a read-only turn, on the option of category `mode` to `plan` where the agent offers it.
+4. `session/prompt` with the system prompt and the prompt as one text block. The answer is the concatenation of the `agent_message_chunk` updates; the activity log shows it by lines, with a `▸ <title>` line per `tool_call`.
+
+| The agent asks permission (`session/request_permission`) | Answer |
+|---|---|
+| A turn that may write | `allow_once` (else `allow_always`): asking for the work was the opt-in (`AI-026`) |
+| A read-only turn, tool kind `read`, `search`, `think`, `fetch` | The same |
+| A read-only turn, kind `edit`, `delete`, `move`, `execute`, `switch_mode`, `other` or none | `reject_once` (else `reject_always`), and a `✕ refused in a read-only turn` line in the log |
+| No option of the wanted kind | `cancelled`, which grants nothing |
+
+| The turn ends | Outcome |
+|---|---|
+| `end_turn` with text | The answer |
+| `end_turn` with no text | An error — measured: OpenCode ends the turn normally when its provider refused the request. The agent's stderr, when it said anything, is the message (classified for quota and auth as any run's, `AI-056`) |
+| `max_tokens`, `max_turn_requests`, `refusal` | `the agent stopped before finishing (<reason>)` |
+| Stopped (`stop_ai_run`, the silence deadline) | `session/cancel` is sent, the agent is given 5 s to answer, and its process tree is killed; the run's own stop reason is the error |
+| The agent exits mid-turn | An error, with its stderr when it said anything |
+
+Usage: `billed_tokens` is the prompt answer's `usage.inputTokens + outputTokens`; `cost_usd` is the session's running `usage_update.cost` (USD only) after the turn less what it was before it, so a continued conversation is charged its own turn. Neither reported → no usage at all, never zero. Usage and the session id are returned for a failed or stopped turn too.
+
+After the turn the agent's stdin is closed; one that has not exited 3 s later is killed with its tree.
+**Inputs / outputs**: setting `agent_transport` = `acp` | anything else. No command added.
+**Edge cases**: the process gets `proc.Environment` — no credential (`SEC-007`); OpenCode reads its own login. A line on stdout that is not JSON is shown in the log and ignored. An output schema (`AI-061`) is not enforced on this path — the protocol has no field for one — and the caller's validation and repair run as for any engine that ignored it.
+**Frontend dependency**: Settings → Agent consoles carries the switch (`AgentTransportSetting`).
+**Markers**: none. **Not verified against a live model**: the handshake, session, model option and empty-turn shapes were measured on `opencode acp` 1.17.8 (2026-12-04); a turn that produces text, a permission request and a non-zero cost were not — the free models refuse that version.
+
 ## Test coverage
 
 45 ` functions across six files (`src/CodeFlow.App/Ai/AiOperations.cs`, `src/CodeFlow.App/Ai/Engines/Claude.cs`, `src/CodeFlow.App/Ai/Engines/Codex.cs`, `src/CodeFlow.App/Ai/Engines/Gemini.cs`,
