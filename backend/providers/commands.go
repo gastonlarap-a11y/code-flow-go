@@ -504,6 +504,10 @@ func withHostSentinels[T any](value T, err error) (any, error) {
 	return value, nil
 }
 
+// CommandError is hostSentinels for a command registered outside this package that talks to a host
+// — the review's (REVIEW-054, REVIEW-055). Applied at that command's boundary, like here.
+func CommandError(err error) error { return hostSentinels(err) }
+
 // hostSentinels puts a host failure's sentinel at position 0, and only the two that have one.
 //
 // Applied here, at the command boundary, and never at the call site: a sentinel inside a

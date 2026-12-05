@@ -194,6 +194,12 @@ var newSincePort = []string{
 	// A team: a lead's plan, worked on as a graph (23-agent-tasks.md TASK-014, TASK-015).
 	"start_agent_team",
 	"get_agent_team",
+	// A pull request's CI and why it failed (07-review-pipeline.md REVIEW-054).
+	"list_pr_checks",
+	"analyze_pr_ci_failure",
+	// Answering one of its threads: a draft, and the post (07-review-pipeline.md REVIEW-055).
+	"draft_pr_thread_reply",
+	"reply_pr_thread",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

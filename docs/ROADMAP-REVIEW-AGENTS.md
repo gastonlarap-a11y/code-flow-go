@@ -281,10 +281,14 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 > **Cambios respecto del plan**: `REVIEW_CLOSING` no existe — el cierre se hace en código (ver
 > A4); la variante del prompt de arreglo no es un archivo aparte sino el turno de reparación
 > (`repairPrompt`), que cita el comando y su salida.
-> **Pendiente (los opcionales)**: análisis de fallo de CI y borrador de respuesta a un hilo del
-> PR. No son prompts sino dos funciones nuevas: la app no lee hoy ejecuciones de CI ni publica
-> respuestas sueltas a un hilo, así que cada una necesita comandos de proveedor (GitHub y Azure
-> DevOps), pantalla y verificación contra un PR real. Van como fase propia.
+> **Los dos opcionales, hechos (3.25.0)**: análisis de fallo de CI (`REVIEW-054`) y respuesta a un
+> hilo del PR con borrador de IA (`REVIEW-055`).
+> Validado 2026-12-04: sin dependencias nuevas; REST de GitHub (check runs, estados de commit, log
+> del job) y de Azure DevOps 7.1 (builds del ref de merge, timeline, logs) sobre los clientes que
+> ya existían (docs.github.com/en/rest/checks/runs, learn.microsoft.com/rest/api/azure/devops/build).
+> **Medido contra GitHub real**: el id del job sale de la URL del check run; el final de un log es
+> limpieza del runner, así que se lee hasta la última línea `##[error]`.
+> **Sin verificar**: Azure DevOps contra una organización real (solo respuestas simuladas).
 
 ---
 

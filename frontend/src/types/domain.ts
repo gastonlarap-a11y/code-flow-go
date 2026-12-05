@@ -326,6 +326,25 @@ export interface PrCommentThread {
   comments: PrThreadComment[];
 }
 
+/** One check on a pull request's head, in the five states both hosts collapse into (REVIEW-054). */
+export interface PrCheck {
+  name: string;
+  state: "passed" | "failed" | "running" | "skipped" | "cancelled";
+  /** "" when the host gave none. */
+  url: string;
+  /** What the host itself says about how it ended; "" when it says nothing. */
+  detail: string;
+}
+
+/** Why a pull request's CI failed (REVIEW-054). The three parts are "" when the model did not keep
+ * to its headings — `raw` is then the answer to show. */
+export interface CiFailureAnalysis {
+  failed: string;
+  cause: string;
+  fix: string;
+  raw: string;
+}
+
 export interface GitProgressEvent {
   op: string;
   line: string;

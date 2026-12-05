@@ -1563,6 +1563,47 @@ What does not change with the language, and the block says so: enumerated values
 **Frontend dependency**: Settings → Review → standard and ticket carry the select (`settings.reviewLanguage*`); `REVIEW_LANGUAGES` in `lib/reviewStandard.ts` mirrors the backend's list.
 **Markers**: none
 
+### REVIEW-054 A pull request's CI, and why it failed
+**Implementation**: `backend/providers/checks.go` (`PullRequestHost.Checks`, `CheckLog`) · `backend/review/prassist.go` (`AnalyzeCIFailure`, `logTail`) · `backend/ai/prassist.go` (`Operations.AnalyzeCIFailure`, `splitCIFailure`) · `backend/ai/prompts/CI_FAILURE_ANALYSIS.txt` · `frontend/src/components/ai/PrChecks.tsx`
+**Behaviour**: written here, not ported. Two commands, for a project-backed pull request.
+
+`list_pr_checks(projectId, prId)` answers `PrCheck[]` — `{name, state, url, detail}` — with each host's vocabulary collapsed into five states: `passed`, `failed`, `running`, `skipped`, `cancelled`.
+- **GitHub**: the check runs of the pull request's head (`commits/{sha}/check-runs?filter=latest`) followed by its commit statuses (`commits/{sha}/status`), one page of a hundred each. A completed run is `passed` for `success`/`neutral`, `skipped`, `cancelled`, and `failed` for every other conclusion — what did not pass is never shown as passed. `detail` is the run's output title or the status's description.
+- **Azure DevOps**: the builds on the pull request's merge ref (`build/builds?branchName=refs/pull/{id}/merge`), newest first, one per pipeline definition — an earlier run of the same pipeline is history. `partiallySucceeded` is `passed`. A failed build's `detail` is the first error messages its timeline recorded.
+
+`analyze_pr_ci_failure(projectId, prId, runId)` answers `{failed, cause, fix, raw}`. It reads the first four failed checks, fetches each one's log, and asks the model — on the review's routing, read-only, with `Read`/`Grep`/`Glob` in the project's checkout — why they failed. The payload carries the pull request's title and branches, the files it changes, and per check its name, what the host says, and the end of its log.
+
+**The log that is read**: a GitHub check run that is an Actions job names it in its URL (`/actions/runs/{run}/job/{job}`), and the log is that job's (`actions/jobs/{job}/logs`, a redirect to a signed URL); a check that is not an Actions job, and a commit status, have none. An Azure build's log is the logs of up to three of its failed tasks, joined. Either is bounded at 16 MiB on the wire and then cut to its last 12 000 characters, at a line, **ending at its last `##[error]` line** when it marks any — measured: after the failing step a runner prints several thousand characters of its own clean-up, which a plain tail would keep instead of the failure. Runner timestamps, terminal colours and the byte-order mark are removed first.
+
+**The brief** obliges the model to quote the failing line, to find the first error rather than the last line, to open the files a claim depends on, and not to blame the pull request unless it can name the changed line; it answers under three fixed headings — `### FAILED`, `### CAUSE`, `### FIX` — which stay in English in every language and which `splitCIFailure` cuts at. All three in order, or none: an answer that did not keep to them is shown whole (`raw`), never cut at a guess. The sentences follow the review language (`REVIEW-053`), here as a `{{LANGUAGE}}` marker since the brief is CodeFlow's own.
+
+Nothing is saved: a diagnosis is read, and asked for again when the checks change.
+**Edge cases**:
+- No failed check → `No check of this pull request has failed`, and no model turn.
+- A log that cannot be fetched — expired, or a token without the scope — does not fail the diagnosis: the check goes in with its name and the host's words, and the model is told the log is missing.
+- An Azure timeline that cannot be read leaves a failed build listed with no detail and no log.
+- Checks that cannot be listed leave the block out of the panel; the review is not affected.
+- A link review (no project) has neither command.
+**Frontend dependency**: `listPrChecks`, `analyzePrCiFailure`; `PrChecks` in the pull request panel, keyed by pull request; `lib/prChecks.ts` (tally and order — failed first); `pr.checks.*`.
+**Markers**: none. Unverified against a live Azure DevOps organisation: the `branchName`/`repositoryType=TfsGit` filter is what the REST reference describes but does not spell out for pull requests.
+
+### REVIEW-055 Answering a pull request thread
+**Implementation**: `backend/review/prassist.go` (`DraftThreadReply`, `ReplyToThread`, `codeAround`) · `backend/ai/prassist.go` (`Operations.DraftThreadReply`) · `backend/ai/prompts/PR_THREAD_REPLY.txt` · `frontend/src/components/ai/ThreadReply.tsx`
+**Behaviour**: written here, not ported. Two commands, for a project-backed pull request.
+
+`draft_pr_thread_reply(projectId, prId, threadId, runId)` answers the draft's text and **posts nothing**. The thread is read fresh from the host, not taken from the renderer, so what is answered is the conversation as it stands. The model gets the pull request's title and branches, every comment in order with its author, and — for a thread on a line — the file and the lines around it at the pull request's head (twelve either side, numbered, `>` on the thread's own). Same routing and tools as `REVIEW-054`. The brief asks for an answer to the last comment that is right before it is agreeable, forbids claiming anything was fixed or tested, and answers in the thread's own language, falling back to the review language.
+
+`reply_pr_thread(projectId, prId, threadId, content)` posts the user's text, trimmed, exactly as written — no footer: it is their comment, not a review's — and **leaves the thread open**. On GitHub a comment on the pull request as a whole is not a thread that can be answered in place, so the answer is posted as the next comment of the conversation; everywhere else it is a reply in the thread.
+
+In the renderer the model only ever fills the box. The text is the user's to rewrite, asking for a draft over a non-empty box asks first, and nothing reaches the host until they press *Post reply* and confirm.
+**Edge cases**:
+- A thread no longer on the pull request → `That comment thread is no longer on the pull request`, for both commands.
+- An empty reply is refused before the host is asked.
+- A file the head no longer has, a line past its end, or a head that is not local: the draft is still written, without the code.
+- A link review (no project) has neither command.
+**Frontend dependency**: `draftPrThreadReply`, `replyPrThread`; `ThreadReply` inside `PrCommentCard`; the threads are read again after a post; `pr.reply.*`.
+**Markers**: none
+
 ## Test coverage
 
 Neither file in this document's scope carries a ` function — confirmed by grep
