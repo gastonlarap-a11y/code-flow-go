@@ -595,12 +595,15 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `review_agent_work` | `repoPath: string, branch: string, target: string, projectId: string, runId: string` | `Result&lt;string, string&gt;` — the review markdown; `22-agent-terminals.md` AGT-025 | — | `reviewAgentWork` |
 | `start_agent_task_run` | `request: AgentTaskRunRequest` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-006 | `agent-task:changed` | `startAgentTaskRun` |
 | `stop_agent_task_run` | `taskId: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-006 | — | `stopAgentTaskRun` |
-| `list_agent_pipelines` | — | `Result&lt;AgentPipeline[], string&gt;` — `23-agent-tasks.md` TASK-009 | — | `listAgentPipelines` |
+| `list_agent_pipelines` | `workspaceId: string` | `Result&lt;AgentPipeline[], string&gt;` — `23-agent-tasks.md` TASK-009, TASK-017 | — | `listAgentPipelines` |
+| `save_agent_pipeline` | `workspaceId: string`, `pipeline: AgentPipeline` | `Result&lt;AgentPipeline, string&gt;` — `23-agent-tasks.md` TASK-017 | — | `saveAgentPipeline` |
+| `delete_agent_pipeline` | `workspaceId: string`, `id: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-017 | — | `deleteAgentPipeline` |
 | `start_agent_race` | `request: { task_id, contenders: { provider, model }[], pipeline }` | `Result&lt;AgentTask[], string&gt;` — `23-agent-tasks.md` TASK-012 | `agent-task:changed` | `startAgentRace` |
 | `get_agent_race` | `groupId: string` | `Result&lt;AgentRace \| null, string&gt;` — `23-agent-tasks.md` TASK-013 | — | `getAgentRace` |
 | `compare_agent_race` | `groupId: string` | `Result&lt;AgentRace, string&gt;` — `23-agent-tasks.md` TASK-013 | — | `compareAgentRace` |
 | `keep_agent_race_contender` | `taskId: string` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-013 | — | `keepAgentRaceContender` |
-| `start_agent_team` | `request: { task_id, pipeline }` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-014 | `agent-task:changed` | `startAgentTeam` |
+| `start_agent_team` | `request: { task_id, pipeline, review_plan }` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-014, TASK-018 | `agent-task:changed` | `startAgentTeam` |
+| `save_agent_team_plan` | `groupId: string`, `plan: AgentTeamPlan` | `Result&lt;AgentTeam, string&gt;` — `23-agent-tasks.md` TASK-018 | `agent-task:changed` | `saveAgentTeamPlan` |
 | `get_agent_team` | `groupId: string` | `Result&lt;AgentTeam \| null, string&gt;` — `23-agent-tasks.md` TASK-015 | — | `getAgentTeam` |
 | `list_pr_checks` | `projectId: string, prId: number` | `Result&lt;PrCheck[], string&gt;` — `07-review-pipeline.md` REVIEW-054 | — | `listPrChecks` |
 | `analyze_pr_ci_failure` | `projectId: string, prId: number, runId: string` | `Result&lt;CiFailureAnalysis, string&gt;` — `07-review-pipeline.md` REVIEW-054 | `ai:output` | `analyzePrCiFailure` |

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // A pipeline is a task done in steps (TASK-009): plan it, write it, have someone else read it —
@@ -49,11 +50,17 @@ type Pipeline struct {
 	// MaxMinutes and MaxUSD bound one run of the pipeline; zero is no bound of that kind.
 	MaxMinutes int     `json:"max_minutes"`
 	MaxUSD     float64 `json:"max_usd"`
+	// Builtin marks the ones that are code: they can be run and duplicated, not changed (TASK-017).
+	Builtin bool `json:"builtin"`
 }
 
 const (
 	// maxSteps bounds a pipeline's length.
 	maxSteps = 16
+	// maxRetries bounds how often one step may fail; maxPipelineMinutes how long one run may be
+	// allowed. Both are what a person may type, not what makes sense: maxDispatches bounds the turns.
+	maxRetries         = 8
+	maxPipelineMinutes = 24 * 60
 	// maxDispatches bounds how many turns one run of a pipeline may start, whatever its steps'
 	// own retries add up to. Each is an agent's whole turn — a dollar or more on a large model,
 	// measured — so the bound is small.
@@ -64,7 +71,7 @@ const (
 func Pipelines() []Pipeline {
 	return []Pipeline{
 		{
-			ID: "plan-implement-review", Name: "Plan → implement → review", MaxMinutes: 180,
+			ID: "plan-implement-review", Name: "Plan → implement → review", MaxMinutes: 180, Builtin: true,
 			Steps: []Step{
 				{ID: "plan", Kind: StepPlan, Role: "architect"},
 				{ID: "implement", Kind: StepWork, Role: "developer", Check: true, Retries: 2},
@@ -72,7 +79,7 @@ func Pipelines() []Pipeline {
 			},
 		},
 		{
-			ID: "implement-verify-repair", Name: "Implement → verify → repair", MaxMinutes: 120,
+			ID: "implement-verify-repair", Name: "Implement → verify → repair", MaxMinutes: 120, Builtin: true,
 			Steps: []Step{
 				{ID: "implement", Kind: StepWork, Role: "developer", Check: true, Retries: 3},
 			},
@@ -83,36 +90,34 @@ func Pipelines() []Pipeline {
 // ErrUnknownPipeline is returned when a start names a pipeline there is not.
 var ErrUnknownPipeline = errors.New("unknown pipeline")
 
-func pipelineByID(id string) (Pipeline, error) {
-	for _, pipeline := range Pipelines() {
-		if pipeline.ID == id {
-			return pipeline, pipeline.validate()
-		}
-	}
-	return Pipeline{}, fmt.Errorf("%w: %s", ErrUnknownPipeline, id)
-}
-
 // validate refuses a pipeline that could not run: no steps or too many, a step id used twice, a
-// kind there is not, or work sent back to a step that does not exist or does not write.
+// kind there is not, bounds out of range, or work sent back to a step that does not exist or does
+// not write.
 func (p Pipeline) validate() error {
 	if len(p.Steps) == 0 || len(p.Steps) > maxSteps {
-		return fmt.Errorf("pipeline %q needs between 1 and %d steps", p.ID, maxSteps)
+		return fmt.Errorf("pipeline %q needs between 1 and %d steps", p.label(), maxSteps)
+	}
+	if p.MaxMinutes < 0 || p.MaxMinutes > maxPipelineMinutes {
+		return fmt.Errorf("pipeline %q: its minutes are between 0 and %d", p.label(), maxPipelineMinutes)
+	}
+	if p.MaxUSD < 0 {
+		return fmt.Errorf("pipeline %q: its budget cannot be negative", p.label())
 	}
 	kinds := make(map[string]StepKind, len(p.Steps))
 	for _, step := range p.Steps {
 		if step.ID == "" {
-			return fmt.Errorf("pipeline %q has a step with no id", p.ID)
+			return fmt.Errorf("pipeline %q has a step with no id", p.label())
 		}
 		if _, twice := kinds[step.ID]; twice {
-			return fmt.Errorf("pipeline %q names step %q twice", p.ID, step.ID)
+			return fmt.Errorf("pipeline %q names step %q twice", p.label(), step.ID)
 		}
 		switch step.Kind {
 		case StepWork, StepPlan, StepReview:
 		default:
-			return fmt.Errorf("pipeline %q: step %q has unknown kind %q", p.ID, step.ID, step.Kind)
+			return fmt.Errorf("pipeline %q: step %q has unknown kind %q", p.label(), step.ID, step.Kind)
 		}
-		if step.Retries < 0 {
-			return fmt.Errorf("pipeline %q: step %q has negative retries", p.ID, step.ID)
+		if step.Retries < 0 || step.Retries > maxRetries {
+			return fmt.Errorf("pipeline %q: step %q may be retried between 0 and %d times", p.label(), step.ID, maxRetries)
 		}
 		kinds[step.ID] = step.Kind
 	}
@@ -124,12 +129,21 @@ func (p Pipeline) validate() error {
 		kind, found := kinds[target]
 		switch {
 		case !found:
-			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which is not a step", p.ID, step.ID, target)
+			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which is not a step", p.label(), step.ID, target)
 		case step.Kind == StepReview && kind != StepWork:
-			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which does not write", p.ID, step.ID, target)
+			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which does not write", p.label(), step.ID, target)
 		}
 	}
 	return nil
+}
+
+// label is what a pipeline is called in a sentence for the person: its name, which a built-in one
+// always has, and failing that its id.
+func (p Pipeline) label() string {
+	if p.Name != "" {
+		return p.Name
+	}
+	return p.ID
 }
 
 func (p Pipeline) index(stepID string) int {
@@ -152,17 +166,23 @@ type Progress struct {
 	Attempt int `json:"attempt"`
 	// Dispatches is how many turns this run of the pipeline has started.
 	Dispatches int `json:"dispatches"`
-	// State is `running`, `done` or `halted`.
+	// State is `running`, `paused`, `done` or `halted`.
 	State string `json:"state"`
-	// Note says why it halted, in a sentence for the person.
+	// Note says why it halted or paused, in a sentence for the person.
 	Note string `json:"note"`
+	// ResumeAt is when a paused pipeline goes on by itself (TASK-016); null in any other state.
+	ResumeAt *time.Time `json:"resume_at"`
 }
 
-// The three states of a pipeline's progress.
+// The states of a pipeline's progress.
 const (
 	ProgressRunning = "running"
-	ProgressDone    = "done"
-	ProgressHalted  = "halted"
+	// ProgressPaused is waiting for the engine's quota: nothing is running, and nobody is needed.
+	ProgressPaused = "paused"
+	ProgressDone   = "done"
+	ProgressHalted = "halted"
+	// ProgressPlanned is a team's plan waiting for the person to read it (TASK-018).
+	ProgressPlanned = "planned"
 )
 
 // ---- roles (TASK-011) -------------------------------------------------------------------------

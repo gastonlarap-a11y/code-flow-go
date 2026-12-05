@@ -31,14 +31,18 @@ const (
 var (
 	ErrTeamStarted = errors.New("a team starts from a task that has not run yet")
 	ErrIsTeam      = errors.New("this task is a team: continue it as one")
+	// ErrPlanNotOpen is returned when a plan is changed that is not waiting to be looked at.
+	ErrPlanNotOpen = errors.New("this team's plan is not waiting to be reviewed: it can only be changed before its parts start")
 )
 
 // The states of a team and of its parts.
 const (
 	TeamPlanning = "planning"
-	TeamRunning  = "running"
-	TeamDone     = "done"
-	TeamHalted   = "halted"
+	// TeamPlanned is a plan waiting for the person: nothing runs until they say so (TASK-018).
+	TeamPlanned = "planned"
+	TeamRunning = "running"
+	TeamDone    = "done"
+	TeamHalted  = "halted"
 
 	ItemWaiting  = "waiting"
 	ItemRunning  = "running"
@@ -52,6 +56,10 @@ type TeamRequest struct {
 	TaskID string `json:"task_id"`
 	// Pipeline runs every part through a pipeline instead of one turn; blank is one turn.
 	Pipeline string `json:"pipeline"`
+	// ReviewPlan holds the team once the lead has answered, so the plan can be read and changed
+	// before a turn is spent on any part (TASK-018). It is read when the team is first started,
+	// and when one that halted before it had a plan plans again.
+	ReviewPlan bool `json:"review_plan"`
 }
 
 // PlanItem is one part of a lead's plan.
@@ -153,6 +161,8 @@ type Team struct {
 	// Note says why it halted.
 	Note    string `json:"note"`
 	Summary string `json:"summary"`
+	// ReviewPlan is whether the plan waits for the person before its parts start (TASK-018).
+	ReviewPlan bool `json:"review_plan"`
 }
 
 // Team answers a team by its group, or nil when the group is not a team that has a state yet.
@@ -174,7 +184,7 @@ func (r *Runner) StartTeam(ctx context.Context, request TeamRequest) (Task, erro
 		return Task{}, err
 	}
 	if request.Pipeline != "" {
-		if _, err := pipelineByID(request.Pipeline); err != nil {
+		if _, err := r.store.Pipeline(ctx, task.WorkspaceID, request.Pipeline); err != nil {
 			return Task{}, err
 		}
 	}
@@ -185,10 +195,13 @@ func (r *Runner) StartTeam(ctx context.Context, request TeamRequest) (Task, erro
 		if err != nil {
 			return Task{}, err
 		}
-		if existing == nil || existing.TaskID != task.ID || existing.State != TeamHalted {
+		if existing == nil || existing.TaskID != task.ID || (existing.State != TeamHalted && existing.State != TeamPlanned) {
 			return Task{}, ErrTeamStarted
 		}
 		team = *existing
+		if len(team.Items) == 0 {
+			team.ReviewPlan = request.ReviewPlan
+		}
 		for i := range team.Items {
 			if team.Items[i].State != ItemMerged {
 				// Tried again by a task of its own; the one that failed stays on the board.
@@ -221,7 +234,7 @@ func (r *Runner) StartTeam(ctx context.Context, request TeamRequest) (Task, erro
 		task.GroupID = groupID
 		team = Team{
 			GroupID: groupID, TaskID: task.ID, Repo: repo, Pipeline: request.Pipeline,
-			Items: make([]TeamItem, 0, maxTeamItems), State: TeamPlanning,
+			Items: make([]TeamItem, 0, maxTeamItems), State: TeamPlanning, ReviewPlan: request.ReviewPlan,
 		}
 	}
 
@@ -254,6 +267,12 @@ func (r *Runner) runTeam(ctx context.Context, team *Team, lead Task) {
 	if team.State == TeamPlanning {
 		if err := r.plan(ctx, team, lead); err != nil {
 			r.endTeam(ctx, team, TeamHalted, err.Error())
+			return
+		}
+		if team.ReviewPlan {
+			// Nothing runs until the person has looked: the card waits on them, and starting the
+			// team again is what carries the plan out.
+			r.endTeam(ctx, team, TeamPlanned, "")
 			return
 		}
 		team.State = TeamRunning
@@ -334,18 +353,60 @@ func (r *Runner) plan(ctx context.Context, team *Team, lead Task) error {
 		return fmt.Errorf("the integration branch could not be made: %w", err)
 	}
 
-	team.Branch, team.Summary = branch, strings.TrimSpace(plan.Summary)
-	team.Items = team.Items[:0]
+	team.Branch = branch
+	team.adopt(plan)
+	return nil
+}
+
+// adopt makes a validated plan the team's: every part waiting, none started.
+func (t *Team) adopt(plan Plan) {
+	t.Summary = strings.TrimSpace(plan.Summary)
+	t.Items = make([]TeamItem, 0, len(plan.Items))
 	for _, item := range plan.Items {
 		if item.DependsOn == nil {
 			item.DependsOn = make([]string, 0)
 		}
 		if _, known := builtinRole(item.Role); !known {
-			item.Role = "developer" // a role the lead made up is no role: the default writes it
+			item.Role = "developer" // a role nobody has is no role: the default writes it
 		}
-		team.Items = append(team.Items, TeamItem{PlanItem: item, State: ItemWaiting})
+		t.Items = append(t.Items, TeamItem{PlanItem: item, State: ItemWaiting})
 	}
-	return nil
+}
+
+// SavePlan replaces the plan of a team that is waiting for it to be reviewed (TASK-018), held to
+// what a lead's own answer is held to, and answers the team. Nothing has run yet, so nothing is
+// lost; a plan whose parts have started is not changed.
+func (r *Runner) SavePlan(ctx context.Context, groupID string, plan Plan) (*Team, error) {
+	team, err := r.Team(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if team == nil {
+		return nil, ErrGroupNotFound
+	}
+	if team.State != TeamPlanned {
+		return nil, ErrPlanNotOpen
+	}
+	for i := range plan.Items {
+		plan.Items[i].ID = strings.TrimSpace(plan.Items[i].ID)
+		plan.Items[i].Title = strings.TrimSpace(plan.Items[i].Title)
+		plan.Items[i].Goal = strings.TrimSpace(plan.Items[i].Goal)
+	}
+	if err := plan.validate(); err != nil {
+		return nil, err
+	}
+	for _, item := range plan.Items {
+		if len(item.Title) > titleLimit || len(item.Goal) > goalLimit {
+			return nil, fmt.Errorf("part %q of the plan is too long: a title holds %d bytes and a goal %d", item.ID, titleLimit, goalLimit)
+		}
+	}
+	team.adopt(plan)
+	if err := r.store.SetGroupState(ctx, team.GroupID, team); err != nil {
+		return nil, err
+	}
+	r.teamProgress(ctx, team)
+	r.announce(ctx, team.TaskID)
+	return team, nil
 }
 
 func roleIDs() []string {
@@ -485,8 +546,13 @@ func (r *Runner) land(ctx context.Context, team *Team, result itemResult) {
 		item.State, item.Note = ItemFailed, "could not be merged: "+err.Error()
 		return
 	case len(conflicts) > 0:
-		item.State, item.Note = ItemConflict, "conflicts with what is already merged: "+strings.Join(conflicts, ", ")
-		return
+		// One try at settling it, by the agent whose part it is; never a second (TASK-019).
+		if why := r.reconcile(ctx, team, item, result); why != "" {
+			item.State = ItemConflict
+			item.Note = fmt.Sprintf("conflicts with what is already merged: %s — settling it automatically did not work: %s",
+				strings.Join(conflicts, ", "), why)
+			return
+		}
 	}
 	item.State, item.Note = ItemMerged, ""
 	// Best effort: a worktree left behind is listed with the others, where it can be discarded.
@@ -495,6 +561,105 @@ func (r *Runner) land(ctx context.Context, team *Team, result itemResult) {
 		r.settle(mergeCtx, item.TaskID, StatusDone, task.Result)
 		r.announce(mergeCtx, item.TaskID)
 	}
+}
+
+// stepConflict is the step a part's turn carries when it settles a conflict (TASK-019).
+const stepConflict = "conflict"
+
+// reconcile is the one automatic try at a part that conflicts with what the team already merged:
+// the integration branch is merged into the part's own checkout, the agent that wrote the part
+// settles the conflicts in its own conversation, the project's verification command is run, the
+// merge is committed, and the part is merged again. It answers "" when the part is in, and why not
+// otherwise — the checkout then back at the part's own last commit, for the person.
+func (r *Runner) reconcile(ctx context.Context, team *Team, item *TeamItem, result itemResult) string {
+	if ctx.Err() != nil {
+		return "stopped"
+	}
+	readCtx, cancel := after(ctx, 10*time.Second)
+	task, err := r.store.Get(readCtx, item.TaskID)
+	cancel()
+	if err != nil || task.Run == nil {
+		return "the part's last turn could not be read"
+	}
+	last := *task.Run
+
+	mergeCtx, cancel := after(ctx, 2*time.Minute)
+	files, err := r.place.MergeInto(mergeCtx, result.path, team.Branch)
+	cancel()
+	if err != nil {
+		return "the team's branch could not be merged into the part's checkout: " + err.Error()
+	}
+	abandon := func(why string) string {
+		undoCtx, cancel := after(ctx, time.Minute)
+		defer cancel()
+		if err := r.place.Abandon(undoCtx, result.path); err != nil {
+			return why + " (and the unfinished merge could not be undone: " + err.Error() + ")"
+		}
+		return why
+	}
+
+	if len(files) > 0 {
+		saveCtx, cancel := after(ctx, 10*time.Second)
+		run, err := r.store.BeginRun(saveCtx, Run{
+			TaskID: task.ID, State: RunQueued, Step: stepConflict, SessionID: last.SessionID,
+			RepoPath: last.RepoPath, WorkPath: last.WorkPath, Branch: last.Branch, Base: last.Base,
+			Prompt: "Your part is finished, but it conflicts with work other members of the team finished meanwhile. " +
+				"Their work has been merged into this checkout and the merge is unfinished: these files carry conflict markers " +
+				"(<<<<<<<, =======, >>>>>>>):\n\n- " + strings.Join(files, "\n- ") + "\n\n" +
+				"Settle every conflict so that BOTH intentions hold: what your part does and what theirs does. " +
+				"Do not drop their change to keep yours, nor yours to keep theirs; read both sides and what calls them. " +
+				"Leave no conflict marker in any file. Edit only what the conflicts need. " +
+				"Do not commit, do not abort the merge and do not run any other git command that changes history: " +
+				"the merge is committed for you once you are done.",
+		})
+		cancel()
+		if err != nil {
+			return abandon("the turn could not be recorded: " + err.Error())
+		}
+		r.settle(ctx, task.ID, StatusActive, task.Result)
+		role := r.roleOf(ctx, task.WorkspaceID, item.Role)
+		run = r.turn(ctx, run, Turn{
+			Prompt: run.Prompt, SystemPrompt: withRole(SystemPrompt, role), WorkDir: last.WorkPath, SessionID: last.SessionID,
+			Provider: last.Provider, Model: last.Model,
+		})
+		r.settle(ctx, task.ID, StatusReview, task.Result)
+		r.announce(ctx, task.ID)
+		switch {
+		case run.State == RunStopped:
+			return abandon("stopped")
+		case run.State != RunDone:
+			return abandon("the agent's turn failed: " + run.Error)
+		}
+		checkCtx, cancel := after(ctx, 30*time.Second)
+		left := r.place.Unresolved(checkCtx, result.path, files)
+		cancel()
+		if len(left) > 0 {
+			return abandon("conflict markers were left in " + strings.Join(left, ", "))
+		}
+	}
+
+	if task.ProjectID != nil {
+		if check, has := r.place.Verify(ctx, *task.ProjectID, result.path); has && !check.Passed {
+			if ctx.Err() != nil {
+				return abandon("stopped")
+			}
+			return abandon(fmt.Sprintf("the project's verification command failed on the result ($ %s)", check.Command))
+		}
+	}
+
+	commitCtx, cancel := after(ctx, time.Minute)
+	defer cancel()
+	if _, err := r.place.Commit(commitCtx, result.path, "merge: bring the team's work into "+subject(task.Title)); err != nil {
+		return abandon("the merge could not be committed: " + err.Error())
+	}
+	again, err := r.place.Merge(commitCtx, team.Repo, result.branch, team.Branch)
+	switch {
+	case err != nil:
+		return "could not be merged: " + err.Error()
+	case len(again) > 0:
+		return "it conflicts again: " + strings.Join(again, ", ")
+	}
+	return ""
 }
 
 // partGoal is everything a part's agent is told: its own goal, and enough of the team to stay out
@@ -554,6 +719,8 @@ func (r *Runner) teamProgress(ctx context.Context, team *Team) {
 		progress.State = ProgressDone
 	case TeamHalted:
 		progress.State = ProgressHalted
+	case TeamPlanned:
+		progress.Step, progress.State = "plan", ProgressPlanned
 	}
 	saveCtx, cancel := after(ctx, 10*time.Second)
 	defer cancel()

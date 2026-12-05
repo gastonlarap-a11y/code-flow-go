@@ -74,9 +74,40 @@ func Register(r *bridge.Registry, deps Deps) {
 		return nil, nil
 	})
 
-	// The pipelines a task can be run through (TASK-009). Built in, so there is nothing to read.
-	r.Add("list_agent_pipelines", func(context.Context, bridge.Params) (any, error) {
-		return Pipelines(), nil
+	// The pipelines a workspace's tasks can be run through (TASK-009): the built-in ones, then its
+	// own (TASK-017).
+	r.Add("list_agent_pipelines", func(ctx context.Context, p bridge.Params) (any, error) {
+		workspaceID, err := bridge.Arg[string](p, "workspaceId")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Store.Pipelines(ctx, workspaceID)
+	})
+
+	// Creates when `id` is empty, replaces otherwise; answers the pipeline as stored. Refuses a
+	// built-in one and anything that could not run.
+	r.Add("save_agent_pipeline", func(ctx context.Context, p bridge.Params) (any, error) {
+		workspaceID, err := bridge.Arg[string](p, "workspaceId")
+		if err != nil {
+			return nil, err
+		}
+		pipeline, err := bridge.Arg[Pipeline](p, "pipeline")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Store.SavePipeline(ctx, workspaceID, pipeline)
+	})
+
+	r.Add("delete_agent_pipeline", func(ctx context.Context, p bridge.Params) (any, error) {
+		workspaceID, err := bridge.Arg[string](p, "workspaceId")
+		if err != nil {
+			return nil, err
+		}
+		id, err := bridge.Arg[string](p, "id")
+		if err != nil {
+			return nil, err
+		}
+		return nil, deps.Store.DeletePipeline(ctx, workspaceID, id)
 	})
 
 	// ---- races (TASK-012, TASK-013) -----------------------------------------------------------
@@ -154,6 +185,22 @@ func Register(r *bridge.Registry, deps Deps) {
 			return nil, err
 		}
 		return deps.Runner.Team(ctx, groupID)
+	})
+
+	// Replaces the plan of a team that waits for it to be reviewed (TASK-018); answers the team.
+	r.Add("save_agent_team_plan", func(ctx context.Context, p bridge.Params) (any, error) {
+		if deps.Runner == nil {
+			return nil, errNoRunner
+		}
+		groupID, err := bridge.Arg[string](p, "groupId")
+		if err != nil {
+			return nil, err
+		}
+		plan, err := bridge.Arg[Plan](p, "plan")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Runner.SavePlan(ctx, groupID, plan)
 	})
 
 	r.Add("list_agent_task_runs", func(ctx context.Context, p bridge.Params) (any, error) {

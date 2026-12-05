@@ -428,6 +428,18 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace ON agent_tasks (workspace_id, created_at);
 
+-- A workspace's own pipelines (TASK-017). `definition` is the pipeline whole, as JSON: it is read
+-- and replaced as one thing. The built-in pipelines are code, not rows.
+CREATE TABLE IF NOT EXISTS agent_pipelines (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    definition   TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_pipelines_workspace ON agent_pipelines (workspace_id, created_at);
+
 -- What several tasks are together: a race (the same goal given to several agents, TASK-012) or a
 -- team (a lead's plan, TASK-014). `state` is JSON whose shape belongs to the kind.
 CREATE TABLE IF NOT EXISTS agent_task_groups (

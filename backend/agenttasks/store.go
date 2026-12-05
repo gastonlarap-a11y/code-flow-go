@@ -178,6 +178,35 @@ func (s *Store) List(ctx context.Context, workspaceID string) ([]Task, error) {
 	return out, err
 }
 
+// Paused returns every task, of any workspace, whose pipeline is waiting for quota (TASK-016).
+func (s *Store) Paused(ctx context.Context) ([]Task, error) {
+	out := make([]Task, 0, 2)
+	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
+		rows, err := db.QueryContext(ctx, `
+			SELECT `+taskColumns+`
+			  FROM agent_tasks
+			 WHERE pipeline_state <> '' AND json_valid(pipeline_state)
+			   AND json_extract(pipeline_state, '$.state') = ?
+			 ORDER BY created_at, id`, ProgressPaused)
+		if err != nil {
+			return fmt.Errorf("list paused agent tasks: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			task, err := scanTask(rows)
+			if err != nil {
+				return fmt.Errorf("scan agent task: %w", err)
+			}
+			if task.Progress != nil {
+				out = append(out, task)
+			}
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // Get returns one task, with its latest turn.
 func (s *Store) Get(ctx context.Context, id string) (Task, error) {
 	var task Task

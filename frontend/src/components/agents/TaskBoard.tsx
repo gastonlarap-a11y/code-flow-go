@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, Square, SquareTerminal, Trash2, Trophy, Users } from "lucide-react";
+import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, Square, SquareTerminal, Trash2, Trophy, Users, Workflow } from "lucide-react";
 import { RaceDialog } from "./RaceDialog";
 import { TeamDialog } from "./TeamDialog";
+import { PipelinesDialog } from "./PipelinesDialog";
 import { Button } from "../common/Button";
 import { EmptyState } from "../common/EmptyState";
 import { IconButton } from "../common/IconButton";
@@ -18,9 +19,12 @@ import {
   draftTask,
   haltNote,
   isHalted,
+  isPlanned,
   isLive,
   isTeam,
+  isPaused,
   isWorking,
+  resumeTime,
   spentLabel,
   TASK_COLUMNS,
   waitingReason,
@@ -69,6 +73,8 @@ export function TaskBoard({
   // The team whose plan is open, by its group; and which groups are teams — the ones with a
   // team's card in them — since a part carries only its group, like a race's contender.
   const [teaming, setTeaming] = useState<string | null>(null);
+  // The workspace's own pipelines, being edited (TASK-017).
+  const [pipelining, setPipelining] = useState(false);
   const teamGroups = useMemo(() => new Set(tasks.filter(isTeam).map((task) => task.group_id)), [tasks]);
 
   const consoleOf = (task: AgentTask): TaskConsole | undefined => {
@@ -111,6 +117,9 @@ export function TaskBoard({
         <Button variant="primary" size="sm" icon={Plus} onClick={() => setEditing(draftTask(workspaceId, activeProjectId ?? projects[0]?.id ?? null))}>
           {t("tasks.new")}
         </Button>
+        <Button size="sm" icon={Workflow} onClick={() => setPipelining(true)}>
+          {t("tasks.pipelines.title")}
+        </Button>
         <span className="text-badge text-[var(--cf-text-muted)]">{t("tasks.hint")}</span>
       </div>
 
@@ -151,7 +160,13 @@ export function TaskBoard({
                       <p className="truncate text-badge text-[var(--cf-text-muted)]">{project?.name ?? t("tasks.noProjectLeft")}</p>
                       {column === "needs_you" && (
                         <p className="mt-1 text-badge text-[var(--cf-warning)]">
-                          {t(teamCard && isHalted(task) ? "tasks.reason.teamHalted" : waitingReason(linked, task.run, isHalted(task)))}
+                          {t(
+                            isPlanned(task)
+                              ? "tasks.reason.planReady"
+                              : teamCard && isHalted(task)
+                                ? "tasks.reason.teamHalted"
+                                : waitingReason(linked, task.run, isHalted(task)),
+                          )}
                         </p>
                       )}
                       {teamWorking && task.progress && (
@@ -159,6 +174,13 @@ export function TaskBoard({
                           {task.progress.step === "plan"
                             ? t("tasks.team.planning")
                             : t("tasks.team.progress", { index: task.progress.step_index, steps: task.progress.steps })}
+                        </p>
+                      )}
+                      {isPaused(task) && (
+                        <p className="mt-1 text-badge tabular-nums text-[var(--cf-warning)]">
+                          {resumeTime(task)
+                            ? t("tasks.pipeline.pausedUntil", { time: resumeTime(task) })
+                            : t("tasks.pipeline.paused")}
                         </p>
                       )}
                       {background && !teamCard && task.pipeline && task.progress && (
@@ -238,6 +260,7 @@ export function TaskBoard({
       {editing && <TaskDialog task={editing} onClose={() => setEditing(null)} />}
       {racing && <RaceDialog groupId={racing} onClose={() => setRacing(null)} />}
       {teaming && <TeamDialog groupId={teaming} onClose={() => setTeaming(null)} />}
+      {pipelining && <PipelinesDialog onClose={() => setPipelining(false)} />}
     </div>
   );
 }

@@ -149,7 +149,27 @@ export const isTeam = (task: Pick<AgentTask, "pipeline">): boolean => task.pipel
  * is between a pipeline's steps, or it is a team whose parts are being worked on.
  */
 export const isWorking = (task: Pick<AgentTask, "run" | "pipeline" | "progress">): boolean =>
-  (!!task.run && isLive(task.run)) || (task.pipeline !== "" && task.progress?.state === "running");
+  (!!task.run && isLive(task.run)) ||
+  (task.pipeline !== "" && (task.progress?.state === "running" || task.progress?.state === "paused"));
+
+/**
+ * Whether the task's pipeline is waiting for its engine's quota (TASK-016). It counts as working:
+ * nobody is needed, it goes on by itself, and stopping it is what the person can do.
+ */
+export const isPaused = (task: Pick<AgentTask, "pipeline" | "progress">): boolean =>
+  task.pipeline !== "" && task.progress?.state === "paused";
+
+/** The wall-clock time a paused pipeline goes on at, as the person's locale writes it; "" when unknown. */
+export function resumeTime(task: Pick<AgentTask, "pipeline" | "progress">, locale?: string): string {
+  const at = isPaused(task) ? task.progress?.resume_at : null;
+  if (!at) return "";
+  const when = new Date(at);
+  return Number.isNaN(when.getTime()) ? "" : when.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+}
+
+/** Whether the task is a team whose plan waits to be read before its parts start (TASK-018). */
+export const isPlanned = (task: Pick<AgentTask, "pipeline" | "progress">): boolean =>
+  task.pipeline === TEAM && task.progress?.state === "planned";
 
 /** Whether the task's pipeline stopped short and can be gone on with (TASK-009). */
 export const isHalted = (task: Pick<AgentTask, "pipeline" | "progress">): boolean =>

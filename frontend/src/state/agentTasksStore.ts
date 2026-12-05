@@ -1,8 +1,10 @@
 import { create } from "zustand";
 import {
+  deleteAgentPipeline,
   deleteAgentTask,
   keepAgentRaceContender,
   listAgentPipelines,
+  saveAgentPipeline,
   startAgentRace,
   startAgentTeam,
   listAgentTasks,
@@ -43,12 +45,18 @@ interface AgentTasksState {
   /** Gives the task to several agents at once, each in a worktree of its own (TASK-012). */
   startRace: (id: string, contenders: AgentContender[], pipeline: string) => Promise<void>;
   /** Has a lead plan the task and its parts worked on, or goes on with a team that halted (TASK-014). */
-  startTeam: (id: string, pipeline: string) => Promise<void>;
+  /** With `reviewPlan`, the lead's plan waits to be read before its parts start (TASK-018). */
+  startTeam: (id: string, pipeline: string, reviewPlan?: boolean) => Promise<void>;
   /** Ends a race in favour of one contender; the others are discarded (TASK-013). */
   keepContender: (taskId: string) => Promise<void>;
   /** The pipelines a task can be run through; empty until loaded (TASK-009). */
   pipelines: AgentPipeline[];
+  /** The workspace `pipelines` was read for: each has its own beside the built-in ones (TASK-017). */
+  pipelinesOf: string | null;
   loadPipelines: () => Promise<void>;
+  /** Creates or replaces one of the workspace's own pipelines; rejects with the backend's reason. */
+  savePipeline: (pipeline: AgentPipeline) => Promise<AgentPipeline>;
+  deletePipeline: (id: string) => Promise<void>;
   /** Ends the task's unattended turn. */
   stopUnattended: (id: string) => Promise<void>;
   /**
@@ -104,6 +112,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     loading: false,
     error: null,
     pipelines: [],
+    pipelinesOf: null,
 
     load: async (workspaceId) => {
       watch();
@@ -176,8 +185,8 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       }
     },
 
-    startTeam: async (id, pipeline) => {
-      const answered = await startAgentTeam({ task_id: id, pipeline });
+    startTeam: async (id, pipeline, reviewPlan = false) => {
+      const answered = await startAgentTeam({ task_id: id, pipeline, review_plan: reviewPlan });
       // As for a turn: the team's own news may have arrived first. A team's card has no live run
       // while its parts work, so what tells the two apart is the progress it carries.
       const held = get().tasks.find((t) => t.id === id);
@@ -195,12 +204,35 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     },
 
     loadPipelines: async () => {
-      if (get().pipelines.length > 0) return;
+      const workspaceId = get().workspaceId;
+      if (!workspaceId || (get().pipelinesOf === workspaceId && get().pipelines.length > 0)) return;
       try {
-        set({ pipelines: await listAgentPipelines() });
+        const pipelines = await listAgentPipelines(workspaceId);
+        // A slower answer for a workspace the user has already left must not replace the new one's.
+        if (get().workspaceId === workspaceId) set({ pipelines, pipelinesOf: workspaceId });
       } catch {
         // Without the list the dialog offers a single turn, which always works.
       }
+    },
+
+    savePipeline: async (pipeline) => {
+      const workspaceId = get().workspaceId;
+      if (!workspaceId) throw new Error("no workspace");
+      const stored = await saveAgentPipeline(workspaceId, pipeline);
+      if (get().workspaceId !== workspaceId) return stored;
+      set((s) => ({
+        pipelines: s.pipelines.some((p) => p.id === stored.id)
+          ? s.pipelines.map((p) => (p.id === stored.id ? stored : p))
+          : [...s.pipelines, stored],
+      }));
+      return stored;
+    },
+
+    deletePipeline: async (id) => {
+      const workspaceId = get().workspaceId;
+      if (!workspaceId) return;
+      await deleteAgentPipeline(workspaceId, id);
+      if (get().workspaceId === workspaceId) set((s) => ({ pipelines: s.pipelines.filter((p) => p.id !== id) }));
     },
 
     stopUnattended: (id) => stopAgentTaskRun(id),

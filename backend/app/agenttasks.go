@@ -79,6 +79,22 @@ func (w taskWorkplace) Merge(ctx context.Context, repo, branch, target string) (
 	return nil, nil
 }
 
+// MergeInto merges a team's integration branch into a part's own checkout, leaving what
+// conflicts in the files for the part's agent (TASK-019).
+func (taskWorkplace) MergeInto(ctx context.Context, path, target string) ([]string, error) {
+	return git.MergeIntoWorktree(ctx, path, target)
+}
+
+func (taskWorkplace) Unresolved(_ context.Context, path string, files []string) []string {
+	return git.ConflictMarkersIn(path, files)
+}
+
+// Abandon puts a part's checkout back at its last commit: the merge that was not settled is gone
+// and the part's own work, which is committed, is not.
+func (taskWorkplace) Abandon(ctx context.Context, path string) error {
+	return git.AbortMerge(ctx, path)
+}
+
 // Verify runs the command the project's fixes are checked with (AI-062), the same way.
 func (w taskWorkplace) Verify(ctx context.Context, projectID, dir string) (agenttasks.Check, bool) {
 	command := strings.TrimSpace(w.verifyCommand(ctx, projectID))

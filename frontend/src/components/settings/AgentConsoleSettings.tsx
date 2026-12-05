@@ -1,4 +1,5 @@
 import { AgentTransportSetting } from "./AgentTransportSetting";
+import { PipelineAutoResumeSetting } from "./PipelineAutoResumeSetting";
 import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
 import { Checkbox } from "../common/Checkbox";
 import { useAgentsStore } from "../../state/agentsStore";
@@ -28,6 +29,7 @@ export function AgentConsoleSettings() {
         {t("agents.notifySetting")}
       </label>
       <AgentTransportSetting />
+      <PipelineAutoResumeSetting />
       <h4 className="mb-1 text-body font-semibold">{t("settings.agentInstructions")}</h4>
       <WorkspacePromptEditor
         kind="agent_instructions"

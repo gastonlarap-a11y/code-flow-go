@@ -651,14 +651,17 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		// layer and tells the renderer what became of them. A turn the last run of the app left
 		// marked as going is closed here — none outlives the process — off the start-up path.
 		taskStore := agenttasks.NewStore(deps.DB, clock)
-		safego.Go("agent-runs-abandoned", taskStore.CloseAbandoned)
-		agenttasks.Register(registry, agenttasks.Deps{
-			Store: taskStore,
-			Runner: agenttasks.NewRunner(taskStore,
-				taskEngine{ai: ai.NewOperations(aiRouter, runs, httpClient, credentials)},
-				taskWorkplace{projects: workspaceStore, root: deps.Paths.Worktrees(), verifyCommand: aiRouter.FixVerifyCommand},
-				deps.Emitter),
-		})
+		taskRunner := agenttasks.NewRunner(taskStore,
+			taskEngine{ai: ai.NewOperations(aiRouter, runs, httpClient, credentials)},
+			taskWorkplace{projects: workspaceStore, root: deps.Paths.Worktrees(), verifyCommand: aiRouter.FixVerifyCommand},
+			deps.Emitter)
+		// A pipeline out of quota waits for it instead of halting (TASK-016): the AI layer knows
+		// what an engine out of quota says, and the setting whether waiting is wanted.
+		taskRunner.Configure(agenttasks.Policy{QuotaSignal: ai.QuotaSignal, AutoResume: aiRouter.PipelinesAutoResume})
+		// Off the start-up path: the turns the last run left mid-way are closed, and then a
+		// pipeline it left waiting is taken up again.
+		safego.Go("agent-runs-abandoned", taskRunner.TakeUp)
+		agenttasks.Register(registry, agenttasks.Deps{Store: taskStore, Runner: taskRunner})
 
 		// The providers read and write the project row and file a decision in the project's
 		// history, so they need the database.

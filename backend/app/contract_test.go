@@ -185,6 +185,9 @@ var newSincePort = []string{
 	"list_agent_task_runs",
 	// The pipelines a task can be run through (23-agent-tasks.md TASK-009).
 	"list_agent_pipelines",
+	// A workspace's own pipelines (23-agent-tasks.md TASK-017).
+	"save_agent_pipeline",
+	"delete_agent_pipeline",
 	// A race: one goal to several agents, compared and ended in favour of one
 	// (23-agent-tasks.md TASK-012, TASK-013).
 	"start_agent_race",
@@ -194,6 +197,8 @@ var newSincePort = []string{
 	// A team: a lead's plan, worked on as a graph (23-agent-tasks.md TASK-014, TASK-015).
 	"start_agent_team",
 	"get_agent_team",
+	// A lead's plan changed while it waits to be reviewed (23-agent-tasks.md TASK-018).
+	"save_agent_team_plan",
 	// A pull request's CI and why it failed (07-review-pipeline.md REVIEW-054).
 	"list_pr_checks",
 	"analyze_pr_ci_failure",

@@ -85,15 +85,15 @@ func columns(t *testing.T, db *storage.DB, table string) []string {
 func TestSchemaHasTwentySevenTablesAndTwelveIndexes(t *testing.T) {
 	db := open(t)
 
-	assert.Len(t, objects(t, db, "table"), 27)
-	assert.Len(t, objects(t, db, "index"), 12)
+	assert.Len(t, objects(t, db, "table"), 28)
+	assert.Len(t, objects(t, db, "index"), 13)
 }
 
 func TestSchemaCreatesTheExpectedTables(t *testing.T) {
 	db := open(t)
 
 	assert.Equal(t, []string{
-		"activity_log", "agent_task_groups", "agent_task_runs", "agent_tasks", "ai_usage_ceiling", "api_collections", "api_cookies", "api_environments",
+		"activity_log", "agent_pipelines", "agent_task_groups", "agent_task_runs", "agent_tasks", "ai_usage_ceiling", "api_collections", "api_cookies", "api_environments",
 		"api_folders", "api_history", "api_requests", "app_settings", "conversation_titles",
 		"db_connections", "dbml_layouts", "job_history", "projects", "review_contexts",
 		"review_runs", "ticket_links", "ticket_review_runs", "tickets", "workspace_agents",
@@ -105,7 +105,7 @@ func TestSchemaCreatesTheExpectedIndexes(t *testing.T) {
 	db := open(t)
 
 	assert.Equal(t, []string{
-		"idx_activity_log_project", "idx_agent_task_runs_task", "idx_agent_tasks_workspace", "idx_api_cookies_key", "idx_api_folders_parent",
+		"idx_activity_log_project", "idx_agent_pipelines_workspace", "idx_agent_task_runs_task", "idx_agent_tasks_workspace", "idx_api_cookies_key", "idx_api_folders_parent",
 		"idx_api_history_time", "idx_api_requests_parent", "idx_dbml_layouts_key",
 		"idx_job_history_project", "idx_review_runs_pr", "idx_ticket_review_runs_branch",
 		"idx_tickets_identity",
@@ -148,7 +148,7 @@ func TestMigrationsAreIdempotent(t *testing.T) {
 	t.Cleanup(func() { _ = second.Close() })
 
 	assert.Equal(t, before, objects(t, second, "table"))
-	assert.Len(t, objects(t, second, "index"), 12)
+	assert.Len(t, objects(t, second, "index"), 13)
 }
 
 func TestForeignKeysCascade(t *testing.T) {

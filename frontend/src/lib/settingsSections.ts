@@ -216,7 +216,7 @@ export const SETTINGS_SECTIONS = [
     labelKey: "settings.agentConsoles",
     icon: SquareTerminal,
     group: "workspace",
-    keywords: ["settings.agentInstructions", "settings.agentInstructionsHint", "agents.notifySetting", "settings.agentTransport", "settings.agentTransportHint"],
+    keywords: ["settings.agentInstructions", "settings.agentInstructionsHint", "agents.notifySetting", "settings.agentTransport", "settings.agentTransportHint", "settings.pipelineAutoResume", "settings.pipelineAutoResumeHint"],
   },
 ] as const satisfies readonly SettingsSection[];
 

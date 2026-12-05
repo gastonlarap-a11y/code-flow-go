@@ -139,6 +139,22 @@ func (s *Store) UpdateRun(ctx context.Context, run Run) (Run, error) {
 	return run, err
 }
 
+// WorkingAlongside counts the other tasks with a turn going in the same repository — any checkout
+// of it — right now.
+func (s *Store) WorkingAlongside(ctx context.Context, repo, taskID string) (int, error) {
+	var others int
+	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
+		return db.QueryRowContext(ctx, `
+			SELECT COUNT(DISTINCT task_id)
+			  FROM agent_task_runs
+			 WHERE state = ? AND repo_path = ? AND task_id <> ?`, RunRunning, repo, taskID).Scan(&others)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("count agents working alongside: %w", err)
+	}
+	return others, nil
+}
+
 // CloseAbandoned is AbandonRuns for start-up, where there is no call to inherit a context from and
 // nobody to report to: a failure costs a card that says "running" until it is started again.
 func (s *Store) CloseAbandoned() {

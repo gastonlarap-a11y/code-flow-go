@@ -216,8 +216,9 @@ umbral de confianza 80), [hooks de Claude Code](https://code.claude.com/docs/en/
 
 ### A5. Experiencia del revisor (nuestro estilo)
 
-> **Estado: completo** (puntos 1–5; el 6 ya estaba cerrado para GitHub por `XLANG-014`, y la mitad
-> de Azure DevOps sigue abierta porque ancla por iteración y no tiene SHA que comparar).
+> **Estado: completo** (puntos 1–6; el 6 ya estaba cerrado para GitHub por `XLANG-014`, y la mitad
+> de Azure DevOps se cerró en 3.27.0 comparando el commit de origen de la última iteración — solo
+> contra servidor falso, no hay organización real donde medirlo).
 > Hecho: punto 2 — descartar desde la tarjeta (`REVIEW-046`), sin selector de
 > alcance: un falso positivo ya cuenta para todo el repo por sí solo (`REVIEW-043`) — y el
 > interruptor de verificación en Ajustes → Revisión (pendiente de A2).
@@ -325,12 +326,12 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > El estado gana `exact`, `asking`, `asking_tool` y `agent_session` (el id que tomará `--resume`
 > en B2). Verificado en la app real: `idle` → `running` → `waiting_input` exactos, una pregunta
 > del agente → `attention` en un segundo, `/exit` → vuelve a inferirse, carpeta borrada al cerrar.
-> **Pendiente**: ACP para Gemini/OpenCode (se evalúa al abrir B2, como decía la validación);
-> Windows sin probar; un diálogo de permiso de herramienta no se provocó en la prueba real.
+> ACP para OpenCode llegó en 3.26.0 (`AI-063`, opcional: `agent_transport=acp`).
+> **Sin medir**: Windows; un diálogo de permiso de herramienta no se provocó en la prueba real.
 
 ### B2. Tareas y tablero
 
-> **Estado: tablero y declaraciones hechos; headless pendiente.** Hecho (punto 5, `AGT-022`): el agente declara su estado con
+> **Estado: completo** (los turnos en segundo plano llegaron con `TASK-005`). Hecho (punto 5, `AGT-022`): el agente declara su estado con
 > `task_done`, `ask_user` y `notify`, tres herramientas del servidor MCP que toda consola con el
 > mapa ya recibe — sirven a Claude y a Codex. Cada consola de agentes tiene su carpeta y la
 > recibe en `CODEFLOW_AGENT_DIR`; una declaración es un evento más en esa carpeta. El estado gana
@@ -438,14 +439,20 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 
 > Validado 2026-12-04: sin dependencias nuevas — un pipeline es una lista de pasos recorrida por un
 > bucle sobre `Runner.turn` (B2), y el esquema del veredicto es una constante porque los motores
-> aceptan subconjuntos distintos de JSON Schema (queda pendiente generarlo con `jsonschema-go`).
+> aceptan subconjuntos distintos de JSON Schema. Se probó generarlo con `jsonschema-go` (3.27.0)
+> y **se descartó**: la inferencia pierde el `enum` del veredicto y vuelve cada lista
+> `["null","array"]`, que ningún motor se midió aceptando. La constante se queda, y un test
+> (`schema_test.go`) usa la inferencia para avisar cuando constante y struct dejan de nombrar los
+> mismos campos.
 > Hecho (`TASK-009`…`TASK-011`): pasos `plan`/`work`/`review` en el worktree de la tarea, cada uno
 > en su conversación; verificación del proyecto tras escribir; veredicto del revisor con esquema;
 > reintentos por paso, tope de 32 turnos (no 128: cada turno cuesta del orden de un dólar),
 > minutos y USD; detección de ping-pong; reanudar donde se detuvo; ocho roles, reemplazables por
 > un agente del workspace con su propio modelo. Las dos plantillas están incluidas.
-> **Pendiente**: pipelines editables, pausa automática con `resume_at` (hoy una cuota agotada
-> detiene el pipeline y se reanuda a mano), nota de trabajo en paralelo (punto 5).
+> Hecho después (3.27.0): pausa automática por cuota con `resume_at`, que se reanuda sola y se
+> apaga en Ajustes (`TASK-016`); nota de trabajo en paralelo (punto 5); pipelines propios del
+> workspace, editables desde el tablero (`TASK-017`).
+> **Sin medir**: la pausa contra una cuota agotada de verdad (solo con motor falso y reloj detenido).
 
 ### B5. Carreras
 Mismo objetivo a N agentes/modelos, cada uno en su worktree. Comparación automática: resultado del
@@ -477,7 +484,9 @@ ejecutar; el planificador lo corre como grafo sobre la infraestructura de B2–B
 > entró, sin volver a planificar. La rama de integración **no se fusiona sola** en la del usuario.
 > De paso: cerrar la app a mitad de un pipeline o de un equipo lo deja detenido y reanudable (antes
 > quedaba «en curso» para siempre).
-> **Pendiente**: resolución automática de conflictos entre partes; editar el plan antes de ejecutarlo.
+> Hecho después (3.27.0): el plan del líder puede esperar a ser revisado y editado antes de
+> ejecutarse (`TASK-018`); una parte que choca con lo ya integrado tiene **un** intento automático
+> de resolución por su propio agente, con verificación del proyecto (`TASK-019`).
 
 ---
 

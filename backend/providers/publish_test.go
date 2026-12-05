@@ -53,15 +53,65 @@ func TestARunWithNoRecordedHeadIsNotRefused(t *testing.T) {
 	assert.Empty(t, host.requests, "nothing to compare, nothing to ask")
 }
 
-// Azure anchors by iteration and has no SHA to compare — `BUG-REVIEW-a`'s remaining half, left as
-// open as it was rather than papered over.
-func TestAzureHasNoStaleCheckToRun(t *testing.T) {
+// Azure anchors by iteration, and the newest iteration's source commit is its head — the other
+// half of `BUG-REVIEW-a`.
+func TestAzureComparesTheNewestIterationsSourceCommit(t *testing.T) {
+	const iterations = "/contoso/Dev/_apis/git/repositories/r/pullRequests/7/iterations"
+	cases := map[string]struct {
+		body     string
+		analysed string
+		stale    bool
+	}{
+		"the head moved since the review": {
+			`{"value":[{"id":1,"sourceRefCommit":{"commitId":"abc1234000000"}},{"id":2,"sourceRefCommit":{"commitId":"def5678000000"}}]}`,
+			"abc1234000000", true,
+		},
+		"the head is the one reviewed": {
+			`{"value":[{"id":1,"sourceRefCommit":{"commitId":"abc1234000000"}},{"id":2,"sourceRefCommit":{"commitId":"def5678000000"}}]}`,
+			"def5678000000", false,
+		},
+		"the newest is the highest id, wherever it is listed": {
+			`{"value":[{"id":3,"sourceRefCommit":{"commitId":"fff9999000000"}},{"id":1,"sourceRefCommit":{"commitId":"abc1234000000"}}]}`,
+			"abc1234000000", true,
+		},
+		"case is not a difference": {
+			`{"value":[{"id":1,"sourceRefCommit":{"commitId":"ABC1234000000"}}]}`,
+			"abc1234000000", false,
+		},
+		"no iteration is nothing to compare": {`{"value":[]}`, "abc1234000000", false},
+		"an iteration with no source commit is nothing to compare": {
+			`{"value":[{"id":1}]}`, "abc1234000000", false,
+		},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			host := newFakeAzure(t)
+			host.answer(http.MethodGet, iterations, http.StatusOK, test.body)
+
+			err := providers.NewAzureHost(host.client("contoso"), "Dev", "r").EnsureUnchanged(t.Context(), 7, test.analysed)
+
+			if !test.stale {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.True(t, strings.HasPrefix(err.Error(), sentinel.StaleReview), "matched at position 0, as GitHub's is")
+			assert.Contains(t, err.Error(), "abc1234")
+		})
+	}
+}
+
+func TestAzureDoesNotAskWhenTheRunRecordedNoHeadAndSaysSoWhenItCannotRead(t *testing.T) {
 	host := newFakeAzure(t)
+	publisher := providers.NewAzureHost(host.client("contoso"), "Dev", "r")
 
-	err := providers.NewAzureHost(host.client("contoso"), "Dev", "r").EnsureUnchanged(t.Context(), 7, "abc1234")
+	require.NoError(t, publisher.EnsureUnchanged(t.Context(), 7, ""))
+	assert.Empty(t, host.seen(), "nothing to compare, nothing to ask")
 
-	require.NoError(t, err)
-	assert.Empty(t, host.seen())
+	// No route: the iterations cannot be read. That is an error, not a pass and not a stale review.
+	err := publisher.EnsureUnchanged(t.Context(), 7, "abc1234")
+	require.Error(t, err)
+	assert.False(t, strings.HasPrefix(err.Error(), sentinel.StaleReview))
 }
 
 // ---- opening a thread ---------------------------------------------------------------------------

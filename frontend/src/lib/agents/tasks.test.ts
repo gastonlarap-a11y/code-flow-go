@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnOf, draftTask, haltNote, isHalted, isStaleAnswer, isTeam, isWorking, openingPrompt, orderStandings, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
+import { columnOf, draftTask, haltNote, isHalted, isPaused, isStaleAnswer, resumeTime, isTeam, isWorking, openingPrompt, orderStandings, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
 import type { AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
 
 const task = (fields: Partial<AgentTask>): AgentTask => ({ ...draftTask("w1", "p1"), id: "t1", title: "Export CSV", ...fields });
@@ -135,6 +135,7 @@ describe("a task run through a pipeline", () => {
     dispatches: 3,
     state: "halted",
     note: "",
+    resume_at: null,
     ...fields,
   });
   const piped = (fields: Partial<AgentTask>) => task({ status: "active", pipeline: "plan-implement-review", ...fields });
@@ -159,11 +160,31 @@ describe("a task run through a pipeline", () => {
     expect(waitingReason(undefined, failed.run, true)).toBe("tasks.reason.runFailed");
     expect(haltNote(task({}))).toBe("");
   });
+
+  // TASK-016: waiting for the engine's quota is neither halted nor the person's move.
+  it("is working, not waiting on the person, while it waits for quota", () => {
+    const waiting = piped({
+      run: turn({ state: "failed", error: "QUOTA_EXCEEDED::…" }),
+      progress: progress({ state: "paused", resume_at: "2026-12-05T18:30:00Z" }),
+    });
+    expect(isPaused(waiting)).toBe(true);
+    expect(isHalted(waiting)).toBe(false);
+    expect(isWorking(waiting)).toBe(true);
+    expect(columnOf(waiting, undefined)).toBe("running");
+    expect(resumeTime(waiting, "en-GB")).toMatch(/^\d{2}:\d{2}$/);
+  });
+
+  it("has no time to show when it is not paused or the time cannot be read", () => {
+    expect(resumeTime(piped({ progress: progress({ resume_at: "2026-12-05T18:30:00Z" }) }))).toBe("");
+    expect(resumeTime(piped({ progress: progress({ state: "paused" }) }))).toBe("");
+    expect(resumeTime(piped({ progress: progress({ state: "paused", resume_at: "not a time" }) }))).toBe("");
+    expect(isPaused(task({ progress: progress({ state: "paused" }) }))).toBe(false);
+  });
 });
 
 // TASK-014: a team's card has no turn of its own while its parts work.
 describe("a team's card", () => {
-  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "" };
+  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null };
 
   it("is in progress while its parts are worked on, though its own last turn is over", () => {
     const card = task({ status: "active", pipeline: "team", run: turn({ state: "done" }), progress: working });

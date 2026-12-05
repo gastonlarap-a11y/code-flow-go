@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,12 +30,18 @@ type fakeEngine struct {
 	err     error
 	// script, while it has any left, answers the turns in order instead of outcome.
 	script []agenttasks.Outcome
+	// failAt fails the turn of that number, counted from 0, before the script is read.
+	failAt map[int]error
 }
 
 func (e *fakeEngine) Turn(_ context.Context, _ string, turn agenttasks.Turn) (agenttasks.Outcome, error) {
 	e.mu.Lock()
 	e.turns = append(e.turns, turn)
 	gate, halt := e.gate, e.halt
+	if err := e.failAt[len(e.turns)-1]; err != nil {
+		e.mu.Unlock()
+		return agenttasks.Outcome{SessionID: "conv-failed"}, err
+	}
 	if len(e.script) > 0 {
 		next := e.script[0]
 		e.script = e.script[1:]
@@ -81,6 +88,14 @@ type fakePlace struct {
 	merged []string
 	// conflicts answers the n-th merge (from 1) with these paths instead of merging.
 	conflicts map[int][]string
+	// What settling a conflict meets (TASK-019): the files the integration branch conflicts on in
+	// the part's checkout, whether merging it there fails, and the files still carrying markers
+	// after the agent's turn. mergedInto and abandoned record what was asked.
+	inConflict   []string
+	mergeIntoErr error
+	unresolved   []string
+	mergedInto   []string
+	abandoned    []string
 	// another makes the folder of a worktree after the first.
 	another func() string
 	// checks are the verification command's results in order; the last one repeats. None is a
@@ -105,6 +120,26 @@ func (p *fakePlace) Merge(_ context.Context, _, branch, target string) ([]string
 		return conflicts, nil
 	}
 	return nil, nil
+}
+
+func (p *fakePlace) MergeInto(_ context.Context, path, target string) ([]string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.mergedInto = append(p.mergedInto, target+" → "+path)
+	return p.inConflict, p.mergeIntoErr
+}
+
+func (p *fakePlace) Unresolved(context.Context, string, []string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.unresolved
+}
+
+func (p *fakePlace) Abandon(_ context.Context, path string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.abandoned = append(p.abandoned, path)
+	return nil
 }
 
 func (p *fakePlace) Open(_ context.Context, _, name, from string) (string, string, string, error) {
@@ -176,6 +211,12 @@ func (c *changes) Emit(name string, payload any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.tasks = append(c.tasks, payload.(agenttasks.Task)) //nolint:forcetypeassert // the event's payload is a Task, and a test that panics on anything else is the assertion
+}
+
+func (c *changes) all() []agenttasks.Task {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]agenttasks.Task(nil), c.tasks...)
 }
 
 func (c *changes) last() (agenttasks.Task, bool) {
@@ -347,6 +388,34 @@ func TestATaskRunsOneTurnAtATimeAndCanBeStopped(t *testing.T) {
 
 	require.Eventually(t, func() bool { return !b.runner.Stop(b.task.ID) }, 5*time.Second, 5*time.Millisecond,
 		"nothing is left to stop once the turn is over")
+}
+
+// TASK-009: an agent is told when others are at work in the same repository, and only then.
+func TestAnAgentIsToldWhenOthersWorkInTheSameRepository(t *testing.T) {
+	b := newBench(t)
+	b.engine.gate, b.engine.halt = make(chan struct{}), make(chan struct{})
+
+	_, err := b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: b.task.ID})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(b.engine.asked()) == 1 }, 5*time.Second, 5*time.Millisecond)
+
+	second, err := b.store.Save(t.Context(), agenttasks.Task{WorkspaceID: "w1", ProjectID: new("p1"), Title: "Import CSV", Goal: "Add the import."})
+	require.NoError(t, err)
+	_, err = b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: second.ID, Worktree: true})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(b.engine.asked()) == 2 }, 5*time.Second, 5*time.Millisecond)
+
+	turns := b.engine.asked()
+	assert.NotContains(t, turns[0].SystemPrompt, agenttasks.ParallelNote, "alone when it started: nothing to say")
+	assert.Contains(t, turns[1].SystemPrompt, agenttasks.ParallelNote)
+	assert.True(t, strings.HasPrefix(turns[1].SystemPrompt, agenttasks.SystemPrompt), "added to what every turn is told, not instead of it")
+
+	close(b.engine.gate)
+	require.Eventually(t, func() bool {
+		first, err1 := b.store.Get(t.Context(), b.task.ID)
+		other, err2 := b.store.Get(t.Context(), second.ID)
+		return err1 == nil && err2 == nil && first.Run.State == agenttasks.RunDone && other.Run.State == agenttasks.RunDone
+	}, 10*time.Second, 5*time.Millisecond)
 }
 
 func TestATaskWithoutAProjectHasNowhereToRun(t *testing.T) {

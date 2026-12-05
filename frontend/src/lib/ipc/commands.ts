@@ -10,6 +10,7 @@ import type {
   AgentRace,
   AgentTaskRun,
   AgentTeam,
+  AgentTeamPlan,
   AgentTurn,
   AgentWorkReport,
   ArchifyAiKind,
@@ -420,8 +421,14 @@ export interface AgentTaskRunRequest {
   pipeline: string;
 }
 
-/** The pipelines a task can be run through (TASK-009). */
-export const listAgentPipelines = () => invoke<AgentPipeline[]>("list_agent_pipelines");
+/** The pipelines a workspace's tasks can be run through: the built-in ones, then its own (TASK-009, TASK-017). */
+export const listAgentPipelines = (workspaceId: string) => invoke<AgentPipeline[]>("list_agent_pipelines", { workspaceId });
+
+/** Creates a workspace's pipeline when its id is "" and replaces it otherwise; answers it as stored (TASK-017). */
+export const saveAgentPipeline = (workspaceId: string, pipeline: AgentPipeline) =>
+  invoke<AgentPipeline>("save_agent_pipeline", { workspaceId, pipeline });
+
+export const deleteAgentPipeline = (workspaceId: string, id: string) => invoke<null>("delete_agent_pipeline", { workspaceId, id });
 
 /**
  * Turns a task into the first contender of a race and starts them all, each in a worktree of its
@@ -443,7 +450,11 @@ export const keepAgentRaceContender = (taskId: string) => invoke<AgentTask>("kee
  * Makes a task a team's: a lead plans it and its parts are worked on as a graph (TASK-014). On a
  * team that halted it goes on with the parts that did not get in. Stopped with `stopAgentTaskRun`.
  */
-export const startAgentTeam = (request: { task_id: string; pipeline: string }) => invoke<AgentTask>("start_agent_team", { request });
+export const startAgentTeam = (request: { task_id: string; pipeline: string; review_plan: boolean }) =>
+  invoke<AgentTask>("start_agent_team", { request });
+
+/** Replaces the plan of a team that waits for it to be reviewed; answers the team (TASK-018). */
+export const saveAgentTeamPlan = (groupId: string, plan: AgentTeamPlan) => invoke<AgentTeam>("save_agent_team_plan", { groupId, plan });
 
 /** A team's plan and where each part stands; null for a group that is not a team. */
 export const getAgentTeam = (groupId: string) => invoke<AgentTeam | null>("get_agent_team", { groupId });

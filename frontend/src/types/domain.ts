@@ -1251,9 +1251,15 @@ export interface AgentTaskProgress {
   /** Which try at the step this is, from 1. */
   attempt: number;
   dispatches: number;
-  state: "running" | "done" | "halted";
-  /** Why it halted. */
+  /**
+   * `paused` is waiting for the engine's quota: it goes on by itself at `resume_at` (TASK-016).
+   * `planned` is a team's plan waiting to be read before its parts start (TASK-018).
+   */
+  state: "running" | "paused" | "done" | "halted" | "planned";
+  /** Why it halted or paused. */
   note: string;
+  /** ISO time a paused pipeline goes on at; null in any other state. */
+  resume_at: string | null;
 }
 
 /** Who runs one copy of a raced task: "" is as routed (TASK-012). */
@@ -1316,25 +1322,44 @@ export interface AgentTeam {
   branch: string;
   pipeline: string;
   items: AgentTeamItem[];
-  state: "planning" | "running" | "done" | "halted";
+  /** `planned` is a plan waiting to be read, and changed, before its parts start (TASK-018). */
+  state: "planning" | "planned" | "running" | "done" | "halted";
   note: string;
+  summary: string;
+  /** Whether the plan waits for the person before its parts start. */
+  review_plan: boolean;
+}
+
+/** A plan as it is written back while it waits to be reviewed (TASK-018). */
+export interface AgentTeamPlan {
+  items: Pick<AgentTeamItem, "id" | "role" | "title" | "goal" | "depends_on">[];
   summary: string;
 }
 
 /** A way of doing a task in steps, each an unattended turn (TASK-009). */
 export interface AgentPipeline {
+  /** "" before it is saved. */
   id: string;
   name: string;
-  steps: {
-    id: string;
-    kind: "work" | "plan" | "review";
-    role: string;
-    check: boolean;
-    on_fail: string;
-    retries: number;
-  }[];
+  steps: AgentPipelineStep[];
+  /** 0 is no bound of that kind. */
   max_minutes: number;
   max_usd: number;
+  /** The ones that are code: run and duplicated, never changed (TASK-017). */
+  builtin: boolean;
+}
+
+/** One turn of a pipeline (TASK-009). */
+export interface AgentPipelineStep {
+  id: string;
+  kind: "work" | "plan" | "review";
+  /** Who does it: a built-in role or a workspace agent's (TASK-011). */
+  role: string;
+  /** Run the project's verification command after a step that writes. */
+  check: boolean;
+  /** The step the work goes back to when this one does not pass; "" is this very step. */
+  on_fail: string;
+  retries: number;
 }
 
 /** One unattended turn of an agent on a task (TASK-005). */

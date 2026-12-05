@@ -40,6 +40,14 @@ const SystemPrompt = `You are working on a task unattended, in the current direc
 - Do not commit, push, or change branches: your changes are recorded for you when the turn ends.
 - End with a short summary: what you changed, how you verified it, and anything left undone or uncertain.`
 
+// ParallelNote is added to what a turn is told when other agents have turns going in the same
+// repository at that moment (TASK-009).
+const ParallelNote = `Other agents are working in this repository right now, each in a checkout of its own and on a branch of its own.
+
+- Stay in the current directory: do not read, change or remove another worktree, and do not switch, merge, rebase or delete a branch that is not yours.
+- A file outside your task may change under someone else's hands: do not rely on having read it, and do not "fix" what another agent left half done.
+- If your task needs something that is not in your checkout yet, say so in your summary instead of writing it yourself.`
+
 var (
 	// ErrBusy refuses a second turn while the task's last one is still going.
 	ErrBusy = errors.New("this task is already running")
@@ -94,6 +102,14 @@ type Workplace interface {
 	// Merge merges branch into target without touching any checkout, and answers the conflicted
 	// paths when it could not.
 	Merge(ctx context.Context, repo, branch, target string) (conflicts []string, err error)
+	// MergeInto merges the branch target into the worktree at path, in that checkout, and answers
+	// the conflicted paths: they are left in the tree with their markers, the merge unfinished,
+	// for an agent to settle (TASK-019). Commit finishes it; Abandon undoes it.
+	MergeInto(ctx context.Context, path, target string) (conflicts []string, err error)
+	// Unresolved answers which of files still carry conflict markers in the worktree at path.
+	Unresolved(ctx context.Context, path string, files []string) []string
+	// Abandon undoes an unfinished merge in the worktree at path, back to its last commit.
+	Abandon(ctx context.Context, path string) error
 	// Commit records everything changed in a worktree, reporting whether anything was.
 	Commit(ctx context.Context, path, message string) (bool, error)
 	// Verify runs the project's verification command in dir; false when the project has none.
@@ -116,6 +132,8 @@ type Runner struct {
 	place   Workplace
 	emitter bridge.Emitter
 	slots   *governor
+	// policy is set once by Configure, before anything is started.
+	policy Policy
 
 	mu sync.Mutex
 	// stops holds, by task, the way to end what is running for it.
@@ -127,11 +145,13 @@ func NewRunner(store *Store, engine Engine, place Workplace, emitter bridge.Emit
 	if emitter == nil {
 		emitter = bridge.NopEmitter{}
 	}
-	return &Runner{
+	runner := &Runner{
 		store: store, engine: engine, place: place, emitter: emitter,
 		slots: newGovernor(maxTurns, maxTurnsPerModel),
 		stops: make(map[string]context.CancelFunc, 4),
 	}
+	runner.Configure(Policy{})
+	return runner
 }
 
 // StartRequest is one turn asked for a task.
@@ -183,14 +203,16 @@ func (r *Runner) begin(ctx context.Context, request StartRequest, attached bool)
 		// Its card stands for a lead's plan and its parts, not for a turn of its own (TASK-014).
 		return Task{}, nil, ErrIsTeam
 	}
-	// A pipeline that halted is gone on with, where it stopped, by starting the task again.
-	resuming := request.Pipeline == "" && task.Pipeline != "" && task.Progress != nil && task.Progress.State == ProgressHalted
+	// A pipeline that halted is gone on with, where it stopped, by starting the task again; so is
+	// one left waiting for quota by a run of the application that has ended (TASK-016).
+	resuming := request.Pipeline == "" && task.Pipeline != "" && task.Progress != nil &&
+		(task.Progress.State == ProgressHalted || task.Progress.State == ProgressPaused)
 	if resuming {
 		request.Pipeline = task.Pipeline
 	}
 	var pipeline Pipeline
 	if request.Pipeline != "" {
-		if pipeline, err = pipelineByID(request.Pipeline); err != nil {
+		if pipeline, err = r.store.Pipeline(ctx, task.WorkspaceID, request.Pipeline); err != nil {
 			return Task{}, nil, err
 		}
 		// Its steps are reviewed against the commit the worktree started from, and its work is
@@ -400,6 +422,13 @@ func (r *Runner) turn(ctx context.Context, run Run, turn Turn) Run {
 	run.State = RunRunning
 	run = r.save(ctx, run)
 	r.announce(ctx, run.TaskID)
+
+	// Told only when it is true, and as it starts: an agent that reads the repository's history or
+	// its other branches mid-turn would otherwise take another's half-done work for the state of
+	// things. A count that cannot be read is no note — the turn is not held up for it.
+	if others, err := r.store.WorkingAlongside(ctx, run.RepoPath, run.TaskID); err == nil && others > 0 && run.RepoPath != "" {
+		turn.SystemPrompt = strings.TrimSpace(turn.SystemPrompt + "\n\n" + ParallelNote)
+	}
 
 	// The engine's process does not end with the context, on purpose; this is what ends it.
 	unhook := context.AfterFunc(ctx, func() { r.engine.Stop(run.ID) })

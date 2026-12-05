@@ -236,6 +236,33 @@ func (c AzureClient) LatestIterationID(ctx context.Context, project, repoID stri
 	return found.Value[len(found.Value)-1].ID, nil
 }
 
+// LatestIterationCommit is the source branch's commit as of the pull request's newest iteration —
+// what Azure has for "the head a comment would be anchored against" (`XLANG-014`). It is "" when
+// the pull request has no iteration or its newest one carries no source commit: nothing to compare.
+//
+// The newest is the highest id, not the last of the list: the API documents no order.
+func (c AzureClient) LatestIterationCommit(ctx context.Context, project, repoID string, prID int64) (string, error) {
+	// `BUG-PROV-a`: raw repo id.
+	url := withVersion(fmt.Sprintf("%s/pullRequests/%d/iterations", c.repoRoot(project, repoID), prID), azureAPIVersion)
+
+	var found azureList[struct {
+		ID              int64 `json:"id"`
+		SourceRefCommit struct {
+			CommitID string `json:"commitId"`
+		} `json:"sourceRefCommit"`
+	}]
+	if err := c.get(ctx, url, &found); err != nil {
+		return "", err
+	}
+	newest, commit := int64(-1), ""
+	for _, iteration := range found.Value {
+		if iteration.ID > newest {
+			newest, commit = iteration.ID, strings.TrimSpace(iteration.SourceRefCommit.CommitID)
+		}
+	}
+	return commit, nil
+}
+
 // Blob reads one file's bytes. Its error is the one in this client that drops the response body:
 // a blob's failure body is not a sentence anybody reads.
 func (c AzureClient) Blob(ctx context.Context, project, repoID, sha string) ([]byte, error) {

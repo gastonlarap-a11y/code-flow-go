@@ -203,6 +203,14 @@ report none, and their turns show none — except OpenCode driven over the Agent
 (`AI-063`, opt-in), whose turns report tokens and the session's cost, and report them for a turn
 that failed or was stopped as well.
 
+**Working alongside others.** When a turn starts while another task has a turn `running` in the
+same repository — any checkout of it (`Store.WorkingAlongside`, on `repo_path`) — `ParallelNote` is
+appended to what the turn is told: stay in the current directory, leave other worktrees and
+branches alone, do not rely on files outside the task, and report what is missing instead of
+writing it. Said only when it is true at that moment; a turn that started alone is told nothing,
+and a count that cannot be read adds no note. It applies to single turns and to every step of a
+pipeline, a race or a team.
+
 **Edge cases**:
 - A task with no project, or whose project is gone: `this task has no project to work in`.
 - A second turn while one is going: `this task is already running`.
@@ -219,7 +227,7 @@ that failed or was stopped as well.
 |---|---|---|
 | `start_agent_task_run` | `request: { task_id, worktree, message, provider, model, pipeline }` | the task as it now stands (`active`, `run.state = queued`); the turn outlives the call |
 | `stop_agent_task_run` | `taskId: string` | — ; not an error when nothing runs |
-| `list_agent_pipelines` | — | `AgentPipeline[]`, the built-in pipelines (TASK-009) |
+| `list_agent_pipelines` | `workspaceId: string` | `AgentPipeline[]`: the built-in pipelines (TASK-009), then the workspace's own (TASK-017) |
 | `list_agent_task_runs` | `taskId: string` | `AgentTaskRun[]`, oldest first |
 
 `provider` and `model` override the routed engine; blank means as routed. `worktree` is read on
@@ -293,7 +301,7 @@ why: the command and the end of its output, or the reviewer's requirements. That
 its own conversation** (the session of its last turn), so it does not read the repository again.
 A step may fail `retries` times; one more stops the pipeline.
 
-The two built in (`list_agent_pipelines`):
+The two built in (`list_agent_pipelines`; a workspace adds its own, `TASK-017`):
 
 | Id | Steps |
 |---|---|
@@ -322,8 +330,7 @@ ever sent back to a step that exists — from a review, one that writes. An unkn
 `unknown pipeline: <id>`. Starting one turn on a task that was in a pipeline clears both columns.
 
 **Edge cases**:
-- An exhausted quota is a failed turn like any other: the pipeline halts with the engine's own
-  message and is resumed by the person when the quota is back. Nothing waits and retries by itself.
+- An exhausted quota is not a failed step: the pipeline pauses and goes on by itself (`TASK-016`).
 - `max_usd` counts what the engines priced; an engine that reports no cost never reaches it.
 - A project without a verification command passes every `check`: `implement-verify-repair` is then
   one turn and a commit.
@@ -497,7 +504,7 @@ not. A part whose dependencies are now all in starts from the branch as it then 
 | `running` | its task is being worked on |
 | `merged` | in the integration branch |
 | `failed` | its turn or pipeline did not end in review, or the merge itself failed; `note` says why |
-| `conflict` | it finished, and conflicts with what is already merged; `note` lists the paths |
+| `conflict` | it finished, conflicts with what is already merged, and its one automatic try at settling it did not work (`TASK-019`); `note` lists the paths and says why |
 
 A part that fails or conflicts is left where it is — task, worktree and branch — and what depends
 on it never starts; the rest of the graph goes on. When nothing is running and nothing more can
@@ -508,7 +515,8 @@ them; they merge it or open it as a pull request.
 
 **Edge cases**:
 - Two parts that do not depend on each other and edit the same file: the second to finish
-  conflicts. The lead is told to plan against it; nothing resolves it automatically.
+  conflicts. The lead is told to plan against it; when it happens all the same, the part's own
+  agent gets one try at settling it (`TASK-019`).
 - Deleting a task deletes any group left with no task in it — a team's or a race's (measured:
   deleting a finished team's cards used to leave its group row behind).
 - Closing CodeFlow mid-way leaves the card halted, not running (`AbandonRuns` halts every progress
@@ -522,9 +530,167 @@ project's own checkout was untouched. Not measured: a failed part, a conflict, g
 halted team, a team whose parts run through a pipeline — those are tests against a fake engine and
 a fake workplace (`team_test.go`).
 
-## Not here yet
+### TASK-016 A pipeline out of quota waits for it
+**Implementation**: `backend/agenttasks/pause.go` (`Runner.pause`, `quotaWait`, `Runner.ResumePaused`, `Policy`) ·
+`backend/agenttasks/pipelinerun.go` · `backend/agenttasks/store.go` (`Paused`) · `backend/ai/agentturn.go`
+(`Router.PipelinesAutoResume`) · `backend/app/registry.go` · `frontend/src/lib/agents/tasks.ts`
+(`isPaused`, `resumeTime`) · `frontend/src/components/settings/PipelineAutoResumeSetting.tsx`
+**Behaviour**: a step whose turn failed because the engine ran out of quota (`ai.QuotaSignal` on the
+turn's error, `AI-056`) did not fail at its work: it would pass an hour later. So the pipeline does
+not halt. Its progress becomes `paused` with `resume_at`, nothing runs, and when the time comes the
+**same step** is given the same prompt in the conversation the failed turn left — a new turn row.
 
-Editing a pipeline or writing one's own — the two built in are all there is. A note in the prompt
-when another agent is writing in the same repository at the same time.
+How long it waits, in order:
+
+| The engine's message | Wait |
+|---|---|
+| Names a delay (`try again in 45 minutes`, `retry in 2h 30m`, `in 90 seconds`) | That, plus one minute |
+| Names a time of day (`resets 6pm`, `resets at 15:15`) | Until the next time the person's clock reads it, plus one minute |
+| Either of the above, further than 6 hours away | As if it named nothing: a weekly limit is the person's to decide on |
+| Names nothing this can read | 30 minutes the first time, 60 the second, 120 the third |
+
+A bare number (`resets 5 hour window`) is not a time of day: it needs its minutes or its am/pm.
+
+Bounds: at most **three** pauses per run of the pipeline; a fourth exhausted quota halts it with
+`the engine was still out of quota after 3 waits`. The time waited does not count against
+`max_minutes`. `stop_agent_task_run` during the wait ends it and halts the pipeline (`stopped`); a
+paused task is still claimed, so starting it again answers `this task is already running`.
+
+Switched off by the app setting `agent_pipeline_auto_resume` = `off` (anything else is on): the
+pipeline then halts as before, with a note that says when the quota should be back.
+
+`Progress` gains `resume_at` (RFC 3339, `null` in every state but `paused`) and the state `paused`.
+
+**Across a restart**: `AbandonRuns` leaves a `paused` progress as it is — no turn of it was live. At
+start-up `ResumePaused` takes each one up: it waits until its `resume_at` and starts the task, which
+resumes the pipeline at its step. A paused task that is a team's part is halted instead — its team
+was halted with it, and going on with the team tries the part again — and so is every paused task
+when waiting is switched off.
+**Edge cases**: only pipelines wait; a single turn out of quota fails as before, with the engine's
+message. Whether a message means quota is the engine layer's phrase list, with `BUG-AI-b`'s known
+false positive: a turn that failed for another reason while its error mentions one of the phrases
+would be waited on — bounded by the three pauses.
+**Frontend dependency**: a paused card stays in "In progress" and reads "Paused until HH:MM"; Stop
+is what the person can do. Settings → Agent consoles carries the switch.
+**Not verified** against a real exhausted quota: tests against a fake engine and a held clock
+(`pause_test.go`).
+
+### TASK-017 A workspace's own pipelines
+
+The two built in are where one starts. A workspace keeps up to **32** of its own beside them, in
+`agent_pipelines`:
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT PK | a UUID, minted on creation |
+| `workspace_id` | TEXT NOT NULL | → `workspaces(id)` ON DELETE CASCADE |
+| `name` | TEXT NOT NULL | trimmed, at most 80 bytes |
+| `definition` | TEXT NOT NULL | the pipeline whole, as the JSON the renderer reads |
+| `created_at`, `updated_at` | TEXT NOT NULL | |
+
+Index `idx_agent_pipelines_workspace (workspace_id, created_at)`. The built-in pipelines are code,
+never rows; `AgentPipeline.builtin` tells the two apart.
+
+| Command | Parameters | Result |
+|---|---|---|
+| `list_agent_pipelines` | `workspaceId: string` | `AgentPipeline[]`: the built-in ones, then the workspace's, oldest first |
+| `save_agent_pipeline` | `workspaceId: string`, `pipeline: AgentPipeline` | the pipeline as stored; `id: ""` creates, any other replaces |
+| `delete_agent_pipeline` | `workspaceId: string`, `id: string` | — ; not an error when it is already gone |
+
+**Nothing that could not run is stored.** Saving applies the rule a run applies
+(`Pipeline.validate`): 1–16 steps; each with an id used once and a kind of `plan`, `work` or
+`review`; `retries` 0–8; `max_minutes` 0–1440 and `max_usd` ≥ 0 (0 is no bound); `on_fail` naming a
+step that exists and writes. The refusal names the pipeline as the person named it and is shown as
+it is. A built-in pipeline is refused by both commands (`ErrBuiltinPipeline`): it is duplicated, and
+the copy edited. Replacing an id the workspace does not have is `ErrUnknownPipeline`.
+
+A pipeline is resolved **per workspace** wherever one is named — a turn, a race, a team
+(`Store.Pipeline`): another workspace's id is unknown. Deleting a pipeline leaves the tasks run
+through it as they are; going on with one that had halted answers `ErrUnknownPipeline` rather than
+starting over through something else. A stored definition that no longer reads is left out of the
+list and can still be deleted by id.
+
+**Frontend dependency**: the board's **Pipelines** button opens `PipelinesDialog` — the list, with
+Duplicate on every row and Edit/Delete on the workspace's own, and one draft at a time: name, the
+steps in order (name, kind, role, where the work goes back to, retries, whether the project's
+verification runs), the two bounds. `lib/agents/pipelines.ts` holds the draft's changes (renaming a
+step follows it where others send work back to it); whether the draft can run is the backend's to
+say. The role picker lists the eight built-in roles (`TASK-011`); a workspace agent's role already
+on a step is kept, but cannot be picked there yet.
+
+### TASK-018 A lead's plan read before it is carried out
+
+`start_agent_team`'s request carries `review_plan`. With it, a team whose lead has answered with a
+valid plan does **not** start its parts: it becomes `planned`, the integration branch already made,
+and its card reads `progress: { step: "plan", state: "planned" }` — active, nothing running, so it
+sits in **Needs you** ("The team's plan waits for your review"). `review_plan` is stored on the team
+and read when it is first started, and when one that halted before it had a plan plans again.
+
+| Command | Parameters | Result |
+|---|---|---|
+| `save_agent_team_plan` | `groupId: string`, `plan: { items: { id, role, title, goal, depends_on }[], summary }` | the `AgentTeam`, its parts replaced and all `waiting` |
+
+- Only a `planned` team's plan is changed (`ErrPlanNotOpen` otherwise; `ErrGroupNotFound` for a
+  group that is not a team). Nothing has run, so nothing is lost.
+- The plan is held to what the lead's own answer is held to (`Plan.validate`, TASK-014): 1–8 parts,
+  ids used once, a title and a goal each, dependencies on parts that exist, no circle. Ids, titles
+  and goals are trimmed; a title holds 200 bytes and a goal 8000, as a task's do; a role nobody has
+  becomes `developer`. A refused plan changes nothing.
+- `start_agent_team` on a `planned` team carries the plan out, exactly as a team that was not held
+  goes on after its lead. The lead is not asked again.
+- A `planned` team survives the app closing: it is at rest, not mid-way.
+
+**Frontend dependency**: the task dialog's "Review the plan before running it" under *Team with a
+lead*; `TeamDialog` shows `TeamPlanEditor` for a `planned` team — the approach, and each part's
+title, role, goal and what it waits on (only the parts that would not make a circle are offered),
+remove, add (up to 8) — with **Save plan** and **Run plan**. Run writes the plan back first when it
+changed, and shows the backend's reason when it is refused. A part's id is not editable: others
+name it.
+
+### TASK-019 A part that conflicts gets one automatic try
+
+A finished part whose branch does not merge into the integration branch is not given up at once.
+**Once per part, never twice** (`Runner.reconcile`, from `land`):
+
+1. The integration branch is merged **into the part's own worktree** (`Workplace.MergeInto` →
+   `git.MergeIntoWorktree`): what did not conflict is there, what did is left in the files with
+   git's markers, and the merge is unfinished.
+2. The agent that wrote the part is given **one turn** in that checkout, in its own conversation
+   (the session, provider and model of the part's last turn) and under the part's role: the list of
+   conflicted files, and the instruction to keep **both** intentions, leave no marker, edit only
+   what the conflicts need, and run no git command that changes history. It is a run row of its
+   own, `step: "conflict"`, so its tokens and cost count with the part's; the part's card is
+   `active` while it runs and back in `review` after.
+3. The files that conflicted are read for a marker left behind (`<<<<<<< ` or `>>>>>>> ` at the
+   start of a line — `git.ConflictMarkersIn`; a line of `=======` alone is not one).
+4. The project's verification command (`AI-062`), when it has one, is run on the result.
+5. The worktree is committed (`merge: bring the team's work into <title>`), which concludes the
+   merge with both parents, and the part is merged into the integration branch again.
+
+The part is `merged` when all of it holds. Anything else — the turn failed or was stopped, a marker
+was left, verification failed, the commit failed, it conflicts again — makes it `conflict`, as
+before, the note saying which: `conflicts with what is already merged: <paths> — settling it
+automatically did not work: <why>`. In every case but "conflicts again" the unfinished merge is
+undone (`Workplace.Abandon` → `git reset --hard HEAD`): the checkout is back at the part's own last
+commit, which is the part's work, untouched. After "conflicts again" the checkout holds the merge
+commit the agent's settlement produced, on the part's branch.
+
+**Edge cases**:
+- While a part is being settled no other part lands: the scheduler does one thing at a time, so
+  the integration branch the settlement was made against is the one it is merged into.
+- Going on with a halted team tries a `conflict` part again with a task of its own (`TASK-014`),
+  from the integration branch as it now is — the usual way out of a conflict that was not settled.
+- No verification command means step 4 is skipped, as for a pipeline's step.
+
+**Measured live** (2026-12-05, OpenCode 1.19.6 over ACP, a free model, a throwaway repository):
+two parts changed the same function — one added an overflow check, the other a log line and an
+import. The integration branch merged into the part's checkout left one conflicted file; the turn
+with the prompt above took 41 s, kept both changes, left no marker and ran no git command; the
+commit concluded the merge and the part then got in as a fast-forward. **Not measured**: the whole
+of `reconcile` driven by a real team (`teamconflict_test.go` drives it with a fake engine and
+workplace, `backend/git/worktree_conflict_test.go` the git half on real repositories), a conflict
+across several files, and Windows.
+
+## Not here yet
 
 Agents other than Claude Code and Codex reporting through a protocol of their own. A separate change.

@@ -105,14 +105,14 @@ func (r *Runner) StartRace(ctx context.Context, request RaceRequest) ([]Task, er
 	if len(request.Contenders) < minContenders || len(request.Contenders) > maxContenders {
 		return nil, ErrRaceSize
 	}
-	if request.Pipeline != "" {
-		if _, err := pipelineByID(request.Pipeline); err != nil {
-			return nil, err
-		}
-	}
 	task, err := r.store.Get(ctx, request.TaskID)
 	if err != nil {
 		return nil, err
+	}
+	if request.Pipeline != "" {
+		if _, err := r.store.Pipeline(ctx, task.WorkspaceID, request.Pipeline); err != nil {
+			return nil, err
+		}
 	}
 	switch {
 	case task.Run != nil || task.ConsoleKey != "" || task.GroupID != "":

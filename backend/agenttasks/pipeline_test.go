@@ -25,7 +25,8 @@ func (b *bench) finished(t *testing.T) agenttasks.Task {
 	var task agenttasks.Task
 	require.Eventually(t, func() bool {
 		last, ok := b.events.last()
-		if !ok || last.Progress == nil || last.Progress.State == agenttasks.ProgressRunning {
+		if !ok || last.Progress == nil || last.Progress.State == agenttasks.ProgressRunning ||
+			last.Progress.State == agenttasks.ProgressPaused {
 			return false
 		}
 		task = last
