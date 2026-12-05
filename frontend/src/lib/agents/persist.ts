@@ -28,6 +28,8 @@ export interface AgentSessionRecord {
   projectId: string | null;
   /** The workspace it was launched in, whose MCP servers it is handed; null when none. */
   workspaceId: string | null;
+  /** The workspace's agent it works as, whose prompt it is told on every start; null for none (AGT-031). */
+  agentId: string | null;
   worktree: AgentWorktreeRef | null;
   /** Whether it is handed the code map and the workspace's MCP servers (AGT-018). */
   repoContext: boolean;
@@ -93,6 +95,8 @@ function toSession(entry: unknown): AgentSessionRecord | null {
     cwd: e.cwd,
     projectId,
     workspaceId: typeof e.workspaceId === "string" && e.workspaceId !== "" ? e.workspaceId : null,
+    // Saved before 3.31: none.
+    agentId: typeof e.agentId === "string" && e.agentId !== "" ? e.agentId : null,
     worktree: toWorktree(e.worktree),
     // Saved before 3.15: off, which is how those consoles ran.
     repoContext: e.repoContext === true,

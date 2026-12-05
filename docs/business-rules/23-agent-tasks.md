@@ -917,8 +917,25 @@ Choosing a pipeline in the dialog shows **its cast**: each step that has a role 
 would do it — the first enabled one of that role with a prompt, as the runner chooses — or, in the
 warning colour, that no agent has the role and the built-in one does it.
 **Frontend dependency**: `TaskDialog`; `castOf`.
-**Not here**: an agent for a console. A console's instructions are one file per folder, shared by
-every console opened there (AGT-019); an agent's prompt needs one per console.
+A task started **in a console** takes an agent too, when its tool is one that is handed the
+workspace's context: the console is told the agent's prompt (`22-agent-terminals.md` AGT-031). The
+tool and its model stay the preset's.
+
+### TASK-027 Merging a task's work from its detail
+
+The detail's Changes tab merges the task's branch into a local branch of the person's — the
+checked-out one by default — with `worktree_merge` (GIT-053), so work done in the background needs
+no console to be taken. Offered when the task has no console (with one, the merge is the console's
+dialog, AGT-017), is not being worked on and is not done.
+
+- A branch with more than one commit of its own says so, pointing at the hand-over above it
+  (TASK-025): merging does not squash.
+- Conflicts merge nothing into a branch that is not checked out, and leave the checked-out one
+  mid-merge for the Changes view; either way the task stays where it is and the dialog says which.
+- A merge that settles marks the task **done** and, when "Delete the worktree and its branch after
+  merging" is ticked (the default), removes both — unless the worktree holds files that are not
+  committed, which keeps it and says how many (AGT-032).
+**Frontend dependency**: `TaskDetailDialog` (`MergeWork`); `cleanupAfterMerge`, `uncommittedCount`.
 
 ## Not here yet
 

@@ -109,6 +109,10 @@ export function deliverablePaths(files: readonly FileDiffInfo[], status: RepoSta
   return paths;
 }
 
+/** How many files a worktree holds that are not committed; 0 when its status could not be read. */
+export const uncommittedCount = (status: RepoStatusInfo | null): number =>
+  status ? status.staged.length + status.unstaged.length + status.untracked.length + status.conflicted.length : 0;
+
 /** What a card's one named button does. */
 export type CardAction = "reply" | "console" | "why" | "review";
 

@@ -12,8 +12,9 @@ import { LineCommentNote } from "./LineCommentNote";
 import { Checkbox } from "../common/Checkbox";
 import { commentAt, FLAG_LABEL, flagsAt, withComment, type LineComment } from "../../lib/agents/workCheck";
 import { getStatus, gitPush, listBranches, openInVsCode, worktreeDiff, worktreeList, worktreeMerge, worktreeRemove } from "../../lib/ipc/commands";
-import { branchChoices, defaultMergeTarget, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
+import { branchChoices, cleanupAfterMerge, defaultMergeTarget, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
+import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { confirmAction } from "../../state/confirmStore";
 import { useToastStore } from "../../state/toastStore";
 import { useUiStore } from "../../state/uiStore";
@@ -57,6 +58,8 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
   // What the AI's review found (AGT-025), kept with its target for the same reason as the check.
   const [review, setReview] = useState<{ target: string; found: ParsedAnalysis } | null>(null);
   const [delivering, setDelivering] = useState(false);
+  // Whether a merge that settles removes the worktree and its branch (AGT-032).
+  const [cleanup, setCleanup] = useState(true);
   // Bumped when files of the worktree were written from here (AGT-027), to read it again.
   const [reloads, setReloads] = useState(0);
   // A pull request is opened on a project's host: a console launched outside any project has none.
@@ -171,6 +174,19 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
       } else {
         useToastStore.getState().pushToast(t("agents.merged", { branch: worktree.branch, target }), "success");
       }
+      // The work is in the target now: what it was done in goes with it, when asked (AGT-032).
+      const after = cleanupAfterMerge(cleanup, outcome.status, info?.changed ?? 0);
+      if (after === "keep_uncommitted") {
+        useToastStore.getState().pushToast(t("agents.mergeKeptUncommitted", { n: info?.changed ?? 0 }), "info");
+      } else if (after === "remove") {
+        await useAgentsStore.getState().stop(session.key);
+        await worktreeRemove(worktree.repoPath, worktree.path, { force: false, deleteBranch: true });
+        await useAgentsStore.getState().remove(session.key);
+        // A task whose console this was is finished: its work is merged and its console is gone.
+        const tasks = useAgentTasksStore.getState();
+        const task = tasks.tasks.find((held) => held.console_key === session.key);
+        if (task) await tasks.save({ ...task, status: "done", console_key: "" });
+      }
       onClose();
     } catch (e) {
       useToastStore.getState().pushToast(String(e), "error");
@@ -269,6 +285,10 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
               options={choices.local.map((b) => ({ value: b, label: b === choices.current ? t("agents.branchCurrent", { branch: b }) : b }))}
             />
             {!intoCheckedOut && <span className="text-badge">{t("agents.mergeOtherBranch", { target })}</span>}
+          </label>
+          <label className="flex items-center gap-2 text-[var(--cf-text)]">
+            <Checkbox checked={cleanup} onChange={setCleanup} disabled={busy} />
+            {t("agents.mergeCleanup")}
           </label>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
             <dt className="text-[var(--cf-text-muted)]">{t("agents.ahead", { target })}</dt>

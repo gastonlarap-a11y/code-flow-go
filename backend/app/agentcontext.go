@@ -79,6 +79,23 @@ func (a agentContext) Instructions(ctx context.Context, workspaceID string) (str
 	return strings.TrimSpace(text), nil
 }
 
+// AgentPrompt is the prompt of one of the workspace's enabled agents (AGT-031).
+func (a agentContext) AgentPrompt(ctx context.Context, workspaceID, agentID string) (string, error) {
+	if a.store == nil || workspaceID == "" || agentID == "" {
+		return "", nil
+	}
+	agents, err := a.store.ListAgents(ctx, workspaceID)
+	if err != nil {
+		return "", fmt.Errorf("listing the workspace's agents: %w", err)
+	}
+	for _, agent := range agents {
+		if agent.ID == agentID && agent.Enabled {
+			return strings.TrimSpace(agent.Prompt), nil
+		}
+	}
+	return "", nil
+}
+
 // InstructionsPath is per console folder, like the MCP file and for the same reasons.
 func (a agentContext) InstructionsPath(root string) string {
 	return filepath.Join(a.paths.Base(), "agents", "instructions-"+shortHash(root))

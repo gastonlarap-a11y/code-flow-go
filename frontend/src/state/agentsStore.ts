@@ -45,6 +45,8 @@ export interface LaunchRequest {
   /** Hand it the code map and the workspace's MCP servers, when its command takes them (AGT-018). */
   repoContext?: boolean | undefined;
   workspaceId?: string | null | undefined;
+  /** The workspace's agent the console works as: its prompt joins the instructions (AGT-031). */
+  agentId?: string | null | undefined;
   title?: string | undefined;
   /** An opening task for Claude or Codex, sent on this first launch only (AGT-020). */
   initialTask?: string | undefined;
@@ -266,7 +268,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       }));
     },
 
-    launch: async ({ preset, cwd, projectId, worktree, title, repoContext, workspaceId, initialTask, existingWorktree, openingCommand }) => {
+    launch: async ({ preset, cwd, projectId, worktree, title, repoContext, workspaceId, agentId, initialTask, existingWorktree, openingCommand }) => {
       let runIn = existingWorktree?.path ?? cwd;
       let worktreeRef: AgentSession["worktree"] = existingWorktree ?? null;
       if (worktree) {
@@ -275,7 +277,11 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         worktreeRef = { path: created.path, branch: created.branch, repoPath: worktree.repoPath, base: worktree.base || null };
       }
 
-      const context = { repoContext: !!repoContext && takesRepoContext(preset.command), workspaceId: workspaceId ?? null };
+      const context = {
+        repoContext: !!repoContext && takesRepoContext(preset.command),
+        workspaceId: workspaceId ?? null,
+        agentId: agentId || null,
+      };
       // The task rides on this launch only; the session below stores the preset's own command.
       const command = openingCommand ?? withInitialTask(preset.command, initialTask ?? "");
       const sessionId = await openAgentTerminal({ cwd: runIn, command, shellIntegration: true, ...context });
@@ -308,6 +314,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         shellIntegration: true,
         repoContext: session.repoContext,
         workspaceId: session.workspaceId,
+        agentId: session.agentId,
       });
       update(key, { sessionId });
       persist();

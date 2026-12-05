@@ -99,6 +99,7 @@ describe("agentsStore", () => {
         worktree: { repoPath: "/w/repo", name: "fix", base: "develop" },
         repoContext: true,
         workspaceId: "ws1",
+        agentId: "agent-7",
       });
 
     expect(api.worktreeAdd).toHaveBeenCalledWith("/w/repo", "fix", "develop");
@@ -108,6 +109,8 @@ describe("agentsStore", () => {
       shellIntegration: true,
       repoContext: true,
       workspaceId: "ws1",
+      // The workspace's agent it works as rides on every start (AGT-031).
+      agentId: "agent-7",
     });
     const session = useAgentsStore.getState().sessions[0]!;
     expect(session).toMatchObject({
@@ -117,6 +120,7 @@ describe("agentsStore", () => {
       worktree: { branch: "agent/fix", repoPath: "/w/repo", base: "develop" },
       repoContext: true,
       workspaceId: "ws1",
+      agentId: "agent-7",
     });
     expect(useAgentsStore.getState().focusedKey).toBe(key);
   });
@@ -137,6 +141,7 @@ describe("agentsStore", () => {
                   cwd: "/w",
                   projectId: null,
                   workspaceId: "ws1",
+                  agentId: "agent-7",
                   worktree: null,
                   repoContext: true,
                   sessionId: "go-old",
@@ -161,6 +166,8 @@ describe("agentsStore", () => {
       shellIntegration: true,
       repoContext: true,
       workspaceId: "ws1",
+      // A restart is told the same agent as the launch was.
+      agentId: "agent-7",
     });
     expect(useAgentsStore.getState().sessions[0]!.sessionId).toBe("go-1");
     api.getSetting.mockImplementation(() => Promise.resolve(null));
@@ -168,7 +175,7 @@ describe("agentsStore", () => {
 
   it("reattaches to the sessions Go still runs after a renderer reload, and only to those", async () => {
     const record = (key: string, sessionId: string) => ({
-      key, title: key, presetId: "shell", command: "", cwd: "/w", projectId: null, workspaceId: null, worktree: null, repoContext: false, sessionId,
+      key, title: key, presetId: "shell", command: "", cwd: "/w", projectId: null, workspaceId: null, agentId: null, worktree: null, repoContext: false, sessionId,
     });
     api.getSetting.mockImplementation((key: string) =>
       Promise.resolve(
