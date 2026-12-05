@@ -88,6 +88,14 @@ type fakePlace struct {
 	merged []string
 	// conflicts answers the n-th merge (from 1) with these paths instead of merging.
 	conflicts map[int][]string
+	// What settling a conflict meets (TASK-019): the files the integration branch conflicts on in
+	// the part's checkout, whether merging it there fails, and the files still carrying markers
+	// after the agent's turn. mergedInto and abandoned record what was asked.
+	inConflict   []string
+	mergeIntoErr error
+	unresolved   []string
+	mergedInto   []string
+	abandoned    []string
 	// another makes the folder of a worktree after the first.
 	another func() string
 	// checks are the verification command's results in order; the last one repeats. None is a
@@ -112,6 +120,26 @@ func (p *fakePlace) Merge(_ context.Context, _, branch, target string) ([]string
 		return conflicts, nil
 	}
 	return nil, nil
+}
+
+func (p *fakePlace) MergeInto(_ context.Context, path, target string) ([]string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.mergedInto = append(p.mergedInto, target+" → "+path)
+	return p.inConflict, p.mergeIntoErr
+}
+
+func (p *fakePlace) Unresolved(context.Context, string, []string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.unresolved
+}
+
+func (p *fakePlace) Abandon(_ context.Context, path string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.abandoned = append(p.abandoned, path)
+	return nil
 }
 
 func (p *fakePlace) Open(_ context.Context, _, name, from string) (string, string, string, error) {

@@ -361,6 +361,38 @@ func ForkAgentBranch(ctx context.Context, repo, name string) (string, error) {
 	return branch, nil
 }
 
+// MergeIntoWorktree merges the branch target into the checkout at worktree and answers the paths
+// that conflicted (TASK-019) — an empty list when it merged clean or had nothing to merge. On a
+// conflict the merge is left unfinished on purpose, markers in the files: CommitWorktree concludes
+// it once they are settled, AbortMerge undoes it.
+func MergeIntoWorktree(ctx context.Context, worktree, target string) ([]string, error) {
+	outcome, err := MergeBranch(ctx, worktree, target, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	if outcome.Status == MergeConflicts {
+		return outcome.Conflicts, nil
+	}
+	return make([]string, 0), nil
+}
+
+// conflictMarker is a line git writes around the two sides of a conflict. The middle one
+// (`=======`) is left out: a line of equals signs is ordinary in Markdown and reStructuredText.
+var conflictMarker = regexp.MustCompile(`(?m)^(<{7}|>{7}) `)
+
+// ConflictMarkersIn answers which of paths, relative to worktree, still carry a conflict marker.
+// A path that cannot be read — deleted as the way of settling it, or a directory — carries none.
+func ConflictMarkersIn(worktree string, paths []string) []string {
+	left := make([]string, 0, len(paths))
+	for _, path := range paths {
+		content, err := os.ReadFile(filepath.Join(worktree, filepath.FromSlash(path)))
+		if err == nil && conflictMarker.Match(content) {
+			left = append(left, path)
+		}
+	}
+	return left
+}
+
 // ChangesSince is what a checkout holds that commit does not: its commits since, and what is still
 // uncommitted in its tracked files (TASK-010). For a worktree whose starting commit is known, which
 // needs no branch to compare with.

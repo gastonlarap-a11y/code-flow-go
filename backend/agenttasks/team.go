@@ -546,8 +546,13 @@ func (r *Runner) land(ctx context.Context, team *Team, result itemResult) {
 		item.State, item.Note = ItemFailed, "could not be merged: "+err.Error()
 		return
 	case len(conflicts) > 0:
-		item.State, item.Note = ItemConflict, "conflicts with what is already merged: "+strings.Join(conflicts, ", ")
-		return
+		// One try at settling it, by the agent whose part it is; never a second (TASK-019).
+		if why := r.reconcile(ctx, team, item, result); why != "" {
+			item.State = ItemConflict
+			item.Note = fmt.Sprintf("conflicts with what is already merged: %s — settling it automatically did not work: %s",
+				strings.Join(conflicts, ", "), why)
+			return
+		}
 	}
 	item.State, item.Note = ItemMerged, ""
 	// Best effort: a worktree left behind is listed with the others, where it can be discarded.
@@ -556,6 +561,105 @@ func (r *Runner) land(ctx context.Context, team *Team, result itemResult) {
 		r.settle(mergeCtx, item.TaskID, StatusDone, task.Result)
 		r.announce(mergeCtx, item.TaskID)
 	}
+}
+
+// stepConflict is the step a part's turn carries when it settles a conflict (TASK-019).
+const stepConflict = "conflict"
+
+// reconcile is the one automatic try at a part that conflicts with what the team already merged:
+// the integration branch is merged into the part's own checkout, the agent that wrote the part
+// settles the conflicts in its own conversation, the project's verification command is run, the
+// merge is committed, and the part is merged again. It answers "" when the part is in, and why not
+// otherwise — the checkout then back at the part's own last commit, for the person.
+func (r *Runner) reconcile(ctx context.Context, team *Team, item *TeamItem, result itemResult) string {
+	if ctx.Err() != nil {
+		return "stopped"
+	}
+	readCtx, cancel := after(ctx, 10*time.Second)
+	task, err := r.store.Get(readCtx, item.TaskID)
+	cancel()
+	if err != nil || task.Run == nil {
+		return "the part's last turn could not be read"
+	}
+	last := *task.Run
+
+	mergeCtx, cancel := after(ctx, 2*time.Minute)
+	files, err := r.place.MergeInto(mergeCtx, result.path, team.Branch)
+	cancel()
+	if err != nil {
+		return "the team's branch could not be merged into the part's checkout: " + err.Error()
+	}
+	abandon := func(why string) string {
+		undoCtx, cancel := after(ctx, time.Minute)
+		defer cancel()
+		if err := r.place.Abandon(undoCtx, result.path); err != nil {
+			return why + " (and the unfinished merge could not be undone: " + err.Error() + ")"
+		}
+		return why
+	}
+
+	if len(files) > 0 {
+		saveCtx, cancel := after(ctx, 10*time.Second)
+		run, err := r.store.BeginRun(saveCtx, Run{
+			TaskID: task.ID, State: RunQueued, Step: stepConflict, SessionID: last.SessionID,
+			RepoPath: last.RepoPath, WorkPath: last.WorkPath, Branch: last.Branch, Base: last.Base,
+			Prompt: "Your part is finished, but it conflicts with work other members of the team finished meanwhile. " +
+				"Their work has been merged into this checkout and the merge is unfinished: these files carry conflict markers " +
+				"(<<<<<<<, =======, >>>>>>>):\n\n- " + strings.Join(files, "\n- ") + "\n\n" +
+				"Settle every conflict so that BOTH intentions hold: what your part does and what theirs does. " +
+				"Do not drop their change to keep yours, nor yours to keep theirs; read both sides and what calls them. " +
+				"Leave no conflict marker in any file. Edit only what the conflicts need. " +
+				"Do not commit, do not abort the merge and do not run any other git command that changes history: " +
+				"the merge is committed for you once you are done.",
+		})
+		cancel()
+		if err != nil {
+			return abandon("the turn could not be recorded: " + err.Error())
+		}
+		r.settle(ctx, task.ID, StatusActive, task.Result)
+		role := r.roleOf(ctx, task.WorkspaceID, item.Role)
+		run = r.turn(ctx, run, Turn{
+			Prompt: run.Prompt, SystemPrompt: withRole(SystemPrompt, role), WorkDir: last.WorkPath, SessionID: last.SessionID,
+			Provider: last.Provider, Model: last.Model,
+		})
+		r.settle(ctx, task.ID, StatusReview, task.Result)
+		r.announce(ctx, task.ID)
+		switch {
+		case run.State == RunStopped:
+			return abandon("stopped")
+		case run.State != RunDone:
+			return abandon("the agent's turn failed: " + run.Error)
+		}
+		checkCtx, cancel := after(ctx, 30*time.Second)
+		left := r.place.Unresolved(checkCtx, result.path, files)
+		cancel()
+		if len(left) > 0 {
+			return abandon("conflict markers were left in " + strings.Join(left, ", "))
+		}
+	}
+
+	if task.ProjectID != nil {
+		if check, has := r.place.Verify(ctx, *task.ProjectID, result.path); has && !check.Passed {
+			if ctx.Err() != nil {
+				return abandon("stopped")
+			}
+			return abandon(fmt.Sprintf("the project's verification command failed on the result ($ %s)", check.Command))
+		}
+	}
+
+	commitCtx, cancel := after(ctx, time.Minute)
+	defer cancel()
+	if _, err := r.place.Commit(commitCtx, result.path, "merge: bring the team's work into "+subject(task.Title)); err != nil {
+		return abandon("the merge could not be committed: " + err.Error())
+	}
+	again, err := r.place.Merge(commitCtx, team.Repo, result.branch, team.Branch)
+	switch {
+	case err != nil:
+		return "could not be merged: " + err.Error()
+	case len(again) > 0:
+		return "it conflicts again: " + strings.Join(again, ", ")
+	}
+	return ""
 }
 
 // partGoal is everything a part's agent is told: its own goal, and enough of the team to stay out

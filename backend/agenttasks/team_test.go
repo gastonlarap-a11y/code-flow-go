@@ -145,7 +145,9 @@ func TestAPartThatConflictsHaltsWhatDependsOnItAndTheTeamIsGoneOnWith(t *testing
 	b := newBench(t)
 	b.engine.script = []agenttasks.Outcome{{Text: chainPlan}}
 	b.engine.outcome = agenttasks.Outcome{Text: "Did my part."}
-	b.place.conflicts = map[int][]string{1: {"export.go", "model.go"}}
+	// It conflicts, and conflicts again once its agent has had its one try at settling it (TASK-019).
+	b.place.conflicts = map[int][]string{1: {"export.go", "model.go"}, 2: {"export.go"}}
+	b.place.inConflict = []string{"export.go", "model.go"}
 
 	lead, team := b.teamed(t)
 
@@ -155,14 +157,14 @@ func TestAPartThatConflictsHaltsWhatDependsOnItAndTheTeamIsGoneOnWith(t *testing
 	assert.Equal(t, agenttasks.ItemWaiting, team.Items[1].State, "what depends on it never started")
 	assert.Contains(t, team.Note, "0 of 2 parts")
 	assert.Contains(t, team.Note, "export.go")
-	assert.Len(t, b.engine.asked(), 2)
+	assert.Len(t, b.engine.asked(), 3, "the lead, the part, and its one try at the conflict")
 	assert.Empty(t, b.place.discarded, "work that did not get in is left where it is")
 	conflicted := team.Items[0].TaskID
 
 	// Started again, the team tries what did not get in — with no second plan.
 	_, err := b.runner.StartTeam(t.Context(), agenttasks.TeamRequest{TaskID: lead.ID})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return len(b.engine.asked()) == 4 }, 5*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return len(b.engine.asked()) == 5 }, 5*time.Second, 5*time.Millisecond)
 	lead, team = b.teamEnded(t)
 
 	assert.Equal(t, agenttasks.TeamDone, team.State)

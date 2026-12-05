@@ -102,6 +102,14 @@ type Workplace interface {
 	// Merge merges branch into target without touching any checkout, and answers the conflicted
 	// paths when it could not.
 	Merge(ctx context.Context, repo, branch, target string) (conflicts []string, err error)
+	// MergeInto merges the branch target into the worktree at path, in that checkout, and answers
+	// the conflicted paths: they are left in the tree with their markers, the merge unfinished,
+	// for an agent to settle (TASK-019). Commit finishes it; Abandon undoes it.
+	MergeInto(ctx context.Context, path, target string) (conflicts []string, err error)
+	// Unresolved answers which of files still carry conflict markers in the worktree at path.
+	Unresolved(ctx context.Context, path string, files []string) []string
+	// Abandon undoes an unfinished merge in the worktree at path, back to its last commit.
+	Abandon(ctx context.Context, path string) error
 	// Commit records everything changed in a worktree, reporting whether anything was.
 	Commit(ctx context.Context, path, message string) (bool, error)
 	// Verify runs the project's verification command in dir; false when the project has none.

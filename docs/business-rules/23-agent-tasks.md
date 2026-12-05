@@ -504,7 +504,7 @@ not. A part whose dependencies are now all in starts from the branch as it then 
 | `running` | its task is being worked on |
 | `merged` | in the integration branch |
 | `failed` | its turn or pipeline did not end in review, or the merge itself failed; `note` says why |
-| `conflict` | it finished, and conflicts with what is already merged; `note` lists the paths |
+| `conflict` | it finished, conflicts with what is already merged, and its one automatic try at settling it did not work (`TASK-019`); `note` lists the paths and says why |
 
 A part that fails or conflicts is left where it is — task, worktree and branch — and what depends
 on it never starts; the rest of the graph goes on. When nothing is running and nothing more can
@@ -515,7 +515,8 @@ them; they merge it or open it as a pull request.
 
 **Edge cases**:
 - Two parts that do not depend on each other and edit the same file: the second to finish
-  conflicts. The lead is told to plan against it; nothing resolves it automatically.
+  conflicts. The lead is told to plan against it; when it happens all the same, the part's own
+  agent gets one try at settling it (`TASK-019`).
 - Deleting a task deletes any group left with no task in it — a team's or a race's (measured:
   deleting a finished team's cards used to leave its group row behind).
 - Closing CodeFlow mid-way leaves the card halted, not running (`AbandonRuns` halts every progress
@@ -645,6 +646,45 @@ title, role, goal and what it waits on (only the parts that would not make a cir
 remove, add (up to 8) — with **Save plan** and **Run plan**. Run writes the plan back first when it
 changed, and shows the backend's reason when it is refused. A part's id is not editable: others
 name it.
+
+### TASK-019 A part that conflicts gets one automatic try
+
+A finished part whose branch does not merge into the integration branch is not given up at once.
+**Once per part, never twice** (`Runner.reconcile`, from `land`):
+
+1. The integration branch is merged **into the part's own worktree** (`Workplace.MergeInto` →
+   `git.MergeIntoWorktree`): what did not conflict is there, what did is left in the files with
+   git's markers, and the merge is unfinished.
+2. The agent that wrote the part is given **one turn** in that checkout, in its own conversation
+   (the session, provider and model of the part's last turn) and under the part's role: the list of
+   conflicted files, and the instruction to keep **both** intentions, leave no marker, edit only
+   what the conflicts need, and run no git command that changes history. It is a run row of its
+   own, `step: "conflict"`, so its tokens and cost count with the part's; the part's card is
+   `active` while it runs and back in `review` after.
+3. The files that conflicted are read for a marker left behind (`<<<<<<< ` or `>>>>>>> ` at the
+   start of a line — `git.ConflictMarkersIn`; a line of `=======` alone is not one).
+4. The project's verification command (`AI-062`), when it has one, is run on the result.
+5. The worktree is committed (`merge: bring the team's work into <title>`), which concludes the
+   merge with both parents, and the part is merged into the integration branch again.
+
+The part is `merged` when all of it holds. Anything else — the turn failed or was stopped, a marker
+was left, verification failed, the commit failed, it conflicts again — makes it `conflict`, as
+before, the note saying which: `conflicts with what is already merged: <paths> — settling it
+automatically did not work: <why>`. In every case but "conflicts again" the unfinished merge is
+undone (`Workplace.Abandon` → `git reset --hard HEAD`): the checkout is back at the part's own last
+commit, which is the part's work, untouched. After "conflicts again" the checkout holds the merge
+commit the agent's settlement produced, on the part's branch.
+
+**Edge cases**:
+- While a part is being settled no other part lands: the scheduler does one thing at a time, so
+  the integration branch the settlement was made against is the one it is merged into.
+- Going on with a halted team tries a `conflict` part again with a task of its own (`TASK-014`),
+  from the integration branch as it now is — the usual way out of a conflict that was not settled.
+- No verification command means step 4 is skipped, as for a pipeline's step.
+
+**Not verified** against a live engine on a real conflict here: `teamconflict_test.go` drives it
+with a fake engine and workplace, `backend/git/worktree_conflict_test.go` the git half on real
+repositories. Windows is unmeasured.
 
 ## Not here yet
 
