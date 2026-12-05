@@ -247,11 +247,20 @@ func TestAnACPTurnIsFourCallsAndTheAnswerIsItsChunks(t *testing.T) {
 		prompt: func(a *fakeAgent, id json.RawMessage, _ map[string]any) {
 			a.cost(0.02)
 			a.say("Cambié el ")
-			a.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "edit app.go", "kind": "edit", "status": "pending"})
+			// As measured: announced with the tool's name alone, then updated with what it is
+			// about — twice — and finished with a list for content.
+			a.update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "edit", "kind": "edit", "status": "pending"})
+			for range 2 {
+				a.update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "edit", "status": "in_progress",
+					"rawInput": map[string]any{"filePath": "/repo/app.go"}})
+			}
+			a.update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "app.go", "status": "completed",
+				"content": []map[string]any{{"type": "content", "content": map[string]any{"type": "text", "text": "Edit applied."}}}})
 			a.say("saludo.\nListo.")
 			a.cost(0.05)
 			a.result(id, map[string]any{"stopReason": "end_turn",
-				"usage": map[string]any{"inputTokens": 120, "outputTokens": 30, "totalTokens": 150}})
+				"usage": map[string]any{"inputTokens": 120, "outputTokens": 30, "totalTokens": 9150,
+					"cachedReadTokens": 9000, "cachedWriteTokens": 5}})
 		}}
 	conn, shown := connect(t, agent, nil)
 
@@ -264,7 +273,8 @@ func TestAnACPTurnIsFourCallsAndTheAnswerIsItsChunks(t *testing.T) {
 	assert.Equal(t, "Cambié el saludo.\nListo.", result.Text)
 	assert.Equal(t, "s1", result.SessionID)
 	require.NotNil(t, result.Usage)
-	assert.Equal(t, int64(150), result.Usage.BilledTokens)
+	assert.Equal(t, int64(155), result.Usage.BilledTokens, "fresh input, output and cache writes")
+	assert.Equal(t, int64(9000), result.Usage.CachedTokens, "cache reads apart")
 	assert.InDelta(t, 0.05, result.Usage.CostUSD, 1e-9)
 
 	assert.Equal(t, []map[string]any{{"cwd": "/repo", "mcpServers": []any{}}}, agent.seen("session/new"))
@@ -274,7 +284,8 @@ func TestAnACPTurnIsFourCallsAndTheAnswerIsItsChunks(t *testing.T) {
 	require.Len(t, prompts, 1)
 	assert.Equal(t, []any{map[string]any{"type": "text", "text": "You are a backend engineer.\n\nChange the greeting."}},
 		prompts[0]["prompt"])
-	assert.Equal(t, []string{"Cambié el ", "▸ edit app.go", "saludo.", "Listo."}, *shown, "the log is shown by lines, tools between them")
+	assert.Equal(t, []string{"Cambié el ", "▸ edit /repo/app.go", "saludo.", "Listo."}, *shown,
+		"the log is shown by lines, and a tool once, when what it is about is known")
 }
 
 func TestAnACPTurnOffersNoCapability(t *testing.T) {

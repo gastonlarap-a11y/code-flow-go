@@ -2,6 +2,7 @@ package ai
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,9 +79,10 @@ type acpPermissionOption struct {
 
 // acpUsage is what a prompt's answer says it spent. Optional in the protocol.
 type acpUsage struct {
-	InputTokens  int64 `json:"inputTokens"`
-	OutputTokens int64 `json:"outputTokens"`
-	TotalTokens  int64 `json:"totalTokens"`
+	InputTokens       int64 `json:"inputTokens"`
+	OutputTokens      int64 `json:"outputTokens"`
+	CachedReadTokens  int64 `json:"cachedReadTokens"`
+	CachedWriteTokens int64 `json:"cachedWriteTokens"`
 }
 
 // acpIO is what a turn needs of the world around it.
@@ -127,6 +129,8 @@ type acpTurn struct {
 	cost      float64
 	costKnown bool
 	denied    int
+	// announced are the tool calls already shown in the log, by id.
+	announced map[string]bool
 }
 
 func newACPClient(conn acpIO, readOnly bool) *acpClient {
@@ -134,7 +138,7 @@ func newACPClient(conn acpIO, readOnly bool) *acpClient {
 		io:      conn,
 		waiting: make(map[int64]chan acpMessage, 2),
 		closed:  make(chan struct{}),
-		turn:    &acpTurn{readOnly: readOnly, line: conn.Line},
+		turn:    &acpTurn{readOnly: readOnly, line: conn.Line, announced: make(map[string]bool, 8)},
 	}
 }
 
@@ -282,13 +286,19 @@ func (c *acpClient) notify(method string, params any) {
 func (t *acpTurn) update(params json.RawMessage) {
 	var notification struct {
 		Update struct {
-			Kind    string `json:"sessionUpdate"`
-			Content struct {
-				Text string `json:"text"`
-			} `json:"content"`
-			Title  string `json:"title"`
-			Status string `json:"status"`
-			Cost   *struct {
+			Kind string `json:"sessionUpdate"`
+			// Content is one block for a message chunk and a list for a tool call, so it is
+			// decoded only where it is a block.
+			Content    json.RawMessage `json:"content"`
+			ToolCallID string          `json:"toolCallId"`
+			Title      string          `json:"title"`
+			Status     string          `json:"status"`
+			RawInput   struct {
+				Command  string `json:"command"`
+				FilePath string `json:"filePath"`
+				Pattern  string `json:"pattern"`
+			} `json:"rawInput"`
+			Cost *struct {
 				Amount   float64 `json:"amount"`
 				Currency string  `json:"currency"`
 			} `json:"cost"`
@@ -313,12 +323,28 @@ func (t *acpTurn) update(params json.RawMessage) {
 
 	switch update.Kind {
 	case "agent_message_chunk":
-		t.text.WriteString(update.Content.Text)
-		t.show(update.Content.Text)
-	case "tool_call":
+		var block struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(update.Content, &block) != nil {
+			return
+		}
+		t.text.WriteString(block.Text)
+		t.show(block.Text)
+	case "tool_call", "tool_call_update":
+		// Measured: a call is announced `pending` with nothing but the tool's name, and what it
+		// is about — the command, the file — arrives with the first update. Shown once, then.
+		if update.Status == "pending" || update.Title == "" || t.announced[update.ToolCallID] {
+			return
+		}
+		t.announced[update.ToolCallID] = true
+		detail := cmp.Or(update.RawInput.Command, update.RawInput.FilePath, update.RawInput.Pattern)
+		if detail == update.Title {
+			detail = ""
+		}
 		t.flush()
-		if update.Title != "" && t.line != nil {
-			t.line("▸ " + update.Title)
+		if t.line != nil {
+			t.line(strings.TrimSpace("▸ " + update.Title + " " + detail))
 		}
 	}
 }
@@ -462,7 +488,9 @@ func runACPTurn(conn acpIO, inv Invocation) (Result, error) {
 	if answer.Usage != nil || costKnown {
 		usage := Usage{}
 		if answer.Usage != nil {
-			usage.BilledTokens = answer.Usage.InputTokens + answer.Usage.OutputTokens
+			// Measured on OpenCode 1.19.6: input excludes what was read from the cache.
+			usage.BilledTokens = answer.Usage.InputTokens + answer.Usage.OutputTokens + answer.Usage.CachedWriteTokens
+			usage.CachedTokens = answer.Usage.CachedReadTokens
 		}
 		if costKnown {
 			usage.CostUSD = max(0, costAfter-costBefore)

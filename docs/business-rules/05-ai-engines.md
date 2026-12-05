@@ -1707,7 +1707,9 @@ One turn, one process:
 1. `initialize` with `protocolVersion: 1` and **no client capability** — the agent reads and writes the checkout itself, and a request for a file or a terminal through the client is answered `-32601`. An agent answering another protocol version is refused.
 2. `session/load` when the turn continues a conversation and the agent declares `loadSession`; otherwise `session/new`. Both carry the absolute checkout as `cwd` and no MCP servers. A load that fails is the same sentence a dead `opencode run` session gets. What a loaded session replays is not this turn's answer and is not shown.
 3. `session/set_config_option` on the option of category `model` when the turn names one — a model the agent does not list refuses the turn before anything is asked — and, for a read-only turn, on the option of category `mode` to `plan` where the agent offers it.
-4. `session/prompt` with the system prompt and the prompt as one text block. The answer is the concatenation of the `agent_message_chunk` updates; the activity log shows it by lines, with a `▸ <title>` line per `tool_call`.
+4. `session/prompt` with the system prompt and the prompt as one text block. The answer is the concatenation of the `agent_message_chunk` updates; the activity log shows it by lines, with one `▸ <title> <what>` line per tool call — written at the first `tool_call`/`tool_call_update` past `pending`, because a call is announced with the tool's name alone and its command, file or pattern (`rawInput.command | filePath | pattern`) arrives with the update.
+
+**What holds a read-only turn**, measured on OpenCode 1.19.6 with its default configuration: OpenCode asks permission for nothing — it edits and runs commands unasked — so the refusals in the table below only act where the person's own OpenCode configuration makes it ask. What holds the turn is the `plan` mode: asked to edit a file and to create one from the shell, the agent did neither and the checkout was unchanged. That is the mode's own rule, not a sandbox; `opencode run` has no equivalent at all, which is why `EnforcesReadOnly` stays false for OpenCode on both paths.
 
 | The agent asks permission (`session/request_permission`) | Answer |
 |---|---|
@@ -1724,13 +1726,13 @@ One turn, one process:
 | Stopped (`stop_ai_run`, the silence deadline) | `session/cancel` is sent, the agent is given 5 s to answer, and its process tree is killed; the run's own stop reason is the error |
 | The agent exits mid-turn | An error, with its stderr when it said anything |
 
-Usage: `billed_tokens` is the prompt answer's `usage.inputTokens + outputTokens`; `cost_usd` is the session's running `usage_update.cost` (USD only) after the turn less what it was before it, so a continued conversation is charged its own turn. Neither reported → no usage at all, never zero. Usage and the session id are returned for a failed or stopped turn too.
+Usage: `billed_tokens` is the prompt answer's `usage.inputTokens + outputTokens + cachedWriteTokens` and `cached_tokens` its `cachedReadTokens` (input excludes cache reads — measured: 182 billed beside 24 960 cached); `cost_usd` is the session's running `usage_update.cost` (USD only) after the turn less what it was before it, so a continued conversation is charged its own turn. Neither reported → no usage at all, never zero. The session id is returned for a failed or stopped turn too, and its usage where the agent had reported any — a stopped turn's prompt has no answer, so it has tokens only if the agent sent a cost.
 
 After the turn the agent's stdin is closed; one that has not exited 3 s later is killed with its tree.
 **Inputs / outputs**: setting `agent_transport` = `acp` | anything else. No command added.
 **Edge cases**: the process gets `proc.Environment` — no credential (`SEC-007`); OpenCode reads its own login. A line on stdout that is not JSON is shown in the log and ignored. An output schema (`AI-061`) is not enforced on this path — the protocol has no field for one — and the caller's validation and repair run as for any engine that ignored it.
 **Frontend dependency**: Settings → Agent consoles carries the switch (`AgentTransportSetting`).
-**Markers**: none. **Not verified against a live model**: the handshake, session, model option and empty-turn shapes were measured on `opencode acp` 1.17.8 (2026-12-04); a turn that produces text, a permission request and a non-zero cost were not — the free models refuse that version.
+**Markers**: none. **Measured live** on `opencode acp` 1.19.6 with a free model, on a throwaway repository (2026-12-05): a turn that reads, edits and answers; a read-only turn that leaves the checkout unchanged; a conversation continued in a new process (`session/load`) without its history leaking into the answer; a stop, answered by the agent within a second, leaving no process. **Not measured**: a permission request (OpenCode's defaults never send one) and a non-zero cost (the free models report `0`).
 
 ## Test coverage
 

@@ -374,6 +374,14 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > y la máquina tiene 1.17.8; lo medido en vivo es el saludo, la sesión, las opciones de modelo y
 > el turno vacío que deja un proveedor que rechaza. Pasa a ser el camino por defecto cuando se
 > verifique un turno con escritura, un permiso y un costo distinto de cero.
+> **Probado en vivo el 2026-12-05 (3.26.1)** con OpenCode 1.19.6 y un modelo gratuito sobre un
+> repo desechable: turno que lee, edita y responde; turno de solo lectura que deja el repo
+> intacto; conversación retomada en otro proceso; detención contestada en menos de un segundo.
+> La prueba corrigió tres cosas: los tokens en caché se cuentan aparte, la herramienta se
+> muestra con su archivo o comando, y un contenido en lista ya no descarta la notificación.
+> Lo que mostró: OpenCode no pide permiso para nada por defecto, así que lo que sostiene un
+> turno de solo lectura es su modo `plan` (una regla del modo, no un sandbox). Sin medir: una
+> petición de permiso y un costo distinto de cero. Sigue siendo opcional.
 
 1. Paquete nuevo `backend/agenttasks/`: tabla `agent_tasks` (objetivo, proyecto, preset, modelo,
    worktree, rama, estado, `engine_session_id`, tokens, costo, timestamps) + `agent_task_turns`.
