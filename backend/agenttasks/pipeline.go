@@ -222,6 +222,16 @@ func builtinRole(id string) (Role, bool) {
 
 // ---- the reviewer's verdict (TASK-010) --------------------------------------------------------
 
+// answerShape is the last paragraph of a prompt whose answer is read as an object. An engine that
+// can be held to a schema is (AI-061); one that cannot — OpenCode, agy — only knows the shape if
+// the prompt says it, and answers in prose otherwise.
+func answerShape(example string) string {
+	return "\n\nAnswer with one JSON object and nothing else — no prose around it, no code fence — of exactly this shape:\n" + example
+}
+
+// VerdictShape is the verdict as a reviewer is shown it.
+const VerdictShape = `{"verdict": "ok" or "fix", "must": [{"file": "path/in/the/repo", "line": 1, "text": "what must change"}], "should": [], "nit": []}`
+
 // Verdict is a review step's answer.
 type Verdict struct {
 	// Verdict is "ok" or "fix".

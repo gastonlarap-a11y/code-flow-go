@@ -209,7 +209,7 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 			"with its file and line. What would improve it without holding it goes in `should`; taste goes in `nit`. " +
 			"A change with nothing to require is \"ok\" — that is a valid result, not a failure to look. " +
 			"Leave a list empty when you have nothing for it: never fill one with praise or with a statement that something is fine.\n\n" +
-			"Task:\n" + goal + "\n\nChange:\n" + changes, ""
+			"Task:\n" + goal + "\n\nChange:\n" + changes + answerShape(VerdictShape), ""
 
 	default:
 		if feedback != "" {

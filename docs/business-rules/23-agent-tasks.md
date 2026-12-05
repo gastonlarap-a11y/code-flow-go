@@ -360,8 +360,10 @@ starts, a halt and resuming it, a workspace agent taking a role — tests agains
 ```
 
 `VerdictSchema` is passed to the engine as the turn's output schema (AI-061), so an engine that can
-be held to one is. One that cannot may wrap the object in prose or a fence: what is read is the text
-from the first `{` to the last `}`. Only `must` sends work back; `should` and `nit` end on the card.
+be held to one is. One that cannot (OpenCode, agy) only knows the shape if it is told, so the
+prompt **ends with the shape itself** (`VerdictShape`) and the instruction to answer with that one
+object and nothing else — as the lead's does with `PlanShape` (TASK-014). It may still wrap the
+object in prose or a fence: what is read is the text from the first `{` to the last `}`. Only `must` sends work back; `should` and `nit` end on the card.
 The reviewer is told that a change with nothing to require is `ok` — a valid result, not a failure
 to look — and to open the files the change touches before judging.
 
@@ -459,6 +461,10 @@ to break the task into parts and is held to `PlanSchema`:
 { "summary": "…",
   "items": [{ "id": "a", "role": "backend", "title": "…", "goal": "…", "depends_on": [] }] }
 ```
+
+The lead's prompt ends with that shape (`PlanShape`) and the instruction to answer with the one
+object and nothing else: an engine that cannot be held to a schema answers in prose otherwise —
+OpenCode 1.19.6 answered a Markdown plan, and the team halted, until 3.27.1 said it.
 
 The plan is **validated before a turn is spent on any part**: 1–8 parts; every part with an id, a
 title and a goal; no id twice; no dependency on a part that is not there, or on itself; no circle.
