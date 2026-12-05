@@ -12,6 +12,7 @@ vi.mock("../lib/ipc/commands", () => ({
   getSetting: vi.fn(() => Promise.resolve(null)),
   setSetting: vi.fn(() => Promise.resolve()),
   updateProjectColor: vi.fn(() => Promise.resolve()),
+  setProjectFetchOnOpen: vi.fn(() => Promise.resolve()),
 }));
 
 const toasts: string[] = [];
@@ -43,6 +44,7 @@ const project = (id: string, color: string): Project => ({
   remote_url: null,
   color,
   icon: "git-branch",
+  fetch_on_open: null,
   sort_order: 0,
   created_at: "2026-01-01T00:00:00.0000000+00:00",
   ado_org: null,
@@ -196,5 +198,55 @@ describe("spreadLegacyColours", () => {
     const spread = await useWorkspaceStore.getState().spreadLegacyColours([project("1", LEGACY)]);
 
     expect(spread[0]!.color).toBe(LEGACY);
+  });
+});
+
+// GIT-056: a project's own answer to "fetch when I am opened?".
+describe("a project's fetch on opening", () => {
+  const modes = () => (useWorkspaceStore.getState().projectsByWorkspace["a"] ?? []).map((p) => p.fetch_on_open);
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(api.setProjectFetchOnOpen).mockResolvedValue(undefined);
+    useWorkspaceStore.setState({
+      ...useWorkspaceStore.getState(),
+      projectsByWorkspace: { a: [project("1", "#03a447"), project("2", "#03a447"), project("3", "#03a447")] },
+    });
+  });
+
+  test("is stored, then shown; and taken away with null", async () => {
+    await useWorkspaceStore.getState().setProjectFetchOnOpen("2", "a", "never");
+    expect(api.setProjectFetchOnOpen).toHaveBeenCalledWith("2", "never");
+    expect(modes()).toEqual([null, "never", null]);
+
+    await useWorkspaceStore.getState().setProjectFetchOnOpen("2", "a", null);
+    expect(api.setProjectFetchOnOpen).toHaveBeenLastCalledWith("2", null);
+    expect(modes()).toEqual([null, null, null]);
+  });
+
+  test("is not shown when it could not be stored", async () => {
+    vi.mocked(api.setProjectFetchOnOpen).mockRejectedValueOnce(new Error("db locked"));
+
+    await expect(useWorkspaceStore.getState().setProjectFetchOnOpen("2", "a", "never")).rejects.toThrow("db locked");
+
+    expect(modes()).toEqual([null, null, null]);
+  });
+
+  test("is set for every project of a workspace, skipping the ones that already have it", async () => {
+    await useWorkspaceStore.getState().setProjectFetchOnOpen("1", "a", "never");
+    vi.mocked(api.setProjectFetchOnOpen).mockClear();
+
+    await useWorkspaceStore.getState().setWorkspaceFetchOnOpen("a", "never");
+
+    expect(modes()).toEqual(["never", "never", "never"]);
+    expect(vi.mocked(api.setProjectFetchOnOpen).mock.calls.map(([id]) => id)).toEqual(["2", "3"]);
+  });
+
+  test("set for a workspace, shows exactly what was stored when one fails", async () => {
+    vi.mocked(api.setProjectFetchOnOpen).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("db locked"));
+
+    await expect(useWorkspaceStore.getState().setWorkspaceFetchOnOpen("a", "never")).rejects.toThrow("db locked");
+
+    expect(modes()).toEqual(["never", null, null]);
   });
 });

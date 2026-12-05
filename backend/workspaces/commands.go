@@ -31,6 +31,7 @@ func Register(r *bridge.Registry, deps Deps) {
 	registerSettings(r, deps)
 	registerPrompts(r, deps)
 	registerContexts(r, deps)
+	registerContextFolders(r, deps)
 }
 
 func registerWorkspaces(r *bridge.Registry, deps Deps) {
@@ -151,6 +152,18 @@ func registerProjects(r *bridge.Registry, deps Deps) {
 		return nil, notFoundAsError("project", id, deps.Store.SetProjectColor(ctx, id, colour))
 	})
 
+	r.Add("set_project_fetch_on_open", func(ctx context.Context, p bridge.Params) (any, error) {
+		id, err := bridge.Arg[string](p, "id")
+		if err != nil {
+			return nil, err
+		}
+		mode, err := bridge.OptionalArg[string](p, "mode")
+		if err != nil {
+			return nil, err
+		}
+		return nil, notFoundAsError("project", id, deps.Store.SetProjectFetchOnOpen(ctx, id, mode))
+	})
+
 	r.Add("move_project_to_workspace", func(ctx context.Context, p bridge.Params) (any, error) {
 		id, workspaceID, err := twoStrings(p, "id", "workspaceId")
 		if err != nil {
@@ -267,7 +280,29 @@ func registerContexts(r *bridge.Registry, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		return deps.Store.UpsertReviewContext(ctx, id, workspaceID, name, content, enabled)
+		folderID, err := bridge.ArgOr(p, "folderId", "")
+		if err != nil {
+			return nil, err
+		}
+		patterns, err := bridge.ArgOr(p, "patterns", "")
+		if err != nil {
+			return nil, err
+		}
+		source := ReviewContextSource{FolderID: folderID, Patterns: patterns}
+		return deps.Store.UpsertReviewContext(ctx, id, workspaceID, name, content, enabled, source)
+	})
+
+	// What a context would read from a context folder, before it is saved (REVIEW-056).
+	r.Add("preview_folder_context", func(ctx context.Context, p bridge.Params) (any, error) {
+		folderID, err := bridge.Arg[string](p, "folderId")
+		if err != nil {
+			return nil, err
+		}
+		patterns, err := bridge.ArgOr(p, "patterns", "")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Store.PreviewFolderContext(ctx, folderID, patterns)
 	})
 
 	r.Add("delete_review_context", func(ctx context.Context, p bridge.Params) (any, error) {

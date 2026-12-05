@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 	"github.com/google/uuid"
 )
 
@@ -84,6 +85,15 @@ func PrepareCodex(inv Invocation) (CodexCommands, func(), error) {
 // BuildCommand assembles `codex exec`.
 func (c CodexCommands) BuildCommand(inv Invocation) []string {
 	args := []string{"exec"}
+
+	// Context folders (AGT-028). Codex reads outside its working directory without a grant
+	// (measured with `codex sandbox`, 0.153.2), so only the ones it may write to are named, and
+	// only for a run that writes at all. Before `resume`, where the CLI takes it for both forms.
+	if inv.AutoApproveEdits {
+		for _, dir := range extradirs.Writable(inv.ExtraDirs) {
+			args = append(args, "--add-dir", dir)
+		}
+	}
 
 	// `resume <id>` is a subcommand of exec and goes before the prompt argument.
 	if inv.SessionID != "" {

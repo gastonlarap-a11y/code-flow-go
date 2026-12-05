@@ -70,8 +70,16 @@ interface AgentsState {
   /** System notifications when a console needs the user and the window is not in front (AGT-012). */
   notify: boolean;
   ready: boolean;
+  /**
+   * A console someone asked for from outside the agents view, in a context folder (AGT-029): the
+   * view opens its new-console dialog on it. Null once that dialog is closed.
+   */
+  opening: { folder: string; task: string } | null;
 
   init: () => Promise<void>;
+  /** Goes to the agents view and opens the new-console dialog on a context folder (AGT-029). */
+  openInFolder: (folder: string, task?: string) => void;
+  clearOpening: () => void;
   setNotify: (on: boolean) => Promise<void>;
   launch: (request: LaunchRequest) => Promise<string>;
   /** Starts a stopped console again, with its preset's resume command. */
@@ -189,6 +197,13 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
     userPresets: [],
     notify: true,
     ready: false,
+    opening: null,
+
+    openInFolder: (folder, task = "") => {
+      set({ opening: { folder, task } });
+      useUiStore.getState().setActiveView("agents");
+    },
+    clearOpening: () => set({ opening: null }),
 
     setNotify: async (on) => {
       const before = get().notify;

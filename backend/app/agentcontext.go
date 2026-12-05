@@ -15,6 +15,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/codemap"
 	"github.com/gastonlarap-a11y/code-flow/backend/git"
 	"github.com/gastonlarap-a11y/code-flow/backend/platform"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
 	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
 )
@@ -121,6 +122,48 @@ func (a agentContext) EnabledSkills(ctx context.Context, workspaceID string) ([]
 		}
 	}
 	return names, nil
+}
+
+// Folders are the workspace's enabled context folders for a console in root (AGT-028).
+func (a agentContext) Folders(ctx context.Context, root, workspaceID string) (terminal.FolderGrant, error) {
+	return grantFolders(ctx, a.store, workspaceID, root)
+}
+
+// grantFolders sorts a workspace's enabled context folders into the ones an agent working in
+// root can be handed and the ones it cannot, and writes the note on the first.
+//
+// One function for a console and for an unattended turn, so both are handed the same folders and
+// told the same thing. It reads the disk and writes nothing.
+func grantFolders(ctx context.Context, store *workspaces.Store, workspaceID, root string) (terminal.FolderGrant, error) {
+	grant := terminal.FolderGrant{Dirs: []extradirs.Dir{}, Skipped: []terminal.SkippedFolder{}}
+	if store == nil || workspaceID == "" {
+		return grant, nil
+	}
+	folders, err := store.ListContextFolders(ctx, workspaceID)
+	if err != nil {
+		return terminal.FolderGrant{}, fmt.Errorf("listing the workspace's context folders: %w", err)
+	}
+
+	root = filepath.Clean(root)
+	told := make([]workspaces.ContextFolder, 0, len(folders))
+	for _, folder := range folders {
+		if !folder.Enabled {
+			continue
+		}
+		info, statErr := os.Stat(folder.Path)
+		switch {
+		case statErr != nil || !info.IsDir():
+			grant.Skipped = append(grant.Skipped, terminal.SkippedFolder{Path: folder.Path, Reason: "missing"})
+		case folder.Path == root || strings.HasPrefix(folder.Path, root+string(filepath.Separator)):
+			// The agent's own folder, or one inside it: it is reached already.
+			grant.Skipped = append(grant.Skipped, terminal.SkippedFolder{Path: folder.Path, Reason: "inside"})
+		default:
+			grant.Dirs = append(grant.Dirs, extradirs.Dir{Path: folder.Path, Writable: folder.Writable})
+			told = append(told, folder)
+		}
+	}
+	grant.Note = workspaces.ContextNote(told)
+	return grant, nil
 }
 
 // SkillsPath is one staging folder per workspace: its skills are the same whichever console

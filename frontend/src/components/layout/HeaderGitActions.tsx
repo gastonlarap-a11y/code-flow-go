@@ -7,6 +7,9 @@ import { useT } from "../../state/languageStore";
 import { ringGeometry } from "../../lib/ui/progressRing";
 import { canPublish, canPull, canPush, fetchNow, pullNow, pushNow } from "../../lib/gitActions";
 import { useShortcutHint } from "../../lib/useShortcutHint";
+import { fetchAge, isRemoteStale } from "../../lib/lastFetch";
+import { useNow } from "../../lib/ui/useNow";
+import type { TranslationKey } from "../../lib/i18n/translations";
 import { Button } from "../common/Button";
 import { IconButton } from "../common/IconButton";
 
@@ -100,10 +103,22 @@ export function HeaderGitActions() {
   // The countdown's *total* is the preference itself — `fetchTimerStore` only tracks what is left,
   // and the ring needs both. Read here rather than duplicated into that store.
   const autoFetchSeconds = usePreferencesStore((s) => s.autoFetchSeconds);
+  const lastFetchAt = useRepoStore((s) => s.lastFetchAt);
+  const fetchOnOpenFailed = useRepoStore((s) => s.fetchOnOpenError !== null);
+  const now = useNow();
   const t = useT();
   const hint = useShortcutHint();
 
   if (!project) return null;
+
+  const age = fetchAge(lastFetchAt, now);
+  const fetchLabel: { key: TranslationKey; params: Record<string, string>; warns: boolean } = fetchOnOpenFailed
+    ? { key: "statusbar.fetchFailedOnOpen", params: {}, warns: true }
+    : !age
+      ? { key: "statusbar.fetch", params: {}, warns: false }
+      : isRemoteStale(lastFetchAt, now)
+        ? { key: "statusbar.fetchStale", params: { ago: t(age.key, { n: age.n }) }, warns: true }
+        : { key: "statusbar.fetchLast", params: { ago: t(age.key, { n: age.n }) }, warns: false };
 
   const current = branches.find((b) => b.is_head);
   const ahead = current?.ahead ?? 0;
@@ -125,14 +140,27 @@ export function HeaderGitActions() {
           disabled={remoteOp !== null}
         />
       ) : (
-        <IconButton
-          label="statusbar.fetch"
-          icon={RefreshCw}
-          shortcut="git.fetch"
-          pending={remoteOp === "fetch"}
-          disabled={remoteOp !== null}
-          onClick={fetchNow}
-        />
+        // With no countdown the control says how old the remote's picture is (GIT-056), and wears
+        // a dot once that is old enough to mislead or the fetch made on opening failed. The dot is
+        // `aria-hidden` for the reason the ring is: the label already says it.
+        <span className="relative flex items-center justify-center">
+          <IconButton
+            label={fetchLabel.key}
+            labelParams={fetchLabel.params}
+            icon={RefreshCw}
+            shortcut="git.fetch"
+            pending={remoteOp === "fetch"}
+            disabled={remoteOp !== null}
+            onClick={fetchNow}
+          />
+          {fetchLabel.warns && (
+            <span
+              aria-hidden
+              data-testid="fetch-warning"
+              className="pointer-events-none absolute right-0 top-0 h-1.5 w-1.5 rounded-full bg-[var(--cf-warning)]"
+            />
+          )}
+        </span>
       )}
 
       {publishable ? (

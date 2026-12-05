@@ -477,7 +477,17 @@ func Register(r *bridge.Registry, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		unattended, err := bridge.ArgOr(p, "unattended", false)
+		if err != nil {
+			return nil, err
+		}
+		if unattended {
+			return nil, network.FetchUnattended(ctx, repo)
+		}
 		return nil, network.Fetch(ctx, repo, remote)
+	})
+	withRepo("git_last_fetch", func(ctx context.Context, repo string, _ bridge.Params) (any, error) {
+		return LastFetched(ctx, repo)
 	})
 	withRepo("git_pull", func(ctx context.Context, repo string, _ bridge.Params) (any, error) {
 		return nil, network.Pull(ctx, repo)

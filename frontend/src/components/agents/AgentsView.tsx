@@ -53,6 +53,7 @@ export function AgentsView() {
   const layout = useAgentsStore((s) => s.layout);
   const focusedKey = useAgentsStore((s) => s.focusedKey);
   const maximizedKey = useAgentsStore((s) => s.maximizedKey);
+  const opening = useAgentsStore((s) => s.opening);
   const projects = useWorkspaceStore((s) => s.projectsByWorkspace);
   const { setLayout, focus, startAll } = useAgentsStore.getState();
 
@@ -229,7 +230,18 @@ export function AgentsView() {
         </div>
       )}
 
-      {dialog.kind === "new" && <NewAgentDialog onClose={() => setDialog({ kind: "none" })} />}
+      {(dialog.kind === "new" || opening) && (
+        <NewAgentDialog
+          // Asked for from elsewhere, in a context folder (AGT-029): a fresh dialog, seeded with it.
+          key={opening ? `${opening.folder}\n${opening.task}` : "new"}
+          initialFolder={opening?.folder}
+          initialTask={opening?.task}
+          onClose={() => {
+            setDialog({ kind: "none" });
+            useAgentsStore.getState().clearOpening();
+          }}
+        />
+      )}
       {dialog.kind === "presets" && <PresetsDialog onClose={() => setDialog({ kind: "none" })} />}
       {reviewing && <WorktreeDialog session={reviewing} onClose={() => setDialog({ kind: "none" })} />}
     </div>

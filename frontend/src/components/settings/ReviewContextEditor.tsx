@@ -9,6 +9,7 @@ import type { ReviewContext } from "../../types/domain";
 import { confirmAction } from "../../state/confirmStore";
 import { useT } from "../../state/languageStore";
 import { Checkbox } from "../common/Checkbox";
+import { FolderContextSource } from "./FolderContextSource";
 
 /**
  * The workspace's PR review context — a list of named, toggleable text blocks fed to the reviewer
@@ -53,7 +54,10 @@ export function ReviewContextEditor() {
   const update = async (ctx: ReviewContext, patch: Partial<ReviewContext>) => {
     const next = { ...ctx, ...patch };
     setContexts((prev) => prev.map((c) => (c.id === ctx.id ? next : c)));
-    await upsertReviewContext(ctx.id, workspaceId, next.name, next.content, next.enabled);
+    await upsertReviewContext(ctx.id, workspaceId, next.name, next.content, next.enabled, {
+      folderId: next.folder_id,
+      patterns: next.patterns,
+    });
   };
 
   const remove = async (ctx: ReviewContext) => {
@@ -119,11 +123,13 @@ export function ReviewContextEditor() {
                   onClick={() => remove(selected)}
                 />
               </div>
+              <FolderContextSource context={selected} onChange={(source) => update(selected, source)} />
               <textarea
                 value={selected.content}
                 onChange={(e) => update(selected, { content: e.target.value })}
-                rows={14}
-                placeholder={t("settings.contextPlaceholder")}
+                // With a folder, what is written here is only a note on how to read it.
+                rows={selected.folder_id ? 3 : 14}
+                placeholder={t(selected.folder_id ? "settings.contextFolderNotePlaceholder" : "settings.contextPlaceholder")}
                 aria-label={t("settings.contextContent")}
                 className="w-full resize-y rounded-md border border-[var(--cf-border)] bg-transparent px-2.5 py-1.5 font-mono text-body leading-relaxed outline-none focus:border-[var(--cf-accent)]"
               />

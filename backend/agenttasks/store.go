@@ -122,6 +122,10 @@ func scanTask(row scanner) (Task, error) {
 	if state != "" {
 		var progress Progress
 		if json.Unmarshal([]byte(state), &progress) == nil {
+			// A state stored before context steps existed has no list; the renderer maps over one.
+			if progress.Updated == nil {
+				progress.Updated = []FolderUpdate{}
+			}
 			task.Progress = &progress
 		}
 	}

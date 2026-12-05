@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 )
 
 // An agent console can be handed MCP servers to ask about its repository (AGT-018): CodeFlow's own
@@ -57,10 +59,33 @@ type ContextSource interface {
 	EnabledSkills(ctx context.Context, workspaceID string) ([]string, error)
 	// SkillsPath is the folder Skills stages a workspace's skills in for Claude.
 	SkillsPath(workspaceID string) string
+	// Folders are the workspace's context folders for a console in root (AGT-028), touching
+	// nothing: the preview asks for them too.
+	Folders(ctx context.Context, root, workspaceID string) (FolderGrant, error)
+}
+
+// FolderGrant is the context folders a console is handed (AGT-028).
+type FolderGrant struct {
+	// Dirs are the folders the console can be given, in the workspace's order.
+	Dirs []extradirs.Dir
+	// Skipped are the ones left out, each with why.
+	Skipped []SkippedFolder
+	// Note is what the agent is told about Dirs; "" when there are none.
+	Note string
+}
+
+// SkippedFolder is a context folder a console is not given.
+type SkippedFolder struct {
+	Path string
+	// Reason is `missing` (no such folder any more) or `inside` (the console's own folder, or one
+	// within it: the agent reaches it already).
+	Reason string
 }
 
 // ConsoleExtras is what a console is given beyond its MCP servers (AGT-019).
 type ConsoleExtras struct {
+	// Folders are the context folders the console is granted (AGT-028).
+	Folders []extradirs.Dir
 	// InstructionsFile holds the instructions as plain text, for Claude.
 	InstructionsFile string
 	// CodexInstructionsFile holds the same text as one TOML string, for Codex's
@@ -71,24 +96,25 @@ type ConsoleExtras struct {
 	SkillsDir string
 }
 
-// withContext answers command with its context handed to it, writing every file first.
-func withContext(ctx context.Context, source ContextSource, command, root, workspaceID string) (string, error) {
+// withContext answers command with its context handed to it, writing every file first, and the
+// context folders it was granted: what the console's settings then protect (AGT-028).
+func withContext(ctx context.Context, source ContextSource, command, root, workspaceID string) (string, []extradirs.Dir, error) {
 	servers, err := source.Servers(ctx, root, workspaceID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	extras, err := prepareExtras(ctx, source, agentCLI(command), root, workspaceID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	plan, err := planContext(command, servers, source.ConfigPath(root), extras)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := writeContextFile(plan); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return plan.Command, nil
+	return plan.Command, extras.Folders, nil
 }
 
 // prepareExtras writes the instruction files and stages the skills for one console.
@@ -106,7 +132,14 @@ func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspa
 	if err != nil {
 		return ConsoleExtras{}, err
 	}
-	if text := strings.TrimSpace(instructions); text != "" {
+	grant, err := source.Folders(ctx, root, workspaceID)
+	if err != nil {
+		return ConsoleExtras{}, err
+	}
+	extras.Folders = grant.Dirs
+	// The folders' note rides with the instructions: a workspace with folders and no instructions
+	// of its own still has something to say.
+	if text := withFolderNote(instructions, grant.Note); text != "" {
 		stem := source.InstructionsPath(root)
 		switch cli {
 		case "claude":
@@ -129,6 +162,12 @@ func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspa
 		return ConsoleExtras{}, err
 	}
 	return extras, nil
+}
+
+// withFolderNote is what a console is told: the workspace's instructions, then the note on its
+// context folders. Either may be blank.
+func withFolderNote(instructions, note string) string {
+	return strings.TrimSpace(strings.TrimSpace(instructions) + "\n\n" + strings.TrimSpace(note))
 }
 
 // substitutingShells are the shells known to expand `"$(cat 'file')"` into one argument holding
@@ -195,8 +234,17 @@ func planContext(command string, servers []MCPServer, configPath string, extras 
 		if extras.InstructionsFile != "" {
 			flags = append(flags, "--append-system-prompt-file "+shellQuote(extras.InstructionsFile))
 		}
+		// One flag with every folder after it, which is the form the CLI documents; the opening
+		// task goes after `--` so it is not read as one more (AGT-020).
+		granted := make([]string, 0, len(extras.Folders)+1)
 		if extras.SkillsDir != "" {
-			flags = append(flags, "--add-dir "+shellQuote(extras.SkillsDir))
+			granted = append(granted, shellQuote(extras.SkillsDir))
+		}
+		for _, folder := range extras.Folders {
+			granted = append(granted, shellQuote(folder.Path))
+		}
+		if len(granted) > 0 {
+			flags = append(flags, "--add-dir "+strings.Join(granted, " "))
 		}
 
 	case "codex":
@@ -210,6 +258,11 @@ func planContext(command string, servers []MCPServer, configPath string, extras 
 			// Double quotes so the substitution is one argument; the path inside is single-quoted,
 			// which `$(…)` opens a fresh quoting context for.
 			flags = append(flags, `-c "developer_instructions=$(cat `+shellQuote(extras.CodexInstructionsFile)+`)"`)
+		}
+		// Codex reads outside its working directory without being granted anything (measured with
+		// `codex sandbox`, 0.153.2): `--add-dir` is for the folders it may write to.
+		for _, path := range extradirs.Writable(extras.Folders) {
+			flags = append(flags, "--add-dir "+shellQuote(path))
 		}
 	}
 

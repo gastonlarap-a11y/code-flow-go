@@ -1,4 +1,5 @@
 import { AgentTransportSetting } from "./AgentTransportSetting";
+import { ContextFoldersSettings } from "./ContextFoldersSettings";
 import { PipelineAutoResumeSetting } from "./PipelineAutoResumeSetting";
 import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
 import { Checkbox } from "../common/Checkbox";
@@ -38,6 +39,7 @@ export function AgentConsoleSettings() {
         resetConfirmKey="settings.agentInstructionsResetConfirm"
         rows={14}
       />
+      <ContextFoldersSettings />
     </section>
   );
 }

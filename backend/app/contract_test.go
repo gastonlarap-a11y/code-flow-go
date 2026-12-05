@@ -205,6 +205,14 @@ var newSincePort = []string{
 	// Answering one of its threads: a draft, and the post (07-review-pipeline.md REVIEW-055).
 	"draft_pr_thread_reply",
 	"reply_pr_thread",
+	// A workspace's context folders: the folders outside a repository its agents are handed
+	// (09-workspace-scoped.md WS-012).
+	"list_context_folders",
+	"upsert_context_folder",
+	"delete_context_folder",
+	"preview_folder_context",
+	"git_last_fetch",
+	"set_project_fetch_on_open",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

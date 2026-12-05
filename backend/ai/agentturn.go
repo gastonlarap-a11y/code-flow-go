@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 )
 
 // One unattended turn of an agent on a task (TASK-005).
@@ -30,6 +32,8 @@ type AgentTurn struct {
 	ReadOnly bool
 	// OutputSchema constrains the answer, where the engine can (AI-061).
 	OutputSchema string
+	// ExtraDirs are the workspace's context folders the turn may reach (AGT-028).
+	ExtraDirs []extradirs.Dir
 }
 
 // AgentOutcome is what a finished turn came to.
@@ -58,6 +62,7 @@ func (o Operations) RunAgentTurn(ctx context.Context, runID string, turn AgentTu
 		WorkingDir:   turn.WorkingDir,
 		SessionID:    turn.SessionID,
 		OutputSchema: turn.OutputSchema,
+		ExtraDirs:    turn.ExtraDirs,
 	}
 	if turn.ReadOnly {
 		inv.AllowedTools = defaultJudgingTools

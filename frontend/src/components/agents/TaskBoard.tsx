@@ -31,6 +31,7 @@ import {
   type TaskColumn,
   type TaskConsole,
 } from "../../lib/agents/tasks";
+import { FolderUpdates } from "./FolderUpdates";
 import type { AgentTask } from "../../types/domain";
 
 /** The token each column is marked with: the same ones the consoles' state dots use. */
@@ -205,6 +206,7 @@ export function TaskBoard({
                         <p className="mt-1 line-clamp-3 text-badge break-words text-[var(--cf-danger)]">{task.run.error}</p>
                       )}
                       {said && column !== "pending" && <p className="mt-1 line-clamp-3 text-badge break-words">{said}</p>}
+                      {column !== "pending" && !teamCard && <FolderUpdates task={task} />}
                       {spent && <p className="mt-1 text-badge tabular-nums text-[var(--cf-text-muted)]">{spent}</p>}
                       <div className="mt-2 flex items-center gap-0.5">
                         {column === "pending" && <IconButton label="tasks.start" icon={Play} onClick={() => setEditing(task)} />}

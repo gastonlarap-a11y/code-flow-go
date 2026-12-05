@@ -4,6 +4,7 @@ import { Button } from "../common/Button";
 import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";
 import { Field } from "./Field";
+import { FetchOnOpenSelect } from "./FetchOnOpenSelect";
 import { FIELD_INPUT } from "./fieldStyles";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { ColorSwatchPicker } from "../common/ColorSwatchPicker";
@@ -61,6 +62,8 @@ export function ProjectsSettings() {
   const addWorkspace = useWorkspaceStore((s) => s.addWorkspace);
   const setWorkspaceColor = useWorkspaceStore((s) => s.setWorkspaceColor);
   const setProjectColor = useWorkspaceStore((s) => s.setProjectColor);
+  const setProjectFetchOnOpen = useWorkspaceStore((s) => s.setProjectFetchOnOpen);
+  const setWorkspaceFetchOnOpen = useWorkspaceStore((s) => s.setWorkspaceFetchOnOpen);
   const renameWorkspace = useWorkspaceStore((s) => s.renameWorkspace);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
@@ -183,6 +186,16 @@ export function ProjectsSettings() {
 
               {expanded && (
                 <div className="space-y-1.5">
+                  {projects.length > 1 && (
+                    // The same answer for every project of the workspace, in one go (GIT-056).
+                    <div className="flex items-center justify-end gap-2 text-body text-[var(--cf-text-muted)]">
+                      <FetchOnOpenSelect
+                        value={undefined}
+                        label="settings.workspaceFetchOnOpen"
+                        onChange={(mode) => void setWorkspaceFetchOnOpen(ws.id, mode).catch((e: unknown) => pushErrorToast(String(e)))}
+                      />
+                    </div>
+                  )}
                   {projects.map((p) => (
                     <div key={p.id} className="rounded-md border border-[var(--cf-border)] px-2.5 py-1.5">
                       <div className="flex items-center gap-2 text-body">
@@ -192,6 +205,11 @@ export function ProjectsSettings() {
                             screen looked like the repository it was configuring. */}
                         <FolderGit2 size={14} aria-hidden className="shrink-0" style={{ color: p.color }} />
                         <span className="flex-1 truncate font-medium">{p.name}</span>
+                        <FetchOnOpenSelect
+                          value={p.fetch_on_open ?? null}
+                          label="settings.projectFetchOnOpen"
+                          onChange={(mode) => void setProjectFetchOnOpen(p.id, ws.id, mode).catch((e: unknown) => pushErrorToast(String(e)))}
+                        />
                         <IconButton
                           label="settings.removeProject"
                           icon={Trash2}

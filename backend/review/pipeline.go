@@ -24,7 +24,9 @@ import (
 type Projects interface {
 	GetProject(ctx context.Context, id string) (workspaces.Project, error)
 	GetWorkspacePrompt(ctx context.Context, workspaceID, kind string) (string, error)
-	ListReviewContexts(ctx context.Context, workspaceID string) ([]workspaces.ReviewContext, error)
+	// ReviewContextsForPrompt is the contexts as a review reads them: one fed by a context folder
+	// comes with what the folder holds now (REVIEW-056).
+	ReviewContextsForPrompt(ctx context.Context, workspaceID string) ([]workspaces.ReviewContext, error)
 	ListMCPs(ctx context.Context, workspaceID string) ([]workspaces.MCP, error)
 }
 
@@ -65,7 +67,7 @@ func (d PipelineDeps) reviewConfig(ctx context.Context, workspaceID string) (rev
 	if err != nil {
 		return reviewConfiguration{}, err
 	}
-	stored, err := d.Projects.ListReviewContexts(ctx, workspaceID)
+	stored, err := d.Projects.ReviewContextsForPrompt(ctx, workspaceID)
 	if err != nil {
 		return reviewConfiguration{}, err
 	}

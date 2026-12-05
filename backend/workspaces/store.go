@@ -241,13 +241,14 @@ func (s *Store) DeleteWorkspace(ctx context.Context, id string) error {
 // ---- projects ---------------------------------------------------------------------------------
 
 const projectColumns = `id, workspace_id, name, local_path, remote_url, color, icon,
-	ado_org, ado_project, ado_repo_id, github_owner, github_repo, github_host, sort_order, created_at`
+	ado_org, ado_project, ado_repo_id, github_owner, github_repo, github_host, sort_order, created_at,
+	fetch_on_open`
 
 func scanProject(scan func(...any) error) (Project, error) {
 	var p Project
 	err := scan(&p.ID, &p.WorkspaceID, &p.Name, &p.LocalPath, &p.RemoteURL, &p.Color, &p.Icon,
 		&p.ADOOrg, &p.ADOProject, &p.ADORepoID, &p.GitHubOwner, &p.GitHubRepo, &p.GitHubHost,
-		&p.SortOrder, &p.CreatedAt)
+		&p.SortOrder, &p.CreatedAt, &p.FetchOnOpen)
 	return p, err
 }
 
@@ -356,13 +357,15 @@ func (s *Store) CreateProject(ctx context.Context, input NewProject) (Project, e
 		}
 
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			created.ID, created.WorkspaceID, created.Name, created.LocalPath,
 			storage.NullString(created.RemoteURL), created.Color, created.Icon,
 			storage.NullString(created.ADOOrg), storage.NullString(created.ADOProject),
 			storage.NullString(created.ADORepoID), storage.NullString(created.GitHubOwner),
 			storage.NullString(created.GitHubRepo), storage.NullString(created.GitHubHost),
-			created.SortOrder, created.CreatedAt)
+			created.SortOrder, created.CreatedAt,
+			// A new project follows the setting everyone's does (GIT-056).
+			storage.NullString(created.FetchOnOpen))
 		if err != nil {
 			return fmt.Errorf("create project: %w", err)
 		}
@@ -373,6 +376,28 @@ func (s *Store) CreateProject(ctx context.Context, input NewProject) (Project, e
 
 func (s *Store) SetProjectColor(ctx context.Context, id, color string) error {
 	return s.update(ctx, `UPDATE projects SET color = ? WHERE id = ?`, color, id)
+}
+
+// The two answers a project may give of its own to "fetch when I am opened?" (GIT-056). No answer —
+// a null column — is the third: whatever the setting says.
+const (
+	FetchOnOpenAlways = "always"
+	FetchOnOpenNever  = "never"
+)
+
+// ErrFetchOnOpenMode refuses anything that is not one of the two, or nothing.
+var ErrFetchOnOpenMode = errors.New(`a project's fetch-on-open is "always", "never" or nothing`)
+
+// SetProjectFetchOnOpen records a project's own answer, or — with nil or "" — takes it away, so the
+// project follows the setting again.
+func (s *Store) SetProjectFetchOnOpen(ctx context.Context, id string, mode *string) error {
+	if mode != nil && *mode == "" {
+		mode = nil
+	}
+	if mode != nil && *mode != FetchOnOpenAlways && *mode != FetchOnOpenNever {
+		return ErrFetchOnOpenMode
+	}
+	return s.update(ctx, `UPDATE projects SET fetch_on_open = ? WHERE id = ?`, storage.NullString(mode), id)
 }
 
 // MoveProjectToWorkspace re-parents a project. Its review runs carry a denormalised workspace_id
@@ -498,7 +523,7 @@ func (s *Store) ListReviewContexts(ctx context.Context, workspaceID string) ([]R
 	out := make([]ReviewContext, 0, 4)
 	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
 		rows, err := db.QueryContext(ctx,
-			`SELECT id, workspace_id, name, content, enabled, created_at
+			`SELECT id, workspace_id, name, content, enabled, created_at, folder_id, patterns
 			   FROM review_contexts WHERE workspace_id = ? ORDER BY created_at`, workspaceID)
 		if err != nil {
 			return fmt.Errorf("list review contexts: %w", err)
@@ -507,7 +532,7 @@ func (s *Store) ListReviewContexts(ctx context.Context, workspaceID string) ([]R
 
 		for rows.Next() {
 			var c ReviewContext
-			if err := rows.Scan(&c.ID, &c.WorkspaceID, &c.Name, &c.Content, &c.Enabled, &c.CreatedAt); err != nil {
+			if err := rows.Scan(&c.ID, &c.WorkspaceID, &c.Name, &c.Content, &c.Enabled, &c.CreatedAt, &c.FolderID, &c.Patterns); err != nil {
 				return fmt.Errorf("scan review context: %w", err)
 			}
 			out = append(out, c)
@@ -519,15 +544,34 @@ func (s *Store) ListReviewContexts(ctx context.Context, workspaceID string) ([]R
 
 // UpsertReviewContext creates a context when id is nil and updates it otherwise, returning the row
 // as it now stands — which is what the renderer puts straight into its store.
-func (s *Store) UpsertReviewContext(ctx context.Context, id *string, workspaceID, name, content string, enabled bool) (ReviewContext, error) {
-	row := ReviewContext{WorkspaceID: workspaceID, Name: name, Content: content, Enabled: enabled}
+//
+// source names the context folder the context is read from (REVIEW-056); the zero value is a
+// context that is its own text. A folder of another workspace is refused.
+func (s *Store) UpsertReviewContext(
+	ctx context.Context, id *string, workspaceID, name, content string, enabled bool, source ReviewContextSource,
+) (ReviewContext, error) {
+	row := ReviewContext{
+		WorkspaceID: workspaceID, Name: name, Content: content, Enabled: enabled,
+		FolderID: source.FolderID, Patterns: strings.TrimSpace(source.Patterns),
+	}
+	if row.FolderID == "" {
+		row.Patterns = ""
+	} else {
+		folder, err := s.GetContextFolder(ctx, row.FolderID)
+		if err != nil {
+			return ReviewContext{}, err
+		}
+		if folder.WorkspaceID != workspaceID {
+			return ReviewContext{}, ErrContextFolderNotInWorkspace
+		}
+	}
 
 	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if id != nil && *id != "" {
 			row.ID = *id
 			result, err := tx.ExecContext(ctx,
-				`UPDATE review_contexts SET name = ?, content = ?, enabled = ? WHERE id = ?`,
-				name, content, boolToInt(enabled), row.ID)
+				`UPDATE review_contexts SET name = ?, content = ?, enabled = ?, folder_id = ?, patterns = ? WHERE id = ?`,
+				name, content, boolToInt(enabled), row.FolderID, row.Patterns, row.ID)
 			if err != nil {
 				return fmt.Errorf("update review context: %w", err)
 			}
@@ -541,9 +585,9 @@ func (s *Store) UpsertReviewContext(ctx context.Context, id *string, workspaceID
 		row.ID = newID()
 		row.CreatedAt = s.clock.Now()
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO review_contexts (id, workspace_id, name, content, enabled, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?)`,
-			row.ID, workspaceID, name, content, boolToInt(enabled), row.CreatedAt)
+			`INSERT INTO review_contexts (id, workspace_id, name, content, enabled, created_at, folder_id, patterns)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			row.ID, workspaceID, name, content, boolToInt(enabled), row.CreatedAt, row.FolderID, row.Patterns)
 		if err != nil {
 			return fmt.Errorf("create review context: %w", err)
 		}

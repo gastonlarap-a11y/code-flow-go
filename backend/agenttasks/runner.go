@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
 )
 
@@ -67,6 +68,9 @@ type Turn struct {
 	ReadOnly bool
 	// Schema constrains the answer to a JSON Schema, where the engine can.
 	Schema string
+	// Folders are the workspace's context folders the turn may reach (AGT-028). Set by the
+	// runner, for every turn alike.
+	Folders []extradirs.Dir
 }
 
 // Outcome is what the engine answers.
@@ -123,6 +127,13 @@ type Workplace interface {
 	Discard(ctx context.Context, repo, path string) error
 	// Role is the workspace's own agent for a role, when it has one (TASK-011).
 	Role(ctx context.Context, workspaceID, role string) (Role, bool)
+	// Reach is the context folders of the workspace repo belongs to, for a turn working in dir
+	// (AGT-028): what the agent is told about them, and the folders. None is "" and nil.
+	Reach(ctx context.Context, repo, dir string) (note string, folders []extradirs.Dir)
+	// ContextFolder answers what folder holds uncommitted, for a context step of a task in repo
+	// (TASK-020). An error says why the step may not update it, in words for the person: it is not
+	// a context folder of the workspace, not one an agent may change, or not a git repository.
+	ContextFolder(ctx context.Context, repo, folder string) ([]FolderFile, error)
 }
 
 // Runner starts, follows and stops the unattended turns.
@@ -428,6 +439,15 @@ func (r *Runner) turn(ctx context.Context, run Run, turn Turn) Run {
 	// things. A count that cannot be read is no note — the turn is not held up for it.
 	if others, err := r.store.WorkingAlongside(ctx, run.RepoPath, run.TaskID); err == nil && others > 0 && run.RepoPath != "" {
 		turn.SystemPrompt = strings.TrimSpace(turn.SystemPrompt + "\n\n" + ParallelNote)
+	}
+
+	// The workspace's context folders, as a console gets them (AGT-028): reached and told about.
+	// A turn a caller already gave folders to keeps them.
+	if run.RepoPath != "" && turn.Folders == nil {
+		if note, folders := r.place.Reach(ctx, run.RepoPath, turn.WorkDir); len(folders) > 0 {
+			turn.Folders = folders
+			turn.SystemPrompt = strings.TrimSpace(turn.SystemPrompt + "\n\n" + note)
+		}
 	}
 
 	// The engine's process does not end with the context, on purpose; this is what ends it.

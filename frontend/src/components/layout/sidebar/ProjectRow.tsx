@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   CircleDot,
@@ -10,9 +11,11 @@ import {
   GitMerge,
   Loader2,
   Plus,
+  RefreshCw,
   Trash2,
   Unlink,
 } from "lucide-react";
+import { FETCH_ON_OPEN_CHOICES } from "../../../lib/lastFetch";
 import { useWorkspaceStore } from "../../../state/workspaceStore";
 import { useRepoStore } from "../../../state/repoStore";
 import { useUiStore } from "../../../state/uiStore";
@@ -39,6 +42,7 @@ export function ProjectRow({ project }: { project: Project }) {
   const setActiveProject = useWorkspaceStore((s) => s.setActiveProject);
   const workspaces = useWorkspaceStore((s) => s.workspaces);
   const moveProject = useWorkspaceStore((s) => s.moveProject);
+  const setProjectFetchOnOpen = useWorkspaceStore((s) => s.setProjectFetchOnOpen);
   const branches = useRepoStore((s) => s.branches);
   const checkoutBranch = useRepoStore((s) => s.checkoutBranch);
   const checkoutDetached = useRepoStore((s) => s.checkoutDetached);
@@ -136,6 +140,22 @@ export function ProjectRow({ project }: { project: Project }) {
               icon: FolderInput,
               onSelect: () => void moveProject(project.id, project.workspace_id, ws.id),
             })),
+            // The project's own answer to "fetch when I am opened?" (GIT-056): the three choices,
+            // the one in force marked and not selectable again.
+            ...FETCH_ON_OPEN_CHOICES.map(({ mode, labelKey }) => {
+              const current = (project.fetch_on_open ?? null) === mode;
+              return {
+                id: `fetch-on-open-${mode ?? "default"}`,
+                labelKey: current ? ("sidebar.fetchOnOpenCurrent" as const) : ("sidebar.fetchOnOpenChoice" as const),
+                labelParams: { choice: t(labelKey) },
+                icon: current ? Check : RefreshCw,
+                disabled: current,
+                onSelect: () =>
+                  void setProjectFetchOnOpen(project.id, project.workspace_id, mode).catch((err: unknown) =>
+                    pushErrorToast(String(err)),
+                  ),
+              };
+            }),
           ]}
         />
         {/* Never hidden: the chevron is what says this row has something under it. An expander you

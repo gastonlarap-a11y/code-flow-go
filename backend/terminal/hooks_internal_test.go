@@ -179,7 +179,7 @@ func TestHookEventsAreReadInTheOrderTheyHappened(t *testing.T) {
 func TestPrepareHooksWritesTheSettingsAndHandsThemOver(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "session")
 
-	command, err := prepareHooks("claude --model opus 'fix it'", "/Applications/Code Flow/CodeFlow", dir)
+	command, err := prepareHooks("claude --model opus 'fix it'", "/Applications/Code Flow/CodeFlow", dir, nil)
 	require.NoError(t, err)
 	settingsPath := filepath.Join(dir, hookSettingsFile)
 	assert.Equal(t, "claude --settings "+shellQuote(settingsPath)+" --model opus 'fix it'", command)
@@ -211,6 +211,29 @@ func TestPrepareHooksWritesTheSettingsAndHandsThemOver(t *testing.T) {
 	if info.Mode().Perm() != 0o600 && os.PathSeparator == '/' {
 		t.Errorf("settings mode = %v, want 0600", info.Mode().Perm())
 	}
+	assert.NotContains(t, string(raw), "permissions", "no rule to add, no key written")
+}
+
+// The rules that keep an agent from editing a read-only context folder travel in the same file as
+// the hooks (AGT-028): a console carries one `--settings`.
+func TestPrepareHooksCarriesTheDenyRules(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "session")
+	deny := []string{"Edit(//work/docs/**)", "Read(//work/docs/**/.env)"}
+
+	_, err := prepareHooks("claude", "/Applications/Code Flow/CodeFlow", dir, deny)
+	require.NoError(t, err)
+
+	raw, err := os.ReadFile(filepath.Join(dir, hookSettingsFile))
+	require.NoError(t, err)
+	var settings struct {
+		Hooks       map[string]json.RawMessage `json:"hooks"`
+		Permissions struct {
+			Deny []string `json:"deny"`
+		} `json:"permissions"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &settings))
+	assert.Equal(t, deny, settings.Permissions.Deny)
+	assert.Len(t, settings.Hooks, len(hookEvents), "beside the hooks, not instead of them")
 }
 
 func TestHookable(t *testing.T) {

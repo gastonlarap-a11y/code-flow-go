@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/charmbracelet/x/xpty"
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
 	"github.com/google/uuid"
@@ -68,6 +70,9 @@ type Options struct {
 	// Agent marks a session of the agents view, which advertises itself as a true-colour terminal
 	// of its own (AGT-006). The dock terminal keeps the environment it was ported with.
 	Agent bool
+	// Folders are the context folders an agent console was granted (AGT-028): its settings keep
+	// it from editing the ones it may only read.
+	Folders []extradirs.Dir
 }
 
 // agentEnvironment is what an agent console adds to the shell's environment (AGT-006).
@@ -127,6 +132,14 @@ func (r *Registry) EnableAgentHooks(executable, root string) {
 	}
 	_ = os.RemoveAll(root)
 	r.hooks = hookTransport{executable: executable, root: root}
+}
+
+// protects reports whether a console started with command would have its read-only context
+// folders protected against edits (AGT-028): the rules travel in the settings file a console's
+// hooks are handed in, so there are none without it — hooks off, a CLI that takes none, or a
+// command that brings settings of its own.
+func (r *Registry) protects(command string) bool {
+	return r.hooks.enabled() && hookable(command) && runtime.GOOS != "windows"
 }
 
 // OnAgentTurn has fn told each time an agent says a turn began in one of the consoles (AGT-027),
@@ -213,7 +226,7 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 	typed, hookDir := opts.Command, ""
 	if opts.Agent && r.hooks.enabled() {
 		dir := filepath.Join(r.hooks.root, id)
-		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir); hookErr == nil {
+		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir, extradirs.ClaudeDeny(opts.Folders)); hookErr == nil {
 			typed, hookDir = hooked, dir
 			// Names a folder, not a credential (SEC-007): it is how the tools an agent is handed
 			// find the console they were called from.

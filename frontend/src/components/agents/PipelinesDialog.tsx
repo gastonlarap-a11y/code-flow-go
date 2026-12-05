@@ -5,6 +5,7 @@ import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
 import { IconButton } from "../common/IconButton";
 import { Select } from "../common/Select";
+import { listContextFolders } from "../../lib/ipc/commands";
 import { confirmAction } from "../../state/confirmStore";
 import {
   addStep,
@@ -31,6 +32,7 @@ const KIND_LABEL = {
   plan: "tasks.pipelines.kind.plan",
   work: "tasks.pipelines.kind.work",
   review: "tasks.pipelines.kind.review",
+  context: "tasks.pipelines.kind.context",
 } as const;
 
 /**
@@ -48,6 +50,23 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     void useAgentTasksStore.getState().loadPipelines(); // answers nothing; a failure leaves the list as it is
   }, []);
+
+  // The folders a context step may update (TASK-020): the workspace's context folders that are on
+  // and that an agent may change. The backend decides again when the step runs.
+  const workspaceId = useAgentTasksStore((s) => s.workspaceId);
+  const [loadedFolders, setLoadedFolders] = useState<{ workspaceId: string; paths: string[] } | null>(null);
+  useEffect(() => {
+    if (!workspaceId) return;
+    let alive = true;
+    listContextFolders(workspaceId)
+      .then((list) => alive && setLoadedFolders({ workspaceId, paths: list.filter((f) => f.enabled && f.writable).map((f) => f.path) }))
+      // Without the list a pipeline can still be edited; only a context step has nothing to pick.
+      .catch(() => alive && setLoadedFolders({ workspaceId, paths: [] }));
+    return () => {
+      alive = false;
+    };
+  }, [workspaceId]);
+  const folders = loadedFolders?.workspaceId === workspaceId ? loadedFolders.paths : [];
 
   const nameOf = (pipeline: AgentPipeline) => {
     const key = PIPELINE_LABEL[pipeline.id];
@@ -181,17 +200,33 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
                           options={STEP_KINDS.map((kind) => ({ value: kind, label: t(KIND_LABEL[kind]) }))}
                         />
                       </label>
-                      <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
-                        {t("tasks.pipelines.role")}
-                        <Select
-                          size="sm"
-                          value={step.role}
-                          ariaLabel={t("tasks.pipelines.role")}
-                          onChange={(role) => change(changeStep(draft, index, { role }))}
-                          options={[...new Set([...STEP_ROLES, step.role])].filter(Boolean).map((role) => ({ value: role, label: role }))}
-                        />
-                      </label>
-                      {step.kind !== "plan" && (
+                      {step.kind !== "context" && (
+                        <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
+                          {t("tasks.pipelines.role")}
+                          <Select
+                            size="sm"
+                            value={step.role}
+                            ariaLabel={t("tasks.pipelines.role")}
+                            onChange={(role) => change(changeStep(draft, index, { role }))}
+                            options={[...new Set([...STEP_ROLES, step.role])].filter(Boolean).map((role) => ({ value: role, label: role }))}
+                          />
+                        </label>
+                      )}
+                      {step.kind === "context" && (
+                        <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
+                          {t("tasks.pipelines.folder")}
+                          <Select
+                            size="sm"
+                            value={step.folder}
+                            ariaLabel={t("tasks.pipelines.folder")}
+                            placeholder={t("tasks.pipelines.folderNone")}
+                            onChange={(folder) => change(changeStep(draft, index, { folder }))}
+                            // A folder the step already names is offered even if it can no longer be picked.
+                            options={[...new Set([...folders, step.folder])].filter(Boolean).map((path) => ({ value: path, label: path }))}
+                          />
+                        </label>
+                      )}
+                      {step.kind !== "plan" && step.kind !== "context" && (
                         <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
                           {t("tasks.pipelines.onFail")}
                           <Select
@@ -206,7 +241,7 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
                           />
                         </label>
                       )}
-                      {step.kind !== "plan" && (
+                      {step.kind !== "plan" && step.kind !== "context" && (
                         <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
                           {t("tasks.pipelines.retries")}
                           <input
@@ -227,6 +262,19 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
                         {t("tasks.pipelines.check")}
                       </label>
                     )}
+                    {step.kind === "context" && (
+                      <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
+                        {t("tasks.pipelines.folderPrompt")}
+                        <textarea
+                          value={step.prompt}
+                          onChange={(e) => change(changeStep(draft, index, { prompt: e.target.value }))}
+                          rows={3}
+                          placeholder={t("tasks.pipelines.folderPromptPlaceholder")}
+                          className={`${FIELD} resize-y`}
+                        />
+                        <span className="text-badge">{t("tasks.pipelines.folderHint")}</span>
+                      </label>
+                    )}
                   </li>
                 );
               })}
@@ -235,7 +283,13 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[var(--cf-text-muted)]">{t("tasks.pipelines.addStep")}</span>
               {STEP_KINDS.map((kind) => (
-                <Button key={kind} size="sm" icon={Plus} disabled={draft.steps.length >= 16} onClick={() => change(addStep(draft, kind))}>
+                <Button
+                  key={kind}
+                  size="sm"
+                  icon={Plus}
+                  disabled={draft.steps.length >= 16}
+                  onClick={() => change(addStep(draft, kind, folders[0] ?? ""))}
+                >
                   {t(KIND_LABEL[kind])}
                 </Button>
               ))}

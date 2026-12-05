@@ -32,7 +32,11 @@ export interface Project {
   github_host: string | null;
   sort_order: number;
   created_at: string;
+  /** The project's own answer to "fetch when I am opened?"; null follows the setting (GIT-056). */
+  fetch_on_open: ProjectFetchOnOpen | null;
 }
+
+export type ProjectFetchOnOpen = "always" | "never";
 
 export interface NewProject {
   workspace_id: string;
@@ -180,6 +184,25 @@ export interface ReviewContext {
   content: string;
   enabled: boolean;
   created_at: string;
+  /** The context folder this context is read from (REVIEW-056); "" for one that is its own text. */
+  folder_id: string;
+  /** Which of the folder's files: `[dir/]name` patterns by comma or line; "" is its Markdown. */
+  patterns: string;
+}
+
+/** One file a folder-fed review context matched, and what became of it (REVIEW-056). */
+export interface FolderContextFile {
+  path: string;
+  chars: number;
+  skipped: "" | "secret" | "binary" | "unreadable" | "budget";
+  cut: boolean;
+}
+
+/** What a review context would read from its folder: the account, never the text. */
+export interface FolderContextPreview {
+  files: FolderContextFile[];
+  chars: number;
+  limit: number;
 }
 
 /** A saved PR-review run as listed in the memory manager (slim projection, no heavy text). */
@@ -259,6 +282,19 @@ export interface WorkspaceMcp {
   command: string;
   args: string;
   env: string;
+  enabled: boolean;
+  created_at: string;
+}
+
+/** A folder outside the repository that a workspace's agents are handed (WS-012). */
+export interface ContextFolder {
+  id: string;
+  workspace_id: string;
+  path: string;
+  /** What it is for and when to turn to it: what lets an agent decide by itself. */
+  purpose: string;
+  /** The agent may change what is in it. Off unless the person turns it on. */
+  writable: boolean;
   enabled: boolean;
   created_at: string;
 }
@@ -1156,6 +1192,18 @@ export interface AgentCommandPreview {
   /** There are instructions, but this shell cannot hand them to Codex. */
   instructions_skipped: boolean;
   skills: string[];
+  /** The workspace's context folders, granted or left out (AGT-028). */
+  context_folders: AgentPreviewFolder[];
+}
+
+/** One context folder as a console would get it. */
+export interface AgentPreviewFolder {
+  path: string;
+  writable: boolean;
+  /** The console's settings refuse an edit in it; false when only its instructions say so. */
+  protected: boolean;
+  /** Why the console does not get it; "" when it does. */
+  skipped: "" | "missing" | "inside";
 }
 
 /** A session as `list_terminals` and the `terminal:state` event report it. */
@@ -1260,6 +1308,8 @@ export interface AgentTaskProgress {
   note: string;
   /** ISO time a paused pipeline goes on at; null in any other state. */
   resume_at: string | null;
+  /** What the run's context steps left uncommitted in their folders, in the order they ran. */
+  updated: AgentFolderUpdate[];
 }
 
 /** Who runs one copy of a raced task: "" is as routed (TASK-012). */
@@ -1352,7 +1402,8 @@ export interface AgentPipeline {
 /** One turn of a pipeline (TASK-009). */
 export interface AgentPipelineStep {
   id: string;
-  kind: "work" | "plan" | "review";
+  /** `context` updates a context folder after the work, leaving its changes uncommitted (TASK-020). */
+  kind: "work" | "plan" | "review" | "context";
   /** Who does it: a built-in role or a workspace agent's (TASK-011). */
   role: string;
   /** Run the project's verification command after a step that writes. */
@@ -1360,6 +1411,18 @@ export interface AgentPipelineStep {
   /** The step the work goes back to when this one does not pass; "" is this very step. */
   on_fail: string;
   retries: number;
+  /** A context step's alone: the context folder it updates, by its path, and what to do there. */
+  folder: string;
+  prompt: string;
+}
+
+/** What a context step left uncommitted in the folder it updated (TASK-020). */
+export interface AgentFolderUpdate {
+  step: string;
+  folder: string;
+  files: { path: string; added: number; removed: number }[];
+  /** The step's own account of what it did there. */
+  summary: string;
 }
 
 /** One unattended turn of an agent on a task (TASK-005). */

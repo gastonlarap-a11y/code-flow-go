@@ -295,6 +295,7 @@ A step has a kind:
 | `plan` | read-only; told to write a plan | always; its answer is handed to the `work` steps after it |
 | `work` | writes; what it changed is committed (`feat(agent): <title>`) | when the step has `check` and the project has a verification command (AI-062), that command exiting zero in the worktree; otherwise always |
 | `review` | read-only; given the diff since `base`; held to the verdict schema (TASK-010) | verdict `ok` |
+| `context` | writes, **in a context folder** and not in the worktree; commits nothing (TASK-020) | always |
 
 A step that does not pass sends the work to its `on_fail` step — itself when blank — which is told
 why: the command and the end of its output, or the reviewer's requirements. That step goes on **in
@@ -604,8 +605,8 @@ never rows; `AgentPipeline.builtin` tells the two apart.
 | `delete_agent_pipeline` | `workspaceId: string`, `id: string` | — ; not an error when it is already gone |
 
 **Nothing that could not run is stored.** Saving applies the rule a run applies
-(`Pipeline.validate`): 1–16 steps; each with an id used once and a kind of `plan`, `work` or
-`review`; `retries` 0–8; `max_minutes` 0–1440 and `max_usd` ≥ 0 (0 is no bound); `on_fail` naming a
+(`Pipeline.validate`): 1–16 steps; each with an id used once and a kind of `plan`, `work`,
+`review` or `context` (TASK-020, with its own rules); `retries` 0–8; `max_minutes` 0–1440 and `max_usd` ≥ 0 (0 is no bound); `on_fail` naming a
 step that exists and writes. The refusal names the pipeline as the person named it and is shown as
 it is. A built-in pipeline is refused by both commands (`ErrBuiltinPipeline`): it is duplicated, and
 the copy edited. Replacing an id the workspace does not have is `ErrUnknownPipeline`.
@@ -696,6 +697,63 @@ commit concluded the merge and the part then got in as a fast-forward. **Not mea
 of `reconcile` driven by a real team (`teamconflict_test.go` drives it with a fake engine and
 workplace, `backend/git/worktree_conflict_test.go` the git half on real repositories), a conflict
 across several files, and Windows.
+
+### TASK-020 A step that updates a context folder
+**Implementation**: `backend/agenttasks/pipeline.go` (`StepContext`, `FolderUpdate`, `validate`) ·
+`backend/agenttasks/pipelinerun.go` (`ContextStepSystemPrompt`, `stepPrompt`, `judge`) ·
+`backend/app/agenttasks.go` (`ContextFolder`) · `backend/git/uncommitted.go` ·
+`frontend/src/components/agents/PipelinesDialog.tsx` · `frontend/src/components/agents/FolderUpdates.tsx`
+**Behaviour**: written here, not ported. Work in a repository often owes something to a folder
+outside it — a decision to record, a changelog, a shared document. A pipeline's step of kind
+`context` does that after the work: the person picks one of the workspace's context folders
+(`09-workspace-scoped.md` WS-012) and writes what is to be done there. CodeFlow knows nothing about
+the folder's format; the request and the folder's own instructions say it.
+
+A step gains two fields, blank on every other kind: `folder` (the context folder's path) and
+`prompt`. `Progress` gains `updated: { step, folder, files: { path, added, removed }[], summary }[]`,
+never null.
+
+**What a pipeline may hold** (`validate`, on saving): a context step needs an absolute `folder` and
+a `prompt`; it has no `check`, no `retries` and no `on_fail` — it has no verdict to fail at — and no
+other step may send work back to it. A pipeline with one cannot be used for a race or a team
+(`a pipeline that updates a context folder runs one task at a time…`): their tasks would all write
+to the same folder at once.
+
+**Before its turn**, each time, the step halts the pipeline with the reason unless the folder is:
+an enabled context folder of the task's workspace; one agents may change; a git repository; and
+**clean**. The last is what makes "what the step changed" mean something: with nothing uncommitted
+before, everything uncommitted after is the step's. Halted this way, no turn is spent, and resuming
+the task goes on at this step.
+
+**The turn** runs with the folder as its working directory, so the folder's own `AGENTS.md`,
+`CLAUDE.md` and settings are the ones in force. It is given the step's `prompt`, the task's goal,
+the last work step's own account, the task's diff since `base` (when there is one) and the path of
+the task's worktree, which it is handed read-only (AGT-028: `--add-dir` and, for Claude, an edit
+deny). It is told to change only that folder, to follow the folder's instructions, and **not to
+commit, push or publish**. It is not handed the workspace's other context folders. Its row in
+`agent_task_runs` is one of the task's, with the task's own `work_path` — the folder is the step's,
+not the run's — so resuming, comparing and merging the worktree are as before.
+
+**After it**, nothing is committed — by the step or by CodeFlow, whose commit is for work steps in
+the task's worktree alone. The uncommitted files of the folder are listed (`git diff --numstat`
+against `HEAD` and the untracked, unignored files, scoped to the folder) and kept in `updated`.
+The step always passes; a step that changed nothing says so.
+
+**For the person**: the card's result ends with one block per folder (`Context folder <path> — N
+file(s) changed, NOT committed:` and each file with `+added −removed`), and the card lists each
+folder with its files and a button that opens a console **in that folder** (AGT-029) asked to show
+the changes and commit nothing. What becomes of them is the person's decision, there.
+**Edge cases**:
+- Resumed with a message, the step is told it after its request (`The person adds:`).
+- A folder inside a larger repository answers for itself alone.
+- A folder with no commit yet is a repository: everything in it is listed as added.
+- Codex reads the task's worktree without a grant and is only told not to change it (SEC-017).
+- A step that the engine's quota interrupts waits and goes on like any other (TASK-016).
+- A pipeline saved with a folder that is later removed or made read-only still loads; it halts at
+  that step with the reason.
+**Not measured**: a real engine's turn in a real folder (the runner is driven with a fake engine
+and workplace in `contextstep_test.go`; the folder checks and the listing run on real git
+repositories in `backend/app` and `backend/git`). Windows.
 
 ## Not here yet
 

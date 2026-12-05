@@ -36,6 +36,10 @@ Full parameter/return signatures live in `01-ipc-surface.md`. One line each, in 
 - `delete_project` — cascades through FKs (WS-002).
 - `move_project_to_workspace` — reparents a project; changes which workspace-scoped config applies to it (WS-003).
 - `update_project_color`
+- `set_project_fetch_on_open` — new since the port (`04-git.md` GIT-056): `id`, `mode` of
+  `"always"`, `"never"`, or `null`/`""` to give the project back to the setting. Anything else is
+  refused (`a project's fetch-on-open is "always", "never" or nothing`) and changes nothing; an id
+  that is no project's is the usual not-found error.
 
 **`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`** — settings, prompts, review memory, agents, review contexts, MCP servers:
 - `get_setting` / `set_setting` — generic `app_settings` key/value passthrough (WS-004).
@@ -55,6 +59,8 @@ Full parameter/return signatures live in `01-ipc-surface.md`. One line each, in 
 - `list_workspace_agents` / `upsert_workspace_agent` / `delete_workspace_agent` — the SDD/Harness agent roster.
 - `list_review_contexts` / `upsert_review_context` / `delete_review_context`
 - `list_workspace_mcps` / `upsert_workspace_mcp` / `delete_workspace_mcp`
+- `list_context_folders` / `upsert_context_folder` / `delete_context_folder` — not ported: WS-012,
+  in `backend/workspaces/contextfolders.go`.
 
 **`src/CodeFlow.App/Workspaces/SkillCommands.cs`** — the skills subsystem:
 - `install_workspace_skill` — `npx skills add` into the workspace's skill store, streaming progress.
@@ -208,6 +214,33 @@ unchanged. The folder name suggested from the URL is percent-decoded (an Azure D
 space as `%20`).
 **Edge cases**: a cancelled picker changes nothing. The setting is not removed when its workspace is
 deleted (WS-004 has no per-key cleanup); a stale key is never read again.
+
+### WS-012 A workspace's context folders
+**Implementation**: `backend/workspaces/contextfolders.go` · `backend/storage/schema.sql`
+(`workspace_context_folders`) · `frontend/src/components/settings/ContextFoldersSettings.tsx`
+**Behaviour**: written here, not ported. A workspace registers folders outside its repositories —
+architecture notes, a repository of templates, a sibling repository — that its agents are handed by
+themselves (AGT-028). Each has a path, a line saying what it is for, whether an agent may change it
+(off by default) and whether it is on. CodeFlow knows nothing about what a folder holds: the line
+the person writes is the only thing an agent is told about it.
+
+| Command | Params | Returns |
+|---|---|---|
+| `list_context_folders` | `workspaceId: string` | `ContextFolder[]`, oldest first |
+| `upsert_context_folder` | `workspaceId: string`, `path: string`, `purpose?: string`, `writable?: bool` (false), `enabled?: bool` (true), `id?: string` | the saved `ContextFolder` |
+| `delete_context_folder` | `id: string` | `null` |
+
+`ContextFolder`: `id`, `workspace_id`, `path`, `purpose`, `writable`, `enabled`, `created_at`.
+
+**Edge cases**: the path is cleaned before it is stored. Refused, each with its own message: a path
+that is not absolute or is not an existing folder; a folder too wide to hand over (a filesystem
+root, the person's home folder); a folder credentials are kept in (`.ssh`, `.aws` and the like,
+SEC-017); the same folder twice in one workspace (`UNIQUE (workspace_id, path)`). Deleting a
+workspace deletes its folders' rows (`ON DELETE CASCADE`); a folder on disk is never touched.
+A folder that later disappears stays registered and is left out when a console opens (AGT-028).
+**Frontend dependency**: Settings → Agent consoles. Adding goes through the WS-001 folder picker;
+the purpose is saved when its field is left; a refusal is shown above the list.
+**Markers**: none
 
 ## Settings
 

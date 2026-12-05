@@ -46,7 +46,10 @@ CREATE TABLE IF NOT EXISTS projects (
     github_repo  TEXT,
     github_host  TEXT,
     sort_order   INTEGER NOT NULL DEFAULT 0,
-    created_at   TEXT NOT NULL
+    created_at   TEXT NOT NULL,
+    -- The project's own answer to "fetch when I am opened?": 'always', 'never', or null to follow
+    -- the setting (GIT-056). Added by addFetchOnOpenToProjects for pre-existing databases.
+    fetch_on_open TEXT
 );
 
 -- Review context is scoped per WORKSPACE (see migrate_review_contexts_to_workspace
@@ -57,7 +60,11 @@ CREATE TABLE IF NOT EXISTS review_contexts (
     name         TEXT NOT NULL,
     content      TEXT NOT NULL DEFAULT '',
     enabled      INTEGER NOT NULL DEFAULT 1,
-    created_at   TEXT NOT NULL
+    created_at   TEXT NOT NULL,
+    -- A context read from a context folder (REVIEW-056): the folder's id and which of its files.
+    -- Both '' for a context that is the text in `content`.
+    folder_id    TEXT NOT NULL DEFAULT '',
+    patterns     TEXT NOT NULL DEFAULT ''
 );
 
 -- Per-workspace, provider-independent prompt overrides keyed by `kind`
@@ -132,6 +139,19 @@ CREATE TABLE IF NOT EXISTS workspace_mcps (
     env          TEXT NOT NULL DEFAULT '',
     enabled      INTEGER NOT NULL DEFAULT 1,
     created_at   TEXT NOT NULL
+);
+
+-- New since the port (WS-012): the folders outside a repository that a workspace's agents are
+-- handed. `writable` is off unless the person says the agent may change what is in one.
+CREATE TABLE IF NOT EXISTS workspace_context_folders (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    path         TEXT NOT NULL,
+    purpose      TEXT NOT NULL DEFAULT '',
+    writable     INTEGER NOT NULL DEFAULT 0,
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL,
+    UNIQUE (workspace_id, path)
 );
 
 CREATE TABLE IF NOT EXISTS app_settings (

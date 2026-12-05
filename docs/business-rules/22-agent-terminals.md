@@ -709,3 +709,87 @@ worktree that reported two turns, with edits between them, got two refs under
 uncommitted count were read again, and discarding the worktree took the refs with it.
 **Not verified**: a real Claude Code session's prompts (the turns were reported by hand, through
 the console's hook folder). Windows.
+
+### AGT-028 An agent is handed its workspace's context folders
+**Implementation**: `backend/terminal/context.go` (`FolderGrant`, `planContext`, `prepareExtras`) ·
+`backend/terminal/hooks.go` (`hookSettings`) · `backend/terminal/preview.go` ·
+`backend/shared/extradirs/` · `backend/app/agentcontext.go` (`grantFolders`) ·
+`backend/agenttasks/runner.go` (`Workplace.Reach`) · `backend/ai/engine_claude.go` ·
+`backend/ai/engine_cli.go`
+**Behaviour**: written here, not ported. The enabled context folders of a workspace (WS-012) reach
+every agent of it without being named in a request: the consoles that get their context (AGT-019 —
+Claude and Codex) and the unattended turns of tasks, pipelines, races and teams (TASK-005).
+
+**Which folders**: the enabled ones that exist on disk and that the agent does not already reach —
+a folder that is the one the agent works in, or inside it, is left out (`inside`), as is one that
+is gone (`missing`). A turn working in a worktree is handed the project's own folder if it is
+registered: from there it is another folder.
+
+**What the agent is told**: a generated `CONTEXT FOLDERS` block, appended to the workspace's
+console instructions (written also when there are none) and to an unattended turn's system prompt.
+It lists each folder with its purpose and whether it may be changed, then three fixed rules: read
+the folder's `AGENTS.md`, `CLAUDE.md` or `README` before working in it; run its tools from inside
+it; never read credential files there and never commit or publish there unless asked.
+
+**How each CLI is granted them**:
+
+| | Read | Write | Read-only enforced |
+|---|---|---|---|
+| Claude console | one `--add-dir` naming the skills folder and every context folder | same flag | `permissions.deny` in the hooks `--settings` file (AGT-021) |
+| Claude unattended turn | one `--add-dir`, before `--output-format` | same flag | an inline `--settings '{"permissions":{"deny":[…]}}'` |
+| Codex console | nothing: it reads outside its folder | `--add-dir` per writable folder | no — by the instructions alone |
+| Codex unattended turn | nothing | `--add-dir` per writable folder, before `resume`, only for a turn that writes | no |
+
+The deny rules (`extradirs.ClaudeDeny`, SEC-017) are `Edit(//<path>/**)` for each folder that may
+not be changed and `Read(//<path>/<pattern>)` for the credential files of every folder. A Claude
+console launched without CodeFlow's settings file — hooks off, or a command with its own
+`--settings` — gets no rule, and neither does any console on Windows: the folder is then read-only
+by its instructions alone.
+
+**Preview** (`plan_agent_command`): `context_folders: { path, writable, protected, skipped }[]`.
+`protected` says an edit will be refused rather than merely advised against; `skipped` is `""`,
+`"missing"` or `"inside"`. The dialog shows one line per folder.
+
+**Edge cases**:
+- No workspace, or no enabled folder: no flag, no block, and the instructions file is as before.
+- A workspace whose folders cannot be read never holds up an unattended turn: it runs without them.
+- A repository that is no project of any workspace gets none in an unattended turn.
+- The deny covers Claude's file tools and the shell redirections it recognises, not a script that
+  writes by itself: it is protection against edits, not a sandbox, and the interface says so.
+- Interactively, `--add-dir` on a folder Claude Code does not trust yet asks once; `-p` never asks.
+- OpenCode and Antigravity consoles get no context at all (AGT-019), so no folders either.
+
+**Measured** (2026-12-05, macOS): Claude Code 2.1.337 `-p` with two folders on one `--add-dir` and
+an inline `--settings` deny read a file in the denied folder, was refused creating one there ("File
+is in a directory that is denied by your permission settings") and created one in the other.
+Codex 0.153.2: `codex sandbox -c 'sandbox_mode="read-only"'` read a file outside its working
+directory; `--add-dir` is listed by both `codex` and `codex exec`.
+**Not verified**: a Codex turn writing to a folder granted with `--add-dir` (the account had no
+model to run one with). Windows. A turn over ACP (AI-063) is not handed the folders as flags — it
+is told about them in its system prompt only.
+
+### AGT-029 A console can be opened in a context folder
+**Implementation**: `frontend/src/components/agents/NewAgentDialog.tsx` ·
+`frontend/src/state/agentsStore.ts` (`openInFolder`, `opening`) ·
+`frontend/src/components/agents/AgentsView.tsx` ·
+`frontend/src/components/settings/ContextFoldersSettings.tsx`
+**Behaviour**: written here, not ported; renderer only — no command was added. Some folders carry
+rules and permissions of their own (`CLAUDE.md`, `.claude/settings.json`) that an agent only picks
+up when its session is born there, so reaching the folder from another console (AGT-028) is not
+the same as working in it.
+
+The new-console dialog's "where" list offers the workspace's projects and then its enabled context
+folders (WS-012). With a folder chosen: the console's working directory is the folder, it belongs
+to no project (`projectId: null`), the worktree option is not offered — a worktree is made of a
+project's repository — and a console left untitled is named `<preset> · <folder's last segment>`.
+Everything else is as for a project: the workspace's context (AGT-018), the opening task (AGT-020)
+and the command preview, which is planned for the folder.
+
+`openInFolder(folder, task?)` is how the rest of the app asks for one: it switches to the agents
+view, which opens the dialog on that folder with the task already written. Each row of Settings →
+Agent consoles → Context folders has the button.
+**Edge cases**: the dialog can be opened on a folder the list does not hold (switched off since,
+or the list failed to load) — it is offered anyway. A failed list leaves the projects alone.
+Closing the dialog clears the request, so coming back to the view does not reopen it. Nothing is
+committed for the person in a context folder, and the dialog says so.
+**Markers**: none
