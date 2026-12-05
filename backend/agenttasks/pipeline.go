@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // A pipeline is a task done in steps (TASK-009): plan it, write it, have someone else read it —
@@ -152,17 +153,21 @@ type Progress struct {
 	Attempt int `json:"attempt"`
 	// Dispatches is how many turns this run of the pipeline has started.
 	Dispatches int `json:"dispatches"`
-	// State is `running`, `done` or `halted`.
+	// State is `running`, `paused`, `done` or `halted`.
 	State string `json:"state"`
-	// Note says why it halted, in a sentence for the person.
+	// Note says why it halted or paused, in a sentence for the person.
 	Note string `json:"note"`
+	// ResumeAt is when a paused pipeline goes on by itself (TASK-016); null in any other state.
+	ResumeAt *time.Time `json:"resume_at"`
 }
 
-// The three states of a pipeline's progress.
+// The states of a pipeline's progress.
 const (
 	ProgressRunning = "running"
-	ProgressDone    = "done"
-	ProgressHalted  = "halted"
+	// ProgressPaused is waiting for the engine's quota: nothing is running, and nobody is needed.
+	ProgressPaused = "paused"
+	ProgressDone   = "done"
+	ProgressHalted = "halted"
 )
 
 // ---- roles (TASK-011) -------------------------------------------------------------------------

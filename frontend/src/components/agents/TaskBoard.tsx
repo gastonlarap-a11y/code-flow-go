@@ -20,7 +20,9 @@ import {
   isHalted,
   isLive,
   isTeam,
+  isPaused,
   isWorking,
+  resumeTime,
   spentLabel,
   TASK_COLUMNS,
   waitingReason,
@@ -159,6 +161,13 @@ export function TaskBoard({
                           {task.progress.step === "plan"
                             ? t("tasks.team.planning")
                             : t("tasks.team.progress", { index: task.progress.step_index, steps: task.progress.steps })}
+                        </p>
+                      )}
+                      {isPaused(task) && (
+                        <p className="mt-1 text-badge tabular-nums text-[var(--cf-warning)]">
+                          {resumeTime(task)
+                            ? t("tasks.pipeline.pausedUntil", { time: resumeTime(task) })
+                            : t("tasks.pipeline.paused")}
                         </p>
                       )}
                       {background && !teamCard && task.pipeline && task.progress && (

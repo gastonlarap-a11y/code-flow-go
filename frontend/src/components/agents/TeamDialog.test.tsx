@@ -24,7 +24,7 @@ const card = (mergedParts: number): AgentTask => ({
   status: "active",
   group_id: "g1",
   pipeline: "team",
-  progress: { step: "parts", step_index: mergedParts, steps: 2, attempt: 1, dispatches: 0, state: "running", note: "" },
+  progress: { step: "parts", step_index: mergedParts, steps: 2, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null },
 });
 
 const team = (fields: Partial<AgentTeam>): AgentTeam => ({

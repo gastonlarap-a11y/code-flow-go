@@ -2233,6 +2233,11 @@ export const es = {
     "Cómo se le entrega el turno a OpenCode. Por protocolo (ACP) la tarjeta muestra el costo, un paso de solo lectura no puede escribir y al detener la tarea el agente se entera. Los demás motores no cambian.",
   "settings.agentTransportCli": "Comando run (por defecto)",
   "settings.agentTransportAcp": "Protocolo ACP",
+  "settings.pipelineAutoResume": "Pipeline sin cuota",
+  "settings.pipelineAutoResumeHint":
+    "Cuando el motor se queda sin cuota a mitad de un pipeline, este espera y sigue solo cuando la cuota vuelve (hasta tres veces por corrida). Apágalo si usas un motor que cobra por uso y no quieres que siga sin que lo veas.",
+  "settings.pipelineAutoResumeOn": "Esperar y seguir solo (por defecto)",
+  "settings.pipelineAutoResumeOff": "Detenerse y avisarme",
   "settings.agentInstructions": "Instrucciones para las consolas",
   "settings.agentInstructionsHint":
     "Instrucciones con las que arranca cada consola de Claude o Codex de este workspace que reciba su contexto: convenciones, qué no tocar, cómo verificar. Claude las recibe como prompt de sistema adicional y Codex como developer instructions; nunca pasan por la línea de comandos. Una consola reanudada conserva las de su primer arranque.",
@@ -2325,6 +2330,8 @@ export const es = {
   "tasks.pipeline.hint": "Cada paso es un turno propio, en un worktree de la tarea. Si la verificación del proyecto falla o el revisor exige cambios, el trabajo vuelve a quien lo escribió, un número acotado de veces.",
   "tasks.pipeline.progress": "Paso {index} de {steps}: {step}",
   "tasks.pipeline.progressRetry": "Paso {index} de {steps}: {step} (intento {attempt})",
+  "tasks.pipeline.paused": "En pausa: el motor se quedó sin cuota",
+  "tasks.pipeline.pausedUntil": "En pausa hasta las {time}: el motor se quedó sin cuota",
   "tasks.pipeline.resume": "Continuar el pipeline",
   "tasks.pipeline.resumeHint": "Sigue en el paso «{step}», donde se detuvo. Lo que escribas se le dice a ese paso; puede ir vacío.",
   "tasks.pipeline.resumeSend": "Continuar",

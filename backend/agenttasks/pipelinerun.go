@@ -51,7 +51,9 @@ type job struct {
 	// fails counts how many times each step did not pass.
 	fails      map[string]int
 	dispatches int
-	spentUSD   float64
+	// pauses counts how many times this run waited for the engine's quota (TASK-016).
+	pauses   int
+	spentUSD float64
 	// plan is the last plan step's answer, handed to the work steps.
 	plan string
 	// notes are what a reviewer said that does not hold the work, kept for the card.
@@ -114,6 +116,14 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 		}
 		if run.CostUSD != nil {
 			j.spentUSD += *run.CostUSD
+		}
+		if r.outOfQuota(run) {
+			// Not the work failing (TASK-016): the same step, told the same thing, in the same
+			// conversation, once the quota is due back.
+			if !r.pause(ctx, j, step, index, run.Error) {
+				return
+			}
+			continue
 		}
 		if run.State != RunDone {
 			r.halt(ctx, j, step, index, turnEnd(run))
@@ -280,12 +290,17 @@ func (r *Runner) halt(ctx context.Context, j *job, step Step, index int, note st
 }
 
 func (r *Runner) progress(ctx context.Context, j *job, step Step, index int, state, note string) {
+	r.progressUntil(ctx, j, step, index, state, note, nil)
+}
+
+// progressUntil is progress for a state that ends by itself at a known time.
+func (r *Runner) progressUntil(ctx context.Context, j *job, step Step, index int, state, note string, resumeAt *time.Time) {
 	saveCtx, cancel := after(ctx, 10*time.Second)
 	defer cancel()
 	// A state that cannot be written is one the card does not show; the pipeline goes on.
 	_ = r.store.SetPipeline(saveCtx, j.task.ID, j.pipeline.ID, &Progress{
 		Step: step.ID, StepIndex: index + 1, Steps: len(j.pipeline.Steps),
-		Attempt: j.fails[step.ID] + 1, Dispatches: j.dispatches, State: state, Note: note,
+		Attempt: j.fails[step.ID] + 1, Dispatches: j.dispatches, State: state, Note: note, ResumeAt: resumeAt,
 	})
 }
 

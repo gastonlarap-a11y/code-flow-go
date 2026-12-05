@@ -94,6 +94,16 @@ func (r Router) AgentsOverACP(ctx context.Context) bool {
 	return strings.EqualFold(r.setting(ctx, settingAgentTransport), AgentTransportACP)
 }
 
+// settingPipelineAutoResume is the app setting that says whether a pipeline out of quota waits and
+// goes on by itself (TASK-016). Anything but `off` is on.
+const settingPipelineAutoResume = "agent_pipeline_auto_resume"
+
+// PipelinesAutoResume reports whether a pipeline whose engine ran out of quota goes on by itself
+// when the quota is due back (the default).
+func (r Router) PipelinesAutoResume(ctx context.Context) bool {
+	return !strings.EqualFold(r.setting(ctx, settingPipelineAutoResume), "off")
+}
+
 // agentTurn hands the turn to the engine: over the protocol when the setting asks for it and the
 // engine speaks it, through the CLI's own run command otherwise.
 func (o Operations) agentTurn(ctx context.Context, runID string, config Config, inv Invocation) (Result, error) {

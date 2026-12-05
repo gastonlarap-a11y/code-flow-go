@@ -116,6 +116,8 @@ type Runner struct {
 	place   Workplace
 	emitter bridge.Emitter
 	slots   *governor
+	// policy is set once by Configure, before anything is started.
+	policy Policy
 
 	mu sync.Mutex
 	// stops holds, by task, the way to end what is running for it.
@@ -127,11 +129,13 @@ func NewRunner(store *Store, engine Engine, place Workplace, emitter bridge.Emit
 	if emitter == nil {
 		emitter = bridge.NopEmitter{}
 	}
-	return &Runner{
+	runner := &Runner{
 		store: store, engine: engine, place: place, emitter: emitter,
 		slots: newGovernor(maxTurns, maxTurnsPerModel),
 		stops: make(map[string]context.CancelFunc, 4),
 	}
+	runner.Configure(Policy{})
+	return runner
 }
 
 // StartRequest is one turn asked for a task.
@@ -183,8 +187,10 @@ func (r *Runner) begin(ctx context.Context, request StartRequest, attached bool)
 		// Its card stands for a lead's plan and its parts, not for a turn of its own (TASK-014).
 		return Task{}, nil, ErrIsTeam
 	}
-	// A pipeline that halted is gone on with, where it stopped, by starting the task again.
-	resuming := request.Pipeline == "" && task.Pipeline != "" && task.Progress != nil && task.Progress.State == ProgressHalted
+	// A pipeline that halted is gone on with, where it stopped, by starting the task again; so is
+	// one left waiting for quota by a run of the application that has ended (TASK-016).
+	resuming := request.Pipeline == "" && task.Pipeline != "" && task.Progress != nil &&
+		(task.Progress.State == ProgressHalted || task.Progress.State == ProgressPaused)
 	if resuming {
 		request.Pipeline = task.Pipeline
 	}

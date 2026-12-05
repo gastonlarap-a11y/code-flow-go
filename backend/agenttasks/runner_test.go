@@ -29,12 +29,18 @@ type fakeEngine struct {
 	err     error
 	// script, while it has any left, answers the turns in order instead of outcome.
 	script []agenttasks.Outcome
+	// failAt fails the turn of that number, counted from 0, before the script is read.
+	failAt map[int]error
 }
 
 func (e *fakeEngine) Turn(_ context.Context, _ string, turn agenttasks.Turn) (agenttasks.Outcome, error) {
 	e.mu.Lock()
 	e.turns = append(e.turns, turn)
 	gate, halt := e.gate, e.halt
+	if err := e.failAt[len(e.turns)-1]; err != nil {
+		e.mu.Unlock()
+		return agenttasks.Outcome{SessionID: "conv-failed"}, err
+	}
 	if len(e.script) > 0 {
 		next := e.script[0]
 		e.script = e.script[1:]
@@ -176,6 +182,12 @@ func (c *changes) Emit(name string, payload any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.tasks = append(c.tasks, payload.(agenttasks.Task)) //nolint:forcetypeassert // the event's payload is a Task, and a test that panics on anything else is the assertion
+}
+
+func (c *changes) all() []agenttasks.Task {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]agenttasks.Task(nil), c.tasks...)
 }
 
 func (c *changes) last() (agenttasks.Task, bool) {

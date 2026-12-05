@@ -2231,6 +2231,11 @@ export const en = {
     "How a turn is handed to OpenCode. Over the protocol (ACP) the card shows the cost, a read-only step cannot write, and stopping the task is heard by the agent. Other engines are unchanged.",
   "settings.agentTransportCli": "Run command (default)",
   "settings.agentTransportAcp": "ACP protocol",
+  "settings.pipelineAutoResume": "Pipeline out of quota",
+  "settings.pipelineAutoResumeHint":
+    "When the engine runs out of quota in the middle of a pipeline, it waits and goes on by itself once the quota is back (up to three times per run). Switch it off if you use an engine billed by use and do not want it to go on unwatched.",
+  "settings.pipelineAutoResumeOn": "Wait and go on (default)",
+  "settings.pipelineAutoResumeOff": "Stop and tell me",
   "settings.agentInstructions": "Console instructions",
   "settings.agentInstructionsHint":
     "Instructions every Claude or Codex console of this workspace that gets its context starts with: conventions, what not to touch, how to verify. Claude receives them as an appended system prompt and Codex as developer instructions; they never go through the command line. A resumed console keeps the ones it first started with.",
@@ -2363,6 +2368,8 @@ export const en = {
   "tasks.pipeline.hint": "Each step is a turn of its own, in a worktree made for the task. When the project's verification fails or the reviewer requires changes, the work goes back to whoever wrote it, a bounded number of times.",
   "tasks.pipeline.progress": "Step {index} of {steps}: {step}",
   "tasks.pipeline.progressRetry": "Step {index} of {steps}: {step} (attempt {attempt})",
+  "tasks.pipeline.paused": "Paused: the engine ran out of quota",
+  "tasks.pipeline.pausedUntil": "Paused until {time}: the engine ran out of quota",
   "tasks.pipeline.resume": "Continue the pipeline",
   "tasks.pipeline.resumeHint": "It goes on at step “{step}”, where it stopped. What you write is told to that step; it may be empty.",
   "tasks.pipeline.resumeSend": "Continue",

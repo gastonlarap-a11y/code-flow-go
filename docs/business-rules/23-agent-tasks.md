@@ -322,8 +322,7 @@ ever sent back to a step that exists — from a review, one that writes. An unkn
 `unknown pipeline: <id>`. Starting one turn on a task that was in a pipeline clears both columns.
 
 **Edge cases**:
-- An exhausted quota is a failed turn like any other: the pipeline halts with the engine's own
-  message and is resumed by the person when the quota is back. Nothing waits and retries by itself.
+- An exhausted quota is not a failed step: the pipeline pauses and goes on by itself (`TASK-016`).
 - `max_usd` counts what the engines priced; an engine that reports no cost never reaches it.
 - A project without a verification command passes every `check`: `implement-verify-repair` is then
   one turn and a commit.
@@ -521,6 +520,51 @@ branch held both files and one merge commit, the parts' worktrees and branches w
 project's own checkout was untouched. Not measured: a failed part, a conflict, going on with a
 halted team, a team whose parts run through a pipeline — those are tests against a fake engine and
 a fake workplace (`team_test.go`).
+
+### TASK-016 A pipeline out of quota waits for it
+**Implementation**: `backend/agenttasks/pause.go` (`Runner.pause`, `quotaWait`, `Runner.ResumePaused`, `Policy`) ·
+`backend/agenttasks/pipelinerun.go` · `backend/agenttasks/store.go` (`Paused`) · `backend/ai/agentturn.go`
+(`Router.PipelinesAutoResume`) · `backend/app/registry.go` · `frontend/src/lib/agents/tasks.ts`
+(`isPaused`, `resumeTime`) · `frontend/src/components/settings/PipelineAutoResumeSetting.tsx`
+**Behaviour**: a step whose turn failed because the engine ran out of quota (`ai.QuotaSignal` on the
+turn's error, `AI-056`) did not fail at its work: it would pass an hour later. So the pipeline does
+not halt. Its progress becomes `paused` with `resume_at`, nothing runs, and when the time comes the
+**same step** is given the same prompt in the conversation the failed turn left — a new turn row.
+
+How long it waits, in order:
+
+| The engine's message | Wait |
+|---|---|
+| Names a delay (`try again in 45 minutes`, `retry in 2h 30m`, `in 90 seconds`) | That, plus one minute |
+| Names a time of day (`resets 6pm`, `resets at 15:15`) | Until the next time the person's clock reads it, plus one minute |
+| Either of the above, further than 6 hours away | As if it named nothing: a weekly limit is the person's to decide on |
+| Names nothing this can read | 30 minutes the first time, 60 the second, 120 the third |
+
+A bare number (`resets 5 hour window`) is not a time of day: it needs its minutes or its am/pm.
+
+Bounds: at most **three** pauses per run of the pipeline; a fourth exhausted quota halts it with
+`the engine was still out of quota after 3 waits`. The time waited does not count against
+`max_minutes`. `stop_agent_task_run` during the wait ends it and halts the pipeline (`stopped`); a
+paused task is still claimed, so starting it again answers `this task is already running`.
+
+Switched off by the app setting `agent_pipeline_auto_resume` = `off` (anything else is on): the
+pipeline then halts as before, with a note that says when the quota should be back.
+
+`Progress` gains `resume_at` (RFC 3339, `null` in every state but `paused`) and the state `paused`.
+
+**Across a restart**: `AbandonRuns` leaves a `paused` progress as it is — no turn of it was live. At
+start-up `ResumePaused` takes each one up: it waits until its `resume_at` and starts the task, which
+resumes the pipeline at its step. A paused task that is a team's part is halted instead — its team
+was halted with it, and going on with the team tries the part again — and so is every paused task
+when waiting is switched off.
+**Edge cases**: only pipelines wait; a single turn out of quota fails as before, with the engine's
+message. Whether a message means quota is the engine layer's phrase list, with `BUG-AI-b`'s known
+false positive: a turn that failed for another reason while its error mentions one of the phrases
+would be waited on — bounded by the three pauses.
+**Frontend dependency**: a paused card stays in "In progress" and reads "Paused until HH:MM"; Stop
+is what the person can do. Settings → Agent consoles carries the switch.
+**Not verified** against a real exhausted quota: tests against a fake engine and a held clock
+(`pause_test.go`).
 
 ## Not here yet
 

@@ -1251,9 +1251,12 @@ export interface AgentTaskProgress {
   /** Which try at the step this is, from 1. */
   attempt: number;
   dispatches: number;
-  state: "running" | "done" | "halted";
-  /** Why it halted. */
+  /** `paused` is waiting for the engine's quota: it goes on by itself at `resume_at` (TASK-016). */
+  state: "running" | "paused" | "done" | "halted";
+  /** Why it halted or paused. */
   note: string;
+  /** ISO time a paused pipeline goes on at; null in any other state. */
+  resume_at: string | null;
 }
 
 /** Who runs one copy of a raced task: "" is as routed (TASK-012). */
