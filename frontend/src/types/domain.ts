@@ -1326,18 +1326,28 @@ export interface AgentTeam {
 
 /** A way of doing a task in steps, each an unattended turn (TASK-009). */
 export interface AgentPipeline {
+  /** "" before it is saved. */
   id: string;
   name: string;
-  steps: {
-    id: string;
-    kind: "work" | "plan" | "review";
-    role: string;
-    check: boolean;
-    on_fail: string;
-    retries: number;
-  }[];
+  steps: AgentPipelineStep[];
+  /** 0 is no bound of that kind. */
   max_minutes: number;
   max_usd: number;
+  /** The ones that are code: run and duplicated, never changed (TASK-017). */
+  builtin: boolean;
+}
+
+/** One turn of a pipeline (TASK-009). */
+export interface AgentPipelineStep {
+  id: string;
+  kind: "work" | "plan" | "review";
+  /** Who does it: a built-in role or a workspace agent's (TASK-011). */
+  role: string;
+  /** Run the project's verification command after a step that writes. */
+  check: boolean;
+  /** The step the work goes back to when this one does not pass; "" is this very step. */
+  on_fail: string;
+  retries: number;
 }
 
 /** One unattended turn of an agent on a task (TASK-005). */

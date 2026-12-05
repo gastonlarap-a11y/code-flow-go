@@ -1,0 +1,102 @@
+import type { AgentPipeline, AgentPipelineStep } from "../../types/domain";
+
+/**
+ * Editing a pipeline (TASK-017). Everything here is pure: the dialog holds a draft, these change
+ * it, and the backend alone decides whether the result can run — `Pipeline.validate` is the rule,
+ * and re-stating it here would be a second one to keep in step.
+ */
+
+/** The roles the built-in set knows, in the order a step's picker lists them (TASK-011). */
+export const STEP_ROLES = ["developer", "backend", "frontend", "qa", "architect", "reviewer", "security", "lead"] as const;
+
+export const STEP_KINDS: readonly AgentPipelineStep["kind"][] = ["plan", "work", "review"];
+
+/** A pipeline that has not been saved: one step that writes and is checked. */
+export function draftPipeline(name: string): AgentPipeline {
+  return {
+    id: "",
+    name,
+    steps: [{ id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2 }],
+    max_minutes: 120,
+    max_usd: 0,
+    builtin: false,
+  };
+}
+
+/** A copy to edit: unsaved, the person's own, under a name of its own. */
+export function duplicatePipeline(pipeline: AgentPipeline, name: string): AgentPipeline {
+  return { ...pipeline, id: "", name, builtin: false, steps: pipeline.steps.map((step) => ({ ...step })) };
+}
+
+/** An id no step of the list has: the kind, then the kind with a number. */
+function freeStepId(steps: readonly AgentPipelineStep[], kind: AgentPipelineStep["kind"]): string {
+  const taken = new Set(steps.map((step) => step.id));
+  if (!taken.has(kind)) return kind;
+  for (let n = 2; ; n++) {
+    if (!taken.has(`${kind}-${n}`)) return `${kind}-${n}`;
+  }
+}
+
+/** The pipeline with one more step at its end. A review is sent back to the last step that writes. */
+export function addStep(pipeline: AgentPipeline, kind: AgentPipelineStep["kind"]): AgentPipeline {
+  const lastWork = [...pipeline.steps].reverse().find((step) => step.kind === "work");
+  const step: AgentPipelineStep = {
+    id: freeStepId(pipeline.steps, kind),
+    kind,
+    role: kind === "plan" ? "architect" : kind === "review" ? "reviewer" : "developer",
+    check: kind === "work",
+    on_fail: kind === "review" ? (lastWork?.id ?? "") : "",
+    retries: kind === "plan" ? 0 : 2,
+  };
+  return { ...pipeline, steps: [...pipeline.steps, step] };
+}
+
+/** The pipeline with step `index` changed. Renaming a step renames it where others send work back to it. */
+export function changeStep(pipeline: AgentPipeline, index: number, change: Partial<AgentPipelineStep>): AgentPipeline {
+  const before = pipeline.steps[index];
+  if (!before) return pipeline;
+  const after = { ...before, ...change };
+  // Only a step that writes is checked, and only a step that does not write names where work goes back to.
+  if (after.kind !== "work") after.check = false;
+  if (after.kind === "plan") after.on_fail = "";
+  const renamed = change.id !== undefined && change.id !== before.id;
+  return {
+    ...pipeline,
+    steps: pipeline.steps.map((step, i) => {
+      if (i === index) return after;
+      return renamed && step.on_fail === before.id ? { ...step, on_fail: after.id } : step;
+    }),
+  };
+}
+
+/** The pipeline without step `index`; what was sent back to it is sent back to its own step instead. */
+export function removeStep(pipeline: AgentPipeline, index: number): AgentPipeline {
+  const gone = pipeline.steps[index];
+  if (!gone) return pipeline;
+  return {
+    ...pipeline,
+    steps: pipeline.steps.filter((_, i) => i !== index).map((step) => (step.on_fail === gone.id ? { ...step, on_fail: "" } : step)),
+  };
+}
+
+/** The pipeline with step `index` moved one place up (-1) or down (+1); unchanged at either end. */
+export function moveStep(pipeline: AgentPipeline, index: number, by: -1 | 1): AgentPipeline {
+  const to = index + by;
+  if (index < 0 || index >= pipeline.steps.length || to < 0 || to >= pipeline.steps.length) return pipeline;
+  const steps = [...pipeline.steps];
+  const [step] = steps.splice(index, 1);
+  if (!step) return pipeline;
+  steps.splice(to, 0, step);
+  return { ...pipeline, steps };
+}
+
+/** The steps a step may send work back to: the ones that write, itself included when it does. */
+export function failTargets(pipeline: AgentPipeline, index: number): AgentPipelineStep[] {
+  return pipeline.steps.filter((step, i) => step.kind === "work" && i !== index);
+}
+
+/** A whole number within bounds from what was typed; the lower bound for anything that is not one. */
+export function boundedInt(typed: string, min: number, max: number): number {
+  const n = Number.parseInt(typed, 10);
+  return Number.isNaN(n) ? min : Math.min(Math.max(n, min), max);
+}

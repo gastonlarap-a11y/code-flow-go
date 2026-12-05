@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, Square, SquareTerminal, Trash2, Trophy, Users } from "lucide-react";
+import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, Square, SquareTerminal, Trash2, Trophy, Users, Workflow } from "lucide-react";
 import { RaceDialog } from "./RaceDialog";
 import { TeamDialog } from "./TeamDialog";
+import { PipelinesDialog } from "./PipelinesDialog";
 import { Button } from "../common/Button";
 import { EmptyState } from "../common/EmptyState";
 import { IconButton } from "../common/IconButton";
@@ -71,6 +72,8 @@ export function TaskBoard({
   // The team whose plan is open, by its group; and which groups are teams — the ones with a
   // team's card in them — since a part carries only its group, like a race's contender.
   const [teaming, setTeaming] = useState<string | null>(null);
+  // The workspace's own pipelines, being edited (TASK-017).
+  const [pipelining, setPipelining] = useState(false);
   const teamGroups = useMemo(() => new Set(tasks.filter(isTeam).map((task) => task.group_id)), [tasks]);
 
   const consoleOf = (task: AgentTask): TaskConsole | undefined => {
@@ -112,6 +115,9 @@ export function TaskBoard({
       <div className="flex shrink-0 items-center gap-2 border-b border-[var(--cf-border)] px-3 py-2">
         <Button variant="primary" size="sm" icon={Plus} onClick={() => setEditing(draftTask(workspaceId, activeProjectId ?? projects[0]?.id ?? null))}>
           {t("tasks.new")}
+        </Button>
+        <Button size="sm" icon={Workflow} onClick={() => setPipelining(true)}>
+          {t("tasks.pipelines.title")}
         </Button>
         <span className="text-badge text-[var(--cf-text-muted)]">{t("tasks.hint")}</span>
       </div>
@@ -247,6 +253,7 @@ export function TaskBoard({
       {editing && <TaskDialog task={editing} onClose={() => setEditing(null)} />}
       {racing && <RaceDialog groupId={racing} onClose={() => setRacing(null)} />}
       {teaming && <TeamDialog groupId={teaming} onClose={() => setTeaming(null)} />}
+      {pipelining && <PipelinesDialog onClose={() => setPipelining(false)} />}
     </div>
   );
 }

@@ -420,8 +420,14 @@ export interface AgentTaskRunRequest {
   pipeline: string;
 }
 
-/** The pipelines a task can be run through (TASK-009). */
-export const listAgentPipelines = () => invoke<AgentPipeline[]>("list_agent_pipelines");
+/** The pipelines a workspace's tasks can be run through: the built-in ones, then its own (TASK-009, TASK-017). */
+export const listAgentPipelines = (workspaceId: string) => invoke<AgentPipeline[]>("list_agent_pipelines", { workspaceId });
+
+/** Creates a workspace's pipeline when its id is "" and replaces it otherwise; answers it as stored (TASK-017). */
+export const saveAgentPipeline = (workspaceId: string, pipeline: AgentPipeline) =>
+  invoke<AgentPipeline>("save_agent_pipeline", { workspaceId, pipeline });
+
+export const deleteAgentPipeline = (workspaceId: string, id: string) => invoke<null>("delete_agent_pipeline", { workspaceId, id });
 
 /**
  * Turns a task into the first contender of a race and starts them all, each in a worktree of its

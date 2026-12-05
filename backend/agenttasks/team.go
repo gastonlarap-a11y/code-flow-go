@@ -174,7 +174,7 @@ func (r *Runner) StartTeam(ctx context.Context, request TeamRequest) (Task, erro
 		return Task{}, err
 	}
 	if request.Pipeline != "" {
-		if _, err := pipelineByID(request.Pipeline); err != nil {
+		if _, err := r.store.Pipeline(ctx, task.WorkspaceID, request.Pipeline); err != nil {
 			return Task{}, err
 		}
 	}

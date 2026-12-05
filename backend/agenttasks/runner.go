@@ -204,7 +204,7 @@ func (r *Runner) begin(ctx context.Context, request StartRequest, attached bool)
 	}
 	var pipeline Pipeline
 	if request.Pipeline != "" {
-		if pipeline, err = pipelineByID(request.Pipeline); err != nil {
+		if pipeline, err = r.store.Pipeline(ctx, task.WorkspaceID, request.Pipeline); err != nil {
 			return Task{}, nil, err
 		}
 		// Its steps are reviewed against the commit the worktree started from, and its work is

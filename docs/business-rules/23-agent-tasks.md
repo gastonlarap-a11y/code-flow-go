@@ -227,7 +227,7 @@ pipeline, a race or a team.
 |---|---|---|
 | `start_agent_task_run` | `request: { task_id, worktree, message, provider, model, pipeline }` | the task as it now stands (`active`, `run.state = queued`); the turn outlives the call |
 | `stop_agent_task_run` | `taskId: string` | — ; not an error when nothing runs |
-| `list_agent_pipelines` | — | `AgentPipeline[]`, the built-in pipelines (TASK-009) |
+| `list_agent_pipelines` | `workspaceId: string` | `AgentPipeline[]`: the built-in pipelines (TASK-009), then the workspace's own (TASK-017) |
 | `list_agent_task_runs` | `taskId: string` | `AgentTaskRun[]`, oldest first |
 
 `provider` and `model` override the routed engine; blank means as routed. `worktree` is read on
@@ -301,7 +301,7 @@ why: the command and the end of its output, or the reviewer's requirements. That
 its own conversation** (the session of its last turn), so it does not read the repository again.
 A step may fail `retries` times; one more stops the pipeline.
 
-The two built in (`list_agent_pipelines`):
+The two built in (`list_agent_pipelines`; a workspace adds its own, `TASK-017`):
 
 | Id | Steps |
 |---|---|
@@ -574,9 +574,49 @@ is what the person can do. Settings → Agent consoles carries the switch.
 **Not verified** against a real exhausted quota: tests against a fake engine and a held clock
 (`pause_test.go`).
 
-## Not here yet
+### TASK-017 A workspace's own pipelines
 
-Editing a pipeline or writing one's own — the two built in are all there is. A note in the prompt
-when another agent is writing in the same repository at the same time.
+The two built in are where one starts. A workspace keeps up to **32** of its own beside them, in
+`agent_pipelines`:
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT PK | a UUID, minted on creation |
+| `workspace_id` | TEXT NOT NULL | → `workspaces(id)` ON DELETE CASCADE |
+| `name` | TEXT NOT NULL | trimmed, at most 80 bytes |
+| `definition` | TEXT NOT NULL | the pipeline whole, as the JSON the renderer reads |
+| `created_at`, `updated_at` | TEXT NOT NULL | |
+
+Index `idx_agent_pipelines_workspace (workspace_id, created_at)`. The built-in pipelines are code,
+never rows; `AgentPipeline.builtin` tells the two apart.
+
+| Command | Parameters | Result |
+|---|---|---|
+| `list_agent_pipelines` | `workspaceId: string` | `AgentPipeline[]`: the built-in ones, then the workspace's, oldest first |
+| `save_agent_pipeline` | `workspaceId: string`, `pipeline: AgentPipeline` | the pipeline as stored; `id: ""` creates, any other replaces |
+| `delete_agent_pipeline` | `workspaceId: string`, `id: string` | — ; not an error when it is already gone |
+
+**Nothing that could not run is stored.** Saving applies the rule a run applies
+(`Pipeline.validate`): 1–16 steps; each with an id used once and a kind of `plan`, `work` or
+`review`; `retries` 0–8; `max_minutes` 0–1440 and `max_usd` ≥ 0 (0 is no bound); `on_fail` naming a
+step that exists and writes. The refusal names the pipeline as the person named it and is shown as
+it is. A built-in pipeline is refused by both commands (`ErrBuiltinPipeline`): it is duplicated, and
+the copy edited. Replacing an id the workspace does not have is `ErrUnknownPipeline`.
+
+A pipeline is resolved **per workspace** wherever one is named — a turn, a race, a team
+(`Store.Pipeline`): another workspace's id is unknown. Deleting a pipeline leaves the tasks run
+through it as they are; going on with one that had halted answers `ErrUnknownPipeline` rather than
+starting over through something else. A stored definition that no longer reads is left out of the
+list and can still be deleted by id.
+
+**Frontend dependency**: the board's **Pipelines** button opens `PipelinesDialog` — the list, with
+Duplicate on every row and Edit/Delete on the workspace's own, and one draft at a time: name, the
+steps in order (name, kind, role, where the work goes back to, retries, whether the project's
+verification runs), the two bounds. `lib/agents/pipelines.ts` holds the draft's changes (renaming a
+step follows it where others send work back to it); whether the draft can run is the backend's to
+say. The role picker lists the eight built-in roles (`TASK-011`); a workspace agent's role already
+on a step is kept, but cannot be picked there yet.
+
+## Not here yet
 
 Agents other than Claude Code and Codex reporting through a protocol of their own. A separate change.
