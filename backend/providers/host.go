@@ -50,6 +50,13 @@ type PullRequestHost interface {
 	// post.
 	Reply(ctx context.Context, number, threadID int64, content string, resolved bool) error
 
+	// ---- its CI (REVIEW-054) ----------------------------------------------------------------
+
+	// Checks is what CI says about the pull request's head: one entry per check, newest run of each.
+	Checks(ctx context.Context, number int64) ([]PrCheck, error)
+	// CheckLog is what a check printed, "" when the host keeps no log of it that can be read.
+	CheckLog(ctx context.Context, check PrCheck) (string, error)
+
 	// DiscussionNewestFirst says which end of the conversation the summary has to go on so that it
 	// reads first (`DIVERGENCE-PROV-d`). GitHub's conversation runs oldest-first, Azure's overview
 	// newest-first, and posting at the same end on both is what once buried the summary under the

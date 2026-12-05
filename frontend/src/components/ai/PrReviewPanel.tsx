@@ -35,6 +35,7 @@ import { Checkbox } from "../common/Checkbox";
 import { FindingCard, QualityGateBadges, ReviewAfterword, SeverityCountBadges } from "./FindingCard";
 import { isDismissed, postable, useFindingMarks, type FindingMark } from "./useFindingMarks";
 import { PrCommentCard, PrCommentsSkeleton } from "./PrCommentCard";
+import { PrChecks } from "./PrChecks";
 import { useUiStore } from "../../state/uiStore";
 import { usePrStore } from "../../state/prStore";
 import { useJobsStore, EMPTY_JOBS } from "../../state/jobsStore";
@@ -295,6 +296,9 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
             and what the missing clone costs, since the difference shows up in the findings. */}
         {linkOnly && <LinkReviewNotice />}
 
+        {/* Needs the project: a link review has no checkout for the diagnosis to read. */}
+        {projectId && <PrChecks key={pr.id} projectId={projectId} prId={pr.id} />}
+
         {threadsLoading ? (
           <PrCommentsSkeleton label={t("pr.loadingComments")} />
         ) : (
@@ -313,6 +317,8 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
                 key={thread.id}
                 thread={thread}
                 projectId={projectId}
+                prId={pr.id}
+                onReplied={() => void loadThreads()}
                 prSourceBranch={pr.source_branch}
                 resolutionKey={`pr:${pr.id}:thread:${thread.id}`}
               />

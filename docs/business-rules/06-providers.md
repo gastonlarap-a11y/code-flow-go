@@ -1239,6 +1239,11 @@ to a reachable repo — this command only records the association.
 **Frontend dependency**: `linkProjectGithub` — see `01-ipc-surface.md`.
 **Markers**: none.
 
+### PROV-045 A pull request's checks and their logs
+**Implementation**: `backend/providers/checks.go`
+**Behaviour**: written here, not ported. `PullRequestHost.Checks(number)` and `CheckLog(check)`, on both hosts; the endpoints, the state mapping and the bounds are specified where they are used, in `07-review-pipeline.md` REVIEW-054. A check's log reference is not on the wire: it means nothing to the renderer. The GitHub job log is fetched with the client following the redirect, which drops the `Authorization` header for the signed URL on another host; the Azure log is asked for with `Accept: text/plain`, without which it answers JSON or a zip. Needs, beyond what listing pull requests does: GitHub `Actions: read` (and `Checks`/`Commit statuses: read` on a fine-grained token); Azure `Build (Read)`.
+**Markers**: none.
+
 ## Test coverage
 
 | extracted case | Source | Fixture | Kind |

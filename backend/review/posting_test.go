@@ -42,6 +42,12 @@ type fakeHost struct {
 	// The pull request's conversations, for the briefing a review is given (REVIEW-043).
 	threads    []providers.PrCommentThread
 	threadsErr error
+
+	// What CI says about the pull request, and what each check printed, by name (REVIEW-054).
+	checks    []providers.PrCheck
+	checksErr error
+	logs      map[string]string
+	logErr    error
 }
 
 type openedThread struct {
@@ -94,6 +100,14 @@ func (f *fakeHost) Reply(_ context.Context, _, threadID int64, content string, r
 	}
 	f.replies = append(f.replies, reply{threadID: threadID, content: content, resolved: resolved})
 	return nil
+}
+
+func (f *fakeHost) Checks(context.Context, int64) ([]providers.PrCheck, error) {
+	return f.checks, f.checksErr
+}
+
+func (f *fakeHost) CheckLog(_ context.Context, check providers.PrCheck) (string, error) {
+	return f.logs[check.Name], f.logErr
 }
 
 func (f *fakeHost) DiscussionNewestFirst() bool { return f.newestFirst }

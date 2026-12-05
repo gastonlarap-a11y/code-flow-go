@@ -40,6 +40,17 @@ func (r Router) ReviewLanguage(ctx context.Context) string {
 	return reviewLanguages[0].code
 }
 
+// LanguageName is what a prompt calls a language: the name of the one the code stands for, Spanish
+// for a code that names none.
+func LanguageName(code string) string {
+	for _, language := range reviewLanguages {
+		if language.code == code {
+			return language.name
+		}
+	}
+	return reviewLanguages[0].name
+}
+
 // LanguageDirective is the block that makes a judging prompt answer in a language, or "" for
 // Spanish and for a code that names none.
 func LanguageDirective(code string) string {

@@ -675,11 +675,13 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		// commands dispatch through, so a review cannot post to a host the sidebar would not have
 		// listed from; and the run reads its methodology, contexts and MCP servers from the same
 		// workspace store Settings writes them to.
+		reviewOperations := ai.NewOperations(aiRouter, runs, httpClient, credentials)
 		pipeline := review.PipelineDeps{
 			Store:    review.NewStore(deps.DB, clock),
 			Hosts:    providerDeps,
 			Projects: workspaceStore,
-			AI:       ai.NewOperations(aiRouter, runs, httpClient, credentials),
+			AI:       reviewOperations,
+			Assist:   reviewOperations,
 			Fetcher:  gitFetcher{network: git.NewNetwork(deps.Emitter)},
 			Activity: activityStore,
 			Paths:    deps.Paths,
@@ -690,6 +692,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		}
 		review.RegisterPublishing(registry, pipeline)
 		review.RegisterPipeline(registry, pipeline)
+		review.RegisterAssistance(registry, pipeline)
 
 		// The work items. They share the HTTP client and the credential store with the providers —
 		// a board and a repository live on the same host and under the same PAT — and the same AI

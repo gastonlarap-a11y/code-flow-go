@@ -53,6 +53,8 @@ import type {
   MergeOutcome,
   NewProject,
   PrActionOutcome,
+  PrCheck,
+  CiFailureAnalysis,
   PrCommentThread,
   PrDecision,
   PrDescriptionDraft,
@@ -915,6 +917,22 @@ export const resolvePrLink = (url: string) => invoke<PrLinkResolution>("resolve_
 
 export const listPrCommentThreads = (projectId: string, prId: number) =>
   invoke<PrCommentThread[]>("list_pr_comment_threads", { projectId, prId });
+
+/** What CI says about the pull request's head (REVIEW-054). */
+export const listPrChecks = (projectId: string, prId: number) =>
+  invoke<PrCheck[]>("list_pr_checks", { projectId, prId });
+
+/** Asks the model why the pull request's failed checks failed (REVIEW-054). Read-only. */
+export const analyzePrCiFailure = (projectId: string, prId: number, runId: string) =>
+  invoke<CiFailureAnalysis>("analyze_pr_ci_failure", { projectId, prId, runId });
+
+/** Drafts an answer to one of the pull request's threads (REVIEW-055). Posts nothing. */
+export const draftPrThreadReply = (projectId: string, prId: number, threadId: number, runId: string) =>
+  invoke<string>("draft_pr_thread_reply", { projectId, prId, threadId, runId });
+
+/** Posts the user's answer to a thread, leaving it open (REVIEW-055). */
+export const replyPrThread = (projectId: string, prId: number, threadId: number, content: string) =>
+  invoke<null>("reply_pr_thread", { projectId, prId, threadId, content });
 
 export const reviewPullRequest = (
   projectId: string,

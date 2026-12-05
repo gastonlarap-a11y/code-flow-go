@@ -4,6 +4,7 @@ import type { PrCommentThread } from "../../types/domain";
 import { Skeleton } from "../common/Skeleton";
 import { InlineMarkdown, ResolveWithAiButton, ResolvedChip } from "./FindingCard";
 import { useResolveWithAi } from "./useResolveWithAi";
+import { ThreadReply } from "./ThreadReply";
 
 /** Shimmer placeholder shown while a PR's existing comment threads are being fetched, so the
  * user gets immediate "we're looking" feedback the moment they open a PR — it stays up for the
@@ -56,8 +57,14 @@ export function PrCommentCard({
   projectId,
   prSourceBranch,
   resolutionKey,
+  prId,
+  onReplied,
 }: {
   thread: PrCommentThread;
+  /** The pull request the thread is on; with `projectId`, what answering it needs (REVIEW-055). */
+  prId?: number | undefined;
+  /** Called once an answer was posted, so the threads can be read again. */
+  onReplied?: (() => void) | undefined;
   /** Omitted for a PR reviewed from a link with no clone: there's no working copy for "resolve
    * with AI" to edit, so that action isn't offered. */
   projectId?: string | undefined;
@@ -112,6 +119,10 @@ export function PrCommentCard({
               <InlineMarkdown text={c.content} className="cf-markdown-inline text-[var(--cf-text-muted)]" />
             </p>
           ))}
+          {/* The draft reads the checkout, so there is none to offer for a link review either. */}
+          {projectId && prId !== undefined && (
+            <ThreadReply projectId={projectId} prId={prId} threadId={thread.id} onReplied={onReplied} />
+          )}
           {/* Nothing to apply a fix to without a working copy. */}
           {projectId && (
             <ResolveWithAiButton

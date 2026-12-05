@@ -613,6 +613,10 @@ the port:
   findings is a valid result. The digest it replaced is in `formerDefaults`.
 - `REVIEW_LANGUAGE` is appended last to a judging prompt that is not to answer in Spanish
   (REVIEW-053); no standard carries a language marker.
+- `CI_FAILURE_ANALYSIS` and `PR_THREAD_REPLY` (3.25) are the whole briefs of the two turns around a
+  review — why a pull request's CI failed (REVIEW-054) and a draft answer to one of its threads
+  (REVIEW-055). CodeFlow's own, never seeded; `assistPrompt` fills `{{READING}}` (whether there is
+  a checkout to open) and `{{LANGUAGE}}`. Both run on the `review` task's routing.
 
 Two tests join the prompt files to the code that composes them: every `{{MARKER}}` is one its
 composer fills (`backend/ai/promptmarkers_test.go`), and each schema an answer is held to is in the

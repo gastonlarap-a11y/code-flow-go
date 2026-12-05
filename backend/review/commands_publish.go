@@ -41,6 +41,9 @@ type PipelineDeps struct {
 	// AI runs the model. Nil means no review can be started, which is the state an install whose
 	// storage failed is already in.
 	AI Reviewer
+	// Assist runs the two turns around a review: why CI failed and a thread's answer (REVIEW-054,
+	// REVIEW-055). Nil refuses both.
+	Assist Assistant
 	// Fetcher brings refs in first. Nil skips every fetch, which is what an offline review does
 	// anyway.
 	Fetcher Fetcher

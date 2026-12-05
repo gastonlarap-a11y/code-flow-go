@@ -63,6 +63,10 @@ const (
 	// PromptReviewLanguage is appended last to a judging prompt that is not to answer in Spanish
 	// (REVIEW-053).
 	PromptReviewLanguage = "REVIEW_LANGUAGE"
+	// PromptCIFailure is the whole brief of the turn that reads why a pull request's CI failed
+	// (REVIEW-054); PromptThreadReply of the one that drafts an answer to a thread (REVIEW-055).
+	PromptCIFailure   = "CI_FAILURE_ANALYSIS"
+	PromptThreadReply = "PR_THREAD_REPLY"
 )
 
 // WorkspacePromptKinds maps each `workspace_prompts.kind` that has a built-in default to the prompt
@@ -88,6 +92,7 @@ func AllPrompts() []string {
 		PromptOutputFindingsJSON, PromptOutputTicketJSON, PromptOutputFindingsMarkdown, PromptOutputTicketMarkdown,
 		PromptReviewVerifier, PromptOutputPreviousJSON,
 		PromptReviewWorker, PromptReviewCrossFile, PromptReviewLanguage,
+		PromptCIFailure, PromptThreadReply,
 	}
 }
 
