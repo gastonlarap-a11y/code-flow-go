@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -359,6 +360,34 @@ func TestATaskRunsOneTurnAtATimeAndCanBeStopped(t *testing.T) {
 
 	require.Eventually(t, func() bool { return !b.runner.Stop(b.task.ID) }, 5*time.Second, 5*time.Millisecond,
 		"nothing is left to stop once the turn is over")
+}
+
+// TASK-009: an agent is told when others are at work in the same repository, and only then.
+func TestAnAgentIsToldWhenOthersWorkInTheSameRepository(t *testing.T) {
+	b := newBench(t)
+	b.engine.gate, b.engine.halt = make(chan struct{}), make(chan struct{})
+
+	_, err := b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: b.task.ID})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(b.engine.asked()) == 1 }, 5*time.Second, 5*time.Millisecond)
+
+	second, err := b.store.Save(t.Context(), agenttasks.Task{WorkspaceID: "w1", ProjectID: new("p1"), Title: "Import CSV", Goal: "Add the import."})
+	require.NoError(t, err)
+	_, err = b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: second.ID, Worktree: true})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(b.engine.asked()) == 2 }, 5*time.Second, 5*time.Millisecond)
+
+	turns := b.engine.asked()
+	assert.NotContains(t, turns[0].SystemPrompt, agenttasks.ParallelNote, "alone when it started: nothing to say")
+	assert.Contains(t, turns[1].SystemPrompt, agenttasks.ParallelNote)
+	assert.True(t, strings.HasPrefix(turns[1].SystemPrompt, agenttasks.SystemPrompt), "added to what every turn is told, not instead of it")
+
+	close(b.engine.gate)
+	require.Eventually(t, func() bool {
+		first, err1 := b.store.Get(t.Context(), b.task.ID)
+		other, err2 := b.store.Get(t.Context(), second.ID)
+		return err1 == nil && err2 == nil && first.Run.State == agenttasks.RunDone && other.Run.State == agenttasks.RunDone
+	}, 10*time.Second, 5*time.Millisecond)
 }
 
 func TestATaskWithoutAProjectHasNowhereToRun(t *testing.T) {

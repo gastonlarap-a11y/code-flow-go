@@ -203,6 +203,14 @@ report none, and their turns show none — except OpenCode driven over the Agent
 (`AI-063`, opt-in), whose turns report tokens and the session's cost, and report them for a turn
 that failed or was stopped as well.
 
+**Working alongside others.** When a turn starts while another task has a turn `running` in the
+same repository — any checkout of it (`Store.WorkingAlongside`, on `repo_path`) — `ParallelNote` is
+appended to what the turn is told: stay in the current directory, leave other worktrees and
+branches alone, do not rely on files outside the task, and report what is missing instead of
+writing it. Said only when it is true at that moment; a turn that started alone is told nothing,
+and a count that cannot be read adds no note. It applies to single turns and to every step of a
+pipeline, a race or a team.
+
 **Edge cases**:
 - A task with no project, or whose project is gone: `this task has no project to work in`.
 - A second turn while one is going: `this task is already running`.

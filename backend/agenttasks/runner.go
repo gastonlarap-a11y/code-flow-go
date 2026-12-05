@@ -40,6 +40,14 @@ const SystemPrompt = `You are working on a task unattended, in the current direc
 - Do not commit, push, or change branches: your changes are recorded for you when the turn ends.
 - End with a short summary: what you changed, how you verified it, and anything left undone or uncertain.`
 
+// ParallelNote is added to what a turn is told when other agents have turns going in the same
+// repository at that moment (TASK-009).
+const ParallelNote = `Other agents are working in this repository right now, each in a checkout of its own and on a branch of its own.
+
+- Stay in the current directory: do not read, change or remove another worktree, and do not switch, merge, rebase or delete a branch that is not yours.
+- A file outside your task may change under someone else's hands: do not rely on having read it, and do not "fix" what another agent left half done.
+- If your task needs something that is not in your checkout yet, say so in your summary instead of writing it yourself.`
+
 var (
 	// ErrBusy refuses a second turn while the task's last one is still going.
 	ErrBusy = errors.New("this task is already running")
@@ -406,6 +414,13 @@ func (r *Runner) turn(ctx context.Context, run Run, turn Turn) Run {
 	run.State = RunRunning
 	run = r.save(ctx, run)
 	r.announce(ctx, run.TaskID)
+
+	// Told only when it is true, and as it starts: an agent that reads the repository's history or
+	// its other branches mid-turn would otherwise take another's half-done work for the state of
+	// things. A count that cannot be read is no note — the turn is not held up for it.
+	if others, err := r.store.WorkingAlongside(ctx, run.RepoPath, run.TaskID); err == nil && others > 0 && run.RepoPath != "" {
+		turn.SystemPrompt = strings.TrimSpace(turn.SystemPrompt + "\n\n" + ParallelNote)
+	}
 
 	// The engine's process does not end with the context, on purpose; this is what ends it.
 	unhook := context.AfterFunc(ctx, func() { r.engine.Stop(run.ID) })
