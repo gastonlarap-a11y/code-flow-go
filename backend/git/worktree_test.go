@@ -53,6 +53,62 @@ func TestCommitWorktreeRecordsEverythingOnTheWorktreesBranch(t *testing.T) {
 	assert.NotEqual(t, repo.git("rev-parse", "HEAD"), repo.git("rev-parse", "agent/fix-price"))
 }
 
+// TASK-025: several commits of a worktree become one, of the chosen files, and what was not chosen
+// stays in the tree.
+func TestSquashOntoLeavesOneCommitOfTheChosenFiles(t *testing.T) {
+	repo := newTestRepo(t)
+	repo.seed()
+	wt, err := git.AddWorktree(ctx(t), repo.Path, t.TempDir(), "fix-price", "")
+	require.NoError(t, err)
+	base := strings.TrimSpace(repo.git("rev-parse", "HEAD"))
+
+	agent := &testRepo{t: t, Path: wt.Path, env: repo.env}
+	agent.write("price.go", "one\n")
+	agent.commit("feat(agent): fix the price")
+	agent.write("price.go", "two\n")
+	agent.write("notes.md", "scratch\n")
+	agent.commit("feat(agent): fix the price")
+	agent.write("untracked.txt", "u\n")
+	before := strings.TrimSpace(agent.git("rev-parse", "HEAD"))
+
+	stood, err := git.SquashOnto(ctx(t), wt.Path, base, "fix(price): round half up", []string{"price.go", "untracked.txt"})
+	require.NoError(t, err)
+	assert.Equal(t, before, stood, "the way back")
+
+	assert.Equal(t, base, strings.TrimSpace(agent.git("rev-parse", "HEAD~1")), "one commit on the base")
+	assert.Equal(t, "fix(price): round half up", strings.TrimSpace(agent.git("log", "-1", "--format=%s")))
+	shown := agent.git("show", "--stat", "--format=", "HEAD")
+	assert.Contains(t, shown, "price.go")
+	assert.Contains(t, shown, "untracked.txt")
+	assert.NotContains(t, shown, "notes.md")
+	assert.Contains(t, agent.git("status", "--porcelain", "--untracked-files=all"), "notes.md", "what was not chosen is still there, uncommitted")
+	assert.Equal(t, "two\n", agent.git("show", "HEAD:price.go"), "the work as it last stood")
+
+	tests := []struct {
+		name    string
+		base    string
+		message string
+		paths   []string
+		want    string
+	}{
+		{"no message", base, " ", []string{"price.go"}, "a commit needs a message"},
+		{"no file", base, "fix: x", nil, "nothing was chosen to commit"},
+		{"a base the branch never stood on", "0000000000000000000000000000000000000000", "fix: x", []string{"price.go"}, "is not a commit this branch was made from"},
+		{"nothing of what was chosen changed", strings.TrimSpace(agent.git("rev-parse", "HEAD")), "fix: x", []string{"price.go"}, "git commit failed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			head := strings.TrimSpace(agent.git("rev-parse", "HEAD"))
+			status := agent.git("status", "--porcelain", "--untracked-files=all")
+
+			_, err := git.SquashOnto(ctx(t), wt.Path, tt.base, tt.message, tt.paths)
+			require.ErrorContains(t, err, tt.want)
+			assert.Equal(t, head, strings.TrimSpace(agent.git("rev-parse", "HEAD")), "the branch is where it stood")
+			assert.Equal(t, status, agent.git("status", "--porcelain", "--untracked-files=all"), "and so is the tree")
+		})
+	}
+}
+
 func TestAddWorktreeRefusals(t *testing.T) {
 	repo := newTestRepo(t)
 	repo.seed()

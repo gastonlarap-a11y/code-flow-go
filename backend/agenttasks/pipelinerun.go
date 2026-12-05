@@ -77,6 +77,8 @@ type job struct {
 	required string
 	// updated is what the context steps left uncommitted in their folders, in the order they ran.
 	updated []FolderUpdate
+	// review is how the last review step read (TASK-024); nil until one has answered.
+	review *ReviewTally
 	// asks counts how many times each step stopped to ask the person (TASK-022).
 	asks map[string]int
 	// objections are the ones raised in this run, in order (TASK-023); answering is the index of
@@ -405,6 +407,7 @@ func (r *Runner) judge(ctx context.Context, j *job, step Step, run Run) stepOutc
 		if !ok {
 			return stepOutcome{halt: "the reviewer's answer could not be read as a verdict"}
 		}
+		j.review = &ReviewTally{Verdict: verdict.Verdict, Must: len(verdict.Must), Should: len(verdict.Should), Nit: len(verdict.Nit)}
 		j.notes = remarks(append(verdict.Should, verdict.Nit...))
 		if verdict.Verdict == "ok" {
 			return stepOutcome{passed: true}
@@ -492,6 +495,7 @@ func (r *Runner) progressUntil(ctx context.Context, j *job, step Step, index int
 		Attempt: j.fails[step.ID] + 1, Dispatches: j.dispatches, State: state, Note: note, ResumeAt: resumeAt,
 		Updated: append(make([]FolderUpdate, 0, len(j.updated)), j.updated...),
 		Asks:    j.asks[step.ID],
+		Review:  j.review,
 	})
 }
 

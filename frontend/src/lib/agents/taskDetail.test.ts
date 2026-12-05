@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import { cardAction, castOf, deliverablePaths, parseVerdict, remarkRequest, reviewLine, withRequest, worktreeOf } from "./taskDetail";
+import { draftTask, type TaskConsole } from "./tasks";
+import type { AgentPipelineStep, AgentTask, AgentTaskRun, FileDiffInfo, RepoStatusInfo, WorkspaceAgent } from "../../types/domain";
+
+const run = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
+  id: "r1",
+  task_id: "t1",
+  state: "done",
+  step: "",
+  provider: "claude",
+  model: "opus",
+  session_id: "",
+  repo_path: "/repo",
+  work_path: "/repo",
+  branch: "",
+  base: "",
+  prompt: "",
+  text: "",
+  error: "",
+  billed_tokens: null,
+  cached_tokens: null,
+  cost_usd: null,
+  started_at: "",
+  ended_at: "",
+  ...fields,
+});
+
+const task = (fields: Partial<AgentTask>): AgentTask => ({ ...draftTask("w1", "p1"), id: "t1", title: "Export CSV", ...fields });
+
+describe("parseVerdict", () => {
+  it("reads a reviewer's answer", () => {
+    const verdict = parseVerdict(
+      ' {"verdict":"ok","must":[],"should":[{"file":"a.ts","line":38,"text":" Narrow it. "}],"nit":[{"file":"","line":0,"text":"Say why."}]} ',
+    );
+    expect(verdict).toEqual({
+      verdict: "ok",
+      must: [],
+      should: [{ file: "a.ts", line: 38, text: "Narrow it." }],
+      nit: [{ file: "", line: 0, text: "Say why." }],
+    });
+  });
+
+  it("leaves out what is not a remark, and answers a missing list as none", () => {
+    expect(parseVerdict('{"verdict":"fix","must":[{"text":""},{"file":3,"text":"Fix it."},"x"]}')).toEqual({
+      verdict: "fix",
+      must: [{ file: "", line: 0, text: "Fix it." }],
+      should: [],
+      nit: [],
+    });
+  });
+
+  it.each(["Done. I changed the test.", "{not json", '{"must":[]}', "[]", ""])("is null for an answer that is no verdict: %s", (text) => {
+    expect(parseVerdict(text)).toBeNull();
+  });
+});
+
+describe("a remark as a request", () => {
+  it("says where, then what", () => {
+    expect(remarkRequest({ file: "a.ts", line: 38, text: "Narrow it." })).toBe("a.ts:38 — Narrow it.");
+    expect(remarkRequest({ file: "a.ts", line: 0, text: "Narrow it." })).toBe("a.ts — Narrow it.");
+    expect(remarkRequest({ file: "", line: 0, text: "Narrow it." })).toBe("Narrow it.");
+  });
+
+  it("adds each to the box once, on a line of its own", () => {
+    const first = withRequest("", { file: "a.ts", line: 1, text: "One." });
+    expect(first).toBe("- a.ts:1 — One.");
+    const second = withRequest(first, { file: "", line: 0, text: "Two." });
+    expect(second).toBe("- a.ts:1 — One.\n- Two.");
+    expect(withRequest(second, { file: "a.ts", line: 1, text: "One." })).toBe(second);
+    expect(withRequest("Please:\n", { file: "", line: 0, text: "Two." })).toBe("Please:\n- Two.");
+  });
+});
+
+describe("reviewLine", () => {
+  it("says the verdict and what it asks for", () => {
+    expect(reviewLine({ verdict: "ok", must: 0, should: 0, nit: 0 })).toEqual({ key: "tasks.detail.reviewOk", params: {} });
+    expect(reviewLine({ verdict: "ok", must: 0, should: 1, nit: 2 })).toEqual({ key: "tasks.detail.reviewOkNotes", params: { n: 3 } });
+    expect(reviewLine({ verdict: "fix", must: 2, should: 1, nit: 0 })).toEqual({ key: "tasks.detail.reviewFix", params: { n: 2 } });
+  });
+});
+
+describe("worktreeOf", () => {
+  it("is the latest turn that worked in a worktree of its own", () => {
+    const first = run({ id: "r1", branch: "agent/x", base: "abc", work_path: "/wt" });
+    const last = run({ id: "r2", branch: "agent/x", base: "abc", work_path: "/wt" });
+    expect(worktreeOf([first, last])?.id).toBe("r2");
+    expect(worktreeOf([first, run({ id: "r3" })])?.id).toBe("r1");
+    expect(worktreeOf([run({})])).toBeNull();
+    expect(worktreeOf([])).toBeNull();
+  });
+});
+
+describe("deliverablePaths", () => {
+  const file = (fields: Partial<FileDiffInfo>): FileDiffInfo =>
+    // Only the paths are read here; the rest of a diff is the view's.
+    ({ old_path: null, new_path: null, hunks: [], ...fields }) as FileDiffInfo;
+  const status = (untracked: string[]): RepoStatusInfo => ({
+    staged: [],
+    unstaged: [],
+    untracked: untracked.map((path) => ({ path, status: "untracked" })),
+    conflicted: [],
+    current_branch: "agent/x",
+    is_detached: false,
+  });
+
+  it("is the diff's files, then the untracked ones, each once", () => {
+    const files = [file({ new_path: "a.ts", old_path: "a.ts" }), file({ old_path: "gone.ts" })];
+    expect(deliverablePaths(files, status(["new.ts", "a.ts"]))).toEqual(["a.ts", "gone.ts", "new.ts"]);
+    expect(deliverablePaths(files, null)).toEqual(["a.ts", "gone.ts"]);
+    expect(deliverablePaths([], null)).toEqual([]);
+  });
+});
+
+describe("cardAction", () => {
+  const idle: TaskConsole = { sessionId: "s1", status: undefined };
+  const halted = (asks: number): AgentTask["progress"] => ({
+    step: "plan",
+    step_index: 1,
+    steps: 3,
+    attempt: 1,
+    dispatches: 1,
+    state: "halted",
+    note: "",
+    resume_at: null,
+    updated: [],
+    asks,
+    review: null,
+  });
+
+  it("offers the work to read once it is under review", () => {
+    expect(cardAction("review", task({}), undefined)).toBe("review");
+    expect(cardAction("review", task({}), idle)).toBe("review");
+  });
+
+  it("sends the person to the console when the task has one", () => {
+    expect(cardAction("needs_you", task({ console_key: "k" }), idle)).toBe("console");
+  });
+
+  it("tells a step's question from a pipeline that stopped", () => {
+    const asked = task({ pipeline: "p", progress: halted(1), run: run({ state: "done" }) });
+    expect(cardAction("needs_you", asked, undefined)).toBe("reply");
+    expect(cardAction("needs_you", task({ pipeline: "p", progress: halted(0), run: run({ state: "done" }) }), undefined)).toBe("why");
+    expect(cardAction("needs_you", task({ pipeline: "p", progress: halted(1), run: run({ state: "failed" }) }), undefined)).toBe("why");
+    expect(cardAction("needs_you", task({ run: run({ state: "failed" }) }), undefined)).toBe("why");
+  });
+
+  it("offers nothing where nothing is asked", () => {
+    expect(cardAction("pending", task({}), undefined)).toBeNull();
+    expect(cardAction("running", task({}), idle)).toBeNull();
+    expect(cardAction("done", task({}), undefined)).toBeNull();
+    expect(cardAction("needs_you", task({}), undefined)).toBeNull();
+    expect(cardAction("review", task({ pipeline: "team" }), undefined)).toBeNull();
+  });
+});
+
+describe("castOf", () => {
+  const step = (id: string, role: string): AgentPipelineStep => ({
+    id,
+    kind: role ? "work" : "context",
+    role,
+    check: false,
+    on_fail: "",
+    retries: 0,
+    folder: "",
+    prompt: "",
+    ask: false,
+    object_to: "",
+  });
+  const agent = (fields: Partial<WorkspaceAgent>): WorkspaceAgent => ({
+    id: "a1",
+    workspace_id: "w1",
+    name: "Architect",
+    role: "architect",
+    provider: "claude",
+    model: "opus",
+    prompt: "Plan.",
+    enabled: true,
+    sort_order: 0,
+    created_at: "",
+    ...fields,
+  });
+
+  it("casts each step with the first enabled agent of its role that has a prompt", () => {
+    const agents = [
+      agent({ id: "off", name: "Off", enabled: false }),
+      agent({ id: "mute", name: "Mute", prompt: " " }),
+      agent({ id: "a1", name: "Architect", role: " Architect " }),
+      agent({ id: "a2", name: "Second" }),
+    ];
+    expect(castOf({ steps: [step("plan", "architect"), step("write", "developer"), step("close", "")] }, agents)).toEqual([
+      { step: "plan", role: "architect", agent: { name: "Architect", model: "opus" } },
+      { step: "write", role: "developer", agent: null },
+    ]);
+  });
+});

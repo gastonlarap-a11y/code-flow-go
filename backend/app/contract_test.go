@@ -183,6 +183,9 @@ var newSincePort = []string{
 	"start_agent_task_run",
 	"stop_agent_task_run",
 	"list_agent_task_runs",
+	// A task read whole and handed over as one commit (23-agent-tasks.md TASK-024, TASK-025).
+	"worktree_changes_since",
+	"deliver_agent_task",
 	// The pipelines a task can be run through (23-agent-tasks.md TASK-009).
 	"list_agent_pipelines",
 	// A workspace's own pipelines (23-agent-tasks.md TASK-017).

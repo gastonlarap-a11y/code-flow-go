@@ -253,6 +253,18 @@ type Progress struct {
 	// Asks is how many times Step has stopped to ask the person in this run (TASK-022), kept so the
 	// count survives the halt each question is.
 	Asks int `json:"asks"`
+	// Review is how the run's last review read, for the card to say at a glance (TASK-024); null
+	// until a review step has answered.
+	Review *ReviewTally `json:"review"`
+}
+
+// ReviewTally is a verdict by its counts: what the card says without the verdict's text.
+type ReviewTally struct {
+	// Verdict is "ok" or "fix".
+	Verdict string `json:"verdict"`
+	Must    int    `json:"must"`
+	Should  int    `json:"should"`
+	Nit     int    `json:"nit"`
 }
 
 // The states of a pipeline's progress.

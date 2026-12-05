@@ -616,6 +616,8 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `git_last_fetch` | `repoPath: string` | `Result&lt;{ at: string \| null }, string&gt;` — `04-git.md` GIT-056; `git_fetch` also takes `unattended?: bool` since then | — | `gitLastFetch` |
 | `preview_folder_context` | `folderId: string, patterns?: string` | `Result&lt;FolderContextPreview, string&gt;` — `07-review-pipeline.md` REVIEW-056 | — | `previewFolderContext` |
 | `list_agent_task_runs` | `taskId: string` | `Result&lt;AgentTaskRun[], string&gt;` — `23-agent-tasks.md` TASK-006 | — | `listAgentTaskRuns` |
+| `deliver_agent_task` | `taskId: string, message: string, paths: string[]` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-025 | — | `deliverAgentTask` |
+| `worktree_changes_since` | `repoPath: string, commit: string` | `Result&lt;FileDiff[], string&gt;` — `23-agent-tasks.md` TASK-024 | — | `worktreeChangesSince` |
 | `list_agent_turns` | `repoPath: string` | `Result&lt;AgentTurn[], string&gt;` — `22-agent-terminals.md` AGT-027 | — | `listAgentTurns` |
 | `restore_agent_turn` | `repoPath: string, turnId: string, paths?: string[]` | `Result&lt;string[], string&gt;` — the paths written; `22-agent-terminals.md` AGT-027 | — | `restoreAgentTurn` |
 | `list_agent_tasks` | `workspaceId: string` | `Result&lt;AgentTask[], string&gt;` — `23-agent-tasks.md` TASK-002 | — | `listAgentTasks` |

@@ -339,6 +339,63 @@ func WorktreeChanges(ctx context.Context, worktree, target string) ([]FileDiff, 
 	return parseUnifiedDiff(result.Stdout), nil
 }
 
+// SquashOnto replaces what a working tree's branch holds since base by one commit of paths, with
+// message (TASK-025), and reports the commit it stood on before — the way back.
+//
+// The branch is moved back to base keeping every file as it is; only paths are staged and
+// committed, so whatever else was changed stays in the tree, uncommitted. Untracked files among
+// paths are taken; a path that is no change is ignored by git. When the commit cannot be made the
+// branch is put back where it stood, with the tree untouched.
+//
+// The author is git's own configuration for that tree, and its hooks run, as for any commit made
+// there (GIT-055).
+func SquashOnto(ctx context.Context, dir, base, message string, paths []string) (string, error) {
+	if strings.TrimSpace(message) == "" {
+		return "", errors.New("a commit needs a message")
+	}
+	if len(paths) == 0 {
+		return "", errors.New("nothing was chosen to commit")
+	}
+	runner := NewRunner(dir)
+	head, err := runner.Run(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	before := strings.TrimSpace(head.Stdout)
+	if head.Failed() || before == "" {
+		return "", errors.New("the worktree has no commit to stand on")
+	}
+	ancestor, err := runner.Run(ctx, "merge-base", "--is-ancestor", "--end-of-options", base, "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if ancestor.Failed() {
+		return "", fmt.Errorf("%q is not a commit this branch was made from", base)
+	}
+
+	restore := func() {
+		// Mixed, not soft: the index goes back with the branch, and the files were never touched.
+		_ = ResetToCommit(ctx, dir, before, "mixed")
+	}
+	if err := ResetToCommit(ctx, dir, base, "mixed"); err != nil {
+		return "", err
+	}
+	if err := StagePaths(ctx, dir, paths); err != nil {
+		restore()
+		return "", err
+	}
+	result, err := runner.RunWrite(ctx, "commit", "--quiet", "-m", message)
+	if err != nil {
+		restore()
+		return "", err
+	}
+	if result.Failed() {
+		restore()
+		return "", fmt.Errorf("git commit failed: %s", result.Detail())
+	}
+	return before, nil
+}
+
 // ForkAgentBranch creates the branch `agent/<name>` where repo stands, with no worktree of its own
 // (TASK-014): somewhere for several agents' branches to be merged into without anyone's checkout
 // moving. It answers the branch's name.

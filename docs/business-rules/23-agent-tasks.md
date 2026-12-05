@@ -839,6 +839,87 @@ write; `lib/agents/pipelines.ts` (`objectTargets`, `maySignal`).
 **Not measured**: a real engine choosing to ask or to object (the runner is driven with a fake
 engine in `signals_test.go`); how often a model signals when it should not.
 
+### TASK-024 A task read whole, and what its card asks for
+
+A card whose task has a background turn opens, by its title, **the task's detail**
+(`TaskDetailDialog`). None of it needs a console.
+
+- **Journey**: every turn, oldest first (`list_agent_task_runs`) — its step, how it ended, engine
+  and model, tokens, its error and its whole answer. An answer that is a reviewer's verdict
+  (`{"verdict","must","should","nit"}`) is shown as that: approved or not, then its remarks by
+  weight with their `file:line`. Anything else is shown as it came.
+- **Changes**: what the task's worktree holds that the commit it was made from does not, uncommitted
+  edits to tracked files included (`worktree_changes_since`, the base being the turn's own `base`),
+  with the project's check of it (`check_agent_work`, AGT-023, whose `target` may be that commit).
+  A task that worked in the project's folder has no worktree and says so.
+- **Answering**: the box that sends the agent back to work (TASK-005) is in the detail; each remark
+  of a verdict has "Ask for this change", which adds it to the box as `- file:line — text`, once.
+
+**The card.** A pipeline's progress carries `review` — the last review step's verdict by its
+counts (`verdict`, `must`, `should`, `nit`), `null` until one answered — and the card says it:
+"Reviewer: approved", "approved · suggestions: N", "required changes: N".
+
+The card has **one named button** for what it asks of the person (`cardAction`), and everything
+else under "More actions":
+
+| The card | Button | Opens |
+|---|---|---|
+| Under review | Review changes | the detail, on Changes |
+| Needs you, with a console | Go to the console | the console |
+| Needs you, a step asked (TASK-022) | Answer | the detail |
+| Needs you, anything else that ran | See why | the detail |
+
+**Column.** An active task whose last background turn ended well and whose console is not
+running and not asking sits in **Review**, not in Needs you: a console opened on finished work and
+left idle is not a question. A halted pipeline, a failed turn or a console that asks still need the
+person.
+**Edge cases**:
+- A team's card has no button of its own: its plan is its dialog (TASK-014).
+- The file count is the detail's, not the card's: counting it for every card would diff every
+  worktree on each load.
+**Frontend dependency**: `TaskDetailDialog`, `TaskBoard`; `lib/agents/taskDetail.ts`
+(`parseVerdict`, `withRequest`, `reviewLine`, `cardAction`, `worktreeOf`); `columnOf`.
+
+### TASK-025 Handing the work over as one commit
+
+Every turn that changes a worktree commits it (`feat(agent): <title>`): a pipeline's steps are
+judged against those commits and a step gone back to starts from them. They are checkpoints. Before
+the work leaves the worktree the person can replace them by **one commit**:
+`deliver_agent_task {taskId, message, paths}`.
+
+- The branch is moved back to the commit the worktree was made from, keeping every file as it is;
+  only `paths` are staged and committed, under `message`. Untracked files among them are taken.
+- What is not among `paths` stays in the worktree, **uncommitted**.
+- The author and the hooks are git's own for that worktree, as for any commit made there. No
+  prefix is imposed on the message; "Generate with AI" is `generate_commit_message` over the chosen
+  files' diff.
+- When the commit cannot be made — a hook refuses, nothing of what was chosen is a change — the
+  branch is put back on the commit it stood on, the files untouched, and git's reason is the error.
+
+**Refused**: no message; no path; a task with no worktree of its own (`this task has no worktree of
+its own to hand over`); a task being worked on (`this task is already running`).
+**Edge cases**:
+- Handing over twice is fine: the second replaces the first, and takes what was left uncommitted
+  if it is now ticked.
+- A turn sent afterwards commits on top, as a checkpoint; hand over again when it is done.
+- A team's and a race's cards keep their own way of taking work (TASK-013, TASK-015).
+**Frontend dependency**: `TaskDetailDialog` (Changes); `deliverablePaths`.
+**Not measured**: a repository whose hooks rewrite the index during the commit.
+
+### TASK-026 The agent of a single turn, and a pipeline's cast
+
+`start_agent_task_run` takes `agent`: the id of one of the workspace's agents. A **single turn**
+then works as it — its prompt after the built-in one, its engine and model unless the request names
+others. An agent that is gone, switched off or of another workspace leaves the turn as routed. A
+pipeline does not read it: its steps choose by role (TASK-011).
+
+Choosing a pipeline in the dialog shows **its cast**: each step that has a role with the agent that
+would do it — the first enabled one of that role with a prompt, as the runner chooses — or, in the
+warning colour, that no agent has the role and the built-in one does it.
+**Frontend dependency**: `TaskDialog`; `castOf`.
+**Not here**: an agent for a console. A console's instructions are one file per folder, shared by
+every console opened there (AGT-019); an agent's prompt needs one per console.
+
 ## Not here yet
 
 Agents other than Claude Code and Codex reporting through a protocol of their own. A separate change.

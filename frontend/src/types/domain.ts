@@ -1320,6 +1320,16 @@ export interface AgentTaskProgress {
   updated: AgentFolderUpdate[];
   /** How many times the step has stopped to ask the person in this run (TASK-022). */
   asks: number;
+  /** How the run's last review read, by its counts (TASK-024); null until a review step answered. */
+  review: AgentReviewTally | null;
+}
+
+/** A reviewer's verdict by its counts: what a card says at a glance. */
+export interface AgentReviewTally {
+  verdict: string;
+  must: number;
+  should: number;
+  nit: number;
 }
 
 /** Who runs one copy of a raced task: "" is as routed (TASK-012). */

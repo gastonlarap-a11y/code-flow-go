@@ -1,0 +1,171 @@
+import type { TranslationKey } from "../i18n/translations";
+import { isHalted, isTeam, isWorking, type TaskColumn, type TaskConsole } from "./tasks";
+import type {
+  AgentPipeline,
+  AgentReviewTally,
+  AgentTask,
+  AgentTaskRun,
+  FileDiffInfo,
+  RepoStatusInfo,
+  WorkspaceAgent,
+} from "../../types/domain";
+
+/**
+ * Reading a task's detail (TASK-024): what each turn answered, what the work changed, and what the
+ * card should offer first. Logic only — the dialog and the board render it.
+ */
+
+/** One thing a reviewer said, about one place. */
+export interface ReviewRemark {
+  file: string;
+  line: number;
+  text: string;
+}
+
+/** A review step's answer, as the pipeline reads it (`Verdict` in `backend/agenttasks/pipeline.go`). */
+export interface ReviewVerdict {
+  verdict: string;
+  must: ReviewRemark[];
+  should: ReviewRemark[];
+  nit: ReviewRemark[];
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+function remarksOf(value: unknown): ReviewRemark[] {
+  if (!Array.isArray(value)) return [];
+  const remarks: ReviewRemark[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.text !== "string" || item.text.trim() === "") continue;
+    remarks.push({
+      file: typeof item.file === "string" ? item.file : "",
+      line: typeof item.line === "number" && Number.isFinite(item.line) ? item.line : 0,
+      text: item.text.trim(),
+    });
+  }
+  return remarks;
+}
+
+/**
+ * A turn's answer as a reviewer's verdict, or null when it is not one — every other turn's answer
+ * is prose, and is shown as it came.
+ */
+export function parseVerdict(text: string): ReviewVerdict | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{")) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || typeof parsed.verdict !== "string") return null;
+  return { verdict: parsed.verdict, must: remarksOf(parsed.must), should: remarksOf(parsed.should), nit: remarksOf(parsed.nit) };
+}
+
+/** A remark as a request to the agent: where, then what. */
+export function remarkRequest(remark: ReviewRemark): string {
+  const where = remark.file ? (remark.line > 0 ? `${remark.file}:${remark.line}` : remark.file) : "";
+  return where ? `${where} — ${remark.text}` : remark.text;
+}
+
+/** The request box with one more remark in it, each on a line of its own. */
+export function withRequest(message: string, remark: ReviewRemark): string {
+  const line = `- ${remarkRequest(remark)}`;
+  if (message.split("\n").includes(line)) return message;
+  return message.trim() === "" ? line : `${message.trimEnd()}\n${line}`;
+}
+
+/** How a review reads on a card: the verdict, then what it asks for. */
+export function reviewLine(tally: AgentReviewTally): { key: TranslationKey; params: Record<string, number> } {
+  if (tally.verdict !== "ok") return { key: "tasks.detail.reviewFix", params: { n: tally.must } };
+  const notes = tally.should + tally.nit;
+  return notes > 0 ? { key: "tasks.detail.reviewOkNotes", params: { n: notes } } : { key: "tasks.detail.reviewOk", params: {} };
+}
+
+/** The worktree a task's turns worked in, from its latest turn that had one; null when none did. */
+export function worktreeOf(runs: readonly AgentTaskRun[]): AgentTaskRun | null {
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const run = runs[i];
+    if (run && run.branch !== "" && run.base !== "" && run.work_path !== "") return run;
+  }
+  return null;
+}
+
+/** A diffed file's path: its new side, or the old one for a deletion. */
+export const diffPath = (file: FileDiffInfo): string => file.new_path ?? file.old_path ?? "";
+
+/**
+ * Every path a hand-over can take: the files the diff holds, then what git does not diff — the
+ * worktree's untracked files. In that order, each once.
+ */
+export function deliverablePaths(files: readonly FileDiffInfo[], status: RepoStatusInfo | null): string[] {
+  const paths: string[] = [];
+  const add = (path: string) => {
+    if (path !== "" && !paths.includes(path)) paths.push(path);
+  };
+  for (const file of files) add(diffPath(file));
+  for (const entry of status?.untracked ?? []) add(entry.path);
+  return paths;
+}
+
+/** What a card's one named button does. */
+export type CardAction = "reply" | "console" | "why" | "review";
+
+export const CARD_ACTION_LABEL: Record<CardAction, TranslationKey> = {
+  reply: "tasks.action.reply",
+  console: "tasks.action.console",
+  why: "tasks.action.why",
+  review: "tasks.action.review",
+};
+
+/**
+ * The one thing a card asks of the person, or null when it asks nothing (it has not started, it is
+ * working, it is done).
+ *
+ * With a console, what is needed is in the console. Without one it is in the detail: a question to
+ * answer, a pipeline that stopped, or work to read.
+ */
+export function cardAction(
+  column: TaskColumn,
+  task: Pick<AgentTask, "pipeline" | "progress" | "run">,
+  console: TaskConsole | undefined,
+): CardAction | null {
+  if (column === "review") return isTeam(task) ? null : "review";
+  if (column !== "needs_you" || isTeam(task)) return null;
+  if (console) return "console";
+  if (isHalted(task)) return (task.progress?.asks ?? 0) > 0 && task.run?.state === "done" ? "reply" : "why";
+  return task.run ? "why" : null;
+}
+
+/**
+ * Whether the task can be told something with no console (TASK-005): its background turn is over,
+ * no console took it over, and it is not finished. A team's card is gone on with as a team, from
+ * its own dialog.
+ */
+export const canReply = (task: Pick<AgentTask, "status" | "run" | "pipeline" | "progress" | "console_key">): boolean =>
+  task.status !== "pending" && task.status !== "done" && !!task.run && !isWorking(task) && !task.console_key && !isTeam(task);
+
+/** Who does one step of a pipeline: the workspace's agent of its role, or nobody of its own. */
+export interface CastMember {
+  step: string;
+  role: string;
+  /** null when no enabled agent of the workspace has the role with a prompt: the built-in one does. */
+  agent: Pick<WorkspaceAgent, "name" | "model"> | null;
+}
+
+/**
+ * A pipeline's steps with the agent each would be done by (TASK-011), as `taskWorkplace.Role`
+ * chooses: the first enabled agent of that role that has a prompt. A step with no role — one that
+ * updates a context folder — is left out: nobody is cast for it.
+ */
+export function castOf(pipeline: Pick<AgentPipeline, "steps">, agents: readonly WorkspaceAgent[]): CastMember[] {
+  const cast: CastMember[] = [];
+  for (const step of pipeline.steps) {
+    const role = step.role.trim();
+    if (role === "") continue;
+    const agent = agents.find((a) => a.enabled && a.role.trim().toLowerCase() === role.toLowerCase() && a.prompt.trim() !== "");
+    cast.push({ step: step.id, role, agent: agent ? { name: agent.name, model: agent.model } : null });
+  }
+  return cast;
+}

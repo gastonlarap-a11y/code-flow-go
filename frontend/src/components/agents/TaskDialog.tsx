@@ -12,7 +12,9 @@ import { acceptsInitialTask } from "../../lib/agents/context";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { isHalted, isTeam, isWorking, PIPELINE_LABEL, TEAM } from "../../lib/agents/tasks";
 import { AI_PROVIDERS, isAgenticProvider, providerDisplayLabel } from "../../lib/aiProviders";
-import type { AgentContender, AgentTask } from "../../types/domain";
+import { castOf } from "../../lib/agents/taskDetail";
+import { listWorkspaceAgents } from "../../lib/ipc/commands";
+import type { AgentContender, AgentTask, WorkspaceAgent } from "../../types/domain";
 
 const FIELD =
   "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
@@ -46,6 +48,21 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
   useEffect(() => {
     void useAgentTasksStore.getState().loadPipelines(); // answers nothing; a failure leaves one turn
   }, []);
+  // The workspace's agents: one can be given a single turn, and a pipeline's steps are cast from
+  // them by role (TASK-026). A failure leaves the list empty, which is "no agent of its own".
+  const [agents, setAgents] = useState<WorkspaceAgent[]>([]);
+  const [agentId, setAgentId] = useState("");
+  useEffect(() => {
+    let current = true;
+    listWorkspaceAgents(task.workspace_id)
+      .then((found) => current && setAgents(found.filter((agent) => agent.enabled)))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [task.workspace_id]);
+  const pipeline = pipelines.find((p) => p.id === pipelineId);
+  const cast = pipeline ? castOf(pipeline, agents) : [];
   // More than one is a race: the same goal to each, in a worktree of its own (TASK-012).
   const [contenders, setContenders] = useState<AgentContender[]>([]);
   const racing = mode === "background" && contenders.length > 1;
@@ -85,7 +102,12 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
       } else if (kind === "start" && mode === "background" && contenders.length > 1) {
         await tasks.startRace(saved.id, contenders, pipelineId);
       } else if (kind === "start" && mode === "background") {
-        await tasks.startUnattended(saved.id, { worktree: useWorktree || pipelineId !== "", pipeline: pipelineId });
+        await tasks.startUnattended(saved.id, {
+          worktree: useWorktree || pipelineId !== "",
+          pipeline: pipelineId,
+          // A pipeline casts its own steps; the choice is for a single turn.
+          agent: pipelineId === "" ? agentId : "",
+        });
       } else if (kind === "start" && preset && project) {
         await tasks.start(saved.id, {
           preset,
@@ -199,6 +221,35 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                   ]}
                 />
                 {pipelineId !== "" && <span className="text-badge">{t("tasks.pipeline.hint")}</span>}
+              </label>
+            )}
+            {mode === "background" && cast.length > 0 && (
+              <div className="flex flex-col gap-1 text-badge text-[var(--cf-text-muted)]">
+                <span>{t("tasks.cast.title")}</span>
+                <ul className="flex flex-col gap-0.5">
+                  {cast.map((member) => (
+                    <li key={member.step} className={member.agent ? "" : "text-[var(--cf-warning)]"}>
+                      {member.agent
+                        ? t("tasks.cast.member", { step: member.step, agent: member.agent.name, model: member.agent.model || t("tasks.race.routed") })
+                        : t("tasks.cast.nobody", { step: member.step, role: member.role })}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {mode === "background" && pipelineId === "" && !racing && !teaming && agents.length > 0 && (
+              <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+                {t("tasks.agent")}
+                <Select
+                  value={agentId}
+                  onChange={setAgentId}
+                  ariaLabel={t("tasks.agent")}
+                  options={[
+                    { value: "", label: t("tasks.agent.none") },
+                    ...agents.map((agent) => ({ value: agent.id, label: agent.model ? `${agent.name} — ${agent.model}` : agent.name })),
+                  ]}
+                />
+                <span className="text-badge">{t("tasks.agent.hint")}</span>
               </label>
             )}
             {mode === "background" && (

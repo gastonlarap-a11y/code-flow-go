@@ -41,7 +41,7 @@ interface AgentTasksState {
   /** Launches a console on the task's goal and links the two (TASK-004). */
   start: (id: string, request: StartRequest) => Promise<void>;
   /** Begins a turn with no console (TASK-005); `message` is what to tell the agent after the first. */
-  startUnattended: (id: string, options: { worktree: boolean; message?: string; pipeline?: string }) => Promise<void>;
+  startUnattended: (id: string, options: { worktree: boolean; message?: string; pipeline?: string; agent?: string }) => Promise<void>;
   /** Gives the task to several agents at once, each in a worktree of its own (TASK-012). */
   startRace: (id: string, contenders: AgentContender[], pipeline: string) => Promise<void>;
   /** Has a lead plan the task and its parts worked on, or goes on with a team that halted (TASK-014). */
@@ -158,7 +158,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       await get().save({ ...task, status: "active", console_key: key, result: "" });
     },
 
-    startUnattended: async (id, { worktree, message, pipeline }) => {
+    startUnattended: async (id, { worktree, message, pipeline, agent }) => {
       const answered = await startAgentTaskRun({
         task_id: id,
         worktree,
@@ -166,6 +166,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
         provider: "",
         model: "",
         pipeline: pipeline ?? "",
+        agent: agent ?? "",
       });
       // The turn's own event may have arrived first, and says more.
       if (!isStaleAnswer(get().tasks.find((t) => t.id === id), answered)) put(answered);

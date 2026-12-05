@@ -88,12 +88,27 @@ func Review(ctx context.Context, deps Deps, repo string, work Work) (string, err
 	return deps.Review(ctx, work)
 }
 
+// changesAgainst is what the worktree at dir changed against target: a local branch, as a console's
+// dialog names it, or the commit the worktree was made from, which is what a task with no console
+// knows (TASK-024). The branch is tried first; its refusal is the one answered when target is
+// neither.
+func changesAgainst(ctx context.Context, dir, target string) ([]git.FileDiff, error) {
+	files, err := git.WorktreeChanges(ctx, dir, target)
+	if err == nil {
+		return files, nil
+	}
+	if since, sinceErr := git.ChangesSince(ctx, dir, target); sinceErr == nil {
+		return since, nil
+	}
+	return nil, err
+}
+
 // Check reads what the worktree of branch changed against target and runs the project's command in
 // it. Nothing is written: no commit, no merge, and the command is the project owner's own.
 func Check(ctx context.Context, deps Deps, repo, branch, target, projectID string) (Report, error) {
 	changes := deps.Changes
 	if changes == nil {
-		changes = git.WorktreeChanges
+		changes = changesAgainst
 	}
 
 	dir, err := worktreeOf(ctx, deps, repo, branch)

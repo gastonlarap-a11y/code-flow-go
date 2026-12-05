@@ -274,3 +274,26 @@ func (w taskWorkplace) ContextFolder(ctx context.Context, repo, folder string) (
 func (taskWorkplace) Commit(ctx context.Context, path, message string) (bool, error) {
 	return git.CommitWorktree(ctx, path, message)
 }
+
+// Squash hands a task's work over as one commit (TASK-025).
+func (taskWorkplace) Squash(ctx context.Context, path, base, message string, paths []string) error {
+	_, err := git.SquashOnto(ctx, path, base, message, paths)
+	return err
+}
+
+// Agent is one of the workspace's agents, by its id, as a role a turn works as (TASK-026).
+//
+// Unlike Role, an agent with no prompt still counts: the person chose it, and its engine and model
+// are a choice too.
+func (w taskWorkplace) Agent(ctx context.Context, workspaceID, id string) (agenttasks.Role, bool) {
+	agents, err := w.projects.ListAgents(ctx, workspaceID)
+	if err != nil {
+		return agenttasks.Role{}, false
+	}
+	for _, agent := range agents {
+		if agent.ID == id && agent.Enabled {
+			return agenttasks.Role{ID: agent.Role, Prompt: strings.TrimSpace(agent.Prompt), Provider: agent.Provider, Model: agent.Model}, true
+		}
+	}
+	return agenttasks.Role{}, false
+}

@@ -45,6 +45,11 @@ export function columnOf(task: AgentTask, console: TaskConsole | undefined): Tas
   if (state === "running") return "running";
   // A console that has not reported yet is starting, which reads as running (AGT-004).
   if (console?.sessionId && !console.status) return "running";
+  // Its last unattended turn ended well and a console was opened on the work since (TASK-008): a
+  // console sitting idle is not a question. The work is there to read, which is Review — unless
+  // the console is actually asking, or a pipeline stopped short.
+  const asking = !!console?.status?.asking || console?.status?.state === "attention";
+  if (console && !asking && task.run?.state === "done" && !isHalted(task)) return "review";
   return "needs_you";
 }
 
