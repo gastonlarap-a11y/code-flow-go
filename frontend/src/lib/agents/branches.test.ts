@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BranchInfo } from "../../types/domain";
-import { branchChoices, defaultMergeTarget, mergeChoices } from "./branches";
+import { branchChoices, cleanupAfterMerge, defaultMergeTarget, mergeChoices } from "./branches";
 
 const branch = (name: string, opts: Partial<BranchInfo> = {}): BranchInfo => ({
   name,
@@ -40,6 +40,17 @@ describe("mergeChoices", () => {
   it("never offers the worktree's own branch as its merge target", () => {
     const withAgent = branchChoices([branch("main", { is_head: true }), branch("agent/fix")]);
     expect(mergeChoices(withAgent, "agent/fix").local).toEqual(["main"]);
+  });
+});
+
+describe("cleanupAfterMerge", () => {
+  it("removes a merged worktree only when asked, settled and fully committed", () => {
+    expect(cleanupAfterMerge(true, "merged", 0)).toBe("remove");
+    expect(cleanupAfterMerge(true, "fast_forward", 0)).toBe("remove");
+    expect(cleanupAfterMerge(true, "up_to_date", 0)).toBe("remove");
+    expect(cleanupAfterMerge(true, "merged", 2)).toBe("keep_uncommitted");
+    expect(cleanupAfterMerge(true, "conflicts", 0)).toBe("keep");
+    expect(cleanupAfterMerge(false, "merged", 0)).toBe("keep");
   });
 });
 

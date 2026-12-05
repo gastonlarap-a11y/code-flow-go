@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleAlert, CircleCheck, CornerDownLeft, FileDiff, GitCommitHorizontal, ListChecks, ListTodo, Play, Route, Sparkles } from "lucide-react";
+import { CircleAlert, CircleCheck, CornerDownLeft, FileDiff, GitCommitHorizontal, GitMerge, ListChecks, ListTodo, Play, Route, Sparkles } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
@@ -14,13 +14,22 @@ import {
   generateCommitMessage,
   getStatus,
   listAgentTaskRuns,
+  listBranches,
   worktreeChangesSince,
+  worktreeList,
+  worktreeMerge,
+  worktreeRemove,
 } from "../../lib/ipc/commands";
+import { Select } from "../common/Select";
+import { confirmAction } from "../../state/confirmStore";
+import { useToastStore } from "../../state/toastStore";
+import { branchChoices, cleanupAfterMerge, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
 import { diffToText } from "../../lib/diffText";
 import { outcomeOf } from "../../lib/agents/workCheck";
 import { isHalted } from "../../lib/agents/tasks";
 import {
   canReply,
+  uncommittedCount,
   deliverablePaths,
   diffPath,
   parseVerdict,
@@ -144,7 +153,7 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
         <div {...tabPanelProps("task-detail", tab)} className="flex flex-col gap-3">
           {tab === "journey" && <Journey runs={runs} onAsk={ask} />}
           {tab === "changes" && (
-            <Changes task={task} site={site} loaded={runs !== null} work={work} onDelivered={loadWork} onError={setError} />
+            <Changes task={task} site={site} loaded={runs !== null} work={work} onDelivered={loadWork} onError={setError} onMerged={onClose} />
           )}
         </div>
 
@@ -282,6 +291,7 @@ function Changes({
   work,
   onDelivered,
   onError,
+  onMerged,
 }: {
   task: AgentTask;
   site: AgentTaskRun | null;
@@ -290,6 +300,8 @@ function Changes({
   work: Work | null;
   onDelivered: () => Promise<void>;
   onError: (error: string | null) => void;
+  /** Called once the work is in a branch of the person's. */
+  onMerged: () => void;
 }) {
   const t = useT();
   const [report, setReport] = useState<AgentWorkReport | null>(null);
@@ -422,7 +434,129 @@ function Changes({
         </fieldset>
       )}
 
+      {/* With a console the merge is the console's own dialog, which also stops it (AGT-017). */}
+      {!task.console_key && !working && task.status !== "done" && (
+        <MergeWork task={task} site={site} uncommitted={uncommittedCount(work.status)} onError={onError} onMerged={onMerged} />
+      )}
+
       {work.files.length > 0 && <DiffView files={work.files} />}
     </>
+  );
+}
+
+/**
+ * Taking a task's work into a branch of the person's, from the detail (TASK-027): no console is
+ * needed to merge what a background turn did.
+ */
+function MergeWork({
+  task,
+  site,
+  uncommitted,
+  onError,
+  onMerged,
+}: {
+  task: AgentTask;
+  site: AgentTaskRun;
+  uncommitted: number;
+  onError: (error: string | null) => void;
+  onMerged: () => void;
+}) {
+  const t = useT();
+  const [choices, setChoices] = useState<BranchChoices | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  // How many commits the task's branch has that the target does not; null until read.
+  const [ahead, setAhead] = useState<number | null>(null);
+  const [cleanup, setCleanup] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const target = picked ?? choices?.current ?? choices?.local[0] ?? null;
+  const { repo_path: repoPath, branch } = site;
+
+  useEffect(() => {
+    let current = true;
+    listBranches(repoPath)
+      .then((found) => current && setChoices(mergeChoices(branchChoices(found), branch)))
+      .catch((e: unknown) => current && onError(String(e)));
+    return () => {
+      current = false;
+    };
+  }, [repoPath, branch, onError]);
+
+  useEffect(() => {
+    if (!target) return;
+    let current = true;
+    worktreeList(repoPath, target)
+      .then((all) => current && setAhead(all.find((w) => w.branch === branch)?.ahead ?? null))
+      .catch(() => current && setAhead(null));
+    return () => {
+      current = false;
+    };
+    // Read again after a hand-over, which changes how many commits there are.
+  }, [repoPath, branch, target, site.id, uncommitted]);
+
+  if (!choices || !target) return null;
+
+  const merge = async () => {
+    if (!(await confirmAction(t("agents.mergeConfirm", { branch, target }), false, t("agents.merge")))) return;
+    setBusy(true);
+    onError(null);
+    setNote(null);
+    try {
+      const outcome = await worktreeMerge(repoPath, branch, target);
+      if (outcome.status === "conflicts") {
+        setNote(
+          target === choices.current
+            ? t("agents.mergeConflicts", { n: outcome.conflicts.length })
+            : t("agents.mergeConflictsElsewhere", { n: outcome.conflicts.length, target }),
+        );
+        return;
+      }
+      const after = cleanupAfterMerge(cleanup, outcome.status, uncommitted);
+      if (after === "remove") await worktreeRemove(repoPath, site.work_path, { force: false, deleteBranch: true });
+      await useAgentTasksStore.getState().save({ ...task, status: "done" });
+      useToastStore
+        .getState()
+        .pushToast(
+          after === "keep_uncommitted" ? t("agents.mergeKeptUncommitted", { n: uncommitted }) : t("agents.merged", { branch, target }),
+          after === "keep_uncommitted" ? "info" : "success",
+        );
+      onMerged();
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-3">
+      <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.merge.title")}</legend>
+      <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+        {t("agents.mergeTarget")}
+        <Select
+          value={target}
+          onChange={setPicked}
+          ariaLabel={t("agents.mergeTarget")}
+          disabled={busy}
+          options={choices.local.map((b) => ({ value: b, label: b === choices.current ? t("agents.branchCurrent", { branch: b }) : b }))}
+        />
+      </label>
+      {ahead !== null && ahead > 1 && <p className="text-badge text-[var(--cf-warning)]">{t("tasks.merge.manyCommits", { n: ahead })}</p>}
+      {ahead === 0 && <p className="text-badge text-[var(--cf-text-muted)]">{t("agents.nothingToMerge", { target })}</p>}
+      {note && (
+        <p role="alert" className="text-ui text-[var(--cf-warning)]">
+          {note}
+        </p>
+      )}
+      <div className="flex items-center gap-2">
+        <label className="flex min-w-0 flex-1 items-center gap-2 text-ui">
+          <Checkbox checked={cleanup} onChange={setCleanup} disabled={busy} />
+          {t("agents.mergeCleanup")}
+        </label>
+        <Button size="sm" variant="primary" icon={GitMerge} pending={busy} disabled={ahead === 0} onClick={() => void merge()}>
+          {t("agents.merge")}
+        </Button>
+      </div>
+    </fieldset>
   );
 }

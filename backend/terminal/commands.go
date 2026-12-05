@@ -84,9 +84,14 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
+		// The workspace's agent the console works as (AGT-031); "" for none.
+		agentID, err := bridge.ArgOr(p, "agent_id", "")
+		if err != nil {
+			return nil, err
+		}
 		var extras ConsoleExtras
 		if repoContext && sources != nil && agentCLI(command) != "" {
-			if command, extras, err = withContext(ctx, sources, command, cwd, workspaceID); err != nil {
+			if command, extras, err = withContext(ctx, sources, command, cwd, workspaceID, agentID); err != nil {
 				return nil, err
 			}
 		}

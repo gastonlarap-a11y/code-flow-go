@@ -8,7 +8,7 @@ import { allPresets, useAgentsStore } from "../../state/agentsStore";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
-import { acceptsInitialTask } from "../../lib/agents/context";
+import { acceptsInitialTask, takesRepoContext } from "../../lib/agents/context";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { isHalted, isTeam, isWorking, PIPELINE_LABEL, TEAM } from "../../lib/agents/tasks";
 import { AI_PROVIDERS, isAgenticProvider, providerDisplayLabel } from "../../lib/aiProviders";
@@ -113,6 +113,7 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
           preset,
           cwd: project.local_path,
           worktree: useWorktree ? { name } : undefined,
+          agentId,
         });
       }
       onClose();
@@ -237,7 +238,7 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                 </ul>
               </div>
             )}
-            {mode === "background" && pipelineId === "" && !racing && !teaming && agents.length > 0 && (
+            {(mode === "console" ? !!preset && takesRepoContext(preset.command) : pipelineId === "" && !racing && !teaming) && agents.length > 0 && (
               <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
                 {t("tasks.agent")}
                 <Select
@@ -249,7 +250,7 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                     ...agents.map((agent) => ({ value: agent.id, label: agent.model ? `${agent.name} — ${agent.model}` : agent.name })),
                   ]}
                 />
-                <span className="text-badge">{t("tasks.agent.hint")}</span>
+                <span className="text-badge">{t(mode === "console" ? "tasks.agent.consoleHint" : "tasks.agent.hint")}</span>
               </label>
             )}
             {mode === "background" && (

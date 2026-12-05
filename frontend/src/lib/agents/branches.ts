@@ -1,4 +1,4 @@
-import type { BranchInfo } from "../../types/domain";
+import type { BranchInfo, MergeOutcome } from "../../types/domain";
 
 /** The branches an agent's worktree can start from or be merged into (GIT-050, GIT-053). */
 export interface BranchChoices {
@@ -27,6 +27,19 @@ export function branchChoices(branches: readonly BranchInfo[]): BranchChoices {
 /** The branches a worktree's branch can be merged into: every local one but itself. */
 export function mergeChoices(choices: BranchChoices, own: string): BranchChoices {
   return { ...choices, local: choices.local.filter((b) => b !== own) };
+}
+
+/** What becomes of a worktree once its branch was merged (AGT-032). */
+export type MergeCleanup = "remove" | "keep" | "keep_uncommitted";
+
+/**
+ * Whether a merged worktree and its branch are removed. Only when the person asked for it, the
+ * merge left nothing to settle, and the worktree holds nothing that is not committed — work the
+ * merge did not take must not be deleted with it.
+ */
+export function cleanupAfterMerge(wanted: boolean, status: MergeOutcome["status"], uncommitted: number): MergeCleanup {
+  if (!wanted || status === "conflicts") return "keep";
+  return uncommitted > 0 ? "keep_uncommitted" : "remove";
 }
 
 /**

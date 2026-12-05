@@ -25,6 +25,8 @@ export interface StartRequest {
   cwd: string;
   /** With a name, the task runs in a new worktree of the project (GIT-050). */
   worktree?: { name: string; base?: string | undefined } | undefined;
+  /** The workspace's agent the console works as, "" or absent for none (AGT-031). */
+  agentId?: string | undefined;
 }
 
 interface AgentTasksState {
@@ -140,7 +142,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) }));
     },
 
-    start: async (id, { preset, cwd, worktree }) => {
+    start: async (id, { preset, cwd, worktree, agentId }) => {
       const task = get().tasks.find((t) => t.id === id);
       if (!task) return;
       const key = await useAgentsStore.getState().launch({
@@ -151,6 +153,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
         // The tools a task is finished with travel on the map's server (AGT-022).
         repoContext: true,
         workspaceId: task.workspace_id,
+        agentId,
         title: task.title,
         initialTask: openingPrompt(task),
       });

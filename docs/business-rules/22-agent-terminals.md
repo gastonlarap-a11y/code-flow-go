@@ -851,3 +851,46 @@ mode approves by itself); an ACP turn of another engine.
 **Frontend dependency**: Settings → Agent consoles → "Protected commands" (`WorkspacePromptEditor`
 on the kind); `CommandPreview`.
 **Markers**: none
+
+### AGT-031 A console that works as one of the workspace's agents
+**Implementation**: `backend/terminal/context.go` (`prepareExtras`, `AgentRoleHeading`) ·
+`backend/terminal/commands.go` (`agent_id`) · `backend/app/agentcontext.go` (`AgentPrompt`)
+**Behaviour**: New. `open_agent_terminal` takes `agent_id`, the id of one of the workspace's agents.
+When the console is handed the workspace's context (AGT-018) and that agent is enabled and has a
+prompt, the prompt joins what the console is told (AGT-019): the workspace's instructions, then
+`YOUR ROLE IN THIS CONSOLE` and the prompt, then the notes on context folders and protected
+commands. The tool and its model are the preset's: an agent's engine and model are for background
+turns (TASK-026).
+
+The text is written to a file **of that agent's own** — the folder's stem plus a hash of the agent's
+id — because the folder's file is shared by every console opened there. The session keeps the
+agent's id (`agentId`), so stopping and starting the console, or restarting the application, tells it
+the same.
+**Edge cases**:
+- An agent that is gone, switched off, of another workspace or without a prompt: the console starts
+  as one with no agent, on the folder's own file.
+- A command that takes no context (a plain shell, a tool that is neither Claude Code nor Codex) is
+  not offered an agent and ignores the id.
+- A console saved before 3.31 has none.
+- Codex in a shell that cannot substitute a command's output gets no instructions at all, as before.
+**Frontend dependency**: `TaskDialog` (the "Agent" selector, in a console too); `agentsStore`
+(`launch`, `start`); `lib/agents/persist.ts`.
+**Not here**: choosing an agent in the plain "New agent" dialog, changing the agent of a console
+that exists, and the agent in the command's preview (AGT-020).
+**Not measured**: a real Claude Code or Codex session following the role (the file and the flag are
+tested; the model's behaviour is not).
+**Markers**: none
+
+### AGT-032 A merge that removes what it merged
+**Implementation**: `frontend/src/lib/agents/branches.ts` (`cleanupAfterMerge`) ·
+`WorktreeDialog`, `TaskDetailDialog`
+**Behaviour**: New. The worktree dialog (AGT-017) has "Delete the worktree and its branch after
+merging", ticked by default. After a merge that settles — merged, fast-forwarded or already up to
+date — the console is stopped, the worktree and its `agent/` branch are removed (`worktree_remove`,
+never forced) and the console leaves the grid; a task whose console it was becomes **done**.
+**Edge cases**:
+- Conflicts remove nothing: there is still work to settle.
+- A worktree holding files that are not committed is kept, and the merge says how many: what the
+  merge did not take is not deleted with it.
+- Unticked, the merge leaves everything as before 3.31.
+**Markers**: none

@@ -2,6 +2,8 @@ package terminal
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -52,6 +54,10 @@ type ContextSource interface {
 	Instructions(ctx context.Context, workspaceID string) (string, error)
 	// InstructionsPath is the stem the instruction files of a console in root are written to.
 	InstructionsPath(root string) string
+	// AgentPrompt is the prompt of one of the workspace's agents, by its id, for a console that
+	// works as it (AGT-031); "" when the agent is gone, switched off, of another workspace or has
+	// no prompt.
+	AgentPrompt(ctx context.Context, workspaceID, agentID string) (string, error)
 	// Skills hands the workspace's enabled skills to a console of cli ("claude" or "codex") in
 	// root, answering a folder to grant with `--add-dir`, or "" when nothing is to be added to the
 	// command line (no skills, or skills the CLI finds on its own).
@@ -108,12 +114,14 @@ type ConsoleExtras struct {
 //
 // The extras it answers carry what the console's settings then hold it to: its folders and the
 // workspace's protected commands (AGT-030).
-func withContext(ctx context.Context, source ContextSource, command, root, workspaceID string) (string, ConsoleExtras, error) {
+//
+// agentID is the workspace's agent the console works as, "" for none (AGT-031).
+func withContext(ctx context.Context, source ContextSource, command, root, workspaceID, agentID string) (string, ConsoleExtras, error) {
 	servers, err := source.Servers(ctx, root, workspaceID)
 	if err != nil {
 		return "", ConsoleExtras{}, err
 	}
-	extras, err := prepareExtras(ctx, source, agentCLI(command), root, workspaceID)
+	extras, err := prepareExtras(ctx, source, agentCLI(command), root, workspaceID, agentID)
 	if err != nil {
 		return "", ConsoleExtras{}, err
 	}
@@ -132,7 +140,7 @@ func withContext(ctx context.Context, source ContextSource, command, root, works
 // The text never goes on the command line: a line is visible to every process on the machine and
 // lands in the shell's history, and the instructions are the user's own prose. Nothing goes into
 // an environment either (SEC-007).
-func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspaceID string) (ConsoleExtras, error) {
+func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspaceID, agentID string) (ConsoleExtras, error) {
 	extras := ConsoleExtras{}
 	if workspaceID == "" {
 		return extras, nil
@@ -142,6 +150,20 @@ func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspa
 	if err != nil {
 		return ConsoleExtras{}, err
 	}
+	// The agent the console works as speaks after the workspace (AGT-031). Its file is its own:
+	// the folder's file is shared by every console opened there, and they are not all this agent.
+	suffix := ""
+	if agentID != "" {
+		prompt, err := source.AgentPrompt(ctx, workspaceID, agentID)
+		if err != nil {
+			return ConsoleExtras{}, err
+		}
+		if prompt = strings.TrimSpace(prompt); prompt != "" {
+			instructions = withFolderNote(instructions, AgentRoleHeading+"\n"+prompt)
+			sum := sha256.Sum256([]byte(agentID))
+			suffix = "-" + hex.EncodeToString(sum[:4])
+		}
+	}
 	grant, err := source.Folders(ctx, root, workspaceID)
 	if err != nil {
 		return ConsoleExtras{}, err
@@ -150,7 +172,7 @@ func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspa
 	// The folders' note and the protected commands ride with the instructions: a workspace with
 	// either and no instructions of its own still has something to say.
 	if text := withFolderNote(instructions, withFolderNote(grant.Note, protected.Note(grant.Protected))); text != "" {
-		stem := source.InstructionsPath(root)
+		stem := source.InstructionsPath(root) + suffix
 		switch cli {
 		case "claude":
 			extras.InstructionsFile = stem + ".md"
@@ -173,6 +195,9 @@ func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspa
 	}
 	return extras, nil
 }
+
+// AgentRoleHeading introduces the prompt of the agent a console works as (AGT-031).
+const AgentRoleHeading = "YOUR ROLE IN THIS CONSOLE"
 
 // withFolderNote is what a console is told: the workspace's instructions, then the note on its
 // context folders. Either may be blank.

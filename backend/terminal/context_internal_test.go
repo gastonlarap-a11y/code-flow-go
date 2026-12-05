@@ -89,6 +89,49 @@ type fakeSource struct {
 	instructions string
 	skillsDir    string
 	folders      FolderGrant
+	// agents are the workspace's agents' prompts by id (AGT-031).
+	agents map[string]string
+}
+
+func (f fakeSource) AgentPrompt(_ context.Context, _, agentID string) (string, error) {
+	return f.agents[agentID], nil
+}
+
+// AGT-031: a console that works as one of the workspace's agents is told its prompt after the
+// workspace's instructions, in a file of its own.
+func TestAConsoleIsToldTheAgentItWorksAs(t *testing.T) {
+	source := fakeSource{dir: t.TempDir(), instructions: "Be brief.", agents: map[string]string{"a-1": " Plan first. "}}
+
+	for _, cli := range []string{"claude", "codex"} {
+		t.Run(cli, func(t *testing.T) {
+			command, extras, err := withContext(t.Context(), source, cli, "/w", "ws-1", "a-1")
+			require.NoError(t, err)
+			file := extras.InstructionsFile
+			if cli == "codex" {
+				file = extras.CodexInstructionsFile
+			}
+			if file == "" {
+				t.Skip("this shell cannot hand Codex a file's content")
+			}
+			assert.NotEqual(t, source.InstructionsPath(""), strings.TrimSuffix(strings.TrimSuffix(file, ".md"), ".toml"),
+				"not the folder's shared file")
+			assert.Contains(t, command, file)
+			raw, err := os.ReadFile(file)
+			require.NoError(t, err)
+			assert.Contains(t, string(raw), "Be brief.")
+			assert.Contains(t, string(raw), AgentRoleHeading)
+			assert.Contains(t, string(raw), "Plan first.")
+		})
+	}
+
+	t.Run("an agent that is gone leaves the folder's own file", func(t *testing.T) {
+		_, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "gone")
+		require.NoError(t, err)
+		assert.Equal(t, source.InstructionsPath("")+".md", extras.InstructionsFile)
+		raw, err := os.ReadFile(extras.InstructionsFile)
+		require.NoError(t, err)
+		assert.Equal(t, "Be brief.\n", string(raw))
+	})
 }
 
 func (f fakeSource) Servers(context.Context, string, string) ([]MCPServer, error) {
@@ -126,7 +169,7 @@ func TestThePreviewMatchesTheLaunchWithoutWritingAnything(t *testing.T) {
 			require.NoError(t, err)
 			assert.Empty(t, entries, "a preview writes nothing")
 
-			launched, _, err := withContext(t.Context(), source, cli+" --flag", "/w", "ws-1")
+			launched, _, err := withContext(t.Context(), source, cli+" --flag", "/w", "ws-1", "")
 			require.NoError(t, err)
 			assert.Equal(t, launched, preview.Command)
 			assert.Equal(t, []string{"review"}, preview.Skills)
@@ -190,7 +233,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 
 	t.Run("after the workspace's own instructions", func(t *testing.T) {
 		source := fakeSource{dir: t.TempDir(), instructions: "Be brief.", folders: grant}
-		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1")
+		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
 		require.NoError(t, err)
 		assert.Equal(t, grant.Dirs, extras.Folders, "what the console's settings then protect")
 		assert.Contains(t, command, "--add-dir '/work/docs'")
@@ -203,7 +246,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 
 	t.Run("a workspace with folders and no instructions still says so", func(t *testing.T) {
 		source := fakeSource{dir: t.TempDir(), folders: grant}
-		command, _, err := withContext(t.Context(), source, "claude", "/w", "ws-1")
+		command, _, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
 		require.NoError(t, err)
 		assert.Contains(t, command, "--append-system-prompt-file")
 
@@ -240,7 +283,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 			Dirs: []extradirs.Dir{}, Skipped: []SkippedFolder{}, Protected: []string{"terraform apply *"},
 		}}
 
-		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1")
+		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
 		require.NoError(t, err)
 		assert.Equal(t, []string{"terraform apply *"}, extras.Protected)
 		assert.Contains(t, command, "--append-system-prompt-file", "with no folders and no instructions, there is still this to say")
@@ -299,7 +342,7 @@ func TestTheInstructionsNeverReachTheCommandLine(t *testing.T) {
 	for _, cli := range []string{"claude", "codex"} {
 		t.Run(cli, func(t *testing.T) {
 			source := fakeSource{dir: t.TempDir(), instructions: secretish}
-			command, _, err := withContext(t.Context(), source, cli, "/w", "ws-1")
+			command, _, err := withContext(t.Context(), source, cli, "/w", "ws-1", "")
 			require.NoError(t, err)
 			assert.NotContains(t, command, "Never push")
 
@@ -347,7 +390,7 @@ func TestTheConfigurationFileIsReadableByItsOwnerOnly(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte("{}"), 0o644)) // left wider by something before
 
-	command, _, err := withContext(t.Context(), source, "claude", "/w", "")
+	command, _, err := withContext(t.Context(), source, "claude", "/w", "", "")
 	require.NoError(t, err)
 	assert.Contains(t, command, "--mcp-config")
 

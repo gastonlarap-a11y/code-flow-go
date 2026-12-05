@@ -117,15 +117,18 @@ describe("persistence", () => {
     cwd: "/w/repo-wt",
     projectId: "p1",
     workspaceId: "ws1",
+    agentId: "agent-7",
     worktree: { path: "/w/repo-wt", branch: "agent/fix", repoPath: "/w/repo", base: "develop" },
     repoContext: true,
     sessionId: "go-1",
   };
 
   it("reads a console saved before the repository map as one without it", () => {
-    const { repoContext: _r, workspaceId: _w, ...old } = record;
+    const { repoContext: _r, workspaceId: _w, agentId: _a, ...old } = record;
     const parsed = parseAgents(JSON.stringify({ version: 1, layout: "grid", sessions: [old] })).sessions[0]!;
     expect(parsed.repoContext).toBe(false);
+    // Nor as any of the workspace's agents (AGT-031).
+    expect(parsed.agentId).toBeNull();
     expect(parsed.workspaceId).toBeNull();
   });
 

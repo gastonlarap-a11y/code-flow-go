@@ -365,6 +365,8 @@ export interface OpenAgentTerminalOptions {
   /** Hand a `claude`/`codex` command the code map and the workspace's MCP servers (AGT-018). */
   repoContext?: boolean;
   workspaceId?: string | null;
+  /** The workspace's agent the console works as; its prompt joins the instructions (AGT-031). */
+  agentId?: string | null;
 }
 
 /** A session that runs a command, with the shell integration on request (AGT-006). */
@@ -377,6 +379,7 @@ export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
     rows: opts.rows ?? 0,
     repo_context: opts.repoContext ?? false,
     workspace_id: opts.workspaceId ?? "",
+    agent_id: opts.agentId ?? "",
   });
 
 /** What launching `command` in `cwd` with the workspace's context would type and hand it (AGT-020). */

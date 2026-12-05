@@ -30,6 +30,7 @@ const session = (key: string, title: string, sessionId: string | null) => ({
   cwd: `/w/${key}`,
   projectId: null,
   workspaceId: null,
+  agentId: null,
   worktree: null,
   repoContext: false,
   sessionId,
@@ -73,6 +74,7 @@ describe("AgentsView", () => {
       shellIntegration: true,
       repoContext: false,
       workspaceId: null,
+      agentId: null,
     });
   });
 
