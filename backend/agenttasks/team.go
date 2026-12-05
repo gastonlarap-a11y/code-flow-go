@@ -82,6 +82,9 @@ type Plan struct {
 // PlanSchema is what a lead's answer is held to.
 const PlanSchema = `{"type":"object","additionalProperties":false,"required":["items","summary"],"properties":{"items":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","role","title","goal","depends_on"],"properties":{"id":{"type":"string"},"role":{"type":"string"},"title":{"type":"string"},"goal":{"type":"string"},"depends_on":{"type":"array","items":{"type":"string"}}}}},"summary":{"type":"string"}}}`
 
+// PlanShape is the plan as a lead is shown it (see answerShape).
+const PlanShape = `{"items": [{"id": "a", "role": "developer", "title": "short name", "goal": "everything the agent is told", "depends_on": []}], "summary": "the approach"}`
+
 // validate refuses a plan that could not be run, before a turn is spent on any part of it: no
 // parts or too many, a part without an id, a title or a goal, an id used twice, a dependency on a
 // part that is not there or on itself, or dependencies that go round in a circle.
@@ -318,7 +321,7 @@ func (r *Runner) plan(ctx context.Context, team *Team, lead Task) error {
 			"Parts that do not depend on each other run at the same time, so they must not edit the same files.\n" +
 			"- `role` is one of: " + strings.Join(roleIDs(), ", ") + ".\n" +
 			"- `id` is short and unique (a, b, c…). `summary` is one or two sentences on the approach.\n\n" +
-			"Task:\n" + goalOf(lead),
+			"Task:\n" + goalOf(lead) + answerShape(PlanShape),
 	})
 	cancel()
 	if err != nil {

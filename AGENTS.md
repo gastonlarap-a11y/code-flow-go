@@ -56,6 +56,10 @@ workflows — bump all three together); `task` sets the macOS deployment target 
 pinned the same way — `GOLANGCI_LINT_VERSION` in the Taskfile mirrors `ci.yml` — and `task go:check`
 installs it into `.tools/` once, so whichever golangci-lint is on `PATH` does not matter.
 
+**Windows is switched off in CI and in releases** while the repository variable `WINDOWS_BUILDS` is
+not `true` (the header of `.github/workflows/ci.yml` says how to turn it back on). The Windows code
+is still compiled on every run, so keep it building.
+
 Two things that bite on a fresh machine: **`task` itself may not be installed** — `wails3` embeds the
 same runner, so `wails3 task check` runs the Taskfile as written. And **the `wails3` CLI must be the
 exact Wails version in `go.mod`** — install it with the line in README, which reads it from there.

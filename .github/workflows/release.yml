@@ -14,6 +14,10 @@ name: Release
 #   - the release is published **only after** both installers and all four digests are present. A
 #     release that goes live half-uploaded is one every user's updater refuses.
 #
+# While the repository variable `WINDOWS_BUILDS` is not `true` (ci.yml's header says why and how to
+# turn it back on) the release is the disk image and its digest alone: an install on Windows finds
+# no installer in it and stays on the version it has.
+#
 # Publishing is deliberate: the run creates a *draft* and only the final job flips it live.
 
 on:
@@ -149,14 +153,12 @@ jobs:
       PACKAGE_TASK: ${{ matrix.task }}
     strategy:
       fail-fast: false # one platform's failure must not hide the other's
+      # The Windows entry is there only while the repository variable WINDOWS_BUILDS is `true`
+      # (see ci.yml's header): switched off, no Windows runner starts and no `.exe` is built.
       matrix:
-        include:
-          - os: macos-15
-            task: package:mac:dmg
-            installers: bin/CodeFlow-*-arm64.dmg
-          - os: windows-2025
-            task: package:win
-            installers: bin/CodeFlow-*-x64.exe
+        include: ${{ fromJSON(vars.WINDOWS_BUILDS == 'true'
+          && '[{"os":"macos-15","task":"package:mac:dmg","installers":"bin/CodeFlow-*-arm64.dmg"},{"os":"windows-2025","task":"package:win","installers":"bin/CodeFlow-*-x64.exe"}]'
+          || '[{"os":"macos-15","task":"package:mac:dmg","installers":"bin/CodeFlow-*-arm64.dmg"}]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -344,12 +346,19 @@ jobs:
         run: |
           assets=$(gh release view "v$RELEASE_VERSION" --json assets --jq '.assets[].name')
           echo "$assets"
-          for pattern in '\.dmg$' '\.dmg\.sha256$' '\-Setup\-.*\.exe$' '\-Setup\-.*\.exe\.sha256$'; do
+          patterns=('\.dmg$' '\.dmg\.sha256$')
+          # The Windows pair is required exactly when it was built: a release that was meant to
+          # carry it and does not is still refused.
+          if [ "$WINDOWS_BUILDS" = "true" ]; then
+            patterns+=('\-Setup\-.*\.exe$' '\-Setup\-.*\.exe\.sha256$')
+          fi
+          for pattern in "${patterns[@]}"; do
             echo "$assets" | grep -qE "$pattern" || {
               echo "::error::no asset matches $pattern; refusing to publish"; exit 1; }
           done
         env:
           GH_TOKEN: ${{ github.token }}
+          WINDOWS_BUILDS: ${{ vars.WINDOWS_BUILDS }}
 
       # Every download of an unsigned build is refused by the operating system on its first launch,
       # and the release page is the only place anybody looks for why. Prepended rather than

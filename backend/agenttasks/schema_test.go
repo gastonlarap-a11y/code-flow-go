@@ -116,6 +116,51 @@ func TestTheWrittenSchemasNameWhatTheirStructsDo(t *testing.T) {
 	}
 }
 
+// An engine that cannot be held to a schema (AI-061: OpenCode, agy) answers in prose unless the
+// prompt itself says what the answer looks like — measured with OpenCode 1.19.6, whose lead
+// answered a plan in Markdown until it was told.
+func TestAPromptWhoseAnswerIsReadAsAnObjectSaysItsShape(t *testing.T) {
+	requiredOf := func(t *testing.T, schema string) []string {
+		t.Helper()
+		var root struct {
+			Required []string `json:"required"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(schema), &root))
+		require.NotEmpty(t, root.Required)
+		return root.Required
+	}
+
+	t.Run("the lead's plan", func(t *testing.T) {
+		b := newBench(t)
+		b.engine.script = []agenttasks.Outcome{{Text: chainPlan}}
+		b.engine.outcome = agenttasks.Outcome{Text: "Did my part."}
+		b.teamed(t)
+
+		prompt := b.engine.asked()[0].Prompt
+		assert.True(t, strings.HasSuffix(prompt, agenttasks.PlanShape), "the shape is the last thing the lead reads")
+		assert.Contains(t, prompt, "one JSON object and nothing else")
+		for _, field := range requiredOf(t, agenttasks.PlanSchema) {
+			assert.Contains(t, agenttasks.PlanShape, `"`+field+`"`)
+		}
+	})
+
+	t.Run("the reviewer's verdict", func(t *testing.T) {
+		b := newBench(t)
+		b.place.diff = "diff --git a/export.go b/export.go"
+		b.engine.script = said("1. touch export.go", "Added the export.", verdictOK)
+		b.startPipeline(t, planReview)
+		b.finished(t)
+
+		turns := b.engine.asked()
+		require.Len(t, turns, 3)
+		assert.NotContains(t, turns[0].Prompt, "JSON object", "a step that answers in prose is not asked for an object")
+		assert.True(t, strings.HasSuffix(turns[2].Prompt, agenttasks.VerdictShape))
+		for _, field := range requiredOf(t, agenttasks.VerdictSchema) {
+			assert.Contains(t, agenttasks.VerdictShape, `"`+field+`"`)
+		}
+	})
+}
+
 // What inference cannot say, and so what the hand-written schema is kept for.
 func TestAVerdictIsOneOfTwoWords(t *testing.T) {
 	var root struct {
