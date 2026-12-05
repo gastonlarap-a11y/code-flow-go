@@ -130,6 +130,36 @@ func TestClaudeIsGrantedItsContextFolders(t *testing.T) {
 	assert.NotContains(t, claudeArgs(ai.Invocation{Prompt: "ask"}), "--settings")
 }
 
+// AGT-030: the workspace's protected commands are denied to the run, with or without folders, in
+// the one `--settings` it carries.
+func TestClaudeIsRefusedTheProtectedCommands(t *testing.T) {
+	deny := func(inv ai.Invocation) []string {
+		t.Helper()
+		args := ai.ClaudeCommands{}.BuildCommand(inv)
+		i := slices.Index(args, "--settings")
+		require.GreaterOrEqual(t, i, 0)
+		assert.Equal(t, 1, strings.Count(strings.Join(args, "\x00"), "--settings"), "one settings file, not two competing")
+		var settings struct {
+			Permissions struct {
+				Deny []string `json:"deny"`
+			} `json:"permissions"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(args[i+1]), &settings))
+		return settings.Permissions.Deny
+	}
+
+	alone := deny(ai.Invocation{Prompt: "ask", DenyCommands: []string{"terraform apply *", "az *"}})
+	assert.Equal(t, []string{"Bash(terraform apply *)", "Bash(az *)"}, alone)
+
+	if runtime.GOOS != "windows" {
+		both := deny(ai.Invocation{
+			Prompt: "ask", DenyCommands: []string{"az *"}, ExtraDirs: []extradirs.Dir{{Path: "/work/docs"}},
+		})
+		assert.Contains(t, both, "Edit(//work/docs/**)")
+		assert.Contains(t, both, "Bash(az *)")
+	}
+}
+
 func TestClaudePipesItsData(t *testing.T) {
 	assert.Equal(t, "the diff", ai.ClaudeCommands{}.StdinPayload(ai.Invocation{StdinContent: "the diff"}))
 }

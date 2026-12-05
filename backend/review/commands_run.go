@@ -159,7 +159,8 @@ func (d PipelineDeps) RunFromLink(ctx context.Context, request LinkRunRequest) (
 		return "", err
 	}
 
-	config, err := d.reviewConfig(ctx, request.WorkspaceID)
+	// No project: a context limited to one project stays out (REVIEW-057).
+	config, err := d.reviewConfig(ctx, request.WorkspaceID, "")
 	if err != nil {
 		return "", err
 	}

@@ -147,7 +147,7 @@ func TestThePreviewMatchesTheLaunchWithoutWritingAnything(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, AgentPreview{
 			Command: "opencode", Servers: []string{}, SkippedServers: []string{}, Skills: []string{},
-			ContextFolders: []PreviewFolder{},
+			ContextFolders: []PreviewFolder{}, ProtectedCommands: []string{},
 		}, preview)
 	})
 }
@@ -190,9 +190,9 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 
 	t.Run("after the workspace's own instructions", func(t *testing.T) {
 		source := fakeSource{dir: t.TempDir(), instructions: "Be brief.", folders: grant}
-		command, folders, err := withContext(t.Context(), source, "claude", "/w", "ws-1")
+		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1")
 		require.NoError(t, err)
-		assert.Equal(t, grant.Dirs, folders, "what the console's settings then protect")
+		assert.Equal(t, grant.Dirs, extras.Folders, "what the console's settings then protect")
 		assert.Contains(t, command, "--add-dir '/work/docs'")
 		assert.NotContains(t, command, "/work/gone")
 
@@ -231,6 +231,39 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 		unprotected, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", false)
 		require.NoError(t, err)
 		assert.False(t, unprotected.ContextFolders[0].Protected, "held to reading by its instructions alone")
+	})
+
+	// AGT-030: the workspace's protected commands ride with the folders — told in the same file,
+	// handed to the console's settings, and listed by the preview.
+	t.Run("the workspace's protected commands travel with them", func(t *testing.T) {
+		source := fakeSource{dir: t.TempDir(), folders: FolderGrant{
+			Dirs: []extradirs.Dir{}, Skipped: []SkippedFolder{}, Protected: []string{"terraform apply *"},
+		}}
+
+		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"terraform apply *"}, extras.Protected)
+		assert.Contains(t, command, "--append-system-prompt-file", "with no folders and no instructions, there is still this to say")
+		raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
+		require.NoError(t, err)
+		assert.Contains(t, string(raw), "PROTECTED COMMANDS\n")
+		assert.Contains(t, string(raw), "- terraform apply *\n")
+
+		preview, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", true)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"terraform apply *"}, preview.ProtectedCommands)
+		assert.True(t, preview.ProtectedEnforced)
+
+		told, err := previewContext(t.Context(), source, "codex", "/w", "ws-1", false)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"terraform apply *"}, told.ProtectedCommands)
+		assert.False(t, told.ProtectedEnforced, "Codex is only told")
+
+		none, err := previewContext(t.Context(), fakeSource{dir: t.TempDir()}, "claude", "/w", "ws-1", true)
+		require.NoError(t, err)
+		assert.NotNil(t, none.ProtectedCommands)
+		assert.Empty(t, none.ProtectedCommands)
+		assert.False(t, none.ProtectedEnforced)
 	})
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
 )
 
@@ -40,6 +41,10 @@ const SystemPrompt = `You are working on a task unattended, in the current direc
 - Verify your work with the project's own commands before you finish. Fix the code, not the check: never delete, skip or weaken a test to make it pass.
 - Do not commit, push, or change branches: your changes are recorded for you when the turn ends.
 - End with a short summary: what you changed, how you verified it, and anything left undone or uncertain.`
+
+// WorkspaceInstructionsHeading introduces, in what a turn is told, the text the person wrote for
+// every agent of the workspace (TASK-021), so the agent can tell it from the role it was given.
+const WorkspaceInstructionsHeading = "INSTRUCTIONS OF THIS WORKSPACE (written by the person, for every agent working in it):"
 
 // ParallelNote is added to what a turn is told when other agents have turns going in the same
 // repository at that moment (TASK-009).
@@ -71,6 +76,9 @@ type Turn struct {
 	// Folders are the workspace's context folders the turn may reach (AGT-028). Set by the
 	// runner, for every turn alike.
 	Folders []extradirs.Dir
+	// Protected are the workspace's protected commands (AGT-030), as patterns: refused to the
+	// turn where the engine can refuse. Set by the runner, for every turn alike.
+	Protected []string
 }
 
 // Outcome is what the engine answers.
@@ -130,6 +138,12 @@ type Workplace interface {
 	// Reach is the context folders of the workspace repo belongs to, for a turn working in dir
 	// (AGT-028): what the agent is told about them, and the folders. None is "" and nil.
 	Reach(ctx context.Context, repo, dir string) (note string, folders []extradirs.Dir)
+	// Instructions is what the person wrote for every agent of the workspace repo belongs to
+	// (AGT-019), "" when there is none: a turn is told what a console of that workspace is.
+	Instructions(ctx context.Context, repo string) string
+	// Protected are the commands the agents of repo's workspace may not run on their own
+	// (AGT-030), as patterns; none is nil.
+	Protected(ctx context.Context, repo string) []string
 	// ContextFolder answers what folder holds uncommitted, for a context step of a task in repo
 	// (TASK-020). An error says why the step may not update it, in words for the person: it is not
 	// a context folder of the workspace, not one an agent may change, or not a git repository.
@@ -279,6 +293,7 @@ func (r *Runner) beginPipeline(
 	j := &job{
 		task: task, pipeline: pipeline, site: where, request: request, started: time.Now(),
 		sessions: make(map[string]string, len(pipeline.Steps)), fails: make(map[string]int, len(pipeline.Steps)),
+		asks: make(map[string]int, 1), answering: -1,
 	}
 	index, feedback := 0, ""
 	// Resuming is going on in the place the pipeline worked. With that gone — the worktree merged
@@ -286,6 +301,8 @@ func (r *Runner) beginPipeline(
 	if resuming && task.Run != nil && task.Run.WorkPath == where.path {
 		if at := pipeline.index(task.Progress.Step); at >= 0 {
 			index = at
+			// How often the step has asked already outlives the halt each question is (TASK-022).
+			j.asks[task.Progress.Step] = task.Progress.Asks
 		}
 		// What its steps already know is in their conversations; they belong to the folder they
 		// were held in, so only the turns taken where the task works now count.
@@ -439,6 +456,24 @@ func (r *Runner) turn(ctx context.Context, run Run, turn Turn) Run {
 	// things. A count that cannot be read is no note — the turn is not held up for it.
 	if others, err := r.store.WorkingAlongside(ctx, run.RepoPath, run.TaskID); err == nil && others > 0 && run.RepoPath != "" {
 		turn.SystemPrompt = strings.TrimSpace(turn.SystemPrompt + "\n\n" + ParallelNote)
+	}
+
+	// What the person wrote for every agent of the workspace (TASK-021), which a console gets as
+	// its instructions file. Every turn gets it, a context step's included: it is where "ask before
+	// touching a shared environment" lives, and that holds whichever folder the turn works in.
+	if run.RepoPath != "" {
+		if instructions := r.place.Instructions(ctx, run.RepoPath); instructions != "" {
+			turn.SystemPrompt = strings.TrimSpace(turn.SystemPrompt + "\n\n" + WorkspaceInstructionsHeading + "\n" + instructions)
+		}
+	}
+
+	// The workspace's protected commands (AGT-030): refused to the turn, and said to it — so that
+	// meeting the refusal it stops and names the command instead of looking for a way round.
+	if run.RepoPath != "" {
+		if patterns := r.place.Protected(ctx, run.RepoPath); len(patterns) > 0 {
+			turn.Protected = patterns
+			turn.SystemPrompt = strings.TrimSpace(turn.SystemPrompt + "\n\n" + protected.Note(patterns))
+		}
 	}
 
 	// The workspace's context folders, as a console gets them (AGT-028): reached and told about.

@@ -1626,6 +1626,21 @@ What the person wrote in the context's own text box is kept as a note placed bef
 **Frontend dependency**: `ReviewContextEditor` → `FolderContextSource`: the source selector, the patterns field, and the account of files, re-read 400 ms after typing stops.
 **Markers**: none
 
+### REVIEW-057 A review context can be one project's alone
+**Implementation**: `backend/workspaces/store.go` (`UpsertReviewContext`, `DeleteProject`) · `backend/workspaces/foldercontext.go` (`ReviewContextsForPrompt`, `ErrProjectNotInWorkspace`) · `backend/storage/migrations.go` (`addProjectScopeToReviewContexts`) · `backend/review/pipeline.go`, `backend/tickets/commands.go` (`reviewConfig`)
+**Behaviour**: written here, not ported. Every enabled context of a workspace briefed every review of that workspace, so the documents of one repository briefed the review of another beside it. A context may now name one project of its workspace and then briefs **that project's reviews only**; with none it briefs every review, as before.
+
+`review_contexts` gains `scope_project_id` (`''` for a context of the workspace; a guarded `ADD COLUMN`). The wire field is `project_id`; the column is not, because the step that converts the 2.x table (`migrateReviewContextsToWorkspace`) drops a `review_contexts.project_id` whenever it finds one, which is on every start. `upsert_review_context` accepts `projectId?: string`; a project of another workspace is refused (`that project is not one of this workspace's`) and nothing is stored.
+
+`ReviewContextsForPrompt(workspaceID, projectID)` leaves a limited context out **before** anything is read, so another project's folder costs a review neither time nor its share of the 90 000 characters.
+**Edge cases**:
+- A review with no project — one made from a pasted link (`RunFromLink`) — gets the workspace's contexts and no limited one.
+- Deleting a project deletes the contexts that were its alone, in the same transaction: the column is no foreign key, so they would not go by themselves.
+- A project moved to another workspace leaves its limited contexts behind, briefing nothing; the editor shows such a context as for "a project that is no longer in this workspace" until the person picks again.
+- Both consumers pass the project under review: the pull-request review and the ticket review (both of its kinds).
+**Frontend dependency**: `ReviewContextEditor` → `ReviewContextScope`: the "Applies to" selector over the workspace's projects, with a line saying who is left out once a project is picked.
+**Markers**: none
+
 ## Test coverage
 
 Neither file in this document's scope carries a ` function — confirmed by grep

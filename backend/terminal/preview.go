@@ -3,6 +3,8 @@ package terminal
 import (
 	"context"
 	"strings"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
 )
 
 // AgentPreview is what launching a console with its context would type and hand it (AGT-020),
@@ -23,6 +25,11 @@ type AgentPreview struct {
 	Skills []string `json:"skills"`
 	// ContextFolders are the workspace's context folders, granted or left out (AGT-028).
 	ContextFolders []PreviewFolder `json:"context_folders"`
+	// ProtectedCommands are the workspace's protected commands the console is held to (AGT-030),
+	// as patterns. ProtectedEnforced: its settings ask the person before one runs; false when it
+	// is only told — Codex, or a Claude console that does not carry CodeFlow's settings.
+	ProtectedCommands []string `json:"protected_commands"`
+	ProtectedEnforced bool     `json:"protected_enforced"`
 }
 
 // PreviewFolder is one context folder as a console would get it.
@@ -43,7 +50,7 @@ type PreviewFolder struct {
 func previewContext(ctx context.Context, source ContextSource, command, root, workspaceID string, protects bool) (AgentPreview, error) {
 	preview := AgentPreview{
 		Command: command, Servers: []string{}, SkippedServers: []string{}, Skills: []string{},
-		ContextFolders: []PreviewFolder{},
+		ContextFolders: []PreviewFolder{}, ProtectedCommands: []string{},
 	}
 	cli := agentCLI(command)
 	if cli == "" || source == nil {
@@ -72,7 +79,9 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 		if err != nil {
 			return AgentPreview{}, err
 		}
-		extras.Folders = grant.Dirs
+		extras.Folders, extras.Protected = grant.Dirs, grant.Protected
+		preview.ProtectedCommands = append(preview.ProtectedCommands, grant.Protected...)
+		preview.ProtectedEnforced = protects && len(grant.Protected) > 0
 		for _, folder := range grant.Dirs {
 			preview.ContextFolders = append(preview.ContextFolders, PreviewFolder{
 				Path: folder.Path, Writable: folder.Writable, Protected: protects && !folder.Writable,
@@ -83,7 +92,7 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 		}
 
 		// The folders' note travels in the same file, so there is one to hand over with either.
-		if withFolderNote(instructions, grant.Note) != "" {
+		if withFolderNote(instructions, withFolderNote(grant.Note, protected.Note(grant.Protected))) != "" {
 			stem := source.InstructionsPath(root)
 			switch {
 			case cli == "claude":

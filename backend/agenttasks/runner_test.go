@@ -81,6 +81,10 @@ type fakePlace struct {
 	mu sync.Mutex
 	// folders are the workspace's context folders (AGT-028).
 	folders []extradirs.Dir
+	// instructions is what the person wrote for every agent of the workspace (TASK-021).
+	instructions string
+	// protected are the workspace's protected commands (AGT-030).
+	protected []string
 	// What a context step meets in its folder (TASK-020): the uncommitted files on each asking,
 	// or the reason it may not update it.
 	pending     [][]agenttasks.FolderFile
@@ -191,6 +195,18 @@ func (p *fakePlace) Discard(_ context.Context, _, path string) error {
 	defer p.mu.Unlock()
 	p.discarded = append(p.discarded, path)
 	return os.RemoveAll(path)
+}
+
+func (p *fakePlace) Protected(context.Context, string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.protected
+}
+
+func (p *fakePlace) Instructions(context.Context, string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.instructions
 }
 
 func (p *fakePlace) Reach(context.Context, string, string) (string, []extradirs.Dir) {
@@ -360,6 +376,62 @@ func TestATurnIsHandedTheWorkspacesContextFolders(t *testing.T) {
 	require.Len(t, asked, 1)
 	assert.Equal(t, b.place.folders, asked[0].Folders)
 	assert.Equal(t, agenttasks.SystemPrompt+"\n\nCONTEXT FOLDERS", asked[0].SystemPrompt)
+}
+
+// TASK-021: what the person wrote for every agent of the workspace reaches a background turn as it
+// reaches a console — before the folders' note, and with or without folders.
+func TestATurnIsToldTheWorkspacesInstructions(t *testing.T) {
+	told := agenttasks.SystemPrompt + "\n\n" + agenttasks.WorkspaceInstructionsHeading + "\nAsk before touching QA."
+
+	cases := []struct {
+		name    string
+		folders []extradirs.Dir
+		want    string
+	}{
+		{"with no context folders", nil, told},
+		{"and then about its context folders", []extradirs.Dir{{Path: "/work/docs"}}, told + "\n\nCONTEXT FOLDERS"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBench(t)
+			b.place.instructions = "Ask before touching QA."
+			b.place.folders = tc.folders
+
+			_, err := b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: b.task.ID, Worktree: true})
+			require.NoError(t, err)
+			b.settled(t)
+
+			asked := b.engine.asked()
+			require.Len(t, asked, 1)
+			assert.Equal(t, tc.want, asked[0].SystemPrompt)
+		})
+	}
+}
+
+// AGT-030: a turn is refused the workspace's protected commands, and told which they are.
+func TestATurnIsRefusedTheWorkspacesProtectedCommands(t *testing.T) {
+	b := newBench(t)
+	b.place.protected = []string{"terraform apply *", "az *"}
+
+	_, err := b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: b.task.ID, Worktree: true})
+	require.NoError(t, err)
+	b.settled(t)
+
+	asked := b.engine.asked()
+	require.Len(t, asked, 1)
+	assert.Equal(t, b.place.protected, asked[0].Protected)
+	assert.Contains(t, asked[0].SystemPrompt, "PROTECTED COMMANDS\n")
+	assert.Contains(t, asked[0].SystemPrompt, "- terraform apply *\n- az *\n")
+
+	t.Run("and a workspace that protects none says nothing", func(t *testing.T) {
+		b := newBench(t)
+		_, err := b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: b.task.ID, Worktree: true})
+		require.NoError(t, err)
+		b.settled(t)
+
+		assert.Empty(t, b.engine.asked()[0].Protected)
+		assert.Equal(t, agenttasks.SystemPrompt, b.engine.asked()[0].SystemPrompt)
+	})
 }
 
 // The turn after the first goes on where that one worked, in the same conversation, and is told

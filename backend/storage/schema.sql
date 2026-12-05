@@ -64,7 +64,10 @@ CREATE TABLE IF NOT EXISTS review_contexts (
     -- A context read from a context folder (REVIEW-056): the folder's id and which of its files.
     -- Both '' for a context that is the text in `content`.
     folder_id    TEXT NOT NULL DEFAULT '',
-    patterns     TEXT NOT NULL DEFAULT ''
+    patterns     TEXT NOT NULL DEFAULT '',
+    -- The one project this context is for (REVIEW-057); '' for a context of the whole workspace.
+    -- Not named project_id: the 2.x column of that name is dropped by a migration on every start.
+    scope_project_id TEXT NOT NULL DEFAULT ''
 );
 
 -- Per-workspace, provider-independent prompt overrides keyed by `kind`
@@ -151,6 +154,9 @@ CREATE TABLE IF NOT EXISTS workspace_context_folders (
     writable     INTEGER NOT NULL DEFAULT 0,
     enabled      INTEGER NOT NULL DEFAULT 1,
     created_at   TEXT NOT NULL,
+    -- WS-013: with writable, only a pipeline's context step may change it. Added to an existing
+    -- database by a guarded ADD COLUMN.
+    closing_only INTEGER NOT NULL DEFAULT 0,
     UNIQUE (workspace_id, path)
 );
 

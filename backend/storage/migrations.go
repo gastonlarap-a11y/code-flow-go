@@ -88,6 +88,10 @@ func Migrate(ctx context.Context, db *DB) error {
 		{"review_contexts folder source", addFolderSourceToReviewContexts},
 		// New since the port: a project's own answer to "fetch when I am opened?" (GIT-056).
 		{"projects fetch on open", addFetchOnOpenToProjects},
+		// New since the port: a review context that is one project's alone (REVIEW-057).
+		{"review_contexts project scope", addProjectScopeToReviewContexts},
+		// New since the port: a context folder only a pipeline's closing step may change (WS-013).
+		{"context folders closing only", addClosingOnlyToContextFolders},
 	}
 
 	for _, step := range steps {
@@ -528,6 +532,22 @@ func addFolderSourceToReviewContexts(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// addProjectScopeToReviewContexts adds the project a review context is for (REVIEW-057). Blank on
+// every existing row, which is a context of the whole workspace.
+//
+// Not `project_id`: `migrateReviewContextsToWorkspace` drops a column of that name on every start,
+// as the leftover of the 2.x table it converts.
+func addProjectScopeToReviewContexts(ctx context.Context, tx *sql.Tx) error {
+	return addColumn(ctx, tx, "review_contexts", "scope_project_id", "TEXT NOT NULL DEFAULT ''")
+}
+
+// addClosingOnlyToContextFolders adds whether a writable context folder is one only a pipeline's
+// context step may change (WS-013). Off on every existing row: a folder that was writable stays
+// writable by every agent, as it was.
+func addClosingOnlyToContextFolders(ctx context.Context, tx *sql.Tx) error {
+	return addColumn(ctx, tx, "workspace_context_folders", "closing_only", "INTEGER NOT NULL DEFAULT 0")
 }
 
 // addFetchOnOpenToProjects adds a project's own answer to "fetch when I am opened?" (GIT-056).

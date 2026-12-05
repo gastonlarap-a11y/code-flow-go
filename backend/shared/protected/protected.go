@@ -1,0 +1,91 @@
+// Package protected is a workspace's protected commands (AGT-030): shell commands its agents may
+// not run on their own — a deploy to a shared environment, a push of secrets, a cloud CLI.
+//
+// What it gives is a first line, not a wall. The rules it writes are matched against the text of
+// the command an agent asks its shell tool to run, and Claude Code's own documentation says such a
+// rule "isn't a security boundary around the program": an absolute path, `sh -c '…'`, a script
+// that calls the program, or an option placed before the matched words all get past it. What keeps
+// an agent out of a system is its having no credential for it.
+package protected
+
+import (
+	"strings"
+)
+
+const (
+	// maxPatterns and maxPatternLength bound what one workspace may list: every pattern is a rule
+	// in a settings file and a line in what each agent is told.
+	maxPatterns      = 64
+	maxPatternLength = 200
+)
+
+// Parse reads the person's list: one pattern a line, blank lines and `#` comments left out, a
+// pattern said twice kept once. Order is the person's.
+//
+// A pattern is written as Claude Code reads the inside of a `Bash(...)` rule: the command's first
+// words, with `*` for "anything" — `terraform apply *`, `kubectl * --context prod*`. A space
+// before a trailing `*` makes it a word boundary, and such a pattern also matches the bare command.
+func Parse(text string) []string {
+	patterns := make([]string, 0, 8)
+	seen := make(map[string]bool, 8)
+	for line := range strings.SplitSeq(text, "\n") {
+		pattern := strings.Join(strings.Fields(line), " ")
+		switch {
+		case pattern == "" || strings.HasPrefix(pattern, "#"):
+			continue
+		case len(pattern) > maxPatternLength || seen[pattern]:
+			continue
+		// A parenthesis would close the rule it is written into, and a pattern of nothing but
+		// wildcards would protect every command there is.
+		case strings.ContainsAny(pattern, "()") || strings.Trim(pattern, "* :") == "":
+			continue
+		}
+		seen[pattern] = true
+		patterns = append(patterns, pattern)
+		if len(patterns) == maxPatterns {
+			break
+		}
+	}
+	return patterns
+}
+
+// ClaudeRules are the patterns as Claude Code permission rules, for `permissions.ask` in a console
+// — where the person is there to approve — and `permissions.deny` in an unattended turn.
+//
+// Both hold in every permission mode, the one that skips prompts included, and both match any
+// part of a compound command — read in the documentation (code.claude.com/docs/en/permissions and
+// /permission-modes, 2026-12-05). The deny was measured with Claude Code 2.1.337 the same day:
+// under `--dangerously-skip-permissions`, with `Bash(printf beta-protected*)` denied through
+// `--settings`, `printf beta-protected` and `true && printf beta-protected` were both refused
+// while `printf alpha-ok` ran. The ask is the documentation's word alone: a console's prompt has
+// nobody to answer it in a test.
+func ClaudeRules(patterns []string) []string {
+	rules := make([]string, 0, len(patterns))
+	for _, pattern := range patterns {
+		rules = append(rules, "Bash("+pattern+")")
+	}
+	return rules
+}
+
+// Note is what an agent is told about the patterns, whichever engine it is and whether or not the
+// engine can be held to them; "" when there are none.
+func Note(patterns []string) string {
+	if len(patterns) == 0 {
+		return ""
+	}
+	var note strings.Builder
+	note.WriteString("PROTECTED COMMANDS\n" +
+		"The person keeps the commands below to themselves. Each line is a pattern, `*` standing for anything:\n\n")
+	for _, pattern := range patterns {
+		note.WriteString("- ")
+		note.WriteString(pattern)
+		note.WriteString("\n")
+	}
+	note.WriteString("\nRules for them:\n" +
+		"- Never run one on your own, and never reach the same effect another way: not through a script, a wrapper, " +
+		"another shell, an absolute path or a different tool.\n" +
+		"- If the task needs one, stop and say exactly which command, against what, and why. The person decides: " +
+		"in a console they are asked to approve it; in an unattended turn it is refused, and they run it themselves.\n" +
+		"- A refusal is the answer, not an obstacle to work around. Go on with whatever does not depend on it.")
+	return note.String()
+}

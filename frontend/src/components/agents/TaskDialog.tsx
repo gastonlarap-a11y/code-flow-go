@@ -282,6 +282,12 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
             <legend className="px-1 text-badge text-[var(--cf-text-muted)]">
               {t(isTeam(task) ? "tasks.team.resume" : halted ? "tasks.pipeline.resume" : "tasks.continue")}
             </legend>
+            {/* Whole, not the card's four lines: it may be a step's questions, to be answered below (TASK-022). */}
+            {halted && !isTeam(task) && task.progress?.note && (
+              <p className="max-h-56 overflow-y-auto rounded-md border border-[var(--cf-border)] p-2 text-body break-words whitespace-pre-line">
+                {task.progress.note}
+              </p>
+            )}
             {/* A team goes on with the parts that did not get in: there is nobody to tell anything. */}
             <textarea
               hidden={isTeam(task)}

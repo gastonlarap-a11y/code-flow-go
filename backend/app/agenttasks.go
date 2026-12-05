@@ -30,6 +30,7 @@ func (e taskEngine) Turn(ctx context.Context, runID string, turn agenttasks.Turn
 		ReadOnly:     turn.ReadOnly,
 		OutputSchema: turn.Schema,
 		ExtraDirs:    turn.Folders,
+		DenyCommands: turn.Protected,
 	})
 	answer := agenttasks.Outcome{
 		Text: outcome.Text, SessionID: outcome.SessionID, Provider: outcome.Provider, Model: outcome.Model,
@@ -178,6 +179,39 @@ func (w taskWorkplace) Reach(ctx context.Context, repo, dir string) (string, []e
 		return "", nil
 	}
 	return grant.Note, grant.Dirs
+}
+
+// Instructions is the `agent_instructions` of the workspace that repo is a project of (AGT-019),
+// the text a console of that workspace is launched with (TASK-021).
+//
+// Nothing is an answer too, for the reasons Reach gives: a turn is never held up for them.
+func (w taskWorkplace) Instructions(ctx context.Context, repo string) string {
+	workspaceID, err := w.workspaceOf(ctx, repo)
+	if err != nil || workspaceID == "" {
+		return ""
+	}
+	text, err := w.projects.GetWorkspacePrompt(ctx, workspaceID, workspaces.AgentInstructionsKind)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(text)
+}
+
+// Protected are the protected commands of the workspace that repo is a project of (AGT-030).
+//
+// None is an answer too, as for Reach — with one difference worth saying: a list that cannot be
+// read protects nothing for that turn. The turn is not held up for it, because the list is a
+// first line and not the wall (see the protected package).
+func (w taskWorkplace) Protected(ctx context.Context, repo string) []string {
+	workspaceID, err := w.workspaceOf(ctx, repo)
+	if err != nil || workspaceID == "" {
+		return nil
+	}
+	patterns, err := protectedCommands(ctx, w.projects, workspaceID)
+	if err != nil {
+		return nil
+	}
+	return patterns
 }
 
 // workspaceOf is the workspace repo is a project of, "" when it is a project of none.

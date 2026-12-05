@@ -128,6 +128,61 @@ func TestTheContextFoldersAnAgentIsHanded(t *testing.T) {
 		assert.Empty(t, folders)
 	})
 
+	t.Run("a turn in a project of the workspace is told what its consoles are told", func(t *testing.T) {
+		place := taskWorkplace{projects: store}
+		assert.Empty(t, place.Instructions(t.Context(), repo), "a workspace that wrote none")
+
+		require.NoError(t, store.SetWorkspacePrompt(t.Context(), ws.ID, workspaces.AgentInstructionsKind, "  Ask before touching QA.\n"))
+		assert.Equal(t, "Ask before touching QA.", place.Instructions(t.Context(), repo))
+		assert.Empty(t, place.Instructions(t.Context(), t.TempDir()), "a repository that is no project has no workspace to ask")
+	})
+
+	// WS-013: a folder kept for a pipeline's closing step is handed to every agent to be read, and
+	// is still one a context step may update.
+	t.Run("a folder kept for the closing step is read by consoles and turns alike", func(t *testing.T) {
+		records := t.TempDir()
+		initRepo(t, records)
+		_, err := store.UpsertContextFolder(t.Context(), nil, workspaces.ContextFolder{
+			WorkspaceID: ws.ID, Path: records, Writable: true, ClosingOnly: true, Enabled: true,
+		})
+		require.NoError(t, err)
+
+		grant, err := agentContext{store: store}.Folders(t.Context(), repo, ws.ID)
+		require.NoError(t, err)
+		assert.Contains(t, grant.Dirs, extradirs.Dir{Path: records}, "to a console")
+		assert.Contains(t, grant.Note, records+" — (no description given) (read only for you")
+
+		place := taskWorkplace{projects: store}
+		_, folders := place.Reach(t.Context(), repo, t.TempDir())
+		assert.Contains(t, folders, extradirs.Dir{Path: records}, "to a turn")
+
+		files, err := place.ContextFolder(t.Context(), repo, records)
+		require.NoError(t, err, "the closing step may update it")
+		assert.Empty(t, files)
+	})
+
+	// AGT-030: the commands the workspace keeps to the person reach its consoles and its turns.
+	t.Run("the workspace's protected commands reach consoles and turns", func(t *testing.T) {
+		place := taskWorkplace{projects: store}
+		assert.Empty(t, place.Protected(t.Context(), repo), "a workspace that listed none")
+
+		require.NoError(t, store.SetWorkspacePrompt(t.Context(), ws.ID, workspaces.ProtectedCommandsKind,
+			"# deploys\nterraform apply *\n\naz *\n"))
+		want := []string{"terraform apply *", "az *"}
+		assert.Equal(t, want, place.Protected(t.Context(), repo))
+		assert.Empty(t, place.Protected(t.Context(), t.TempDir()), "a repository that is no project has no workspace to ask")
+
+		grant, err := agentContext{store: store}.Folders(t.Context(), repo, ws.ID)
+		require.NoError(t, err)
+		assert.Equal(t, want, grant.Protected)
+
+		require.NoError(t, store.SetWorkspacePrompt(t.Context(), ws.ID, workspaces.ProtectedCommandsKind, ""))
+		grant, err = agentContext{store: store}.Folders(t.Context(), repo, ws.ID)
+		require.NoError(t, err)
+		assert.NotNil(t, grant.Protected)
+		assert.Empty(t, grant.Protected)
+	})
+
 	t.Run("a pipeline's step may update only a writable context folder that is a git repository", func(t *testing.T) {
 		place := taskWorkplace{projects: store}
 

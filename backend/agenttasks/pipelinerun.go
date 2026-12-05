@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,6 +77,21 @@ type job struct {
 	required string
 	// updated is what the context steps left uncommitted in their folders, in the order they ran.
 	updated []FolderUpdate
+	// asks counts how many times each step stopped to ask the person (TASK-022).
+	asks map[string]int
+	// objections are the ones raised in this run, in order (TASK-023); answering is the index of
+	// the one whose objected step has not answered yet, -1 when there is none.
+	objections []Objection
+	answering  int
+}
+
+// heeding is what a step's signal means for the pipeline.
+type heeding struct {
+	// halt, when not empty, stops the pipeline for the person.
+	halt string
+	// index is the step that runs next and feedback what it is told.
+	index    int
+	feedback string
 }
 
 // stepOutcome is what a finished step means for the pipeline.
@@ -150,6 +166,23 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 			return
 		}
 
+		// A question or an objection is not the step's work: nothing is judged, recorded or
+		// committed for it (TASK-022, TASK-023).
+		if signal, signalled := parseSignal(run.Text); signalled && step.Kind.heeds() {
+			if next, heeded := j.heed(step, index, signal); heeded {
+				if next.halt != "" {
+					r.halt(ctx, j, step, index, next.halt)
+					return
+				}
+				index, feedback = next.index, next.feedback
+				continue
+			}
+		}
+		if j.answering >= 0 && j.objections[j.answering].To == step.ID {
+			j.objections[j.answering].Answer = clip(run.Text, maxObjectionAnswer)
+			j.answering = -1
+		}
+
 		outcome := r.judge(ctx, j, step, run)
 		switch {
 		case outcome.halt != "":
@@ -175,6 +208,81 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 	}
 }
 
+// heed decides what a step's signal means, reporting false for one the step was not offered — which
+// is then its ordinary answer.
+func (j *job) heed(step Step, index int, signal Signal) (heeding, bool) {
+	switch signal.Signal {
+	case SignalAsk:
+		if !step.Ask {
+			return heeding{}, false
+		}
+		if j.asks[step.ID] >= maxAsks {
+			return heeding{halt: fmt.Sprintf("step %q asked again after its %d rounds of questions: answer it, or resume telling it to decide", step.ID, maxAsks)}, true
+		}
+		j.asks[step.ID]++
+		return heeding{halt: asked(step, signal.Questions)}, true
+
+	case SignalObject:
+		if step.ObjectTo == "" {
+			return heeding{}, false
+		}
+		if signal.Evidence == "" {
+			// It does not count, and saying so costs the step one of its attempts.
+			j.fails[step.ID]++
+			if j.fails[step.ID] > step.Retries {
+				return heeding{halt: fmt.Sprintf("step %q objected to step %q without evidence: %s", step.ID, step.ObjectTo, signal.Claim)}, true
+			}
+			return heeding{index: index, feedback: "Your objection gave no evidence, so it does not count. Either do the step as it was given to you, " +
+				"or object again with what shows it: a file and line, a command's output, an error."}, true
+		}
+
+		raised := Objection{From: step.ID, To: step.ObjectTo, Claim: signal.Claim, Evidence: signal.Evidence}
+		rounds := 0
+		for _, past := range j.objections {
+			if past.From == raised.From && past.To == raised.To {
+				rounds++
+			}
+		}
+		if rounds >= maxObjectionRounds {
+			return heeding{halt: fmt.Sprintf("steps %q and %q did not settle it in %d rounds — it is yours to decide. Resume saying which stands.\n\n%s\n\nAnd now:\n%s",
+				raised.From, raised.To, maxObjectionRounds, j.objected(), raised.account())}, true
+		}
+		j.objections = append(j.objections, raised)
+		j.answering = len(j.objections) - 1
+		// The objector goes on from what stands after the answer, not from the turn that got stuck.
+		delete(j.sessions, step.ID)
+		return heeding{index: j.pipeline.index(step.ObjectTo), feedback: objectionFor(raised)}, true
+	}
+	return heeding{}, false
+}
+
+// objected is every objection of the run and its answer, for a card.
+func (j *job) objected() string {
+	accounts := make([]string, 0, len(j.objections))
+	for _, objection := range j.objections {
+		accounts = append(accounts, objection.account())
+	}
+	return strings.Join(accounts, "\n\n")
+}
+
+// settled is what the step is told about an objection of its own that its author has answered,
+// "" when it raised none.
+func (j *job) settled(step Step) string {
+	for _, objection := range slices.Backward(j.objections) {
+		if objection.From != step.ID || objection.Answer == "" {
+			continue
+		}
+		note := fmt.Sprintf("\n\nAn earlier turn of this step objected to step %q: %s\nIts author has answered, and what you are given here is what stands now.",
+			objection.To, objection.Claim)
+		// A plan's answer is the plan itself, which the step is handed anyway.
+		if to := j.pipeline.index(objection.To); to >= 0 && j.pipeline.Steps[to].Kind != StepPlan {
+			note += "\n\nThe answer:\n" + objection.Answer
+		}
+		return note
+	}
+	return ""
+}
+
 // beginStep records the turn a step is about to take, or says why it may not take one.
 func (r *Runner) beginStep(ctx context.Context, j *job, step Step, feedback string) (Run, string) {
 	switch {
@@ -191,6 +299,9 @@ func (r *Runner) beginStep(ctx context.Context, j *job, step Step, feedback stri
 	prompt, halt := r.stepPrompt(ctx, j, step, feedback)
 	if halt != "" {
 		return Run{}, halt
+	}
+	if step.Kind.heeds() {
+		prompt += signalsNote(step, j.asks[step.ID])
 	}
 	saveCtx, cancel := after(ctx, 10*time.Second)
 	defer cancel()
@@ -209,6 +320,12 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 	goal := goalOf(j.task)
 	switch step.Kind {
 	case StepPlan:
+		if feedback != "" {
+			// The person's answer to its questions, or a later step's objection (TASK-022, TASK-023):
+			// the plan that comes back is the whole plan, because it replaces the one before.
+			return feedback + "\n\nThen answer with the complete plan as it now stands — it replaces the earlier one. Do not change any file.\n\n" +
+				"Task:\n" + goal, ""
+		}
 		return "Write an implementation plan for the task below. Do not change any file.\n\n" +
 			"State the files to touch, the order of the work, how it will be verified, and what is out of scope.\n\n" +
 			"Task:\n" + goal, ""
@@ -270,9 +387,9 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 			return feedback, ""
 		}
 		if j.plan != "" {
-			return goal + "\n\nFollow this plan. Where the code contradicts it, the code wins — say what you did instead.\n\n" + j.plan, ""
+			return goal + "\n\nFollow this plan. Where the code contradicts it, the code wins — say what you did instead.\n\n" + j.plan + j.settled(step), ""
 		}
-		return goal, ""
+		return goal + j.settled(step), ""
 	}
 }
 
@@ -345,6 +462,9 @@ func (r *Runner) finish(ctx context.Context, j *job, step Step, index int) {
 	if j.notes != "" {
 		result = strings.TrimSpace(result + "\n\nReviewer's notes:\n" + j.notes)
 	}
+	if len(j.objections) > 0 {
+		result = strings.TrimSpace(result + "\n\nObjections between steps:\n" + j.objected())
+	}
 	for _, update := range j.updated {
 		result = strings.TrimSpace(result + "\n\n" + update.account())
 	}
@@ -371,6 +491,7 @@ func (r *Runner) progressUntil(ctx context.Context, j *job, step Step, index int
 		Step: step.ID, StepIndex: index + 1, Steps: len(j.pipeline.Steps),
 		Attempt: j.fails[step.ID] + 1, Dispatches: j.dispatches, State: state, Note: note, ResumeAt: resumeAt,
 		Updated: append(make([]FolderUpdate, 0, len(j.updated)), j.updated...),
+		Asks:    j.asks[step.ID],
 	})
 }
 

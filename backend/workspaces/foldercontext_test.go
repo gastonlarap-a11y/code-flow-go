@@ -120,6 +120,87 @@ func TestReadFolderContextStopsAtItsBudgetAndSaysSo(t *testing.T) {
 	})
 }
 
+// REVIEW-057: a context can be one project's alone, so one repository's documents do not brief the
+// review of another in the same workspace.
+func TestAReviewContextCanBeOneProjectsAlone(t *testing.T) {
+	store := newStore(t)
+	w := seedWorkspace(t, store)
+	mine := seedProject(t, store, w.ID)
+	theirs, err := store.CreateProject(t.Context(), workspaces.NewProject{
+		WorkspaceID: w.ID, Name: "Other repo", LocalPath: "/repos/other", Icon: "git-branch",
+	})
+	require.NoError(t, err)
+	other, err := store.CreateWorkspace(t.Context(), "Other", "folder", "#6366f1", nil)
+	require.NoError(t, err)
+	foreign := seedProject(t, store, other.ID)
+
+	_, err = store.UpsertReviewContext(t.Context(), nil, w.ID, "Everyone's", "Be kind.", true, workspaces.ReviewContextSource{})
+	require.NoError(t, err)
+	scoped, err := store.UpsertReviewContext(t.Context(), nil, w.ID, "Mine", "My decisions.", true,
+		workspaces.ReviewContextSource{ProjectID: mine.ID})
+	require.NoError(t, err)
+	assert.Equal(t, mine.ID, scoped.ProjectID)
+
+	names := func(projectID string) []string {
+		t.Helper()
+		briefed, err := store.ReviewContextsForPrompt(t.Context(), w.ID, projectID)
+		require.NoError(t, err)
+		out := make([]string, 0, len(briefed))
+		for _, context := range briefed {
+			out = append(out, context.Name)
+		}
+		return out
+	}
+
+	cases := []struct {
+		name      string
+		projectID string
+		want      []string
+	}{
+		{"its own project gets it, with the workspace's", mine.ID, []string{"Everyone's", "Mine"}},
+		{"another project of the workspace does not", theirs.ID, []string{"Everyone's"}},
+		{"a review with no project does not either", "", []string{"Everyone's"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, names(tc.projectID))
+		})
+	}
+
+	t.Run("a project of another workspace is refused, and nothing is stored", func(t *testing.T) {
+		_, err := store.UpsertReviewContext(t.Context(), nil, w.ID, "Wrong", "x", true,
+			workspaces.ReviewContextSource{ProjectID: foreign.ID})
+		require.ErrorIs(t, err, workspaces.ErrProjectNotInWorkspace)
+
+		stored, err := store.ListReviewContexts(t.Context(), w.ID)
+		require.NoError(t, err)
+		assert.Len(t, stored, 2)
+	})
+
+	t.Run("it can be given back to the whole workspace", func(t *testing.T) {
+		widened, err := store.UpsertReviewContext(t.Context(), &scoped.ID, w.ID, "Mine", "My decisions.", true,
+			workspaces.ReviewContextSource{})
+		require.NoError(t, err)
+		assert.Empty(t, widened.ProjectID)
+		assert.Equal(t, []string{"Everyone's", "Mine"}, names(theirs.ID))
+
+		_, err = store.UpsertReviewContext(t.Context(), &scoped.ID, w.ID, "Mine", "My decisions.", true,
+			workspaces.ReviewContextSource{ProjectID: mine.ID})
+		require.NoError(t, err)
+	})
+
+	t.Run("it goes with its project, and the workspace's stays", func(t *testing.T) {
+		require.NoError(t, store.DeleteProject(t.Context(), mine.ID))
+
+		stored, err := store.ListReviewContexts(t.Context(), w.ID)
+		require.NoError(t, err)
+		require.Len(t, stored, 1)
+		assert.Equal(t, "Everyone's", stored[0].Name)
+
+		require.ErrorIs(t, store.DeleteProject(t.Context(), mine.ID), workspaces.ErrNotFound)
+	})
+}
+
 func TestAReviewContextCanBeReadFromAContextFolder(t *testing.T) {
 	store := newStore(t)
 	w := seedWorkspace(t, store)
@@ -149,7 +230,7 @@ func TestAReviewContextCanBeReadFromAContextFolder(t *testing.T) {
 		assert.Equal(t, "Binding.", stored[1].Content)
 		assert.Equal(t, folder.ID, stored[1].FolderID)
 
-		briefed, err := store.ReviewContextsForPrompt(t.Context(), w.ID)
+		briefed, err := store.ReviewContextsForPrompt(t.Context(), w.ID, "")
 		require.NoError(t, err)
 		require.Len(t, briefed, 2)
 		assert.Equal(t, "Be kind.", briefed[0].Content)
@@ -162,12 +243,12 @@ func TestAReviewContextCanBeReadFromAContextFolder(t *testing.T) {
 		folder.Enabled = false
 		_, err := store.UpsertContextFolder(t.Context(), &folder.ID, folder)
 		require.NoError(t, err)
-		briefed, err := store.ReviewContextsForPrompt(t.Context(), w.ID)
+		briefed, err := store.ReviewContextsForPrompt(t.Context(), w.ID, "")
 		require.NoError(t, err)
 		assert.Empty(t, briefed[1].Content)
 
 		require.NoError(t, store.DeleteContextFolder(t.Context(), folder.ID))
-		briefed, err = store.ReviewContextsForPrompt(t.Context(), w.ID)
+		briefed, err = store.ReviewContextsForPrompt(t.Context(), w.ID, "")
 		require.NoError(t, err)
 		assert.Empty(t, briefed[1].Content)
 		assert.Equal(t, "Be kind.", briefed[0].Content)

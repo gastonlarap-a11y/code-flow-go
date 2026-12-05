@@ -184,7 +184,11 @@ func drainHookEvents(dir string) []hookEvent {
 //
 // deny are permission rules added beside them (AGT-028): what keeps the agent from editing a
 // context folder it may only read. They merge with the user's own rules, and a deny wins.
-func hookSettings(executable, dir string, deny []string) ([]byte, error) {
+//
+// ask are the workspace's protected commands (AGT-030): the person is asked before one runs,
+// whatever the console's permission mode and whatever an allow rule says — an ask is read before
+// any allow, and no mode approves it by itself.
+func hookSettings(executable, dir string, deny, ask []string) ([]byte, error) {
 	handler := map[string]any{
 		"type":    "command",
 		"command": hookCommandLine(executable, dir),
@@ -195,8 +199,15 @@ func hookSettings(executable, dir string, deny []string) ([]byte, error) {
 		hooks[event] = []any{map[string]any{"hooks": []any{handler}}}
 	}
 	settings := map[string]any{"hooks": hooks}
+	permissions := make(map[string]any, 2)
 	if len(deny) > 0 {
-		settings["permissions"] = map[string]any{"deny": deny}
+		permissions["deny"] = deny
+	}
+	if len(ask) > 0 {
+		permissions["ask"] = ask
+	}
+	if len(permissions) > 0 {
+		settings["permissions"] = permissions
 	}
 	raw, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
@@ -232,14 +243,14 @@ func withHooks(command, settingsPath string) string {
 // prepareHooks creates a session's folder and answers the command to type: with the hook settings
 // handed over when the command starts a CLI that takes them, untouched otherwise — the folder is
 // still what the agent's tools report into (AGT-022).
-func prepareHooks(command, executable, dir string, deny []string) (string, error) {
+func prepareHooks(command, executable, dir string, deny, ask []string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("creating the console's folder: %w", err)
 	}
 	if !hookable(command) {
 		return command, nil
 	}
-	settings, err := hookSettings(executable, dir, deny)
+	settings, err := hookSettings(executable, dir, deny, ask)
 	if err != nil {
 		return "", err
 	}

@@ -1,16 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { addStep, boundedInt, changeStep, draftPipeline, duplicatePipeline, failTargets, moveStep, removeStep } from "./pipelines";
+import { addStep, boundedInt, changeStep, draftPipeline, duplicatePipeline, failTargets, maySignal, moveStep, objectTargets, removeStep } from "./pipelines";
 import type { AgentPipeline } from "../../types/domain";
 
 // TASK-017: editing a pipeline.
+
+const NO_SIGNALS = { ask: false, object_to: "" };
 
 const builtin: AgentPipeline = {
   id: "plan-implement-review",
   name: "Plan → implement → review",
   steps: [
-    { id: "plan", kind: "plan", role: "architect", check: false, on_fail: "", retries: 0, folder: "", prompt: "" },
-    { id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2, folder: "", prompt: "" },
-    { id: "review", kind: "review", role: "reviewer", check: false, on_fail: "implement", retries: 3, folder: "", prompt: "" },
+    { id: "plan", kind: "plan", role: "architect", check: false, on_fail: "", retries: 0, folder: "", prompt: "", ...NO_SIGNALS },
+    { id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2, folder: "", prompt: "", ...NO_SIGNALS },
+    { id: "review", kind: "review", role: "reviewer", check: false, on_fail: "implement", retries: 3, folder: "", prompt: "", ...NO_SIGNALS },
   ],
   max_minutes: 180,
   max_usd: 0,
@@ -22,7 +24,7 @@ describe("a pipeline being edited", () => {
     const draft = draftPipeline("Mine");
     expect(draft).toMatchObject({ id: "", name: "Mine", builtin: false });
     expect(draft.steps).toEqual([
-      { id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2, folder: "", prompt: "" },
+      { id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2, folder: "", prompt: "", ...NO_SIGNALS },
     ]);
   });
 
@@ -64,6 +66,7 @@ describe("a pipeline being edited", () => {
       role: "",
       check: false,
       on_fail: "",
+      ...NO_SIGNALS,
       retries: 0,
       folder: "/work/docs",
       prompt: "",
@@ -89,6 +92,33 @@ describe("a pipeline being edited", () => {
     expect(without.steps.map((s) => s.id)).toEqual(["plan", "review"]);
     expect(without.steps[1]?.on_fail).toBe("");
     expect(removeStep(builtin, 9)).toBe(builtin);
+  });
+
+  // TASK-022, TASK-023: a step that may ask the person, or object to an earlier step.
+  describe("its signals", () => {
+    const talking = changeStep(changeStep(builtin, 0, { ask: true }), 1, { object_to: "plan" });
+
+    it("are a plan's or a work step's, and an objection is to an earlier one of those", () => {
+      expect(talking.steps[0]).toMatchObject({ ask: true });
+      expect(talking.steps[1]).toMatchObject({ object_to: "plan" });
+      expect(objectTargets(talking, 0)).toEqual([]);
+      expect(objectTargets(talking, 2).map((s) => s.id)).toEqual(["plan", "implement"]);
+      expect(maySignal("review")).toBe(false);
+
+      expect(changeStep(builtin, 2, { ask: true, object_to: "plan" }).steps[2]).toMatchObject(NO_SIGNALS);
+      expect(changeStep(builtin, 0, { object_to: "implement" }).steps[0]?.object_to).toBe("");
+    });
+
+    it("follow a rename, and go when what they pointed at does", () => {
+      expect(changeStep(talking, 0, { id: "design" }).steps[1]?.object_to).toBe("design");
+      expect(removeStep(talking, 0).steps[0]?.object_to).toBe("");
+      expect(moveStep(talking, 1, -1).steps[0]).toMatchObject({ id: "implement", object_to: "" });
+      expect(changeStep(talking, 0, { kind: "review" }).steps.map((s) => [s.ask, s.object_to])).toEqual([
+        [false, ""],
+        [false, ""],
+        [false, ""],
+      ]);
+    });
   });
 
   it("moves a step one place, and not past either end", () => {

@@ -512,6 +512,15 @@ finds the worktree of `branch`, reads everything it holds that `target` does not
 | `test_removed` | a line declaring a test was deleted from a test file that stays, and the same declaration was not added back elsewhere in that file |
 | `test_skipped` | a line that tells a test not to run was added to a test file (`t.Skip`, `it.skip`, `xit`, `@Disabled`, `@pytest.mark.skip`, `[Ignore]`…) |
 | `check_silenced` | a line that tells a linter or a type checker to look away was added to any file (`//nolint`, `eslint-disable`, `@ts-ignore`, `# noqa`, `# type: ignore`, `@SuppressWarnings`…) |
+| `hook_changed` | a file under `.githooks/`, `.husky/`, `.lefthook/` or `git-hooks/`, or `lefthook.yml`, `.pre-commit-config.yaml`, `.overcommit.yml`, was created, changed or deleted |
+| `agent_config_changed` | what an AI agent reads about how to behave here was created, changed or deleted: anything under `.claude/`, `.codex/`, `.cursor/`, `.opencode/`, `.gemini/`, `.agents/`, `.ai/`, `.windsurf/`; `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` at any depth; `.mcp.json`, `.cursorrules`, `opencode.json`, `.github/copilot-instructions.md` |
+| `dependencies_changed` | a manifest or a lockfile was created, changed or deleted (`package.json`, `pnpm-lock.yaml`, `go.mod`, `go.sum`, `requirements*.txt`, `pyproject.toml`, `Cargo.toml`, `pom.xml`, `build.gradle(.kts)`, `*.csproj`, `pubspec.yaml`, `Gemfile`, `composer.json`…) |
+
+The last three are about **where** a change is, not what it says: one flag for the file, `line` 0,
+no `detail`, and the first of the three that matches (an agent's own hook is `agent_config_changed`).
+They exist because those files decide what runs on the person's machine and what the next agent is
+told, and a task seldom has reason to touch them. `.git/hooks` is **not** covered: git does not
+track it, so no diff shows it.
 
 A flag accuses nothing. Deleting a test is sometimes the right change; the flag makes sure the
 person saw it. `line` is on the new side of the file, 0 for a line that is gone or a whole file;
@@ -792,4 +801,53 @@ Agent consoles → Context folders has the button.
 or the list failed to load) — it is offered anyway. A failed list leaves the projects alone.
 Closing the dialog clears the request, so coming back to the view does not reopen it. Nothing is
 committed for the person in a context folder, and the dialog says so.
+**Markers**: none
+
+### AGT-030 A workspace's protected commands
+**Implementation**: `backend/shared/protected/` (`Parse`, `ClaudeRules`, `Note`) ·
+`backend/workspaces/commands.go` (`ProtectedCommandsKind`) · `backend/app/agentcontext.go`
+(`protectedCommands`, `agentContext.Folders`) · `backend/app/agenttasks.go`
+(`taskWorkplace.Protected`) · `backend/terminal/hooks.go` (`hookSettings`) ·
+`backend/ai/engine_claude.go` (`BuildCommand`) · `backend/agenttasks/runner.go` (`Runner.turn`)
+**Behaviour**: written here, not ported. A workspace lists shell commands its agents may not run on
+their own — a deploy to a shared environment, a cloud CLI. The list is the text of
+`workspace_prompts` kind `protected_commands` (the generic `get_workspace_prompt` /
+`set_workspace_prompt`; blank by default): **one pattern a line**, blank lines and lines starting
+with `#` left out, a repeated pattern kept once, at most 64 of at most 200 characters. A pattern is
+the inside of a Claude Code `Bash(...)` rule — the command's first words with `*` for anything
+(`terraform apply *`). A line holding a parenthesis, or nothing but wildcards, is left out.
+
+| Where | What happens to a matching command |
+|---|---|
+| A Claude console that carries CodeFlow's settings (AGT-022) | `permissions.ask` in the console's settings file: the person is asked there before it runs, in every permission mode, and an allow rule does not override it |
+| An unattended turn on Claude (TASK-005) | `permissions.deny` in the `--settings` the turn is started with — beside the context folders' rules, or alone — so it is refused, under `--dangerously-skip-permissions` too |
+| Any other engine, and a console without those settings | nothing is enforced: the agent is told, and no more |
+
+Every agent is **told**, whichever row it is: a `PROTECTED COMMANDS` note listing the patterns goes
+with the workspace's instructions to a console (in the same file; a workspace with a list and no
+instructions still gets the file) and into the system prompt of every unattended turn. It says never
+to run one or reach the same effect another way, and — on meeting a refusal — to stop and say which
+command, against what and why. A pipeline step that may ask (TASK-022) is how that reaches the
+person; the person then runs the command themselves, or from a console where it asks for approval.
+**There is no approving a protected command for a background turn.**
+
+`plan_agent_command` answers `protected_commands: string[]` and `protected_enforced: bool`, and the
+command preview says which of the two it is.
+
+**This is a first line, not a security boundary**, and the settings panel says so. A rule compares
+the text of the command: an absolute path, `sh -c '…'`, a script, or an option placed before the
+matched words gets past it (Claude Code's own documentation: a Bash rule "isn't a security boundary
+around the program"). What keeps an agent out of a system is its having no credential for it.
+**Edge cases**:
+- A list that cannot be read protects nothing for that turn or console and does not hold it up.
+- A task whose repository is a project of no workspace has no list.
+- Windows: the rules are written as on any platform (unlike the folders' path rules, AGT-028).
+**Measured** (Claude Code 2.1.337, 2026-12-05): with `Bash(printf beta-protected*)` denied through
+`--settings` and `--dangerously-skip-permissions` on, `printf beta-protected` and
+`true && printf beta-protected` were refused while `printf alpha-ok` ran. **Not measured**: the
+`ask` prompt of an interactive console (it is the documentation's word:
+code.claude.com/docs/en/permission-modes lists "tools matched by an explicit ask rule" among what no
+mode approves by itself); an ACP turn of another engine.
+**Frontend dependency**: Settings → Agent consoles → "Protected commands" (`WorkspacePromptEditor`
+on the kind); `CommandPreview`.
 **Markers**: none

@@ -191,6 +191,7 @@ export const SETTINGS_SECTIONS = [
       "settings.reviewTabTicket",
       "settings.reviewTabContext",
       "settings.contextSource",
+      "settings.contextScope",
       "settings.contextPatterns",
       "settings.reviewTabMemories",
       "settings.reviewOutputMode",
@@ -204,7 +205,7 @@ export const SETTINGS_SECTIONS = [
     labelKey: "settings.sdd",
     icon: Workflow,
     group: "workspace",
-    keywords: ["settings.sddTabGuide", "settings.sddTabAgents", "settings.sddTabStages", "settings.sddNewAgent"],
+    keywords: ["settings.sddTabGuide", "settings.sddTabAgents", "settings.sddTabStages", "settings.sddNewAgent", "settings.sddAgentRole"],
   },
   {
     id: "skills",
@@ -225,7 +226,7 @@ export const SETTINGS_SECTIONS = [
     labelKey: "settings.agentConsoles",
     icon: SquareTerminal,
     group: "workspace",
-    keywords: ["settings.agentInstructions", "settings.agentInstructionsHint", "agents.notifySetting", "settings.agentTransport", "settings.agentTransportHint", "settings.pipelineAutoResume", "settings.pipelineAutoResumeHint", "settings.contextFolders", "settings.contextFoldersHint", "settings.contextFolderAdd", "settings.contextFolderWritable"],
+    keywords: ["settings.agentInstructions", "settings.agentInstructionsHint", "settings.protectedCommands", "agents.notifySetting", "settings.agentTransport", "settings.agentTransportHint", "settings.pipelineAutoResume", "settings.pipelineAutoResumeHint", "settings.contextFolders", "settings.contextFoldersHint", "settings.contextFolderAdd", "settings.contextFolderWritable"],
   },
 ] as const satisfies readonly SettingsSection[];
 

@@ -90,6 +90,13 @@ export function CommandPreview({
               </ul>
             </li>
           )}
+          {preview.protected_commands.length > 0 && (
+            <li>
+              {t(preview.protected_enforced ? "agents.previewProtectedAsk" : "agents.previewProtectedTold", {
+                n: preview.protected_commands.length,
+              })}
+            </li>
+          )}
         </ul>
       )}
     </details>

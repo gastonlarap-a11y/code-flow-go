@@ -5,11 +5,15 @@ import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";
 import { deleteReviewContext, listReviewContexts, upsertReviewContext } from "../../lib/ipc/commands";
 import { useWorkspaceStore } from "../../state/workspaceStore";
-import type { ReviewContext } from "../../types/domain";
+import type { Project, ReviewContext } from "../../types/domain";
 import { confirmAction } from "../../state/confirmStore";
 import { useT } from "../../state/languageStore";
 import { Checkbox } from "../common/Checkbox";
 import { FolderContextSource } from "./FolderContextSource";
+import { ReviewContextScope } from "./ReviewContextScope";
+
+/** One array for "no projects yet", so the store's selector answers the same value every time. */
+const NO_PROJECTS: readonly Project[] = [];
 
 /**
  * The workspace's PR review context — a list of named, toggleable text blocks fed to the reviewer
@@ -24,6 +28,7 @@ import { FolderContextSource } from "./FolderContextSource";
 export function ReviewContextEditor() {
   const t = useT();
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
+  const projects = useWorkspaceStore((s) => (workspaceId ? s.projectsByWorkspace[workspaceId] : undefined)) ?? NO_PROJECTS;
   const [contexts, setContexts] = useState<ReviewContext[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -57,6 +62,7 @@ export function ReviewContextEditor() {
     await upsertReviewContext(ctx.id, workspaceId, next.name, next.content, next.enabled, {
       folderId: next.folder_id,
       patterns: next.patterns,
+      projectId: next.project_id,
     });
   };
 
@@ -123,6 +129,7 @@ export function ReviewContextEditor() {
                   onClick={() => remove(selected)}
                 />
               </div>
+              <ReviewContextScope context={selected} projects={projects} onChange={(scope) => update(selected, scope)} />
               <FolderContextSource context={selected} onChange={(source) => update(selected, source)} />
               <textarea
                 value={selected.content}

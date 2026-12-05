@@ -39,6 +39,14 @@ export function AgentConsoleSettings() {
         resetConfirmKey="settings.agentInstructionsResetConfirm"
         rows={14}
       />
+      <h4 className="mt-6 mb-1 text-body font-semibold">{t("settings.protectedCommands")}</h4>
+      <WorkspacePromptEditor
+        kind="protected_commands"
+        hintKey="settings.protectedCommandsHint"
+        placeholderKey="settings.protectedCommandsPlaceholder"
+        resetConfirmKey="settings.protectedCommandsResetConfirm"
+        rows={6}
+      />
       <ContextFoldersSettings />
     </section>
   );

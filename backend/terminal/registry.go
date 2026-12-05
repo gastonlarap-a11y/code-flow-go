@@ -16,6 +16,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
 	"github.com/google/uuid"
 )
@@ -73,6 +74,9 @@ type Options struct {
 	// Folders are the context folders an agent console was granted (AGT-028): its settings keep
 	// it from editing the ones it may only read.
 	Folders []extradirs.Dir
+	// Protected are the workspace's protected commands (AGT-030): the console's settings ask the
+	// person before running one.
+	Protected []string
 }
 
 // agentEnvironment is what an agent console adds to the shell's environment (AGT-006).
@@ -226,7 +230,7 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 	typed, hookDir := opts.Command, ""
 	if opts.Agent && r.hooks.enabled() {
 		dir := filepath.Join(r.hooks.root, id)
-		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir, extradirs.ClaudeDeny(opts.Folders)); hookErr == nil {
+		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir, extradirs.ClaudeDeny(opts.Folders), protected.ClaudeRules(opts.Protected)); hookErr == nil {
 			typed, hookDir = hooked, dir
 			// Names a folder, not a credential (SEC-007): it is how the tools an agent is handed
 			// find the console they were called from.

@@ -18,6 +18,8 @@ import {
   removeStep,
   STEP_KINDS,
   STEP_ROLES,
+  maySignal,
+  objectTargets,
 } from "../../lib/agents/pipelines";
 import { PIPELINE_LABEL } from "../../lib/agents/tasks";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
@@ -260,6 +262,28 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
                       <label className="flex items-center gap-2">
                         <Checkbox checked={step.check} onChange={(check) => change(changeStep(draft, index, { check }))} />
                         {t("tasks.pipelines.check")}
+                      </label>
+                    )}
+                    {maySignal(step.kind) && (
+                      <label className="flex items-center gap-2">
+                        <Checkbox checked={step.ask} onChange={(ask) => change(changeStep(draft, index, { ask }))} />
+                        {t("tasks.pipelines.ask")}
+                      </label>
+                    )}
+                    {maySignal(step.kind) && objectTargets(draft, index).length > 0 && (
+                      <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
+                        {t("tasks.pipelines.objectTo")}
+                        <Select
+                          size="sm"
+                          value={step.object_to}
+                          ariaLabel={t("tasks.pipelines.objectTo")}
+                          onChange={(object_to) => change(changeStep(draft, index, { object_to }))}
+                          options={[
+                            { value: "", label: t("tasks.pipelines.objectToNone") },
+                            ...objectTargets(draft, index).map((target) => ({ value: target.id, label: target.id })),
+                          ]}
+                        />
+                        <span className="text-badge">{t("tasks.pipelines.objectToHint")}</span>
                       </label>
                     )}
                     {step.kind === "context" && (
