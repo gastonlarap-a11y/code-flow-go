@@ -506,8 +506,14 @@ so findings land on whatever now occupies those line numbers with nothing markin
 Refusing rather than warning is deliberate: a comment on the wrong line reads as a reviewer who did
 not understand the code, and removing it means deleting each one by hand.
 
-**Only GitHub raises it.** Azure DevOps anchors by iteration id rather than by commit and has no SHA
-to compare, so its half of `BUG-REVIEW-a` is still open and is marked as such in `AzureHost`.
+**Both hosts raise it.** GitHub compares the pull request's head SHA. Azure DevOps anchors by
+iteration id rather than by commit, but every iteration records the source branch's commit
+(`sourceRefCommit.commitId` of `GET …/pullRequests/{id}/iterations`): the one of the **highest
+iteration id** — the API documents no order — is compared with the run's, ignoring case
+(`AzureClient.LatestIterationCommit`, `azureHost.EnsureUnchanged`). Where there is nothing to
+compare — a run with no recorded head, no iteration, an iteration with no source commit — the batch
+goes through, as it did before; iterations that cannot be read are an error, not a pass. Azure's
+half is tested against a fake server only: there is no organisation here to measure it on.
 
 ---
 

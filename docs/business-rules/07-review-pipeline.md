@@ -582,8 +582,8 @@ does not stop the findings.
 Posting it first is only sound if the batch is known to be publishable, so `BUG-REVIEW-a`'s refusal
 moves ahead of both, as `IPullRequestHost.EnsureUnchangedAsync`. GitHub implements it with the head
 lookup it already had — one request per publish, not per item — and refuses with `STALE_REVIEW:`
-before anything is written; Azure does nothing, for the reason `BUG-REVIEW-a` records, and the gap
-stays exactly as open as it was. `PublishFindingsAsync` keeps its own copy of the check: the early
+before anything is written; Azure does the same against the source commit of the pull request's
+newest iteration (`XLANG-014`), which is one request per publish as well. `PublishFindingsAsync` keeps its own copy of the check: the early
 one is an ordering convenience, not the guarantee. The repo-less path (`REVIEW-013`) posts the
 summary first too, and has no check to run ahead of it — a link review has no saved run and so no
 analysed head to compare.

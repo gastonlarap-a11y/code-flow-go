@@ -34,13 +34,18 @@ func (h gitHubHost) EnsureUnchanged(ctx context.Context, number int64, analysedH
 	if err != nil {
 		return err
 	}
-	if current == analysedHead {
+	return staleUnless(analysedHead, current)
+}
+
+// staleUnless is nil when the review's head is still the pull request's, and the refusal otherwise.
+//
+// The sentinel is built here rather than at the command boundary, unlike every other one: it is
+// the host that knows the two SHAs, and the message names both because "review it again" is only
+// actionable when the reader can see what moved.
+func staleUnless(analysedHead, current string) error {
+	if strings.EqualFold(current, analysedHead) {
 		return nil
 	}
-
-	// The sentinel is built here rather than at the command boundary, unlike every other one: it is
-	// the host that knows the two SHAs, and the message names both because "review it again" is
-	// only actionable when the reader can see what moved.
 	return fmt.Errorf("%sthe pull request moved from %s to %s since this review ran — review it again before publishing", //nolint:err113 // the prefix is the contract
 		sentinel.StaleReview, abbreviate(analysedHead), abbreviate(current))
 }
@@ -87,12 +92,29 @@ func (h gitHubHost) DiscussionNewestFirst() bool { return false }
 
 // ---- Azure DevOps -------------------------------------------------------------------------------
 
-// EnsureUnchanged does nothing on Azure, and that is `BUG-REVIEW-a`'s remaining half.
+// EnsureUnchanged refuses the batch when the pull request has moved on (`XLANG-014`), closing
+// Azure's half of `BUG-REVIEW-a`.
 //
-// Azure anchors a comment to an **iteration**, not to a commit, so there is no SHA to compare
-// against the one the review recorded. The gap is left exactly as open as it was rather than
-// papered over with a check that would not mean the same thing.
-func (h azureHost) EnsureUnchanged(context.Context, int64, string) error { return nil }
+// Azure anchors a comment to an **iteration**, not to a commit — but every iteration records the
+// source branch's commit it was made from, and the newest one's is the head a comment posted now
+// would be anchored against. That is compared with what the review recorded, as on GitHub.
+//
+// Where there is nothing to compare — a run with no recorded head, a pull request with no
+// iteration, an iteration with no source commit — the batch is let through, as it was before: the
+// check refuses what it knows to be stale, never what it cannot tell.
+func (h azureHost) EnsureUnchanged(ctx context.Context, number int64, analysedHead string) error {
+	if strings.TrimSpace(analysedHead) == "" {
+		return nil
+	}
+	current, err := h.client.LatestIterationCommit(ctx, h.project, h.repoID, number)
+	if err != nil {
+		return err
+	}
+	if current == "" {
+		return nil
+	}
+	return staleUnless(analysedHead, current)
+}
 
 func (h azureHost) OpenThread(ctx context.Context, number int64, content string, location *CommentLocation) (int64, error) {
 	if location == nil {

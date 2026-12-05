@@ -54,10 +54,10 @@ This file is the index. The content lives in `business-rules/`.
 
 ## The findings most worth knowing
 
-1. **`BUG-REVIEW-a` — review comments can be posted against the wrong commit.** Azure anchors to
-   whatever the current latest iteration is, so a push between review and post lands findings on
-   the wrong lines. GitHub's half is closed: it compares the run's analysed head against the
-   current one and refuses the batch (`XLANG-014`).
+1. **`BUG-REVIEW-a` — review comments could be posted against the wrong commit.** Closed on both
+   hosts (`XLANG-014`): GitHub compares the run's analysed head against the pull request's current
+   one, Azure against the source commit of its newest iteration, and either refuses the batch.
+   Azure's half is tested against a fake server only.
 2. **The prompt-template cascade has two levels, not four.** The workspace row, or — when it is
    missing *or blank* — a hardcoded constant. No global layer, no versions, no forks, no upgrade
    diff. Saving a blank string *is* the reset-to-default action.

@@ -27,7 +27,7 @@ are pre-existing defects of the reference, not behaviours to reproduce.
 | Closed | Was | Fixed by |
 |---|---|---|
 | `BUG-STORE-a` | A crash mid-migration made **every subsequent launch fail**, permanently | One transaction, plus `INSERT OR IGNORE` so an already-broken database recovers |
-| `BUG-REVIEW-a` | Findings posted onto lines that had moved, **with no warning** | GitHub compares the run's analysed head against the current one and refuses the batch (`XLANG-014`). Azure's half stays open — it anchors by iteration and has no SHA to compare |
+| `BUG-REVIEW-a` | Findings posted onto lines that had moved, **with no warning** | GitHub compares the run's analysed head against the current one and refuses the batch (`XLANG-014`). Azure does the same with the source commit of the pull request's newest iteration (3.27.0; fake server only) |
 | `BUG-REVIEW-b` | Two findings sharing `{file}\|{categoria}` got the **same id and thread** | One-to-one matching, in both `Reconcile` and the posting flow |
 | `BUG-API-d` | MQTT skipped TLS signature verification — and, in the port, skipped it **even with `verify_ssl` on** | One shared `StreamTlsPolicy`, modelled on the WebSocket's verifier as the bug asked |
 | ~~`BUG-STORE-b`~~ **CLOSED** | A moved project's review history **silently vanished** from its new workspace, while staying deletable from the old one | `move_project_to_workspace` updates `review_runs.workspace_id` in the same transaction, plus the `RealignReviewRunWorkspaces` migration step for databases that diverged before the fix |
