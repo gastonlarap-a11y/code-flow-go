@@ -2,7 +2,9 @@ package usage_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -337,6 +339,37 @@ func TestAReportedResetReplacesTheDerivedOne(t *testing.T) {
 }
 
 // Each probe spawns a process. Asking twice for one provider would be twice per poll.
+// USAGE-011: Antigravity's CLI answers a question it has no session for by opening a sign-in, so
+// it is not run at all until it has one.
+func TestAntigravityIsNotAskedWithoutASession(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for the CLI is a shell script")
+	}
+	home := t.TempDir()
+	ran := filepath.Join(t.TempDir(), "ran")
+	binary := filepath.Join(t.TempDir(), "agy")
+	script := "#!/bin/sh\necho x >> '" + ran + "'\nprintf 'Gemini Models\\tWeekly Limit Remaining\\t94%%\\t2026-09-29T11:34:17Z\\n'\n"
+	require.NoError(t, os.WriteFile(binary, []byte(script), 0o700)) //nolint:gosec // G306: a script the test runs
+
+	probe := usage.NewAntigravityProbe(binary, home)
+
+	assert.Nil(t, probe.Read(t.Context(), at(10, 0)).Week)
+	assert.NoFileExists(t, ran, "no session: the CLI was never started")
+
+	session := filepath.Join(home, filepath.FromSlash(usage.AntigravitySessionFile))
+	require.NoError(t, os.MkdirAll(filepath.Dir(session), 0o700))
+	require.NoError(t, os.WriteFile(session, []byte("x"), 0o600))
+
+	week := probe.Read(t.Context(), at(10, 1)).Week
+	require.NotNil(t, week, "signed in since: asked at the next snapshot, not ten minutes later")
+	assert.InDelta(t, 6, week.UsedPercent, 0.001)
+	assert.FileExists(t, ran)
+
+	t.Run("with no home to look in it is never asked", func(t *testing.T) {
+		assert.Nil(t, usage.NewAntigravityProbe(binary, "").Read(t.Context(), at(11, 0)).Week)
+	})
+}
+
 func TestEachProbeIsAskedOncePerSnapshot(t *testing.T) {
 	now := at(10, 0)
 	home := t.TempDir()

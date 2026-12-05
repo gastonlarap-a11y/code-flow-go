@@ -2574,6 +2574,7 @@ export const en = {
   "tasks.detail.reviewOkNotes": "Reviewer: approved · suggestions: {n}",
   "tasks.detail.reviewFix": "Reviewer: required changes: {n}",
   "tasks.detail.noWorktree": "This task worked in the project's own folder, not in a worktree: its changes are in the Changes view.",
+  "tasks.detail.worktreeGone": "This task's worktree is no longer there: it was merged or removed. What its turns answered is still under Journey.",
   "tasks.detail.noChanges": "The worktree holds nothing its starting commit does not.",
   "tasks.detail.branch": "Branch {branch}",
   "tasks.deliver.title": "Hand over as one commit",

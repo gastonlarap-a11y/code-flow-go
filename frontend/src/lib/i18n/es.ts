@@ -2576,6 +2576,7 @@ export const es = {
   "tasks.detail.reviewOkNotes": "Revisor: aprobado · sugerencias: {n}",
   "tasks.detail.reviewFix": "Revisor: cambios obligatorios: {n}",
   "tasks.detail.noWorktree": "Esta tarea trabajó en la carpeta del proyecto, no en un worktree: sus cambios están en la vista Cambios.",
+  "tasks.detail.worktreeGone": "El worktree de esta tarea ya no existe: se mergeó o se borró. Lo que respondieron sus turnos sigue en Recorrido.",
   "tasks.detail.noChanges": "El worktree no tiene nada que su commit de partida no tenga.",
   "tasks.detail.branch": "Rama {branch}",
   "tasks.deliver.title": "Entregar en un solo commit",

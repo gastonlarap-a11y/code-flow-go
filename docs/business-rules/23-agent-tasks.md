@@ -874,6 +874,8 @@ running and not asking sits in **Review**, not in Needs you: a console opened on
 left idle is not a question. A halted pipeline, a failed turn or a console that asks still need the
 person.
 **Edge cases**:
+- A worktree that is no longer there — merged and removed (AGT-032), or discarded — is said in
+  Changes, with git's reason under it, and nothing is offered on it; Journey is unaffected.
 - A team's card has no button of its own: its plan is its dialog (TASK-014).
 - The file count is the detail's, not the card's: counting it for every card would diff every
   worktree on each load.

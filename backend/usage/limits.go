@@ -3,6 +3,8 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -83,6 +85,9 @@ type LimitsProbe struct {
 	// envelope is true when the CLI wraps its answer in `--output-format json`.
 	envelope bool
 	parse    reportParser
+	// ready says whether asking is safe right now; nil is always. A CLI that answers a question
+	// it has no session for by starting a login must not be asked (USAGE-011).
+	ready func() bool
 
 	mu     sync.Mutex
 	last   Limits
@@ -104,13 +109,30 @@ func NewLimitsProbe(binary string) *LimitsProbe {
 //
 // Plain text rather than the JSON envelope: its report is already a table, and its `--output-format
 // json` wraps a conversational answer this command does not produce.
-func NewAntigravityProbe(binary string) *LimitsProbe {
+//
+// home is the user's home folder; "" never asks. Without a session `agy -p` does not fail: it
+// starts a Google sign-in, opens it, and waits a minute for it — every ten minutes, for somebody
+// who may never have used Antigravity (measured 2026-12-05). So it is asked only when it has
+// signed in before, which is what AntigravitySessionFile being there says.
+func NewAntigravityProbe(binary, home string) *LimitsProbe {
 	return &LimitsProbe{
 		binary: orDefault(binary, "agy"),
 		args:   []string{"-p", "/usage"},
 		parse:  parseAntigravityReport,
+		ready: func() bool {
+			if home == "" {
+				return false
+			}
+			// Whether it is there, never what it holds.
+			info, err := os.Stat(filepath.Join(home, filepath.FromSlash(AntigravitySessionFile)))
+			return err == nil && info.Mode().IsRegular()
+		},
 	}
 }
+
+// AntigravitySessionFile is where the Antigravity CLI keeps the session it signed in with, under
+// the user's home. Not documented by the tool: found by comparing a signed-in home with a new one.
+const AntigravitySessionFile = ".gemini/jetski-standalone-oauth-token"
 
 func orDefault(value, fallback string) string {
 	if strings.TrimSpace(value) == "" {
@@ -128,6 +150,11 @@ func (p *LimitsProbe) Read(ctx context.Context, now time.Time) Limits {
 	defer p.mu.Unlock()
 
 	if p.asked && now.Sub(p.lastAt) < limitsTTL {
+		return p.last
+	}
+	// Not remembered: the day the person signs in, the next snapshot asks.
+	if p.ready != nil && !p.ready() {
+		p.last = Limits{}
 		return p.last
 	}
 
