@@ -52,6 +52,8 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
   // A team: a lead breaks the task into parts and each is worked on by an agent (TASK-014).
   const [team, setTeam] = useState(false);
   const teaming = mode === "background" && team;
+  // The lead's plan waits to be read, and changed, before any part starts (TASK-018).
+  const [reviewPlan, setReviewPlan] = useState(false);
   const engines = AI_PROVIDERS.filter((p) => p.available && isAgenticProvider(p.id));
   const halted = isHalted(task);
   const [message, setMessage] = useState("");
@@ -79,7 +81,7 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
       } else if (kind === "continue") {
         await tasks.startUnattended(saved.id, { worktree: false, message });
       } else if (kind === "start" && teaming) {
-        await tasks.startTeam(saved.id, pipelineId);
+        await tasks.startTeam(saved.id, pipelineId, reviewPlan);
       } else if (kind === "start" && mode === "background" && contenders.length > 1) {
         await tasks.startRace(saved.id, contenders, pipelineId);
       } else if (kind === "start" && mode === "background") {
@@ -221,6 +223,12 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                   {racing && <span className="text-badge">{t("tasks.race.hint")}</span>}
                   {teaming && <span className="text-badge">{t("tasks.team.hint")}</span>}
                 </label>
+                {teaming && (
+                  <label className="flex items-center gap-2 text-ui">
+                    <Checkbox checked={reviewPlan} onChange={setReviewPlan} />
+                    {t("tasks.team.reviewPlan")}
+                  </label>
+                )}
                 {racing &&
                   contenders.map((contender, i) => (
                     // The position is the identity: contenders are a list of slots, never reordered.

@@ -187,6 +187,22 @@ func Register(r *bridge.Registry, deps Deps) {
 		return deps.Runner.Team(ctx, groupID)
 	})
 
+	// Replaces the plan of a team that waits for it to be reviewed (TASK-018); answers the team.
+	r.Add("save_agent_team_plan", func(ctx context.Context, p bridge.Params) (any, error) {
+		if deps.Runner == nil {
+			return nil, errNoRunner
+		}
+		groupID, err := bridge.Arg[string](p, "groupId")
+		if err != nil {
+			return nil, err
+		}
+		plan, err := bridge.Arg[Plan](p, "plan")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Runner.SavePlan(ctx, groupID, plan)
+	})
+
 	r.Add("list_agent_task_runs", func(ctx context.Context, p bridge.Params) (any, error) {
 		taskID, err := bridge.Arg[string](p, "taskId")
 		if err != nil {

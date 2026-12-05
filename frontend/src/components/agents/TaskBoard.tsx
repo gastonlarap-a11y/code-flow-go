@@ -19,6 +19,7 @@ import {
   draftTask,
   haltNote,
   isHalted,
+  isPlanned,
   isLive,
   isTeam,
   isPaused,
@@ -159,7 +160,13 @@ export function TaskBoard({
                       <p className="truncate text-badge text-[var(--cf-text-muted)]">{project?.name ?? t("tasks.noProjectLeft")}</p>
                       {column === "needs_you" && (
                         <p className="mt-1 text-badge text-[var(--cf-warning)]">
-                          {t(teamCard && isHalted(task) ? "tasks.reason.teamHalted" : waitingReason(linked, task.run, isHalted(task)))}
+                          {t(
+                            isPlanned(task)
+                              ? "tasks.reason.planReady"
+                              : teamCard && isHalted(task)
+                                ? "tasks.reason.teamHalted"
+                                : waitingReason(linked, task.run, isHalted(task)),
+                          )}
                         </p>
                       )}
                       {teamWorking && task.progress && (

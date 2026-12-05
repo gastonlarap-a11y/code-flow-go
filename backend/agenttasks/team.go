@@ -31,14 +31,18 @@ const (
 var (
 	ErrTeamStarted = errors.New("a team starts from a task that has not run yet")
 	ErrIsTeam      = errors.New("this task is a team: continue it as one")
+	// ErrPlanNotOpen is returned when a plan is changed that is not waiting to be looked at.
+	ErrPlanNotOpen = errors.New("this team's plan is not waiting to be reviewed: it can only be changed before its parts start")
 )
 
 // The states of a team and of its parts.
 const (
 	TeamPlanning = "planning"
-	TeamRunning  = "running"
-	TeamDone     = "done"
-	TeamHalted   = "halted"
+	// TeamPlanned is a plan waiting for the person: nothing runs until they say so (TASK-018).
+	TeamPlanned = "planned"
+	TeamRunning = "running"
+	TeamDone    = "done"
+	TeamHalted  = "halted"
 
 	ItemWaiting  = "waiting"
 	ItemRunning  = "running"
@@ -52,6 +56,10 @@ type TeamRequest struct {
 	TaskID string `json:"task_id"`
 	// Pipeline runs every part through a pipeline instead of one turn; blank is one turn.
 	Pipeline string `json:"pipeline"`
+	// ReviewPlan holds the team once the lead has answered, so the plan can be read and changed
+	// before a turn is spent on any part (TASK-018). It is read when the team is first started,
+	// and when one that halted before it had a plan plans again.
+	ReviewPlan bool `json:"review_plan"`
 }
 
 // PlanItem is one part of a lead's plan.
@@ -153,6 +161,8 @@ type Team struct {
 	// Note says why it halted.
 	Note    string `json:"note"`
 	Summary string `json:"summary"`
+	// ReviewPlan is whether the plan waits for the person before its parts start (TASK-018).
+	ReviewPlan bool `json:"review_plan"`
 }
 
 // Team answers a team by its group, or nil when the group is not a team that has a state yet.
@@ -185,10 +195,13 @@ func (r *Runner) StartTeam(ctx context.Context, request TeamRequest) (Task, erro
 		if err != nil {
 			return Task{}, err
 		}
-		if existing == nil || existing.TaskID != task.ID || existing.State != TeamHalted {
+		if existing == nil || existing.TaskID != task.ID || (existing.State != TeamHalted && existing.State != TeamPlanned) {
 			return Task{}, ErrTeamStarted
 		}
 		team = *existing
+		if len(team.Items) == 0 {
+			team.ReviewPlan = request.ReviewPlan
+		}
 		for i := range team.Items {
 			if team.Items[i].State != ItemMerged {
 				// Tried again by a task of its own; the one that failed stays on the board.
@@ -221,7 +234,7 @@ func (r *Runner) StartTeam(ctx context.Context, request TeamRequest) (Task, erro
 		task.GroupID = groupID
 		team = Team{
 			GroupID: groupID, TaskID: task.ID, Repo: repo, Pipeline: request.Pipeline,
-			Items: make([]TeamItem, 0, maxTeamItems), State: TeamPlanning,
+			Items: make([]TeamItem, 0, maxTeamItems), State: TeamPlanning, ReviewPlan: request.ReviewPlan,
 		}
 	}
 
@@ -254,6 +267,12 @@ func (r *Runner) runTeam(ctx context.Context, team *Team, lead Task) {
 	if team.State == TeamPlanning {
 		if err := r.plan(ctx, team, lead); err != nil {
 			r.endTeam(ctx, team, TeamHalted, err.Error())
+			return
+		}
+		if team.ReviewPlan {
+			// Nothing runs until the person has looked: the card waits on them, and starting the
+			// team again is what carries the plan out.
+			r.endTeam(ctx, team, TeamPlanned, "")
 			return
 		}
 		team.State = TeamRunning
@@ -334,18 +353,60 @@ func (r *Runner) plan(ctx context.Context, team *Team, lead Task) error {
 		return fmt.Errorf("the integration branch could not be made: %w", err)
 	}
 
-	team.Branch, team.Summary = branch, strings.TrimSpace(plan.Summary)
-	team.Items = team.Items[:0]
+	team.Branch = branch
+	team.adopt(plan)
+	return nil
+}
+
+// adopt makes a validated plan the team's: every part waiting, none started.
+func (t *Team) adopt(plan Plan) {
+	t.Summary = strings.TrimSpace(plan.Summary)
+	t.Items = make([]TeamItem, 0, len(plan.Items))
 	for _, item := range plan.Items {
 		if item.DependsOn == nil {
 			item.DependsOn = make([]string, 0)
 		}
 		if _, known := builtinRole(item.Role); !known {
-			item.Role = "developer" // a role the lead made up is no role: the default writes it
+			item.Role = "developer" // a role nobody has is no role: the default writes it
 		}
-		team.Items = append(team.Items, TeamItem{PlanItem: item, State: ItemWaiting})
+		t.Items = append(t.Items, TeamItem{PlanItem: item, State: ItemWaiting})
 	}
-	return nil
+}
+
+// SavePlan replaces the plan of a team that is waiting for it to be reviewed (TASK-018), held to
+// what a lead's own answer is held to, and answers the team. Nothing has run yet, so nothing is
+// lost; a plan whose parts have started is not changed.
+func (r *Runner) SavePlan(ctx context.Context, groupID string, plan Plan) (*Team, error) {
+	team, err := r.Team(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if team == nil {
+		return nil, ErrGroupNotFound
+	}
+	if team.State != TeamPlanned {
+		return nil, ErrPlanNotOpen
+	}
+	for i := range plan.Items {
+		plan.Items[i].ID = strings.TrimSpace(plan.Items[i].ID)
+		plan.Items[i].Title = strings.TrimSpace(plan.Items[i].Title)
+		plan.Items[i].Goal = strings.TrimSpace(plan.Items[i].Goal)
+	}
+	if err := plan.validate(); err != nil {
+		return nil, err
+	}
+	for _, item := range plan.Items {
+		if len(item.Title) > titleLimit || len(item.Goal) > goalLimit {
+			return nil, fmt.Errorf("part %q of the plan is too long: a title holds %d bytes and a goal %d", item.ID, titleLimit, goalLimit)
+		}
+	}
+	team.adopt(plan)
+	if err := r.store.SetGroupState(ctx, team.GroupID, team); err != nil {
+		return nil, err
+	}
+	r.teamProgress(ctx, team)
+	r.announce(ctx, team.TaskID)
+	return team, nil
 }
 
 func roleIDs() []string {
@@ -554,6 +615,8 @@ func (r *Runner) teamProgress(ctx context.Context, team *Team) {
 		progress.State = ProgressDone
 	case TeamHalted:
 		progress.State = ProgressHalted
+	case TeamPlanned:
+		progress.Step, progress.State = "plan", ProgressPlanned
 	}
 	saveCtx, cancel := after(ctx, 10*time.Second)
 	defer cancel()

@@ -602,7 +602,8 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `get_agent_race` | `groupId: string` | `Result&lt;AgentRace \| null, string&gt;` — `23-agent-tasks.md` TASK-013 | — | `getAgentRace` |
 | `compare_agent_race` | `groupId: string` | `Result&lt;AgentRace, string&gt;` — `23-agent-tasks.md` TASK-013 | — | `compareAgentRace` |
 | `keep_agent_race_contender` | `taskId: string` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-013 | — | `keepAgentRaceContender` |
-| `start_agent_team` | `request: { task_id, pipeline }` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-014 | `agent-task:changed` | `startAgentTeam` |
+| `start_agent_team` | `request: { task_id, pipeline, review_plan }` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-014, TASK-018 | `agent-task:changed` | `startAgentTeam` |
+| `save_agent_team_plan` | `groupId: string`, `plan: AgentTeamPlan` | `Result&lt;AgentTeam, string&gt;` — `23-agent-tasks.md` TASK-018 | `agent-task:changed` | `saveAgentTeamPlan` |
 | `get_agent_team` | `groupId: string` | `Result&lt;AgentTeam \| null, string&gt;` — `23-agent-tasks.md` TASK-015 | — | `getAgentTeam` |
 | `list_pr_checks` | `projectId: string, prId: number` | `Result&lt;PrCheck[], string&gt;` — `07-review-pipeline.md` REVIEW-054 | — | `listPrChecks` |
 | `analyze_pr_ci_failure` | `projectId: string, prId: number, runId: string` | `Result&lt;CiFailureAnalysis, string&gt;` — `07-review-pipeline.md` REVIEW-054 | `ai:output` | `analyzePrCiFailure` |

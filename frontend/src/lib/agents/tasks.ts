@@ -167,6 +167,10 @@ export function resumeTime(task: Pick<AgentTask, "pipeline" | "progress">, local
   return Number.isNaN(when.getTime()) ? "" : when.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 }
 
+/** Whether the task is a team whose plan waits to be read before its parts start (TASK-018). */
+export const isPlanned = (task: Pick<AgentTask, "pipeline" | "progress">): boolean =>
+  task.pipeline === TEAM && task.progress?.state === "planned";
+
 /** Whether the task's pipeline stopped short and can be gone on with (TASK-009). */
 export const isHalted = (task: Pick<AgentTask, "pipeline" | "progress">): boolean =>
   task.pipeline !== "" && task.progress?.state === "halted";

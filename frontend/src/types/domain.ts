@@ -1251,8 +1251,11 @@ export interface AgentTaskProgress {
   /** Which try at the step this is, from 1. */
   attempt: number;
   dispatches: number;
-  /** `paused` is waiting for the engine's quota: it goes on by itself at `resume_at` (TASK-016). */
-  state: "running" | "paused" | "done" | "halted";
+  /**
+   * `paused` is waiting for the engine's quota: it goes on by itself at `resume_at` (TASK-016).
+   * `planned` is a team's plan waiting to be read before its parts start (TASK-018).
+   */
+  state: "running" | "paused" | "done" | "halted" | "planned";
   /** Why it halted or paused. */
   note: string;
   /** ISO time a paused pipeline goes on at; null in any other state. */
@@ -1319,8 +1322,17 @@ export interface AgentTeam {
   branch: string;
   pipeline: string;
   items: AgentTeamItem[];
-  state: "planning" | "running" | "done" | "halted";
+  /** `planned` is a plan waiting to be read, and changed, before its parts start (TASK-018). */
+  state: "planning" | "planned" | "running" | "done" | "halted";
   note: string;
+  summary: string;
+  /** Whether the plan waits for the person before its parts start. */
+  review_plan: boolean;
+}
+
+/** A plan as it is written back while it waits to be reviewed (TASK-018). */
+export interface AgentTeamPlan {
+  items: Pick<AgentTeamItem, "id" | "role" | "title" | "goal" | "depends_on">[];
   summary: string;
 }
 

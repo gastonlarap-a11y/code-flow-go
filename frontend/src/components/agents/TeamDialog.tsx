@@ -7,6 +7,7 @@ import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useT } from "../../state/languageStore";
 import { useCopy } from "../../lib/ui/useCopy";
 import { isTeam, TEAM_ITEM_COLOR, TEAM_ITEM_LABEL } from "../../lib/agents/tasks";
+import { TeamPlanEditor } from "./TeamPlanEditor";
 import type { AgentTeam } from "../../types/domain";
 
 /**
@@ -63,10 +64,11 @@ export function TeamDialog({ groupId, onClose }: { groupId: string; onClose: () 
         {team && (
           <>
             {team.state === "planning" && <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.team.planning")}</p>}
-            {team.summary && <p className="text-ui break-words">{team.summary}</p>}
+            {team.state === "planned" && <TeamPlanEditor key={team.group_id} team={team} onSaved={setTeam} onRun={onClose} />}
+            {team.state !== "planned" && team.summary && <p className="text-ui break-words">{team.summary}</p>}
             {team.state === "halted" && team.note && <p className="text-ui break-words text-[var(--cf-warning)]">{team.note}</p>}
 
-            <ul className="flex flex-col gap-2">
+            <ul className="flex flex-col gap-2" hidden={team.state === "planned"}>
               {team.items.map((item) => (
                 <li key={item.id} className="rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] p-3">
                   <div className="flex items-center gap-2">

@@ -181,6 +181,8 @@ const (
 	ProgressPaused = "paused"
 	ProgressDone   = "done"
 	ProgressHalted = "halted"
+	// ProgressPlanned is a team's plan waiting for the person to read it (TASK-018).
+	ProgressPlanned = "planned"
 )
 
 // ---- roles (TASK-011) -------------------------------------------------------------------------

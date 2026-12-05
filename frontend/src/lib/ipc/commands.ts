@@ -10,6 +10,7 @@ import type {
   AgentRace,
   AgentTaskRun,
   AgentTeam,
+  AgentTeamPlan,
   AgentTurn,
   AgentWorkReport,
   ArchifyAiKind,
@@ -449,7 +450,11 @@ export const keepAgentRaceContender = (taskId: string) => invoke<AgentTask>("kee
  * Makes a task a team's: a lead plans it and its parts are worked on as a graph (TASK-014). On a
  * team that halted it goes on with the parts that did not get in. Stopped with `stopAgentTaskRun`.
  */
-export const startAgentTeam = (request: { task_id: string; pipeline: string }) => invoke<AgentTask>("start_agent_team", { request });
+export const startAgentTeam = (request: { task_id: string; pipeline: string; review_plan: boolean }) =>
+  invoke<AgentTask>("start_agent_team", { request });
+
+/** Replaces the plan of a team that waits for it to be reviewed; answers the team (TASK-018). */
+export const saveAgentTeamPlan = (groupId: string, plan: AgentTeamPlan) => invoke<AgentTeam>("save_agent_team_plan", { groupId, plan });
 
 /** A team's plan and where each part stands; null for a group that is not a team. */
 export const getAgentTeam = (groupId: string) => invoke<AgentTeam | null>("get_agent_team", { groupId });

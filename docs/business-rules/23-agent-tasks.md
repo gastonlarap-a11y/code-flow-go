@@ -617,6 +617,35 @@ step follows it where others send work back to it); whether the draft can run is
 say. The role picker lists the eight built-in roles (`TASK-011`); a workspace agent's role already
 on a step is kept, but cannot be picked there yet.
 
+### TASK-018 A lead's plan read before it is carried out
+
+`start_agent_team`'s request carries `review_plan`. With it, a team whose lead has answered with a
+valid plan does **not** start its parts: it becomes `planned`, the integration branch already made,
+and its card reads `progress: { step: "plan", state: "planned" }` — active, nothing running, so it
+sits in **Needs you** ("The team's plan waits for your review"). `review_plan` is stored on the team
+and read when it is first started, and when one that halted before it had a plan plans again.
+
+| Command | Parameters | Result |
+|---|---|---|
+| `save_agent_team_plan` | `groupId: string`, `plan: { items: { id, role, title, goal, depends_on }[], summary }` | the `AgentTeam`, its parts replaced and all `waiting` |
+
+- Only a `planned` team's plan is changed (`ErrPlanNotOpen` otherwise; `ErrGroupNotFound` for a
+  group that is not a team). Nothing has run, so nothing is lost.
+- The plan is held to what the lead's own answer is held to (`Plan.validate`, TASK-014): 1–8 parts,
+  ids used once, a title and a goal each, dependencies on parts that exist, no circle. Ids, titles
+  and goals are trimmed; a title holds 200 bytes and a goal 8000, as a task's do; a role nobody has
+  becomes `developer`. A refused plan changes nothing.
+- `start_agent_team` on a `planned` team carries the plan out, exactly as a team that was not held
+  goes on after its lead. The lead is not asked again.
+- A `planned` team survives the app closing: it is at rest, not mid-way.
+
+**Frontend dependency**: the task dialog's "Review the plan before running it" under *Team with a
+lead*; `TeamDialog` shows `TeamPlanEditor` for a `planned` team — the approach, and each part's
+title, role, goal and what it waits on (only the parts that would not make a circle are offered),
+remove, add (up to 8) — with **Save plan** and **Run plan**. Run writes the plan back first when it
+changed, and shows the backend's reason when it is refused. A part's id is not editable: others
+name it.
+
 ## Not here yet
 
 Agents other than Claude Code and Codex reporting through a protocol of their own. A separate change.
