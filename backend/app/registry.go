@@ -268,7 +268,8 @@ func newUsageService(deps Deps, activeProvider func(context.Context) string) *us
 		// it keeps no readable transcript: its CLI reports the limits it cannot log.
 		Limits: map[string]usage.LimitsReader{
 			"claude": usage.NewLimitsProbe(""),
-			"gemini": usage.NewAntigravityProbe(""),
+			// Asked only when it has a session under this home: without one it opens a sign-in.
+			"gemini": usage.NewAntigravityProbe("", home),
 		},
 		Plan: func(ctx context.Context) usage.Plan { return usage.ClaudePlan(ctx, "") },
 	}

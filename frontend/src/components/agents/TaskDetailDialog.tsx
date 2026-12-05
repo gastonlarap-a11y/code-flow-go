@@ -79,6 +79,9 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
   const [tab, setTab] = useState<DetailTab>(initialTab);
   const [runs, setRuns] = useState<AgentTaskRun[] | null>(null);
   const [work, setWork] = useState<Work | null>(null);
+  // Why the worktree could not be read; null while it can. A task's worktree outlives nothing:
+  // merging it or discarding it removes it, and the task's turns are still worth reading.
+  const [unreadable, setUnreadable] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
@@ -107,11 +110,16 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
       getStatus(workPath).catch(() => null),
     ]);
     setWork({ files, status });
+    setUnreadable(null);
   }, [workPath, base]);
 
   useEffect(() => {
     let current = true;
-    loadWork().catch((e: unknown) => current && setError(String(e)));
+    loadWork().catch((e: unknown) => {
+      if (!current) return;
+      setWork(null);
+      setUnreadable(String(e));
+    });
     return () => {
       current = false;
     };
@@ -153,7 +161,7 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
         <div {...tabPanelProps("task-detail", tab)} className="flex flex-col gap-3">
           {tab === "journey" && <Journey runs={runs} onAsk={ask} />}
           {tab === "changes" && (
-            <Changes task={task} site={site} loaded={runs !== null} work={work} onDelivered={loadWork} onError={setError} onMerged={onClose} />
+            <Changes task={task} site={site} loaded={runs !== null} work={work} unreadable={unreadable} onDelivered={loadWork} onError={setError} onMerged={onClose} />
           )}
         </div>
 
@@ -289,6 +297,7 @@ function Changes({
   site,
   loaded,
   work,
+  unreadable,
   onDelivered,
   onError,
   onMerged,
@@ -298,6 +307,8 @@ function Changes({
   /** Whether the turns were read: until then "no worktree" cannot be said. */
   loaded: boolean;
   work: Work | null;
+  /** Why the worktree could not be read, or null. */
+  unreadable: string | null;
   onDelivered: () => Promise<void>;
   onError: (error: string | null) => void;
   /** Called once the work is in a branch of the person's. */
@@ -316,6 +327,14 @@ function Changes({
 
   if (!loaded) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.loading")}</p>;
   if (!site) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.noWorktree")}</p>;
+  if (unreadable !== null) {
+    return (
+      <div className="flex flex-col gap-1">
+        <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.worktreeGone")}</p>
+        <p className="line-clamp-3 text-badge break-words text-[var(--cf-text-muted)]">{unreadable}</p>
+      </div>
+    );
+  }
   if (!work) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.loading")}</p>;
 
   const guard = async (kind: "generate" | "deliver", action: () => Promise<void>) => {
