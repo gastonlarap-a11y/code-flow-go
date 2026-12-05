@@ -682,9 +682,14 @@ commit the agent's settlement produced, on the part's branch.
   from the integration branch as it now is — the usual way out of a conflict that was not settled.
 - No verification command means step 4 is skipped, as for a pipeline's step.
 
-**Not verified** against a live engine on a real conflict here: `teamconflict_test.go` drives it
-with a fake engine and workplace, `backend/git/worktree_conflict_test.go` the git half on real
-repositories. Windows is unmeasured.
+**Measured live** (2026-12-05, OpenCode 1.19.6 over ACP, a free model, a throwaway repository):
+two parts changed the same function — one added an overflow check, the other a log line and an
+import. The integration branch merged into the part's checkout left one conflicted file; the turn
+with the prompt above took 41 s, kept both changes, left no marker and ran no git command; the
+commit concluded the merge and the part then got in as a fast-forward. **Not measured**: the whole
+of `reconcile` driven by a real team (`teamconflict_test.go` drives it with a fake engine and
+workplace, `backend/git/worktree_conflict_test.go` the git half on real repositories), a conflict
+across several files, and Windows.
 
 ## Not here yet
 
