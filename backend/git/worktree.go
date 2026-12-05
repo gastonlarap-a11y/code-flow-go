@@ -385,6 +385,7 @@ var conflictMarker = regexp.MustCompile(`(?m)^(<{7}|>{7}) `)
 func ConflictMarkersIn(worktree string, paths []string) []string {
 	left := make([]string, 0, len(paths))
 	for _, path := range paths {
+		//nolint:gosec // G304: a path git itself listed as conflicted, inside the agent's worktree
 		content, err := os.ReadFile(filepath.Join(worktree, filepath.FromSlash(path)))
 		if err == nil && conflictMarker.Match(content) {
 			left = append(left, path)

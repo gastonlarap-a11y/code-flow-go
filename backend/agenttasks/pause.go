@@ -181,6 +181,13 @@ func quotaNamed(message string, now time.Time) (time.Duration, bool) {
 	return at.Sub(local), true
 }
 
+// TakeUp is what start-up owes the runs the last run of the application left behind, in order:
+// the turns it left mid-way are closed, and then the pipelines it left waiting are taken up.
+func (r *Runner) TakeUp() {
+	r.store.CloseAbandoned()
+	r.ResumePaused()
+}
+
 // ResumePaused takes up the pipelines the last run of the application left waiting for quota:
 // each goes on when its time comes, as it would have. A team's part is not taken up alone — its
 // team is halted, and going on with the team tries the part again — and nothing is when the
@@ -210,7 +217,8 @@ func (r *Runner) ResumePaused() {
 		safego.Go("agent-pipeline-resume", func() {
 			waited := r.policy.Wait(waitCtx, until)
 			r.release(task.ID)
-			startCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			// The wait's own context is over when it was stopped; what follows must still be written.
+			startCtx, cancel := after(waitCtx, time.Minute)
 			defer cancel()
 			if !waited {
 				r.unpause(startCtx, task, "stopped")
