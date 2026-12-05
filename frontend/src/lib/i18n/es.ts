@@ -2228,6 +2228,11 @@ export const es = {
   "agents.initialTaskPlaceholder": "Qué tiene que hacer apenas arranque…",
   "agents.initialTaskHint": "Se envía como primer mensaje solo en este arranque; al reiniciar la consola no se repite.",
   "settings.agentConsoles": "Consolas de agentes",
+  "settings.agentTransport": "Tareas en segundo plano con OpenCode",
+  "settings.agentTransportHint":
+    "Cómo se le entrega el turno a OpenCode. Por protocolo (ACP) la tarjeta muestra el costo, un paso de solo lectura no puede escribir y al detener la tarea el agente se entera. Los demás motores no cambian.",
+  "settings.agentTransportCli": "Comando run (por defecto)",
+  "settings.agentTransportAcp": "Protocolo ACP",
   "settings.agentInstructions": "Instrucciones para las consolas",
   "settings.agentInstructionsHint":
     "Instrucciones con las que arranca cada consola de Claude o Codex de este workspace que reciba su contexto: convenciones, qué no tocar, cómo verificar. Claude las recibe como prompt de sistema adicional y Codex como developer instructions; nunca pasan por la línea de comandos. Una consola reanudada conserva las de su primer arranque.",

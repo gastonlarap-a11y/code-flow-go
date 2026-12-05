@@ -364,6 +364,16 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > la app es `agy`, que no habla ACP. **Se retoma cuando** haya un motor ACP con cuenta activa
 > donde probarlo y el SDK publique 1.0 — o antes sin SDK: el cliente de un turno son cuatro
 > mensajes y cabe en un archivo sobre `shared/proc`.
+> **Transporte hecho en 3.26.0 (AI-063), sin SDK y opcional.** Validado 2026-12-04: protocolo
+> estable v1 (`protocolVersion: 1`; el modelo se elige con `session/set_config_option`, no con
+> `session/set_model`, que solo existe en SDKs inestables — agentclientprotocol.com/protocol).
+> Con el ajuste `agent_transport=acp` los turnos en segundo plano de OpenCode van por
+> `opencode acp`: costo y tokens en la tarjeta, pasos de solo lectura que rechazan el permiso de
+> escritura (y entran en modo `plan`), y `session/cancel` al detener. Apagado por defecto porque
+> **sigue sin probarse un turno real con texto**: los modelos gratuitos de OpenCode exigen 1.18.0
+> y la máquina tiene 1.17.8; lo medido en vivo es el saludo, la sesión, las opciones de modelo y
+> el turno vacío que deja un proveedor que rechaza. Pasa a ser el camino por defecto cuando se
+> verifique un turno con escritura, un permiso y un costo distinto de cero.
 
 1. Paquete nuevo `backend/agenttasks/`: tabla `agent_tasks` (objetivo, proyecto, preset, modelo,
    worktree, rama, estado, `engine_session_id`, tokens, costo, timestamps) + `agent_task_turns`.
@@ -463,6 +473,54 @@ ejecutar; el planificador lo corre como grafo sobre la infraestructura de B2–B
 
 ---
 
+## Parte C — Carpetas de contexto
+
+Al trabajar un repo, el agente necesita a veces otras carpetas: documentación de arquitectura, un
+repo de plantillas, notas, un repo hermano. Hoy eso exige escribir `--add-dir` a mano en el preset y
+explicar en las instrucciones para qué sirve cada una. La Parte C lo vuelve configuración del
+workspace.
+
+**Regla de la parte**: el mecanismo es general. CodeFlow no conoce ningún formato de carpeta en
+particular (ni «harness», ni archivos de proyecto de una empresa): lo particular es el texto que el
+usuario escribe en la configuración, nunca código.
+
+### C1 — Carpetas de contexto del workspace (la base)
+- **Dónde**: Ajustes → Consolas de agentes, junto a las instrucciones y las skills del workspace
+  (mismo alcance, misma entrega). No en el code map: ese indexa el repo abierto; esto decide a qué
+  más puede llegar un agente.
+- **Qué se configura por carpeta**: ruta (selector de carpeta), una línea «para qué sirve / cuándo
+  usarla», y un interruptor «el agente puede modificarla» (apagado por defecto).
+- **Qué hace CodeFlow**: pasa cada carpeta a la consola (`--add-dir` en Claude; el equivalente de
+  Codex y Gemini se valida al abrir la fase) y agrega a las instrucciones un bloque generado: la
+  lista de carpetas con su «para qué», más tres reglas fijas — decide tú cuándo consultarlas; antes
+  de operar en una, lee su `AGENTS.md`/`CLAUDE.md`/`README`; corre sus herramientas desde esa
+  carpeta.
+- **Reutiliza**: `ContextSource` / `ConsoleExtras` / `planContext` en `backend/terminal/context.go`
+  (hoy ya pasa `SkillsDir` con `--add-dir`), el almacenamiento de `agent_instructions` del workspace
+  y la vista previa de AGT-019.
+- **Seguridad**: una carpeta de contexto nunca se indexa ni se muestra con archivos de secretos
+  (`.env`, llaves, `.ssh*`); la interfaz avisa que su contenido llega al motor de IA elegido.
+- **A validar en la fase**: si «solo lectura» se puede imponer de verdad (permisos por `--settings`)
+  o queda como instrucción; el diálogo de confianza de `--add-dir`.
+
+### C2 — El mismo contexto en la revisión y el chat
+Los contextos de revisión hoy son texto libre. Se agrega que un contexto pueda apuntar a archivos de
+una carpeta de contexto (rutas o patrón), leídos al revisar y con tope de tamaño, dentro del bloque
+`PROJECT REVIEW CONTEXT` existente. Así la revisión juzga contra decisiones escritas fuera del repo
+sin copiar y pegar.
+
+### C3 — Abrir una consola en una carpeta de contexto
+Desde una tarea o desde la lista de carpetas: abrir una consola parada en esa carpeta con un pedido
+ya escrito (reutiliza la tarea inicial de AGT-020). Para carpetas con reglas y permisos propios, que
+solo se activan cuando la sesión nace ahí.
+
+### C4 — Paso de cierre en un pipeline
+Un tipo de paso «actualizar una carpeta de contexto»: el usuario elige la carpeta y escribe la
+consigna; el agente deja los cambios **sin commit** y el tablero los muestra para revisar, igual que
+el trabajo de cualquier agente (`backend/agentwork/`). Nunca publica solo.
+
+---
+
 ## Validación técnica para Go
 
 ### Regla permanente: validar antes de implementar cada fase
@@ -506,6 +564,10 @@ cada librería en pkg.go.dev (los buscadores devolvieron fechas inconsistentes).
 | 9 | B4 Pipelines | Necesita B2 + B3 |
 | 10 | B5 Carreras | Pequeña sobre B2/B3 |
 | 11 | B6 Equipo con líder | Solo si hace falta |
+| 12 | C1 Carpetas de contexto | Base de la Parte C; sirve sola desde el primer día |
+| 13 | C2 Contexto en revisión y chat | Necesita las carpetas de C1 |
+| 14 | C3 Consola en una carpeta | Pequeña sobre C1 y AGT-020 |
+| 15 | C4 Paso de cierre | Necesita C1 y los pipelines de B4 |
 
 A6 (prompts) se reparte dentro de cada fase A.
 

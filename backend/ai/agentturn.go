@@ -69,14 +69,46 @@ func (o Operations) RunAgentTurn(ctx context.Context, runID string, turn AgentTu
 		inv.AutoApproveEdits = true
 	}
 
-	result, err := o.invokeWith(ctx, runID, config, inv, false)
+	result, err := o.agentTurn(ctx, runID, config, inv)
+	// What a turn spent and which conversation it was are kept when it fails too: a stopped turn
+	// still cost what it cost.
+	outcome.SessionID = result.SessionID
+	outcome.Usage = result.Usage
 	if err != nil {
 		return outcome, err
 	}
 	outcome.Text = strings.TrimSpace(result.Text)
-	outcome.SessionID = result.SessionID
-	outcome.Usage = result.Usage
 	return outcome, nil
+}
+
+// settingAgentTransport is the app setting that says how an agent's turn reaches a CLI that can be
+// driven two ways, and TransportACP its one value that is not the default.
+const (
+	settingAgentTransport = "agent_transport"
+	AgentTransportACP     = "acp"
+)
+
+// AgentsOverACP reports whether agent turns go over the Agent Client Protocol where the engine
+// speaks it (AI-063). Off unless asked for.
+func (r Router) AgentsOverACP(ctx context.Context) bool {
+	return strings.EqualFold(r.setting(ctx, settingAgentTransport), AgentTransportACP)
+}
+
+// agentTurn hands the turn to the engine: over the protocol when the setting asks for it and the
+// engine speaks it, through the CLI's own run command otherwise.
+func (o Operations) agentTurn(ctx context.Context, runID string, config Config, inv Invocation) (Result, error) {
+	args, speaks := acpArgs[config.Provider]
+	if !speaks || !o.router.AgentsOverACP(ctx) {
+		return o.invokeWith(ctx, runID, config, inv, false)
+	}
+
+	inv.Model = config.Model
+	var run *Run
+	if runID != "" && o.runs != nil {
+		run = o.runs.Begin(runID, false)
+		defer o.runs.End(run)
+	}
+	return o.runner.ExecuteACP(ctx, run, config.Binary, args, inv)
 }
 
 // StopRun ends a run by its id, reporting whether there was one.
