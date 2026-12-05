@@ -1,6 +1,7 @@
 package workspaces_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/docwalk"
 	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
 )
 
@@ -63,6 +65,41 @@ func TestReadFolderContextReadsWhatThePatternsName(t *testing.T) {
 			}
 			assert.Equal(t, tt.want, paths)
 			require.NoError(t, jsonwire.AssertNoNilSlices(read))
+		})
+	}
+}
+
+// A folder with more files than the walk lists must still give up the ones a pattern names: the
+// pattern's own folder is where the walk starts.
+func TestReadFolderContextFindsItsFilesInALargeFolder(t *testing.T) {
+	root := t.TempDir()
+	for i := range docwalk.MaxDocuments + 5 {
+		write(t, root, fmt.Sprintf("assets/icon-%04d.svg", i), "x")
+	}
+	write(t, root, "projects/one/decisions/ADR-001.md", "Use queues.")
+	write(t, root, "projects/one/pending/gaps.md", "A gap.")
+
+	tests := []struct {
+		name     string
+		patterns string
+		want     []string
+	}{
+		{"under the pattern's folder", "projects/one/decisions/*.md", []string{"projects/one/decisions/ADR-001.md"}},
+		{"one file by its path", "projects/one/pending/gaps.md", []string{"projects/one/pending/gaps.md"}},
+		{"two patterns, two folders", "projects/one/pending/*.md, projects/one/decisions/*.md",
+			[]string{"projects/one/decisions/ADR-001.md", "projects/one/pending/gaps.md"}},
+		{"a folder outside the root names nothing", "../*.md", []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			read, err := workspaces.ReadFolderContext(t.Context(), root, tt.patterns, workspaces.MaxFolderContextChars)
+			require.NoError(t, err)
+
+			paths := make([]string, 0, len(read.Files))
+			for _, file := range read.Files {
+				paths = append(paths, file.Path)
+			}
+			assert.Equal(t, tt.want, paths)
 		})
 	}
 }

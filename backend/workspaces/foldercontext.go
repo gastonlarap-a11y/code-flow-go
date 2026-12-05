@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -99,6 +100,51 @@ func matchesFolderPattern(pattern, relative string) bool {
 	return err == nil && matched
 }
 
+// folderContextCandidates lists the files of root the patterns could name, by their path under it.
+//
+// A pattern with a folder in front is walked from that folder, not from root: the walk stops at
+// `docwalk.MaxDocuments` files, and in a large folder that many came before the pattern's own — so
+// `projects/x/decisions/*.md` matched nothing in a repository of a few thousand files, without a
+// word. A pattern with no folder, or one whose folder is not there as written (the match folds
+// case, the disk may not), is still walked from root.
+func folderContextCandidates(ctx context.Context, root string, patterns []string) ([]string, error) {
+	seen := make(map[string]bool)
+	candidates := make([]string, 0, 16)
+	walked := make(map[string]bool)
+
+	for _, pattern := range patterns {
+		dir := strings.TrimSuffix(path.Dir(pattern), "/")
+		if dir == "." || !filepath.IsLocal(filepath.FromSlash(dir)) {
+			dir = ""
+		}
+		start := filepath.Join(root, filepath.FromSlash(dir))
+		if info, err := os.Stat(start); dir != "" && (err != nil || !info.IsDir()) {
+			dir, start = "", root
+		}
+		if walked[dir] {
+			continue
+		}
+		walked[dir] = true
+
+		found, err := docwalk.List(ctx, start, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, relative := range found {
+			if dir != "" {
+				relative = dir + "/" + relative
+			}
+			if !seen[relative] {
+				seen[relative] = true
+				candidates = append(candidates, relative)
+			}
+		}
+	}
+
+	sort.Strings(candidates)
+	return candidates, nil
+}
+
 // ReadFolderContext reads the files of root that patterns name into one text, each under a line
 // naming it, until budget characters are used.
 //
@@ -109,11 +155,11 @@ func ReadFolderContext(ctx context.Context, root, patterns string, budget int) (
 	out := FolderContext{Files: make([]FolderContextFile, 0, 8), Limit: MaxFolderContextChars}
 	budget = min(budget, MaxFolderContextChars)
 
-	all, err := docwalk.List(ctx, root, "")
+	wanted := folderPatterns(patterns)
+	all, err := folderContextCandidates(ctx, root, wanted)
 	if err != nil {
 		return out, err
 	}
-	wanted := folderPatterns(patterns)
 
 	text := &strings.Builder{}
 	for _, relative := range all {
