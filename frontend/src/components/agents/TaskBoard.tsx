@@ -5,8 +5,10 @@ import { TeamDialog } from "./TeamDialog";
 import { PipelinesDialog } from "./PipelinesDialog";
 import { Button } from "../common/Button";
 import { EmptyState } from "../common/EmptyState";
-import { IconButton } from "../common/IconButton";
+import { RowActions, type RowAction } from "../common/RowActions";
 import { TaskDialog } from "./TaskDialog";
+import { TaskDetailDialog } from "./TaskDetailDialog";
+import { CARD_ACTION_LABEL, cardAction, reviewLine } from "../../lib/agents/taskDetail";
 import { useAgentsStore } from "../../state/agentsStore";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -69,6 +71,8 @@ export function TaskBoard({
   const sessions = useAgentsStore((s) => s.sessions);
   const statuses = useAgentsStore((s) => s.statuses);
   const [editing, setEditing] = useState<AgentTask | null>(null);
+  // The task being read whole, and the tab it opens on (TASK-024).
+  const [detail, setDetail] = useState<{ task: AgentTask; tab: "journey" | "changes" } | null>(null);
   // The race whose comparison is open, by its group.
   const [racing, setRacing] = useState<string | null>(null);
   // The team whose plan is open, by its group; and which groups are teams — the ones with a
@@ -155,9 +159,53 @@ export function TaskBoard({
                   const teamCard = isTeam(task);
                   const teamWorking = teamCard && isWorking(task);
                   const inTeam = !!task.group_id && teamGroups.has(task.group_id);
+                  const action = cardAction(column, task, linked);
+                  const review = teamCard ? null : (task.progress?.review ?? null);
+                  const more: RowAction[] = [];
+                  if (task.run && !teamCard) {
+                    more.push({ id: "detail", labelKey: "tasks.detail.open", icon: ListTodo, onSelect: () => setDetail({ task, tab: "journey" }) });
+                  }
+                  if (linked) {
+                    more.push({ id: "console", labelKey: "tasks.openConsole", icon: SquareTerminal, onSelect: () => onOpenConsole(task.console_key) });
+                  }
+                  if (!linked && task.run && !background && !teamCard) {
+                    more.push({
+                      id: "in-console",
+                      labelKey: "tasks.openInConsole",
+                      icon: SquareTerminal,
+                      onSelect: () =>
+                        void act(async () => {
+                          const key = await openInConsole(task.id);
+                          if (key) onOpenConsole(key);
+                        }),
+                    });
+                  }
+                  if (hasWorktree(task) && column !== "pending") {
+                    more.push({ id: "merge", labelKey: "agents.reviewWorktree", icon: GitMerge, onSelect: () => onReviewWork(task.console_key) });
+                  }
+                  if (column === "needs_you" || column === "review" || column === "running") {
+                    more.push({ id: "done", labelKey: "tasks.markDone", icon: Check, onSelect: () => void moveTo(task, "done") });
+                  }
+                  if (column === "done" || column === "review") {
+                    // With a console it goes back to work; without one it waits to be started again.
+                    more.push({ id: "reopen", labelKey: "tasks.reopen", icon: RotateCcw, onSelect: () => void moveTo(task, linked ? "active" : "pending") });
+                  }
+                  more.push({ id: "edit", labelKey: "tasks.edit", icon: Pencil, onSelect: () => setEditing(task) });
+                  more.push({ id: "delete", labelKey: "tasks.delete", icon: Trash2, danger: true, onSelect: () => void removeTask(task) });
                   return (
                     <li key={task.id} className="rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] p-2">
-                      <p className="text-ui font-medium break-words">{task.title}</p>
+                      {task.run && !teamCard ? (
+                        // The title opens the task: what its turns answered and what they changed.
+                        <button
+                          type="button"
+                          className="text-left text-ui font-medium break-words hover:underline"
+                          onClick={() => setDetail({ task, tab: "journey" })}
+                        >
+                          {task.title}
+                        </button>
+                      ) : (
+                        <p className="text-ui font-medium break-words">{task.title}</p>
+                      )}
                       <p className="truncate text-badge text-[var(--cf-text-muted)]">{project?.name ?? t("tasks.noProjectLeft")}</p>
                       {column === "needs_you" && (
                         <p className="mt-1 text-badge text-[var(--cf-warning)]">
@@ -205,50 +253,49 @@ export function TaskBoard({
                       {!linked && task.run?.state === "failed" && column === "needs_you" && (
                         <p className="mt-1 line-clamp-3 text-badge break-words text-[var(--cf-danger)]">{task.run.error}</p>
                       )}
+                      {review && (column === "review" || column === "needs_you") && (
+                        <p className="mt-1 text-badge" style={{ color: review.verdict === "ok" ? "var(--cf-success)" : "var(--cf-danger)" }}>
+                          {t(reviewLine(review).key, reviewLine(review).params)}
+                        </p>
+                      )}
                       {said && column !== "pending" && <p className="mt-1 line-clamp-3 text-badge break-words">{said}</p>}
                       {column !== "pending" && !teamCard && <FolderUpdates task={task} />}
                       {spent && <p className="mt-1 text-badge tabular-nums text-[var(--cf-text-muted)]">{spent}</p>}
-                      <div className="mt-2 flex items-center gap-0.5">
-                        {column === "pending" && <IconButton label="tasks.start" icon={Play} onClick={() => setEditing(task)} />}
+                      {/* One named button for what the card asks of the person; the rest under "More" (TASK-024). */}
+                      <div className="mt-2 flex flex-wrap items-center gap-1">
+                        {column === "pending" && (
+                          <Button size="sm" variant="primary" icon={Play} onClick={() => setEditing(task)}>
+                            {t("tasks.start")}
+                          </Button>
+                        )}
                         {(background || teamWorking) && (
-                          <IconButton label="tasks.run.stop" icon={Square} onClick={() => void act(() => stopUnattended(task.id))} />
+                          <Button size="sm" icon={Square} onClick={() => void act(() => stopUnattended(task.id))}>
+                            {t("tasks.run.stop")}
+                          </Button>
                         )}
-                        {linked && (
-                          <IconButton label="tasks.openConsole" icon={SquareTerminal} onClick={() => onOpenConsole(task.console_key)} />
-                        )}
-                        {!linked && task.run && !background && !teamCard && (
-                          <IconButton
-                            label="tasks.openInConsole"
-                            icon={SquareTerminal}
+                        {action && (
+                          <Button
+                            size="sm"
+                            variant="primary"
                             onClick={() =>
-                              void act(async () => {
-                                const key = await openInConsole(task.id);
-                                if (key) onOpenConsole(key);
-                              })
+                              action === "console" ? onOpenConsole(task.console_key) : setDetail({ task, tab: action === "review" ? "changes" : "journey" })
                             }
-                          />
+                          >
+                            {t(CARD_ACTION_LABEL[action])}
+                          </Button>
                         )}
-                        {hasWorktree(task) && column !== "pending" && (
-                          <IconButton label="agents.reviewWorktree" icon={GitMerge} onClick={() => onReviewWork(task.console_key)} />
+                        {inTeam && (
+                          <Button size="sm" icon={Users} onClick={() => setTeaming(task.group_id)}>
+                            {t("tasks.team.open")}
+                          </Button>
                         )}
-                        {inTeam && <IconButton label="tasks.team.open" icon={Users} onClick={() => setTeaming(task.group_id)} />}
                         {task.group_id && !inTeam && column !== "pending" && (
-                          <IconButton label="tasks.race.open" icon={Trophy} onClick={() => setRacing(task.group_id)} />
-                        )}
-                        {(column === "needs_you" || column === "review" || column === "running") && (
-                          <IconButton label="tasks.markDone" icon={Check} onClick={() => void moveTo(task, "done")} />
-                        )}
-                        {(column === "done" || column === "review") && (
-                          <IconButton
-                            label="tasks.reopen"
-                            icon={RotateCcw}
-                            // With a console it goes back to work; without one it waits to be started again.
-                            onClick={() => void moveTo(task, linked ? "active" : "pending")}
-                          />
+                          <Button size="sm" icon={Trophy} onClick={() => setRacing(task.group_id)}>
+                            {t("tasks.race.open")}
+                          </Button>
                         )}
                         <div className="flex-1" />
-                        <IconButton label="tasks.edit" icon={Pencil} onClick={() => setEditing(task)} />
-                        <IconButton label="tasks.delete" icon={Trash2} onClick={() => void removeTask(task)} />
+                        <RowActions actions={more} />
                       </div>
                     </li>
                   );
@@ -260,6 +307,7 @@ export function TaskBoard({
       )}
 
       {editing && <TaskDialog task={editing} onClose={() => setEditing(null)} />}
+      {detail && <TaskDetailDialog task={detail.task} initialTab={detail.tab} onClose={() => setDetail(null)} />}
       {racing && <RaceDialog groupId={racing} onClose={() => setRacing(null)} />}
       {teaming && <TeamDialog groupId={teaming} onClose={() => setTeaming(null)} />}
       {pipelining && <PipelinesDialog onClose={() => setPipelining(false)} />}

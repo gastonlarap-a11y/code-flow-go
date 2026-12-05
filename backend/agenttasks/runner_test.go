@@ -116,6 +116,11 @@ type fakePlace struct {
 	// diff is what a review step is shown.
 	diff  string
 	roles map[string]agenttasks.Role
+	// agents are the workspace's agents by id, for a turn the person gave one (TASK-026).
+	agents map[string]agenttasks.Role
+	// squashed are the hand-overs asked for (TASK-025); squashErr is what the next one answers.
+	squashed  []string
+	squashErr error
 }
 
 func (p *fakePlace) ProjectPath(context.Context, string) (string, error) { return p.repo, nil }
@@ -239,6 +244,20 @@ func (p *fakePlace) Role(_ context.Context, _, role string) (agenttasks.Role, bo
 	defer p.mu.Unlock()
 	found, has := p.roles[role]
 	return found, has
+}
+
+func (p *fakePlace) Agent(_ context.Context, _, id string) (agenttasks.Role, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	found, has := p.agents[id]
+	return found, has
+}
+
+func (p *fakePlace) Squash(_ context.Context, path, base, message string, paths []string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.squashed = append(p.squashed, path+" "+base+" "+message+" "+strings.Join(paths, ","))
+	return p.squashErr
 }
 
 func (p *fakePlace) Commit(_ context.Context, path, message string) (bool, error) {

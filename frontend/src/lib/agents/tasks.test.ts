@@ -46,6 +46,21 @@ describe("columnOf", () => {
     expect(columnOf(active, { sessionId: null, status: undefined })).toBe("needs_you");
   });
 
+  // TASK-024: a console opened on finished work and left idle is not a question.
+  it("leaves finished work under review when a console sits idle on it", () => {
+    const finished = task({ status: "active", console_key: "k", run: turn({ state: "done" }) });
+    expect(columnOf(finished, live({ state: "waiting_input" }))).toBe("review");
+    expect(columnOf(finished, live({ state: "idle" }))).toBe("review");
+    expect(columnOf(finished, { sessionId: null, status: undefined })).toBe("review");
+    // The console asking, or still working, is the console's word and wins.
+    expect(columnOf(finished, live({ state: "attention", asking: "permission" }))).toBe("needs_you");
+    expect(columnOf(finished, live({ state: "waiting_input", asking: "input" }))).toBe("needs_you");
+    expect(columnOf(finished, live({ state: "running" }))).toBe("running");
+    // A turn that did not end well, or no turn at all, still waits on the person.
+    expect(columnOf(task({ status: "active", console_key: "k", run: turn({ state: "failed" }) }), live({ state: "idle" }))).toBe("needs_you");
+    expect(columnOf(finished, undefined)).toBe("needs_you");
+  });
+
   it("reads a console that has not reported yet as starting", () => {
     expect(columnOf(task({ status: "active" }), { sessionId: "s1", status: undefined })).toBe("running");
   });
@@ -137,7 +152,7 @@ describe("a task run through a pipeline", () => {
     note: "",
     resume_at: null,
     updated: [],
-    asks: 0,
+    asks: 0, review: null,
     ...fields,
   });
   const piped = (fields: Partial<AgentTask>) => task({ status: "active", pipeline: "plan-implement-review", ...fields });
@@ -186,7 +201,7 @@ describe("a task run through a pipeline", () => {
 
 // TASK-014: a team's card has no turn of its own while its parts work.
 describe("a team's card", () => {
-  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null, updated: [], asks: 0 };
+  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null, updated: [], asks: 0, review: null };
 
   it("is in progress while its parts are worked on, though its own last turn is over", () => {
     const card = task({ status: "active", pipeline: "team", run: turn({ state: "done" }), progress: working });

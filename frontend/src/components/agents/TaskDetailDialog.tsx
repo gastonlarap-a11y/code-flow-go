@@ -1,0 +1,428 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CircleAlert, CircleCheck, CornerDownLeft, FileDiff, GitCommitHorizontal, ListChecks, ListTodo, Play, Route, Sparkles } from "lucide-react";
+import { Modal } from "../common/Modal";
+import { Button } from "../common/Button";
+import { Checkbox } from "../common/Checkbox";
+import { Tabs, type TabOption } from "../common/Tabs";
+import { tabPanelProps } from "../common/tabIds";
+import { DiffView } from "../git/DiffView";
+import { useAgentTasksStore } from "../../state/agentTasksStore";
+import { useT } from "../../state/languageStore";
+import {
+  checkAgentWork,
+  deliverAgentTask,
+  generateCommitMessage,
+  getStatus,
+  listAgentTaskRuns,
+  worktreeChangesSince,
+} from "../../lib/ipc/commands";
+import { diffToText } from "../../lib/diffText";
+import { outcomeOf } from "../../lib/agents/workCheck";
+import { isHalted } from "../../lib/agents/tasks";
+import {
+  canReply,
+  deliverablePaths,
+  diffPath,
+  parseVerdict,
+  remarkRequest,
+  withRequest,
+  worktreeOf,
+  type ReviewRemark,
+  type ReviewVerdict,
+} from "../../lib/agents/taskDetail";
+import type { TranslationKey } from "../../lib/i18n/translations";
+import type { AgentTask, AgentTaskRun, AgentWorkReport, FileDiffInfo, RepoStatusInfo } from "../../types/domain";
+
+const FIELD =
+  "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
+
+type DetailTab = "journey" | "changes";
+
+const RUN_STATE: Record<AgentTaskRun["state"], { label: TranslationKey; color: string }> = {
+  queued: { label: "tasks.detail.state.queued", color: "var(--cf-text-muted)" },
+  running: { label: "tasks.detail.state.running", color: "var(--cf-success)" },
+  done: { label: "tasks.detail.state.done", color: "var(--cf-info)" },
+  failed: { label: "tasks.detail.state.failed", color: "var(--cf-danger)" },
+  stopped: { label: "tasks.detail.state.stopped", color: "var(--cf-warning)" },
+};
+
+const REMARK_GROUPS: readonly { field: "must" | "should" | "nit"; label: TranslationKey; color: string }[] = [
+  { field: "must", label: "tasks.detail.must", color: "var(--cf-danger)" },
+  { field: "should", label: "tasks.detail.should", color: "var(--cf-warning)" },
+  { field: "nit", label: "tasks.detail.nit", color: "var(--cf-text-muted)" },
+];
+
+/** What the worktree holds: its diff against the commit it started from, and git's status of it. */
+interface Work {
+  files: FileDiffInfo[];
+  status: RepoStatusInfo | null;
+}
+
+/**
+ * A task read whole (TASK-024): what each of its turns answered, what the work changed, and — in
+ * the same place — telling the agent what to change and handing the work over as one commit
+ * (TASK-025). None of it needs a console.
+ */
+export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose }: { task: AgentTask; initialTab?: DetailTab; onClose: () => void }) {
+  const t = useT();
+  // The board's own copy, so the dialog follows the task while it is open.
+  const task = useAgentTasksStore((s) => s.tasks.find((held) => held.id === opened.id)) ?? opened;
+  const [tab, setTab] = useState<DetailTab>(initialTab);
+  const [runs, setRuns] = useState<AgentTaskRun[] | null>(null);
+  const [work, setWork] = useState<Work | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const site = useMemo(() => (runs ? worktreeOf(runs) : null), [runs]);
+  // Read again whenever the task's latest turn changes: a turn that ended has an answer to show.
+  const runMark = `${task.run?.id ?? ""}:${task.run?.state ?? ""}`;
+
+  useEffect(() => {
+    let current = true;
+    listAgentTaskRuns(task.id)
+      .then((found) => current && setRuns(found))
+      .catch((e: unknown) => current && setError(String(e)));
+    return () => {
+      current = false;
+    };
+  }, [task.id, runMark]);
+
+  const workPath = site?.work_path ?? "";
+  const base = site?.base ?? "";
+  const loadWork = useCallback(async () => {
+    if (!workPath || !base) return;
+    const [files, status] = await Promise.all([
+      worktreeChangesSince(workPath, base),
+      // Without it the untracked files are not offered; the diff is still worth showing.
+      getStatus(workPath).catch(() => null),
+    ]);
+    setWork({ files, status });
+  }, [workPath, base]);
+
+  useEffect(() => {
+    let current = true;
+    loadWork().catch((e: unknown) => current && setError(String(e)));
+    return () => {
+      current = false;
+    };
+  }, [loadWork, runMark]);
+
+  const replying = canReply(task);
+  const halted = isHalted(task);
+  const send = async () => {
+    setSending(true);
+    setError(null);
+    try {
+      await useAgentTasksStore.getState().startUnattended(task.id, { worktree: false, message });
+      setMessage("");
+      onClose();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSending(false);
+    }
+  };
+  const ask = replying ? (remark: ReviewRemark) => setMessage((held) => withRequest(held, remark)) : undefined;
+
+  const tabs: TabOption<DetailTab>[] = [
+    { id: "journey", labelKey: "tasks.detail.tab.journey", icon: Route, ...(runs ? { badge: runs.length } : {}) },
+    { id: "changes", labelKey: "tasks.detail.tab.changes", icon: FileDiff, ...(work ? { badge: work.files.length } : {}) },
+  ];
+
+  return (
+    <Modal titleText={task.title} icon={ListTodo} size="3xl" scroll fill onClose={onClose} dismissible={!sending}>
+      <div className="flex flex-col gap-3">
+        <Tabs options={tabs} activeId={tab} onSelect={setTab} layoutId="task-detail" label={t("tasks.detail.tabs")} />
+
+        {error && (
+          <p role="alert" className="text-ui text-[var(--cf-danger)]">
+            {error}
+          </p>
+        )}
+
+        <div {...tabPanelProps("task-detail", tab)} className="flex flex-col gap-3">
+          {tab === "journey" && <Journey runs={runs} onAsk={ask} />}
+          {tab === "changes" && (
+            <Changes task={task} site={site} loaded={runs !== null} work={work} onDelivered={loadWork} onError={setError} />
+          )}
+        </div>
+
+        {replying && (
+          <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-3">
+            <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t(halted ? "tasks.pipeline.resume" : "tasks.continue")}</legend>
+            {/* Whole: it may be a step's questions, to be answered below (TASK-022). */}
+            {halted && task.progress?.note && (
+              <p className="max-h-56 overflow-y-auto rounded-md border border-[var(--cf-border)] p-2 text-body break-words whitespace-pre-line">
+                {task.progress.note}
+              </p>
+            )}
+            <textarea
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              rows={3}
+              aria-label={t(halted ? "tasks.pipeline.resume" : "tasks.continue")}
+              placeholder={t("tasks.continuePlaceholder")}
+              className={`${FIELD} resize-y`}
+            />
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 text-badge text-[var(--cf-text-muted)]">
+                {halted ? t("tasks.pipeline.resumeHint", { step: task.progress?.step ?? "" }) : t("tasks.continueHint")}
+              </span>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={Play}
+                pending={sending}
+                // A halted pipeline goes on with nothing said; a single turn needs to be told what.
+                disabled={!halted && message.trim() === ""}
+                onClick={() => void send()}
+              >
+                {t(halted ? "tasks.pipeline.resumeSend" : "tasks.continueSend")}
+              </Button>
+            </div>
+          </fieldset>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/** Every turn, oldest first: who did what step, how it ended, what it spent and what it answered. */
+function Journey({ runs, onAsk }: { runs: AgentTaskRun[] | null; onAsk: ((remark: ReviewRemark) => void) | undefined }) {
+  const t = useT();
+  if (!runs) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.loading")}</p>;
+  if (runs.length === 0) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.noRuns")}</p>;
+  return (
+    <ol className="flex flex-col gap-2">
+      {runs.map((run, index) => {
+        const state = RUN_STATE[run.state];
+        const verdict = parseVerdict(run.text);
+        const tokens = run.billed_tokens ?? 0;
+        return (
+          <li key={run.id} className="rounded-md border border-[var(--cf-border)] p-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-badge text-[var(--cf-text-muted)]">
+              <span className="text-ui font-semibold text-[var(--cf-text)]">
+                {index + 1}. {run.step || t("tasks.detail.singleTurn")}
+              </span>
+              <span className="flex items-center gap-1">
+                <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: state.color }} />
+                {t(state.label)}
+              </span>
+              {(run.provider || run.model) && <span>{[run.provider, run.model].filter(Boolean).join(" · ")}</span>}
+              {tokens > 0 && (
+                <span className="tabular-nums">
+                  {t("tasks.detail.spent", { tokens: new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(tokens) })}
+                </span>
+              )}
+            </div>
+            {run.error && <p className="mt-2 text-ui break-words whitespace-pre-line text-[var(--cf-danger)]">{run.error}</p>}
+            {verdict ? (
+              <VerdictView verdict={verdict} onAsk={onAsk} />
+            ) : (
+              run.text && <p className="mt-2 max-h-72 overflow-y-auto text-body break-words whitespace-pre-line">{run.text}</p>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** A reviewer's verdict as it is read: approved or not, then what it asks for, by weight. */
+function VerdictView({ verdict, onAsk }: { verdict: ReviewVerdict; onAsk: ((remark: ReviewRemark) => void) | undefined }) {
+  const t = useT();
+  const ok = verdict.verdict === "ok";
+  const Icon = ok ? CircleCheck : CircleAlert;
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <p className="flex items-center gap-1.5 text-ui font-medium" style={{ color: ok ? "var(--cf-success)" : "var(--cf-danger)" }}>
+        <Icon size={14} aria-hidden />
+        {t(ok ? "tasks.detail.verdictOk" : "tasks.detail.verdictFix")}
+      </p>
+      {REMARK_GROUPS.map(({ field, label, color }) => {
+        const remarks = verdict[field];
+        if (remarks.length === 0) return null;
+        return (
+          <section key={field} aria-label={t(label)}>
+            <h3 className="text-badge font-semibold" style={{ color }}>
+              {t(label)} · {remarks.length}
+            </h3>
+            <ul className="mt-1 flex flex-col gap-1">
+              {remarks.map((remark) => (
+                <li key={remarkRequest(remark)} className="flex items-start gap-2">
+                  <p className="min-w-0 flex-1 text-body break-words">
+                    {remark.file && (
+                      <code className="mr-1.5 text-badge text-[var(--cf-text-muted)]">
+                        {remark.line > 0 ? `${remark.file}:${remark.line}` : remark.file}
+                      </code>
+                    )}
+                    {remark.text}
+                  </p>
+                  {onAsk && (
+                    <Button size="sm" icon={CornerDownLeft} onClick={() => onAsk(remark)}>
+                      {t("tasks.detail.askChange")}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** What the task's worktree holds since it was made, the project's check of it, and the hand-over. */
+function Changes({
+  task,
+  site,
+  loaded,
+  work,
+  onDelivered,
+  onError,
+}: {
+  task: AgentTask;
+  site: AgentTaskRun | null;
+  /** Whether the turns were read: until then "no worktree" cannot be said. */
+  loaded: boolean;
+  work: Work | null;
+  onDelivered: () => Promise<void>;
+  onError: (error: string | null) => void;
+}) {
+  const t = useT();
+  const [report, setReport] = useState<AgentWorkReport | null>(null);
+  const [checking, setChecking] = useState(false);
+  const paths = useMemo(() => (work ? deliverablePaths(work.files, work.status) : []), [work]);
+  // What is left out, rather than what is taken: a file that appears later is taken by default.
+  const [excluded, setExcluded] = useState<readonly string[]>([]);
+  const chosen = paths.filter((path) => !excluded.includes(path));
+  const [commitMessage, setCommitMessage] = useState("");
+  const [busy, setBusy] = useState<"generate" | "deliver" | null>(null);
+  const [delivered, setDelivered] = useState(false);
+
+  if (!loaded) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.loading")}</p>;
+  if (!site) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.noWorktree")}</p>;
+  if (!work) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.loading")}</p>;
+
+  const guard = async (kind: "generate" | "deliver", action: () => Promise<void>) => {
+    setBusy(kind);
+    onError(null);
+    try {
+      await action();
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const generate = () =>
+    guard("generate", async () => {
+      const files = work.files.filter((file) => chosen.includes(diffPath(file)));
+      setCommitMessage(await generateCommitMessage(diffToText(files)));
+    });
+  const deliver = () =>
+    guard("deliver", async () => {
+      await deliverAgentTask(task.id, commitMessage, chosen);
+      setDelivered(true);
+      setCommitMessage("");
+      await onDelivered();
+    });
+  const check = async () => {
+    setChecking(true);
+    onError(null);
+    try {
+      // Against the commit the worktree was made from, which a task knows; a console's dialog
+      // compares with the branch it would merge into (AGT-023).
+      setReport(await checkAgentWork(site.repo_path, site.branch, site.base, task.project_id));
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+  const outcome = report ? outcomeOf(report) : null;
+  const working = !!task.run && (task.run.state === "queued" || task.run.state === "running");
+
+  return (
+    <>
+      <p className="text-badge text-[var(--cf-text-muted)]">
+        {t("tasks.detail.branch", { branch: site.branch })} · <code>{site.work_path}</code>
+      </p>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" icon={ListChecks} pending={checking} onClick={() => void check()}>
+          {t(report ? "agents.check.again" : "agents.check.run")}
+        </Button>
+        {outcome && (
+          <span
+            className="text-ui"
+            style={{ color: outcome === "failed" ? "var(--cf-danger)" : outcome === "flagged" ? "var(--cf-warning)" : "var(--cf-success)" }}
+          >
+            {t(`agents.check.${outcome}`, { n: report?.flags.length ?? 0 })}
+          </span>
+        )}
+        {!report && <span className="min-w-0 flex-1 text-badge text-[var(--cf-text-muted)]">{t("agents.check.hint")}</span>}
+      </div>
+      {report?.verification && !report.verification.passed && (
+        <pre className="max-h-48 overflow-auto rounded-md border border-[var(--cf-border)] p-2 text-badge whitespace-pre-wrap">
+          {report.verification.output}
+        </pre>
+      )}
+
+      {paths.length === 0 ? (
+        <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.noChanges")}</p>
+      ) : (
+        <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-3" disabled={working}>
+          <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.deliver.title")}</legend>
+          <p className="text-badge text-[var(--cf-text-muted)]">{t("tasks.deliver.hint")}</p>
+          <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+            {paths.map((path) => (
+              <li key={path}>
+                <label className="flex items-center gap-2 text-ui">
+                  <Checkbox
+                    checked={!excluded.includes(path)}
+                    onChange={(take) => setExcluded(take ? excluded.filter((p) => p !== path) : [...excluded, path])}
+                  />
+                  <code className="min-w-0 break-all">{path}</code>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <textarea
+            value={commitMessage}
+            onChange={(e) => {
+              setCommitMessage(e.target.value);
+              setDelivered(false);
+            }}
+            rows={4}
+            aria-label={t("tasks.deliver.message")}
+            placeholder={t("tasks.deliver.messagePlaceholder")}
+            className={`${FIELD} resize-y font-mono`}
+          />
+          <div className="flex items-center gap-2">
+            <span role="status" className="min-w-0 flex-1 text-badge text-[var(--cf-success)]">
+              {delivered ? t("tasks.deliver.done") : ""}
+            </span>
+            <Button size="sm" icon={Sparkles} pending={busy === "generate"} disabled={busy !== null || chosen.length === 0} onClick={() => void generate()}>
+              {t("changes.generateWithAi")}
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={GitCommitHorizontal}
+              pending={busy === "deliver"}
+              disabled={busy !== null || chosen.length === 0 || commitMessage.trim() === ""}
+              onClick={() => void deliver()}
+            >
+              {t("tasks.deliver.commit", { n: chosen.length })}
+            </Button>
+          </div>
+        </fieldset>
+      )}
+
+      {work.files.length > 0 && <DiffView files={work.files} />}
+    </>
+  );
+}

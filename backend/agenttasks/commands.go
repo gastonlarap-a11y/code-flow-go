@@ -203,6 +203,26 @@ func Register(r *bridge.Registry, deps Deps) {
 		return deps.Runner.SavePlan(ctx, groupID, plan)
 	})
 
+	// A task's work as one commit, of the files and under the message the person chose (TASK-025).
+	r.Add("deliver_agent_task", func(ctx context.Context, p bridge.Params) (any, error) {
+		if deps.Runner == nil {
+			return nil, errNoRunner
+		}
+		taskID, err := bridge.Arg[string](p, "taskId")
+		if err != nil {
+			return nil, err
+		}
+		message, err := bridge.Arg[string](p, "message")
+		if err != nil {
+			return nil, err
+		}
+		paths, err := bridge.Arg[[]string](p, "paths")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Runner.Deliver(ctx, taskID, message, paths)
+	})
+
 	r.Add("list_agent_task_runs", func(ctx context.Context, p bridge.Params) (any, error) {
 		taskID, err := bridge.Arg[string](p, "taskId")
 		if err != nil {

@@ -267,6 +267,14 @@ func Register(r *bridge.Registry, deps Deps) {
 		}
 		return WorktreeDiff(ctx, repo, branch, target)
 	})
+	// What a task's worktree holds that the commit it was made from does not (TASK-024).
+	withRepo("worktree_changes_since", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
+		commit, err := bridge.Arg[string](p, "commit")
+		if err != nil {
+			return nil, err
+		}
+		return ChangesSince(ctx, repo, commit)
+	})
 	// Into any local branch, not only the checked-out one (GIT-053).
 	withRepo("worktree_merge", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
 		branch, err := bridge.Arg[string](p, "branch")

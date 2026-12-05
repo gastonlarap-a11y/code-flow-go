@@ -124,6 +124,12 @@ type Workplace interface {
 	Abandon(ctx context.Context, path string) error
 	// Commit records everything changed in a worktree, reporting whether anything was.
 	Commit(ctx context.Context, path, message string) (bool, error)
+	// Squash replaces what the worktree at path holds since the commit base by one commit of
+	// paths, with message (TASK-025). What is not among paths stays in the worktree, uncommitted.
+	Squash(ctx context.Context, path, base, message string, paths []string) error
+	// Agent is one of the workspace's agents by its id, as a role to work as (TASK-026); false
+	// when it is gone, switched off, or of another workspace.
+	Agent(ctx context.Context, workspaceID, id string) (Role, bool)
 	// Verify runs the project's verification command in dir; false when the project has none.
 	Verify(ctx context.Context, projectID, dir string) (Check, bool)
 	// Changes is what dir holds that the commit base does not, shaped for a prompt within budget
@@ -193,6 +199,10 @@ type StartRequest struct {
 	// Pipeline runs the task through a pipeline's steps instead of one turn (TASK-009); always in
 	// a worktree of its own. Blank on a task whose pipeline halted resumes it where it stopped.
 	Pipeline string `json:"pipeline"`
+	// Agent is the workspace's agent a single turn works as (TASK-026): its prompt, and its engine
+	// and model unless Provider and Model say otherwise. Blank is nobody in particular. A
+	// pipeline's steps choose their own by role, so it is not read there.
+	Agent string `json:"agent"`
 
 	// Base is the branch the task's worktree is made from, blank for where the project stands;
 	// Role is who does the work (TASK-011). Both are a team's to set (TASK-014), never the
@@ -421,9 +431,20 @@ func singlePrompt(task Task, message string, continuing bool) string {
 func (r *Runner) work(ctx context.Context, task Task, run Run, request StartRequest) {
 	r.announce(ctx, task.ID)
 	role := r.roleOf(ctx, task.WorkspaceID, request.Role)
+	provider, model := firstOf(role.Provider, request.Provider), firstOf(role.Model, request.Model)
+	if request.Role == "" && request.Agent != "" {
+		// The person's own choice of agent (TASK-026). What they chose beside it — an engine, a
+		// model — is theirs too, and wins over the agent's.
+		lookup, cancel := after(ctx, 10*time.Second)
+		if agent, found := r.place.Agent(lookup, task.WorkspaceID, request.Agent); found {
+			role = agent
+			provider, model = firstOf(request.Provider, agent.Provider), firstOf(request.Model, agent.Model)
+		}
+		cancel()
+	}
 	run = r.turn(ctx, run, Turn{
 		Prompt: run.Prompt, SystemPrompt: withRole(SystemPrompt, role), WorkDir: run.WorkPath, SessionID: run.SessionID,
-		Provider: firstOf(role.Provider, request.Provider), Model: firstOf(role.Model, request.Model),
+		Provider: provider, Model: model,
 	})
 
 	if run.State == RunDone {

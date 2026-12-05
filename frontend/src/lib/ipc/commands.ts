@@ -426,6 +426,8 @@ export interface AgentTaskRunRequest {
    * turn — or, on a task whose pipeline halted, going on with it where it stopped.
    */
   pipeline: string;
+  /** The workspace's agent a single turn works as, by its id; "" is nobody in particular (TASK-026). */
+  agent: string;
 }
 
 /** The pipelines a workspace's tasks can be run through: the built-in ones, then its own (TASK-009, TASK-017). */
@@ -474,6 +476,14 @@ export const stopAgentTaskRun = (taskId: string) => invoke<void>("stop_agent_tas
 
 /** A task's unattended turns, oldest first. */
 export const listAgentTaskRuns = (taskId: string) => invoke<AgentTaskRun[]>("list_agent_task_runs", { taskId });
+
+/** What a task's worktree holds that the commit it was made from does not, uncommitted edits included (TASK-024). */
+export const worktreeChangesSince = (repoPath: string, commit: string) =>
+  invoke<FileDiffInfo[]>("worktree_changes_since", { repoPath, commit });
+
+/** A task's work as one commit of `paths` under `message`; what is left out stays uncommitted (TASK-025). */
+export const deliverAgentTask = (taskId: string, message: string, paths: string[]) =>
+  invoke<AgentTask>("deliver_agent_task", { taskId, message, paths });
 
 /** What merging an agent's branch into `target` would bring in (GIT-054). */
 export const worktreeDiff = (repoPath: string, branch: string, target: string) =>
