@@ -32,10 +32,12 @@ Tiene dos pestañas de configuración:
 ### 🧑‍💻 Agentes
 Cada agente es un **rol** de tu proceso, con:
 - **Nombre** (p. ej. \`spec-author\`, \`implementer\`, \`reviewer\`).
-- **Rol** — una línea de qué hace.
+- **Rol** — a cuál de los roles del tablero reemplaza: desarrollador, backend, frontend, QA, arquitecto, revisor, seguridad o líder. «Sin rol» es un agente que ningún pipeline usa.
 - **Modelo** — qué modelo de IA usa ese rol.
-- **Prompt** — instrucciones propias del rol (opcional).
+- **Prompt** — instrucciones propias del rol. **Sin prompt, el agente no reemplaza a nadie.**
 - **On/off** — para activarlo o no.
+
+**Qué hace un agente con rol:** cuando un paso de un pipeline del tablero de Agentes pide ese rol, se usa **tu** agente —su prompt, su motor y su modelo— en vez del rol que trae la app. Si dos agentes activos tienen el mismo rol, manda el primero de la lista.
 
 Consejo: **asigna el modelo según cuánto razonamiento pide el rol.** Diseñar una spec pide un modelo fuerte; mover estados o tareas mecánicas, uno más liviano y barato.
 
@@ -50,13 +52,14 @@ Review
 Done
 \`\`\`
 
-Definen el "pipeline" de tu flujo.
+Son tu plano del proceso, para leer: **no se ejecutan**. Los pasos que sí corren se definen en la vista **Agentes → Pipelines**.
 
 ## Cómo configurarlo (paso a paso)
 
-1. Ve a la pestaña **Agentes** y agrega los roles de tu proceso. A cada uno ponle su **modelo** y, si quieres, un **prompt**.
-2. Ve a **Etapas** y escribe las fases de tu flujo, **una por línea**.
-3. Listo: esa es tu definición de SDD/harness para este workspace.
+1. Ve a la pestaña **Agentes** y agrega los roles de tu proceso. A cada uno elígele su **rol**, su **modelo** y escríbele su **prompt**.
+2. En la vista **Agentes → Pipelines** arma los pasos (planificar, escribir, revisar, actualizar una carpeta de contexto) y dile a cada uno qué rol lo hace.
+3. En **Ajustes → Consolas de agentes** escribe las instrucciones del workspace y registra sus carpetas de contexto: las reciben tanto las consolas como las tareas en segundo plano.
+4. Si quieres, anota en **Etapas** las fases de tu flujo, **una por línea**.
 
 ## Buenas prácticas (breve)
 
@@ -66,9 +69,11 @@ Definen el "pipeline" de tu flujo.
 - **Modelo acorde al rol:** razonamiento alto → modelo capaz; mecánico → modelo liviano.
 - **Un solo lugar de verdad** para el estado de cada tarea, y muévelo apenas cambia la realidad.
 
-## Nota sobre el estado actual
+## Qué opera y qué no
 
-Por ahora esta sección es **configuración y orientación**: guardas tus agentes y etapas. La parte **operativa** —un tablero de tareas por etapa y ejecutar el flujo— es una fase siguiente. Es decir, definir agentes/etapas aún **no cambia** lo que hace la IA en las otras funciones; es tu plano del proceso.
+- **Agentes con rol y prompt: operan.** Son quienes ejecutan los pasos de los pipelines del tablero de Agentes.
+- **Etapas: no operan.** Son texto de referencia.
+- Las revisiones de PR, el chat y «Corregir con IA» **no** usan estos agentes: tienen sus propios ajustes.
 `;
 
 export const SDD_GUIDE_EN = `# SDD & Harness — Manual
@@ -99,10 +104,12 @@ It has two configuration tabs:
 ### 🧑‍💻 Agents
 Each agent is a **role** in your process, with:
 - **Name** (e.g. \`spec-author\`, \`implementer\`, \`reviewer\`).
-- **Role** — a one-liner on what it does.
+- **Role** — which of the board's roles it stands in for: developer, backend, frontend, QA, architect, reviewer, security or lead. "No role" is an agent no pipeline uses.
 - **Model** — which AI model that role uses.
-- **Prompt** — its own instructions (optional).
+- **Prompt** — its own instructions. **With no prompt, the agent stands in for nobody.**
 - **On/off** — enable it or not.
+
+**What an agent with a role does:** when a step of a pipeline on the Agents board asks for that role, **your** agent is used — its prompt, engine and model — instead of the one the app ships. When two enabled agents share a role, the first in the list wins.
 
 Tip: **pick the model by how much reasoning the role needs.** Designing a spec wants a strong model; moving statuses or mechanical work, a lighter, cheaper one.
 
@@ -117,13 +124,14 @@ Review
 Done
 \`\`\`
 
-They define your flow's "pipeline".
+They are your blueprint of the process, to be read: **they do not run**. The steps that do run are defined in the **Agents → Pipelines** view.
 
 ## How to configure it (step by step)
 
-1. Go to the **Agents** tab and add your process's roles. Give each its **model** and, if you want, a **prompt**.
-2. Go to **Stages** and write your flow's phases, **one per line**.
-3. Done: that's your SDD/harness definition for this workspace.
+1. Go to the **Agents** tab and add your process's roles. Pick each one's **role** and **model**, and write its **prompt**.
+2. In the **Agents → Pipelines** view build the steps (plan, write, review, update a context folder) and say which role does each.
+3. In **Settings → Agent consoles** write the workspace's instructions and register its context folders: consoles and background tasks both get them.
+4. If you like, note your flow's phases in **Stages**, **one per line**.
 
 ## Best practices (brief)
 
@@ -133,7 +141,9 @@ They define your flow's "pipeline".
 - **Model to match the role:** high reasoning → capable model; mechanical → light model.
 - **One source of truth** for each task's status, moved as soon as reality changes.
 
-## Note on the current state
+## What runs and what does not
 
-For now this section is **configuration and orientation**: you save your agents and stages. The **operational** part — a task board by stage and running the flow — is a next phase. So defining agents/stages doesn't yet **change** what the AI does elsewhere; it's your blueprint of the process.
+- **Agents with a role and a prompt: they run.** They carry out the steps of the pipelines on the Agents board.
+- **Stages: they do not.** They are reference text.
+- Pull-request reviews, the chat and "Fix with AI" do **not** use these agents: they have settings of their own.
 `;

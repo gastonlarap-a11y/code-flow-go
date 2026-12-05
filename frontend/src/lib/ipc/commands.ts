@@ -647,8 +647,11 @@ export const upsertReviewContext = (
   name: string,
   content: string,
   enabled: boolean,
-  /** Where it is read from when it is not its own text (REVIEW-056). */
-  source: { folderId: string; patterns: string } = { folderId: "", patterns: "" },
+  /**
+   * Where it is read from when it is not its own text (REVIEW-056), and the one project it is for
+   * (REVIEW-057) — "" being every review of the workspace.
+   */
+  source: { folderId: string; patterns: string; projectId?: string } = { folderId: "", patterns: "" },
 ) =>
   invoke<ReviewContext>("upsert_review_context", {
     id: id ?? null,
@@ -658,6 +661,7 @@ export const upsertReviewContext = (
     enabled,
     folderId: source.folderId,
     patterns: source.patterns,
+    projectId: source.projectId ?? "",
   });
 
 /** What a review context would read from a context folder with these patterns (REVIEW-056). */
@@ -731,7 +735,7 @@ export const listContextFolders = (workspaceId: string) =>
 /** Saves a context folder; `id` undefined creates one. Rejects with why a folder cannot be one. */
 export const upsertContextFolder = (
   id: string | undefined,
-  folder: Pick<ContextFolder, "workspace_id" | "path" | "purpose" | "writable" | "enabled">,
+  folder: Pick<ContextFolder, "workspace_id" | "path" | "purpose" | "writable" | "closing_only" | "enabled">,
 ) =>
   invoke<ContextFolder>("upsert_context_folder", {
     id: id ?? null,
@@ -739,6 +743,7 @@ export const upsertContextFolder = (
     path: folder.path,
     purpose: folder.purpose,
     writable: folder.writable,
+    closingOnly: folder.closing_only,
     enabled: folder.enabled,
   });
 

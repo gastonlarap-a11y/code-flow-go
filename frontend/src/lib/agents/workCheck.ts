@@ -8,6 +8,9 @@ export const FLAG_LABEL: Record<AgentWorkFlag["kind"], TranslationKey> = {
   test_removed: "agents.check.flag.testRemoved",
   test_skipped: "agents.check.flag.testSkipped",
   check_silenced: "agents.check.flag.checkSilenced",
+  hook_changed: "agents.check.flag.hookChanged",
+  agent_config_changed: "agents.check.flag.agentConfigChanged",
+  dependencies_changed: "agents.check.flag.dependenciesChanged",
 };
 
 /** How a check came out, for the one line that sums it up. */
@@ -34,6 +37,9 @@ const FLAG_FOR_AGENT: Record<AgentWorkFlag["kind"], string> = {
   test_removed: "test removed",
   test_skipped: "test skipped",
   check_silenced: "check silenced",
+  hook_changed: "git hook changed",
+  agent_config_changed: "agent configuration changed",
+  dependencies_changed: "dependencies changed",
 };
 
 /** How much of a failing command's output goes back to the agent, from its end. */

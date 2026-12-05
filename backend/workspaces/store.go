@@ -410,7 +410,21 @@ func (s *Store) MoveProjectToWorkspace(ctx context.Context, id, workspaceID stri
 // DeleteProject removes it, and with it every activity row, job history entry, review run, DBML
 // layout and ticket link that referenced it.
 func (s *Store) DeleteProject(ctx context.Context, id string) error {
-	return s.update(ctx, `DELETE FROM projects WHERE id = ?`, id)
+	return s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id)
+		if err != nil {
+			return fmt.Errorf("delete project: %w", err)
+		}
+		if affected, _ := result.RowsAffected(); affected == 0 {
+			return ErrNotFound
+		}
+		// A review context that was this project's alone (REVIEW-057) has no review left to brief.
+		// It is no foreign key, so it does not go with the row by itself.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM review_contexts WHERE scope_project_id = ?`, id); err != nil {
+			return fmt.Errorf("delete the project's review contexts: %w", err)
+		}
+		return nil
+	})
 }
 
 // ---- the pull-request host link ---------------------------------------------------------------
@@ -523,7 +537,7 @@ func (s *Store) ListReviewContexts(ctx context.Context, workspaceID string) ([]R
 	out := make([]ReviewContext, 0, 4)
 	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
 		rows, err := db.QueryContext(ctx,
-			`SELECT id, workspace_id, name, content, enabled, created_at, folder_id, patterns
+			`SELECT id, workspace_id, name, content, enabled, created_at, folder_id, patterns, scope_project_id
 			   FROM review_contexts WHERE workspace_id = ? ORDER BY created_at`, workspaceID)
 		if err != nil {
 			return fmt.Errorf("list review contexts: %w", err)
@@ -532,7 +546,7 @@ func (s *Store) ListReviewContexts(ctx context.Context, workspaceID string) ([]R
 
 		for rows.Next() {
 			var c ReviewContext
-			if err := rows.Scan(&c.ID, &c.WorkspaceID, &c.Name, &c.Content, &c.Enabled, &c.CreatedAt, &c.FolderID, &c.Patterns); err != nil {
+			if err := rows.Scan(&c.ID, &c.WorkspaceID, &c.Name, &c.Content, &c.Enabled, &c.CreatedAt, &c.FolderID, &c.Patterns, &c.ProjectID); err != nil {
 				return fmt.Errorf("scan review context: %w", err)
 			}
 			out = append(out, c)
@@ -545,14 +559,24 @@ func (s *Store) ListReviewContexts(ctx context.Context, workspaceID string) ([]R
 // UpsertReviewContext creates a context when id is nil and updates it otherwise, returning the row
 // as it now stands — which is what the renderer puts straight into its store.
 //
-// source names the context folder the context is read from (REVIEW-056); the zero value is a
-// context that is its own text. A folder of another workspace is refused.
+// source names the context folder the context is read from (REVIEW-056) and the one project it is
+// for (REVIEW-057); the zero value is a context that is its own text, for every review of the
+// workspace. A folder or a project of another workspace is refused.
 func (s *Store) UpsertReviewContext(
 	ctx context.Context, id *string, workspaceID, name, content string, enabled bool, source ReviewContextSource,
 ) (ReviewContext, error) {
 	row := ReviewContext{
 		WorkspaceID: workspaceID, Name: name, Content: content, Enabled: enabled,
-		FolderID: source.FolderID, Patterns: strings.TrimSpace(source.Patterns),
+		FolderID: source.FolderID, Patterns: strings.TrimSpace(source.Patterns), ProjectID: source.ProjectID,
+	}
+	if row.ProjectID != "" {
+		project, err := s.GetProject(ctx, row.ProjectID)
+		if err != nil {
+			return ReviewContext{}, err
+		}
+		if project.WorkspaceID != workspaceID {
+			return ReviewContext{}, ErrProjectNotInWorkspace
+		}
 	}
 	if row.FolderID == "" {
 		row.Patterns = ""
@@ -570,8 +594,10 @@ func (s *Store) UpsertReviewContext(
 		if id != nil && *id != "" {
 			row.ID = *id
 			result, err := tx.ExecContext(ctx,
-				`UPDATE review_contexts SET name = ?, content = ?, enabled = ?, folder_id = ?, patterns = ? WHERE id = ?`,
-				name, content, boolToInt(enabled), row.FolderID, row.Patterns, row.ID)
+				`UPDATE review_contexts
+				    SET name = ?, content = ?, enabled = ?, folder_id = ?, patterns = ?, scope_project_id = ?
+				  WHERE id = ?`,
+				name, content, boolToInt(enabled), row.FolderID, row.Patterns, row.ProjectID, row.ID)
 			if err != nil {
 				return fmt.Errorf("update review context: %w", err)
 			}
@@ -585,9 +611,10 @@ func (s *Store) UpsertReviewContext(
 		row.ID = newID()
 		row.CreatedAt = s.clock.Now()
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO review_contexts (id, workspace_id, name, content, enabled, created_at, folder_id, patterns)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			row.ID, workspaceID, name, content, boolToInt(enabled), row.CreatedAt, row.FolderID, row.Patterns)
+			`INSERT INTO review_contexts
+			   (id, workspace_id, name, content, enabled, created_at, folder_id, patterns, scope_project_id)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			row.ID, workspaceID, name, content, boolToInt(enabled), row.CreatedAt, row.FolderID, row.Patterns, row.ProjectID)
 		if err != nil {
 			return fmt.Errorf("create review context: %w", err)
 		}

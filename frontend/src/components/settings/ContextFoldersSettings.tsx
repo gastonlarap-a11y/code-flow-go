@@ -3,6 +3,7 @@ import { FolderPlus, SquareTerminal, Trash2 } from "lucide-react";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
 import { IconButton } from "../common/IconButton";
+import { Select } from "../common/Select";
 import { Tooltip } from "../common/Tooltip";
 import { deleteContextFolder, listContextFolders, pickFolder, upsertContextFolder } from "../../lib/ipc/commands";
 import { useAgentsStore } from "../../state/agentsStore";
@@ -12,6 +13,25 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import type { ContextFolder } from "../../types/domain";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Who may change a folder (WS-013): nobody, a pipeline's closing step alone, or every agent. */
+type WriteMode = "never" | "closing" | "always";
+
+const WRITE_MODES: Record<WriteMode, Pick<ContextFolder, "writable" | "closing_only">> = {
+  never: { writable: false, closing_only: false },
+  closing: { writable: true, closing_only: true },
+  always: { writable: true, closing_only: false },
+};
+
+const WRITE_MODE_ORDER: readonly WriteMode[] = ["never", "closing", "always"];
+
+const WRITE_MODE_HINT = {
+  never: "settings.contextFolderWritableHint",
+  closing: "settings.contextFolderWriteClosingHint",
+  always: "settings.contextFolderWriteAlwaysHint",
+} as const;
+
+const writeModeOf = (folder: ContextFolder): WriteMode => (!folder.writable ? "never" : folder.closing_only ? "closing" : "always");
 
 /**
  * The folders outside a repository that a workspace's agents are handed (WS-012): each with what
@@ -56,7 +76,7 @@ export function ContextFoldersSettings() {
   const add = async () => {
     const path = await pickFolder();
     if (!path) return;
-    await run(() => upsertContextFolder(undefined, { workspace_id: workspaceId, path, purpose: "", writable: false, enabled: true }));
+    await run(() => upsertContextFolder(undefined, { workspace_id: workspaceId, path, purpose: "", ...WRITE_MODES.never, enabled: true }));
   };
 
   const save = (folder: ContextFolder, patch: Partial<ContextFolder>) =>
@@ -115,11 +135,26 @@ export function ContextFoldersSettings() {
               />
             </div>
             <PurposeField folder={folder} onSave={(purpose) => void save(folder, { purpose })} />
-            <label className="mt-1.5 flex items-center gap-1.5 text-body">
-              <Checkbox checked={folder.writable} onChange={(writable) => void save(folder, { writable })} />
+            <label className="mt-1.5 flex flex-col gap-1 text-body text-[var(--cf-text-muted)]">
               {t("settings.contextFolderWritable")}
+              <div className="w-72 max-w-full">
+                <Select
+                  value={writeModeOf(folder)}
+                  ariaLabel={t("settings.contextFolderWritable")}
+                  onChange={(picked) => {
+                    // The Select answers a string; only one of the three it was given can come back.
+                    const mode = WRITE_MODE_ORDER.find((known) => known === picked);
+                    if (mode) void save(folder, WRITE_MODES[mode]);
+                  }}
+                  options={[
+                    { value: "never", label: t("settings.contextFolderWriteNever") },
+                    { value: "closing", label: t("settings.contextFolderWriteClosing") },
+                    { value: "always", label: t("settings.contextFolderWriteAlways") },
+                  ]}
+                />
+              </div>
             </label>
-            <p className="mt-0.5 text-caption text-[var(--cf-text-muted)]">{t("settings.contextFolderWritableHint")}</p>
+            <p className="mt-0.5 text-caption text-[var(--cf-text-muted)]">{t(WRITE_MODE_HINT[writeModeOf(folder)])}</p>
           </li>
         ))}
       </ul>

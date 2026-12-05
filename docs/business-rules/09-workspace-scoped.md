@@ -227,7 +227,7 @@ the person writes is the only thing an agent is told about it.
 | Command | Params | Returns |
 |---|---|---|
 | `list_context_folders` | `workspaceId: string` | `ContextFolder[]`, oldest first |
-| `upsert_context_folder` | `workspaceId: string`, `path: string`, `purpose?: string`, `writable?: bool` (false), `enabled?: bool` (true), `id?: string` | the saved `ContextFolder` |
+| `upsert_context_folder` | `workspaceId: string`, `path: string`, `purpose?: string`, `writable?: bool` (false), `closingOnly?: bool` (false, WS-013), `enabled?: bool` (true), `id?: string` | the saved `ContextFolder` |
 | `delete_context_folder` | `id: string` | `null` |
 
 `ContextFolder`: `id`, `workspace_id`, `path`, `purpose`, `writable`, `enabled`, `created_at`.
@@ -240,6 +240,29 @@ workspace deletes its folders' rows (`ON DELETE CASCADE`); a folder on disk is n
 A folder that later disappears stays registered and is left out when a console opens (AGT-028).
 **Frontend dependency**: Settings → Agent consoles. Adding goes through the WS-001 folder picker;
 the purpose is saved when its field is left; a refusal is shown above the list.
+**Markers**: none
+
+### WS-013 A context folder only a pipeline's closing step may change
+**Implementation**: `backend/workspaces/contextfolders.go` (`ContextFolder.ClosingOnly`,
+`AgentsMayWrite`, `ContextNote`) · `backend/app/agentcontext.go` (`grantFolders`) ·
+`backend/storage/migrations.go` (`addClosingOnlyToContextFolders`)
+**Behaviour**: a writable folder was writable by every agent of the workspace, so documentation an
+agent was meant to bring up to date *after* the work could be edited while the work was being done.
+`closing_only` narrows `writable`: such a folder is handed **read-only** to every console and to
+every unattended turn that plans, writes or reviews (the same `--add-dir` and edit deny as a folder
+that is not writable, AGT-028), and is told about as *read only for you: it is brought up to date by
+a separate step after the work*. Only a pipeline's context step (TASK-020), which works in the
+folder itself, changes it — and leaves what it changed uncommitted.
+
+`upsert_context_folder` accepts `closingOnly?: bool` (false); `ContextFolder` carries
+`closing_only`. It is stored off on a folder that is not writable: narrowing a permission that was
+not given narrows nothing. `workspace_context_folders` gains `closing_only` (a guarded
+`ADD COLUMN`, 0 on every existing row — a folder that was writable stays writable by every agent).
+**Edge cases**: a console opened *in* the folder (AGT-029) works there as in any folder it is
+launched in — the narrowing is about a folder handed over beside the agent's own. Codex has no
+grant to refuse with and is only told (SEC-017).
+**Frontend dependency**: Settings → Agent consoles: "Who may change it" — nobody, only a pipeline's
+closing step, any agent — in place of the checkbox, with a line under it saying what the choice means.
 **Markers**: none
 
 ## Settings

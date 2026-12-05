@@ -41,6 +41,9 @@ const (
 // ErrContextFolderNotInWorkspace refuses a review context reading another workspace's folder.
 var ErrContextFolderNotInWorkspace = errors.New("that context folder is not one of this workspace's")
 
+// ErrProjectNotInWorkspace refuses a review context limited to another workspace's project.
+var ErrProjectNotInWorkspace = errors.New("that project is not one of this workspace's")
+
 // FolderContextFile is one file a pattern matched, and what became of it.
 type FolderContextFile struct {
 	// Path is relative to the folder and `/`-separated.
@@ -207,10 +210,21 @@ func readFolderContextFile(name string) (body string, cut bool, err error) {
 //
 // A context whose folder is gone, switched off or unreadable comes back with no content, which a
 // briefing leaves out — a review is never refused for a folder it was only going to read.
-func (s *Store) ReviewContextsForPrompt(ctx context.Context, workspaceID string) ([]ReviewContext, error) {
-	stored, err := s.ListReviewContexts(ctx, workspaceID)
+//
+// projectID is the project under review (REVIEW-057): a context limited to another project is left
+// out, and with "" — a review with no project, as one made from a pasted link — so is every
+// limited one. The limit is applied before anything is read, so another project's folder costs
+// this review neither time nor budget.
+func (s *Store) ReviewContextsForPrompt(ctx context.Context, workspaceID, projectID string) ([]ReviewContext, error) {
+	all, err := s.ListReviewContexts(ctx, workspaceID)
 	if err != nil {
 		return nil, err
+	}
+	stored := make([]ReviewContext, 0, len(all))
+	for _, row := range all {
+		if row.ProjectID == "" || row.ProjectID == projectID {
+			stored = append(stored, row)
+		}
 	}
 
 	budget := MaxFolderContextsChars

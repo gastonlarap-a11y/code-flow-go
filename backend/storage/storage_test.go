@@ -149,6 +149,12 @@ func TestMigrationsAreIdempotent(t *testing.T) {
 
 	assert.Equal(t, before, objects(t, second, "table"))
 	assert.Len(t, objects(t, second, "index"), 13)
+
+	// The step that converts the 2.x table drops a `review_contexts.project_id` whenever it finds
+	// one, which is every start. The project a context is for (REVIEW-057) is therefore kept under
+	// another name, and this is what says the second start left it alone.
+	assert.Contains(t, columns(t, second, "review_contexts"), "scope_project_id")
+	assert.NotContains(t, columns(t, second, "review_contexts"), "project_id")
 }
 
 func TestForeignKeysCascade(t *testing.T) {

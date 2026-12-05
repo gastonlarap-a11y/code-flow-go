@@ -26,7 +26,8 @@ type Projects interface {
 	GetWorkspacePrompt(ctx context.Context, workspaceID, kind string) (string, error)
 	// ReviewContextsForPrompt is the contexts as a review reads them: one fed by a context folder
 	// comes with what the folder holds now (REVIEW-056).
-	ReviewContextsForPrompt(ctx context.Context, workspaceID string) ([]workspaces.ReviewContext, error)
+	// projectID leaves out a context limited to another project (REVIEW-057).
+	ReviewContextsForPrompt(ctx context.Context, workspaceID, projectID string) ([]workspaces.ReviewContext, error)
 	ListMCPs(ctx context.Context, workspaceID string) ([]workspaces.MCP, error)
 }
 
@@ -58,7 +59,10 @@ type reviewConfiguration struct {
 //
 // A blank methodology means the built-in one, not an empty prompt: clearing the field in Settings
 // writes an empty string and the user means "use the default" by it.
-func (d PipelineDeps) reviewConfig(ctx context.Context, workspaceID string) (reviewConfiguration, error) {
+//
+// projectID is the project under review, "" when there is none (a review from a pasted link): it
+// decides which contexts limited to one project take part (REVIEW-057).
+func (d PipelineDeps) reviewConfig(ctx context.Context, workspaceID, projectID string) (reviewConfiguration, error) {
 	if d.Projects == nil || workspaceID == "" {
 		return reviewConfiguration{}, nil
 	}
@@ -67,7 +71,7 @@ func (d PipelineDeps) reviewConfig(ctx context.Context, workspaceID string) (rev
 	if err != nil {
 		return reviewConfiguration{}, err
 	}
-	stored, err := d.Projects.ReviewContextsForPrompt(ctx, workspaceID)
+	stored, err := d.Projects.ReviewContextsForPrompt(ctx, workspaceID, projectID)
 	if err != nil {
 		return reviewConfiguration{}, err
 	}

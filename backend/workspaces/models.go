@@ -99,12 +99,18 @@ type ReviewContext struct {
 	// the text in Content. Patterns say which of the folder's files, "" meaning its Markdown.
 	FolderID string `json:"folder_id"`
 	Patterns string `json:"patterns"`
+	// ProjectID is the one project whose reviews this context briefs (REVIEW-057), "" for every
+	// review of the workspace.
+	ProjectID string `json:"project_id"`
 }
 
-// ReviewContextSource is where a review context's text comes from when it is not pasted.
+// ReviewContextSource is where a review context's text comes from when it is not pasted, and
+// which reviews it is for.
 type ReviewContextSource struct {
 	FolderID string
 	Patterns string
+	// ProjectID limits the context to one project's reviews; "" is the whole workspace.
+	ProjectID string
 }
 
 // Agent is a user-defined role: a name, what it is for, and which model answers as it. There is no

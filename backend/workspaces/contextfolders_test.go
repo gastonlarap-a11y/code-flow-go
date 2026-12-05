@@ -63,7 +63,14 @@ func TestContextNote(t *testing.T) {
 	note := workspaces.ContextNote([]workspaces.ContextFolder{
 		{Path: "/work/architecture", Purpose: "Decisions and flows\n of every service"},
 		{Path: "/work/notes", Writable: true},
+		{Path: "/work/records", Purpose: "What was decided", Writable: true, ClosingOnly: true},
 	})
+
+	// WS-013: a folder kept for a pipeline's closing step is read by every other agent.
+	assert.Contains(t, note, "- /work/records — What was decided (read only for you: it is brought up to date by a separate step after the work")
+	assert.False(t, workspaces.ContextFolder{Writable: true, ClosingOnly: true}.AgentsMayWrite())
+	assert.True(t, workspaces.ContextFolder{Writable: true}.AgentsMayWrite())
+	assert.False(t, workspaces.ContextFolder{ClosingOnly: true}.AgentsMayWrite())
 
 	assert.Contains(t, note, "- /work/architecture — Decisions and flows of every service (read only")
 	assert.Contains(t, note, "- /work/notes — (no description given) (you may change files in it)")
@@ -119,6 +126,26 @@ func TestContextFolderCommands(t *testing.T) {
 		got, err := store.GetContextFolder(t.Context(), saved.ID)
 		require.NoError(t, err)
 		assert.Equal(t, updated, got)
+	})
+
+	// WS-013: kept for a pipeline's closing step — a narrowing of writable, and nothing without it.
+	t.Run("closing only is stored with writable, and dropped without it", func(t *testing.T) {
+		save := func(writable bool) workspaces.ContextFolder {
+			var out workspaces.ContextFolder
+			require.NoError(t, json.Unmarshal(call(t, svc, "upsert_context_folder", args(map[string]any{
+				"id": saved.ID, "workspaceId": w.ID, "path": docs, "writable": writable, "closingOnly": true,
+			})), &out))
+			return out
+		}
+
+		kept := save(true)
+		assert.True(t, kept.Writable)
+		assert.True(t, kept.ClosingOnly)
+		got, err := store.GetContextFolder(t.Context(), saved.ID)
+		require.NoError(t, err)
+		assert.Equal(t, kept, got)
+
+		assert.False(t, save(false).ClosingOnly)
 	})
 
 	t.Run("an update may not take another row's folder", func(t *testing.T) {

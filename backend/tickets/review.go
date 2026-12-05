@@ -155,7 +155,7 @@ func (d Deps) analyze(
 		return "", err
 	}
 
-	config, err := d.reviewConfig(ctx, project.WorkspaceID, "analyze_template")
+	config, err := d.reviewConfig(ctx, project, "analyze_template")
 	if err != nil {
 		return "", err
 	}
@@ -228,7 +228,7 @@ func (d Deps) reviewAgainstTicket(
 		return "", err
 	}
 
-	config, err := d.reviewConfig(ctx, project.WorkspaceID, "ticket_review_standard")
+	config, err := d.reviewConfig(ctx, project, "ticket_review_standard")
 	if err != nil {
 		return "", err
 	}

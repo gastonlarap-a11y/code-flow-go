@@ -16,6 +16,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/git"
 	"github.com/gastonlarap-a11y/code-flow/backend/platform"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
 	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
 	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
 )
@@ -125,8 +126,31 @@ func (a agentContext) EnabledSkills(ctx context.Context, workspaceID string) ([]
 }
 
 // Folders are the workspace's enabled context folders for a console in root (AGT-028).
+//
+// The grant also carries the workspace's protected commands (AGT-030): with the folders, they are
+// what the workspace holds a console to.
 func (a agentContext) Folders(ctx context.Context, root, workspaceID string) (terminal.FolderGrant, error) {
-	return grantFolders(ctx, a.store, workspaceID, root)
+	grant, err := grantFolders(ctx, a.store, workspaceID, root)
+	if err != nil {
+		return terminal.FolderGrant{}, err
+	}
+	if grant.Protected, err = protectedCommands(ctx, a.store, workspaceID); err != nil {
+		return terminal.FolderGrant{}, err
+	}
+	return grant, nil
+}
+
+// protectedCommands are the commands a workspace's agents may not run on their own (AGT-030), as
+// the patterns the person listed. Never nil.
+func protectedCommands(ctx context.Context, store *workspaces.Store, workspaceID string) ([]string, error) {
+	if store == nil || workspaceID == "" {
+		return []string{}, nil
+	}
+	text, err := store.GetWorkspacePrompt(ctx, workspaceID, workspaces.ProtectedCommandsKind)
+	if err != nil {
+		return nil, fmt.Errorf("reading the workspace's protected commands: %w", err)
+	}
+	return protected.Parse(text), nil
 }
 
 // grantFolders sorts a workspace's enabled context folders into the ones an agent working in
@@ -158,7 +182,7 @@ func grantFolders(ctx context.Context, store *workspaces.Store, workspaceID, roo
 			// The agent's own folder, or one inside it: it is reached already.
 			grant.Skipped = append(grant.Skipped, terminal.SkippedFolder{Path: folder.Path, Reason: "inside"})
 		default:
-			grant.Dirs = append(grant.Dirs, extradirs.Dir{Path: folder.Path, Writable: folder.Writable})
+			grant.Dirs = append(grant.Dirs, extradirs.Dir{Path: folder.Path, Writable: folder.AgentsMayWrite()})
 			told = append(told, folder)
 		}
 	}

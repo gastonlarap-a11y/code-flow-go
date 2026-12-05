@@ -22,6 +22,7 @@ const t = translate;
 const folder = (path: string, enabled = true): ContextFolder => ({
   id: path,
   workspace_id: "w1",
+  closing_only: false,
   path,
   purpose: "",
   writable: true,

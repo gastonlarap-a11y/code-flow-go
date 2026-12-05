@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
 )
 
 // An agent console can be handed MCP servers to ask about its repository (AGT-018): CodeFlow's own
@@ -72,6 +73,10 @@ type FolderGrant struct {
 	Skipped []SkippedFolder
 	// Note is what the agent is told about Dirs; "" when there are none.
 	Note string
+	// Protected are the workspace's protected commands (AGT-030), as patterns: what a console's
+	// settings ask the person about before running. They ride with the folders because both are
+	// what the workspace holds a console to. Never nil from the app's source.
+	Protected []string
 }
 
 // SkippedFolder is a context folder a console is not given.
@@ -86,6 +91,8 @@ type SkippedFolder struct {
 type ConsoleExtras struct {
 	// Folders are the context folders the console is granted (AGT-028).
 	Folders []extradirs.Dir
+	// Protected are the workspace's protected commands (AGT-030).
+	Protected []string
 	// InstructionsFile holds the instructions as plain text, for Claude.
 	InstructionsFile string
 	// CodexInstructionsFile holds the same text as one TOML string, for Codex's
@@ -98,23 +105,26 @@ type ConsoleExtras struct {
 
 // withContext answers command with its context handed to it, writing every file first, and the
 // context folders it was granted: what the console's settings then protect (AGT-028).
-func withContext(ctx context.Context, source ContextSource, command, root, workspaceID string) (string, []extradirs.Dir, error) {
+//
+// The extras it answers carry what the console's settings then hold it to: its folders and the
+// workspace's protected commands (AGT-030).
+func withContext(ctx context.Context, source ContextSource, command, root, workspaceID string) (string, ConsoleExtras, error) {
 	servers, err := source.Servers(ctx, root, workspaceID)
 	if err != nil {
-		return "", nil, err
+		return "", ConsoleExtras{}, err
 	}
 	extras, err := prepareExtras(ctx, source, agentCLI(command), root, workspaceID)
 	if err != nil {
-		return "", nil, err
+		return "", ConsoleExtras{}, err
 	}
 	plan, err := planContext(command, servers, source.ConfigPath(root), extras)
 	if err != nil {
-		return "", nil, err
+		return "", ConsoleExtras{}, err
 	}
 	if err := writeContextFile(plan); err != nil {
-		return "", nil, err
+		return "", ConsoleExtras{}, err
 	}
-	return plan.Command, extras.Folders, nil
+	return plan.Command, extras, nil
 }
 
 // prepareExtras writes the instruction files and stages the skills for one console.
@@ -136,10 +146,10 @@ func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspa
 	if err != nil {
 		return ConsoleExtras{}, err
 	}
-	extras.Folders = grant.Dirs
-	// The folders' note rides with the instructions: a workspace with folders and no instructions
-	// of its own still has something to say.
-	if text := withFolderNote(instructions, grant.Note); text != "" {
+	extras.Folders, extras.Protected = grant.Dirs, grant.Protected
+	// The folders' note and the protected commands ride with the instructions: a workspace with
+	// either and no instructions of its own still has something to say.
+	if text := withFolderNote(instructions, withFolderNote(grant.Note, protected.Note(grant.Protected))); text != "" {
 		stem := source.InstructionsPath(root)
 		switch cli {
 		case "claude":

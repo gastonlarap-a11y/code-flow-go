@@ -64,7 +64,8 @@ type Deps struct {
 type Prompts interface {
 	GetWorkspacePrompt(ctx context.Context, workspaceID, kind string) (string, error)
 	// ReviewContextsForPrompt is the contexts as a review reads them (REVIEW-056).
-	ReviewContextsForPrompt(ctx context.Context, workspaceID string) ([]workspaces.ReviewContext, error)
+	// projectID leaves out a context limited to another project (REVIEW-057).
+	ReviewContextsForPrompt(ctx context.Context, workspaceID, projectID string) ([]workspaces.ReviewContext, error)
 	ListMCPs(ctx context.Context, workspaceID string) ([]workspaces.MCP, error)
 }
 
@@ -118,7 +119,9 @@ type reviewConfiguration struct {
 
 // reviewConfig reads the workspace's methodology for one kind, its enabled contexts and its MCP
 // servers. A blank methodology means the built-in one, not an empty prompt.
-func (d Deps) reviewConfig(ctx context.Context, workspaceID, kind string) (reviewConfiguration, error) {
+// project is the one under review: its contexts and the workspace's take part (REVIEW-057).
+func (d Deps) reviewConfig(ctx context.Context, project workspaces.Project, kind string) (reviewConfiguration, error) {
+	workspaceID := project.WorkspaceID
 	if d.Prompts == nil || workspaceID == "" {
 		return reviewConfiguration{}, nil
 	}
@@ -127,7 +130,7 @@ func (d Deps) reviewConfig(ctx context.Context, workspaceID, kind string) (revie
 	if err != nil {
 		return reviewConfiguration{}, err
 	}
-	stored, err := d.Prompts.ReviewContextsForPrompt(ctx, workspaceID)
+	stored, err := d.Prompts.ReviewContextsForPrompt(ctx, workspaceID, project.ID)
 	if err != nil {
 		return reviewConfiguration{}, err
 	}

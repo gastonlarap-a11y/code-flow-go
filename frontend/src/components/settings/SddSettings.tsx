@@ -17,6 +17,7 @@ import { Select } from "../common/Select";
 import { Skeleton } from "../common/Skeleton";
 import { AI_PROVIDERS } from "../../lib/aiProviders";
 import { SDD_GUIDE_EN, SDD_GUIDE_ES } from "./sddGuide";
+import { agentRoleOptions, isStepRole } from "../../lib/agents/agentRoles";
 
 type TabId = "guide" | "agents" | "stages";
 
@@ -197,13 +198,21 @@ function AgentsTab({ workspaceId }: { workspaceId: string }) {
                       className="flex-1 rounded-md border border-[var(--cf-border)] bg-transparent px-2 py-1 font-mono text-body outline-none focus:border-[var(--cf-accent)]"
                     />
                   </div>
-                  <input
-                    value={agent.role}
-                    aria-label={t("settings.sddAgentRolePlaceholder")}
-                    onChange={(e) => void update(agent, { role: e.target.value })}
-                    placeholder={t("settings.sddAgentRolePlaceholder")}
-                    className="w-full rounded-md border border-[var(--cf-border)] bg-transparent px-2 py-1 text-body outline-none focus:border-[var(--cf-accent)]"
-                  />
+                  <label className="flex flex-col gap-1 text-body text-[var(--cf-text-muted)]">
+                    {t("settings.sddAgentRole")}
+                    <Select
+                      value={agent.role}
+                      ariaLabel={t("settings.sddAgentRole")}
+                      onChange={(role) => void update(agent, { role })}
+                      options={agentRoleOptions(agent.role).map((option) => ({
+                        value: option.value,
+                        label: option.labelKey ? t(option.labelKey) : t("settings.sddAgentRoleOther", { role: option.value }),
+                      }))}
+                    />
+                    <span className="text-caption">
+                      {t(isStepRole(agent.role) ? "settings.sddAgentRoleHint" : "settings.sddAgentRoleNoneHint")}
+                    </span>
+                  </label>
                   <textarea
                     value={agent.prompt}
                     aria-label={t("settings.sddAgentPromptPlaceholder")}

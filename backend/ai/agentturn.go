@@ -34,6 +34,9 @@ type AgentTurn struct {
 	OutputSchema string
 	// ExtraDirs are the workspace's context folders the turn may reach (AGT-028).
 	ExtraDirs []extradirs.Dir
+	// DenyCommands are the workspace's protected commands (AGT-030), as patterns: the turn is
+	// refused them, where the engine can refuse.
+	DenyCommands []string
 }
 
 // AgentOutcome is what a finished turn came to.
@@ -63,6 +66,7 @@ func (o Operations) RunAgentTurn(ctx context.Context, runID string, turn AgentTu
 		SessionID:    turn.SessionID,
 		OutputSchema: turn.OutputSchema,
 		ExtraDirs:    turn.ExtraDirs,
+		DenyCommands: turn.DenyCommands,
 	}
 	if turn.ReadOnly {
 		inv.AllowedTools = defaultJudgingTools

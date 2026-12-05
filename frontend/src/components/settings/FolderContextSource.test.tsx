@@ -10,6 +10,7 @@ const docs: ContextFolder = {
   path: "/work/docs",
   purpose: "",
   writable: false,
+  closing_only: false,
   enabled: true,
   created_at: "2026-12-05T00:00:00Z",
 };
@@ -36,6 +37,7 @@ const t = translate;
 const context = (fields: Partial<ReviewContext>): ReviewContext => ({
   id: "c1",
   workspace_id: "w1",
+  project_id: "",
   name: "Decisions",
   content: "",
   enabled: true,

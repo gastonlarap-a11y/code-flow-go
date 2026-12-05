@@ -379,6 +379,10 @@ whose prompt is not empty replaces the built-in sentences, and its `provider` an
 are the engine that step runs on — which is how the reviewer is made a different model from the
 developer.
 
+Settings → SDD / Harness → Agents offers the role as a list — no role, or one of the eight
+(`lib/agents/agentRoles.ts`) — since a role typed freely stood in for nobody unless it happened to
+spell an id. A role written before the list existed is kept and shown as free text that matches none.
+
 ### TASK-012 A race: one goal, several agents
 **Implementation**: `backend/agenttasks/race.go` (`StartRace`) · `groups.go` ·
 `frontend/src/components/agents/TaskDialog.tsx`
@@ -754,6 +758,86 @@ the changes and commit nothing. What becomes of them is the person's decision, t
 **Not measured**: a real engine's turn in a real folder (the runner is driven with a fake engine
 and workplace in `contextstep_test.go`; the folder checks and the listing run on real git
 repositories in `backend/app` and `backend/git`). Windows.
+
+### TASK-021 A turn is told the workspace's instructions
+**Implementation**: `backend/agenttasks/runner.go` (`Runner.turn`, `WorkspaceInstructionsHeading`,
+`Workplace.Instructions`) · `backend/app/agenttasks.go` (`taskWorkplace.Instructions`)
+**Behaviour**: what the person wrote for every agent of a workspace (`agent_instructions`, AGT-019)
+reached only its consoles. Every unattended turn of a task whose project belongs to that workspace
+is now told it too: the text, trimmed, is appended to the turn's system prompt under the line
+`INSTRUCTIONS OF THIS WORKSPACE (written by the person, for every agent working in it):`, after the
+role and the note about other agents and before the note about context folders (AGT-028).
+
+It is every turn — a plan, a review, a context step (TASK-020), a lead's — because that text is
+where a rule such as "ask before touching a shared environment" lives, and such a rule holds
+whichever folder the turn works in.
+**Edge cases**:
+- A workspace with no instructions, a repository that is no project, or a store that cannot be read
+  adds nothing and the turn runs: a turn is never held up for them.
+- The text is read as each turn starts, so an edit reaches the next turn of a pipeline already running.
+- Skills and MCP servers of the workspace are still a console's alone.
+
+### TASK-022 A step that may ask the person
+**Implementation**: `backend/agenttasks/signals.go` (`parseSignal`, `signalsNote`, `asked`,
+`AskShape`) · `backend/agenttasks/pipelinerun.go` (`job.heed`, `beginStep`, `stepPrompt`) ·
+`backend/agenttasks/runner.go` (`beginPipeline`)
+**Behaviour**: every unattended turn is told that nobody can answer and that it must decide. A
+`plan` or `work` step saved with `ask: true` is told otherwise, in the last paragraph of its prompt:
+when it cannot do the step properly without a decision that is the person's, it answers with one
+JSON object and nothing else —
+`{"signal":"ask","questions":[{"question","options":[],"recommended"}]}` — instead of its work.
+
+Such an answer is **not the step's work**: nothing is judged, recorded, committed or handed on. The
+pipeline halts at that step (the board's **Needs you**) with a note that lists each question, its
+options and the recommended one. The person answers by resuming the task with a message
+(`start_agent_task` with `message`), which goes to **the same step in the same conversation**. A plan
+step resumed with a message is asked for the complete plan again, since it replaces the earlier one.
+
+A step may ask **3 times** in one run (`maxAsks`). The count is kept in `progress.asks` so it
+survives the halt each question is; past it the step is no longer offered the question, and one that
+asks anyway halts with `asked again after its 3 rounds of questions`.
+**Edge cases**:
+- `ask` is off unless the pipeline says so; the built-in pipelines never ask. A signal from a step
+  that was not offered it is that step's ordinary answer.
+- The outermost JSON object of the answer is what is read, so a fence or a word before it does not
+  hide it. Questions with no text are dropped; with none left it is no signal.
+- `review` and `context` steps cannot ask: saving such a pipeline is refused.
+- Nothing was written by a step that asked, as far as CodeFlow knows; what a work step left in the
+  checkout before asking stays there for its next turn.
+**Frontend dependency**: `PipelinesDialog` — "May stop to ask me" on a plan or work step;
+`TaskDialog` shows the halted pipeline's whole note above the box the answer is written in.
+
+### TASK-023 A step that may object to an earlier one
+**Implementation**: `backend/agenttasks/signals.go` (`Objection`, `objectionFor`, `ObjectShape`) ·
+`backend/agenttasks/pipelinerun.go` (`job.heed`, `job.settled`, `job.objected`, `finish`)
+**Behaviour**: a `plan` or `work` step saved with `object_to: "<an earlier plan or work step>"` may
+answer `{"signal":"object","claim","evidence"}` instead of its work, when what that step answered
+cannot be done as written **and it can show it** — a file and line, a command's output, an error.
+
+- **With evidence**: the objected step runs again, in its own conversation, told the claim and the
+  evidence, and asked to check it and either correct its answer or keep it and say why. The steps
+  after it run again in order; the objector starts **a new conversation**, from what now stands, and
+  is told that an earlier turn of it objected and was answered.
+- **Without evidence** it does not count: the same step is told so and it costs one of its attempts
+  (`retries`); the step objected to is not troubled.
+- **Two rounds** between the same two steps in one run (`maxObjectionRounds`). A third objection
+  halts the pipeline for the person, with every objection, its evidence and its answer in the note.
+
+A pipeline that finishes says, in the card's result, each objection raised and what was answered
+(`Objections between steps:`). The whole run stays within the 32 turns of `maxDispatches`.
+**Edge cases**:
+- An objection commits nothing. What the objector had changed before objecting stays uncommitted in
+  the checkout and its next turn finds it there.
+- The count of rounds is the run's: a pipeline resumed by the person starts it again, the person
+  having settled what stood.
+- Objecting to a later step, to itself, or to a step that reviews or updates a folder is refused
+  when the pipeline is saved; so is a `review` or `context` step that objects. A review's way of
+  sending work back is its verdict (TASK-010).
+- Renaming, removing or moving a step in the editor follows or clears the `object_to` that named it.
+**Frontend dependency**: `PipelinesDialog` — "May object to", listing the earlier steps that plan or
+write; `lib/agents/pipelines.ts` (`objectTargets`, `maySignal`).
+**Not measured**: a real engine choosing to ask or to object (the runner is driven with a fake
+engine in `signals_test.go`); how often a model signals when it should not.
 
 ## Not here yet
 

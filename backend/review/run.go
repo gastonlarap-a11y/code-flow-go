@@ -78,7 +78,7 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 		return "", ErrPullRequestNotFound
 	}
 
-	config, err := d.reviewConfig(ctx, project.WorkspaceID)
+	config, err := d.reviewConfig(ctx, project.WorkspaceID, project.ID)
 	if err != nil {
 		return "", err
 	}

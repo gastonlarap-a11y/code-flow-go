@@ -179,7 +179,7 @@ func TestHookEventsAreReadInTheOrderTheyHappened(t *testing.T) {
 func TestPrepareHooksWritesTheSettingsAndHandsThemOver(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "session")
 
-	command, err := prepareHooks("claude --model opus 'fix it'", "/Applications/Code Flow/CodeFlow", dir, nil)
+	command, err := prepareHooks("claude --model opus 'fix it'", "/Applications/Code Flow/CodeFlow", dir, nil, nil)
 	require.NoError(t, err)
 	settingsPath := filepath.Join(dir, hookSettingsFile)
 	assert.Equal(t, "claude --settings "+shellQuote(settingsPath)+" --model opus 'fix it'", command)
@@ -220,7 +220,10 @@ func TestPrepareHooksCarriesTheDenyRules(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "session")
 	deny := []string{"Edit(//work/docs/**)", "Read(//work/docs/**/.env)"}
 
-	_, err := prepareHooks("claude", "/Applications/Code Flow/CodeFlow", dir, deny)
+	// AGT-030: the workspace's protected commands ride beside them, as rules the person is asked about.
+	ask := []string{"Bash(terraform apply *)"}
+
+	_, err := prepareHooks("claude", "/Applications/Code Flow/CodeFlow", dir, deny, ask)
 	require.NoError(t, err)
 
 	raw, err := os.ReadFile(filepath.Join(dir, hookSettingsFile))
@@ -229,10 +232,12 @@ func TestPrepareHooksCarriesTheDenyRules(t *testing.T) {
 		Hooks       map[string]json.RawMessage `json:"hooks"`
 		Permissions struct {
 			Deny []string `json:"deny"`
+			Ask  []string `json:"ask"`
 		} `json:"permissions"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &settings))
 	assert.Equal(t, deny, settings.Permissions.Deny)
+	assert.Equal(t, ask, settings.Permissions.Ask)
 	assert.Len(t, settings.Hooks, len(hookEvents), "beside the hooks, not instead of them")
 }
 

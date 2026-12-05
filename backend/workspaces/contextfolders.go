@@ -26,9 +26,13 @@ type ContextFolder struct {
 	// lets an agent decide by itself.
 	Purpose string `json:"purpose"`
 	// Writable says an agent may change what is in it. Off unless the person turns it on.
-	Writable  bool   `json:"writable"`
-	Enabled   bool   `json:"enabled"`
-	CreatedAt string `json:"created_at"`
+	Writable bool `json:"writable"`
+	// ClosingOnly narrows Writable to a pipeline's context step (WS-013, TASK-020): every other
+	// agent — a console, a turn that plans, writes or reviews — is handed the folder to read.
+	// It means nothing on a folder that is not writable, and is stored off for one.
+	ClosingOnly bool   `json:"closing_only"`
+	Enabled     bool   `json:"enabled"`
+	CreatedAt   string `json:"created_at"`
 }
 
 var (
@@ -108,7 +112,10 @@ func ContextNote(folders []ContextFolder) string {
 			purpose = "(no description given)"
 		}
 		access := "read only: do not create, change or delete anything in it"
-		if folder.Writable {
+		switch {
+		case folder.Writable && folder.ClosingOnly:
+			access = "read only for you: it is brought up to date by a separate step after the work, so do not create, change or delete anything in it"
+		case folder.Writable:
 			access = "you may change files in it"
 		}
 		fmt.Fprintf(&note, "- %s — %s (%s)\n", folder.Path, purpose, access)
@@ -120,6 +127,11 @@ func ContextNote(folders []ContextFolder) string {
 	return note.String()
 }
 
+// AgentsMayWrite reports whether an agent that is handed the folder beside its own — a console, an
+// ordinary turn — may change it. A pipeline's context step works in the folder itself and is
+// answered by Writable alone.
+func (f ContextFolder) AgentsMayWrite() bool { return f.Writable && !f.ClosingOnly }
+
 // ---- store ----------------------------------------------------------------------------------
 
 // ListContextFolders returns a workspace's context folders, oldest first.
@@ -127,7 +139,7 @@ func (s *Store) ListContextFolders(ctx context.Context, workspaceID string) ([]C
 	out := make([]ContextFolder, 0, 4)
 	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
 		rows, err := db.QueryContext(ctx,
-			`SELECT id, workspace_id, path, purpose, writable, enabled, created_at
+			`SELECT id, workspace_id, path, purpose, writable, closing_only, enabled, created_at
 			   FROM workspace_context_folders WHERE workspace_id = ? ORDER BY created_at, id`, workspaceID)
 		if err != nil {
 			return fmt.Errorf("list context folders: %w", err)
@@ -136,7 +148,7 @@ func (s *Store) ListContextFolders(ctx context.Context, workspaceID string) ([]C
 
 		for rows.Next() {
 			var f ContextFolder
-			if err := rows.Scan(&f.ID, &f.WorkspaceID, &f.Path, &f.Purpose, &f.Writable, &f.Enabled, &f.CreatedAt); err != nil {
+			if err := rows.Scan(&f.ID, &f.WorkspaceID, &f.Path, &f.Purpose, &f.Writable, &f.ClosingOnly, &f.Enabled, &f.CreatedAt); err != nil {
 				return fmt.Errorf("scan context folder: %w", err)
 			}
 			out = append(out, f)
@@ -151,9 +163,9 @@ func (s *Store) GetContextFolder(ctx context.Context, id string) (ContextFolder,
 	var f ContextFolder
 	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
 		err := db.QueryRowContext(ctx,
-			`SELECT id, workspace_id, path, purpose, writable, enabled, created_at
+			`SELECT id, workspace_id, path, purpose, writable, closing_only, enabled, created_at
 			   FROM workspace_context_folders WHERE id = ?`, id).
-			Scan(&f.ID, &f.WorkspaceID, &f.Path, &f.Purpose, &f.Writable, &f.Enabled, &f.CreatedAt)
+			Scan(&f.ID, &f.WorkspaceID, &f.Path, &f.Purpose, &f.Writable, &f.ClosingOnly, &f.Enabled, &f.CreatedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -168,6 +180,8 @@ func (s *Store) GetContextFolder(ctx context.Context, id string) (ContextFolder,
 // UpsertContextFolder creates or updates a context folder. The same path twice in one workspace
 // is ErrContextFolderDuplicate.
 func (s *Store) UpsertContextFolder(ctx context.Context, id *string, f ContextFolder) (ContextFolder, error) {
+	// Narrowing a permission that was not given narrows nothing.
+	f.ClosingOnly = f.ClosingOnly && f.Writable
 	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var other string
 		err := tx.QueryRowContext(ctx,
@@ -183,8 +197,8 @@ func (s *Store) UpsertContextFolder(ctx context.Context, id *string, f ContextFo
 		if id != nil && *id != "" {
 			f.ID = *id
 			result, err := tx.ExecContext(ctx,
-				`UPDATE workspace_context_folders SET path = ?, purpose = ?, writable = ?, enabled = ? WHERE id = ?`,
-				f.Path, f.Purpose, boolToInt(f.Writable), boolToInt(f.Enabled), f.ID)
+				`UPDATE workspace_context_folders SET path = ?, purpose = ?, writable = ?, closing_only = ?, enabled = ? WHERE id = ?`,
+				f.Path, f.Purpose, boolToInt(f.Writable), boolToInt(f.ClosingOnly), boolToInt(f.Enabled), f.ID)
 			if err != nil {
 				return fmt.Errorf("update context folder: %w", err)
 			}
@@ -199,9 +213,9 @@ func (s *Store) UpsertContextFolder(ctx context.Context, id *string, f ContextFo
 		f.ID = newID()
 		f.CreatedAt = s.clock.Now()
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO workspace_context_folders (id, workspace_id, path, purpose, writable, enabled, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			f.ID, f.WorkspaceID, f.Path, f.Purpose, boolToInt(f.Writable), boolToInt(f.Enabled), f.CreatedAt); err != nil {
+			`INSERT INTO workspace_context_folders (id, workspace_id, path, purpose, writable, closing_only, enabled, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			f.ID, f.WorkspaceID, f.Path, f.Purpose, boolToInt(f.Writable), boolToInt(f.ClosingOnly), boolToInt(f.Enabled), f.CreatedAt); err != nil {
 			return fmt.Errorf("create context folder: %w", err)
 		}
 		return nil
@@ -239,6 +253,9 @@ func registerContextFolders(r *bridge.Registry, deps Deps) {
 			return nil, err
 		}
 		if folder.Writable, err = bridge.ArgOr(p, "writable", false); err != nil {
+			return nil, err
+		}
+		if folder.ClosingOnly, err = bridge.ArgOr(p, "closingOnly", false); err != nil {
 			return nil, err
 		}
 		if folder.Enabled, err = bridge.ArgOr(p, "enabled", true); err != nil {

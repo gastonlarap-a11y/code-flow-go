@@ -11,6 +11,7 @@ const docs: ContextFolder = {
   path: "/work/docs",
   purpose: "Architecture",
   writable: false,
+  closing_only: false,
   enabled: true,
   created_at: "2026-12-05T00:00:00Z",
 };
@@ -65,9 +66,31 @@ describe("ContextFoldersSettings", () => {
         path: "/work/notes",
         purpose: "",
         writable: false,
+        closing_only: false,
         enabled: true,
       }),
     );
+  });
+
+  // WS-013: who may change a folder is one choice of three.
+  it("keeps a folder for a pipeline's closing step, or opens it to every agent", async () => {
+    Element.prototype.scrollIntoView = () => {};
+    render(<ContextFoldersSettings />);
+    await listed();
+    const mode = () => {
+      const found = screen.getAllByRole("button").find((button) => button.getAttribute("aria-haspopup") === "listbox");
+      if (!found) throw new Error("no select on screen");
+      return found;
+    };
+    expect(mode().textContent).toContain(t("settings.contextFolderWriteNever"));
+
+    await userEvent.click(mode());
+    await userEvent.click(screen.getByRole("option", { name: t("settings.contextFolderWriteClosing") }));
+    await vi.waitFor(() => expect(api.upsertContextFolder).toHaveBeenLastCalledWith("f1", { ...docs, writable: true, closing_only: true }));
+
+    await userEvent.click(mode());
+    await userEvent.click(screen.getByRole("option", { name: t("settings.contextFolderWriteAlways") }));
+    await vi.waitFor(() => expect(api.upsertContextFolder).toHaveBeenLastCalledWith("f1", { ...docs, writable: true, closing_only: false }));
   });
 
   it("adds nothing when the picker is cancelled", async () => {

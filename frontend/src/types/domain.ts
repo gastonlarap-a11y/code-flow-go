@@ -188,6 +188,8 @@ export interface ReviewContext {
   folder_id: string;
   /** Which of the folder's files: `[dir/]name` patterns by comma or line; "" is its Markdown. */
   patterns: string;
+  /** The one project whose reviews it briefs (REVIEW-057); "" for every review of the workspace. */
+  project_id: string;
 }
 
 /** One file a folder-fed review context matched, and what became of it (REVIEW-056). */
@@ -295,6 +297,8 @@ export interface ContextFolder {
   purpose: string;
   /** The agent may change what is in it. Off unless the person turns it on. */
   writable: boolean;
+  /** With `writable`: only a pipeline's context step may change it; every other agent reads it (WS-013). */
+  closing_only: boolean;
   enabled: boolean;
   created_at: string;
 }
@@ -1194,6 +1198,10 @@ export interface AgentCommandPreview {
   skills: string[];
   /** The workspace's context folders, granted or left out (AGT-028). */
   context_folders: AgentPreviewFolder[];
+  /** The workspace's protected commands the console is held to, as patterns (AGT-030). */
+  protected_commands: string[];
+  /** Its settings ask the person before one runs; false when the console is only told. */
+  protected_enforced: boolean;
 }
 
 /** One context folder as a console would get it. */
@@ -1310,6 +1318,8 @@ export interface AgentTaskProgress {
   resume_at: string | null;
   /** What the run's context steps left uncommitted in their folders, in the order they ran. */
   updated: AgentFolderUpdate[];
+  /** How many times the step has stopped to ask the person in this run (TASK-022). */
+  asks: number;
 }
 
 /** Who runs one copy of a raced task: "" is as routed (TASK-012). */
@@ -1414,6 +1424,10 @@ export interface AgentPipelineStep {
   /** A context step's alone: the context folder it updates, by its path, and what to do there. */
   folder: string;
   prompt: string;
+  /** A plan or work step's alone: it may stop the pipeline to ask the person (TASK-022). */
+  ask: boolean;
+  /** A plan or work step's alone: the earlier step it may object to, with evidence; "" is none (TASK-023). */
+  object_to: string;
 }
 
 /** What a context step left uncommitted in the folder it updated (TASK-020). */
@@ -1456,7 +1470,15 @@ export interface AgentTaskRun {
 
 /** A change that makes a check pass without the work being right (AGT-023). */
 export interface AgentWorkFlag {
-  kind: "test_deleted" | "test_removed" | "test_skipped" | "check_silenced";
+  kind:
+    | "test_deleted"
+    | "test_removed"
+    | "test_skipped"
+    | "check_silenced"
+    // About where the change is, whatever it says: always the whole file, `line` 0.
+    | "hook_changed"
+    | "agent_config_changed"
+    | "dependencies_changed";
   file: string;
   /** On the new side of the file; 0 when the flag is about a line that is gone or the whole file. */
   line: number;

@@ -16,7 +16,9 @@ export function draftPipeline(name: string): AgentPipeline {
   return {
     id: "",
     name,
-    steps: [{ id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2, folder: "", prompt: "" }],
+    steps: [
+      { id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2, folder: "", prompt: "", ask: false, object_to: "" },
+    ],
     max_minutes: 120,
     max_usd: 0,
     builtin: false,
@@ -60,6 +62,8 @@ export function addStep(pipeline: AgentPipeline, kind: AgentPipelineStep["kind"]
     retries: kind === "plan" || kind === "context" ? 0 : 2,
     folder: kind === "context" ? folder : "",
     prompt: "",
+    ask: false,
+    object_to: "",
   };
   return { ...pipeline, steps: [...pipeline.steps, step] };
 }
@@ -84,11 +88,39 @@ export function changeStep(pipeline: AgentPipeline, index: number, change: Parti
   const renamed = change.id !== undefined && change.id !== before.id;
   return {
     ...pipeline,
-    steps: pipeline.steps.map((step, i) => {
-      if (i === index) return after;
-      return renamed && step.on_fail === before.id ? { ...step, on_fail: after.id } : step;
-    }),
+    steps: settleSignals(
+      pipeline.steps.map((step, i) => {
+        if (i === index) return after;
+        if (!renamed) return step;
+        return {
+          ...step,
+          on_fail: step.on_fail === before.id ? after.id : step.on_fail,
+          object_to: step.object_to === before.id ? after.id : step.object_to,
+        };
+      }),
+    ),
   };
+}
+
+/** Whether a step of this kind may ask the person or object to an earlier step (TASK-022, TASK-023). */
+export const maySignal = (kind: AgentPipelineStep["kind"]) => kind === "plan" || kind === "work";
+
+/** The steps step `index` may object to: the earlier ones that plan or write (TASK-023). */
+export function objectTargets(pipeline: AgentPipeline, index: number): AgentPipelineStep[] {
+  return pipeline.steps.filter((step, i) => i < index && maySignal(step.kind));
+}
+
+/**
+ * The steps with no signal left that could not be heeded: a step that neither plans nor writes
+ * does not ask or object, and an objection is to an earlier step that does.
+ */
+function settleSignals(steps: AgentPipelineStep[]): AgentPipelineStep[] {
+  return steps.map((step, index) => {
+    const ask = step.ask && maySignal(step.kind);
+    const stands = maySignal(step.kind) && steps.some((other, i) => i < index && other.id === step.object_to && maySignal(other.kind));
+    const object_to = stands ? step.object_to : "";
+    return ask === step.ask && object_to === step.object_to ? step : { ...step, ask, object_to };
+  });
 }
 
 /** The pipeline without step `index`; what was sent back to it is sent back to its own step instead. */
@@ -97,7 +129,9 @@ export function removeStep(pipeline: AgentPipeline, index: number): AgentPipelin
   if (!gone) return pipeline;
   return {
     ...pipeline,
-    steps: pipeline.steps.filter((_, i) => i !== index).map((step) => (step.on_fail === gone.id ? { ...step, on_fail: "" } : step)),
+    steps: settleSignals(
+      pipeline.steps.filter((_, i) => i !== index).map((step) => (step.on_fail === gone.id ? { ...step, on_fail: "" } : step)),
+    ),
   };
 }
 
@@ -109,7 +143,8 @@ export function moveStep(pipeline: AgentPipeline, index: number, by: -1 | 1): Ag
   const [step] = steps.splice(index, 1);
   if (!step) return pipeline;
   steps.splice(to, 0, step);
-  return { ...pipeline, steps };
+  // A step moved above the one it objected to has nothing before it to object to.
+  return { ...pipeline, steps: settleSignals(steps) };
 }
 
 /** The steps a step may send work back to: the ones that write, itself included when it does. */

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
 )
 
 // The Claude CLI (AI-028 … AI-031).
@@ -38,14 +39,20 @@ func (ClaudeCommands) BuildCommand(inv Invocation) []string {
 	// values and is ended by the flag after it, and the rules that keep the run from editing the
 	// ones it may only read. `--settings` still applies under `--setting-sources user`, and a
 	// deny rule there wins over any allow. Verified with Claude Code 2.1.337 (2026-12-05).
+	//
+	// The workspace's protected commands (AGT-030) are denied in the same file: nobody is there to
+	// approve one, and a deny holds under `--dangerously-skip-permissions` too (measured, see the
+	// protected package).
+	deny := protected.ClaudeRules(inv.DenyCommands)
 	if len(inv.ExtraDirs) > 0 {
 		args = append(args, "--add-dir")
 		args = append(args, extradirs.Paths(inv.ExtraDirs)...)
-		if deny := extradirs.ClaudeDeny(inv.ExtraDirs); len(deny) > 0 {
-			// Marshalling a map of string slices cannot fail.
-			settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"deny": deny}})
-			args = append(args, "--settings", string(settings))
-		}
+		deny = append(extradirs.ClaudeDeny(inv.ExtraDirs), deny...)
+	}
+	if len(deny) > 0 {
+		// Marshalling a map of string slices cannot fail.
+		settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"deny": deny}})
+		args = append(args, "--settings", string(settings))
 	}
 
 	args = append(args, "--output-format", "stream-json", "--verbose")

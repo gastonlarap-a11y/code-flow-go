@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 )
 
 // Register adds the terminal commands: the four ported ones and the four the agents view added.
@@ -85,15 +84,15 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
-		var folders []extradirs.Dir
+		var extras ConsoleExtras
 		if repoContext && sources != nil && agentCLI(command) != "" {
-			if command, folders, err = withContext(ctx, sources, command, cwd, workspaceID); err != nil {
+			if command, extras, err = withContext(ctx, sources, command, cwd, workspaceID); err != nil {
 				return nil, err
 			}
 		}
 		return registry.OpenWith(ctx, Options{
 			Cwd: cwd, Command: command, ShellIntegration: integration, Cols: cols, Rows: rows, Agent: true,
-			Folders: folders,
+			Folders: extras.Folders, Protected: extras.Protected,
 		})
 	})
 

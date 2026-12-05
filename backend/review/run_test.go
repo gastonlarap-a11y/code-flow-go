@@ -106,6 +106,8 @@ type fakeWorkspace struct {
 	template string
 	contexts []workspaces.ReviewContext
 	mcps     []workspaces.MCP
+	// contextsAskedFor is the project the contexts were last asked for (REVIEW-057).
+	contextsAskedFor string
 }
 
 func (f *fakeWorkspace) GetProject(context.Context, string) (workspaces.Project, error) {
@@ -116,7 +118,8 @@ func (f *fakeWorkspace) GetWorkspacePrompt(context.Context, string, string) (str
 	return f.template, nil
 }
 
-func (f *fakeWorkspace) ReviewContextsForPrompt(context.Context, string) ([]workspaces.ReviewContext, error) {
+func (f *fakeWorkspace) ReviewContextsForPrompt(_ context.Context, _, projectID string) ([]workspaces.ReviewContext, error) {
+	f.contextsAskedFor = projectID
 	return f.contexts, nil
 }
 
@@ -483,6 +486,22 @@ func TestAnAgentsInstructionsComeBeforeTheWarning(t *testing.T) {
 }
 
 // ---- the MCP file (REVIEW-004) -----------------------------------------------------------------
+
+// REVIEW-057: which contexts brief a review depends on the project under review, so the run has to
+// say which one it is.
+func TestTheRunAsksForTheContextsOfItsOwnProject(t *testing.T) {
+	reviewer := &fakeReviewer{reply: reviewReply}
+	deps, _, _ := runPipeline(t, reviewer, &fakeFetcher{})
+	workspace := &fakeWorkspace{
+		project: workspaces.Project{ID: "p1", WorkspaceID: "w1", LocalPath: mustRepo(t, deps)},
+	}
+	deps.Projects = workspace
+
+	_, err := deps.Run(t.Context(), review.RunRequest{ProjectID: "p1", PRID: 7, JobID: "job-1", Level: "completo"})
+	require.NoError(t, err)
+
+	assert.Equal(t, "p1", workspace.contextsAskedFor)
+}
 
 func TestTheEnabledMCPServersAreWrittenForTheRun(t *testing.T) {
 	reviewer := &fakeReviewer{reply: reviewReply}

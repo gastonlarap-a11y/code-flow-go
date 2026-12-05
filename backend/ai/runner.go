@@ -47,6 +47,9 @@ type Invocation struct {
 	// ExtraDirs are folders outside WorkingDir the run may reach (AGT-028): read, and written to
 	// only where one says so. An engine that cannot be handed a folder ignores them.
 	ExtraDirs []extradirs.Dir
+	// DenyCommands are shell command patterns the run is refused (AGT-030). Only Claude Code can
+	// be held to them; every other engine is told and no more.
+	DenyCommands []string
 }
 
 // Result is what a finished run produced.

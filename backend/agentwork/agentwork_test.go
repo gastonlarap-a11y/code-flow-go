@@ -105,6 +105,63 @@ func TestFlags(t *testing.T) {
 	}
 }
 
+// A change is also flagged for where it is: the files that decide what runs on the person's machine
+// or what the next agent is told.
+func TestFlagsForWhereAChangeIs(t *testing.T) {
+	const hook, agent, deps = agentwork.KindHookChanged, agentwork.KindAgentConfigChanged, agentwork.KindDependenciesChanged
+	for file, want := range map[string]agentwork.Kind{
+		".husky/pre-commit":               hook,
+		".githooks/pre-push":              hook,
+		"lefthook.yml":                    hook,
+		".pre-commit-config.yaml":         hook,
+		".claude/settings.json":           agent,
+		".claude/hooks/guard.sh":          agent, // an agent's hook is its configuration first
+		".codex/config.toml":              agent,
+		"AGENTS.md":                       agent,
+		"services/api/CLAUDE.md":          agent,
+		".mcp.json":                       agent,
+		".github/copilot-instructions.md": agent,
+		`.cursor\rules\style.mdc`:         agent,
+		"package.json":                    deps,
+		"frontend/pnpm-lock.yaml":         deps,
+		"go.mod":                          deps,
+		"go.sum":                          deps,
+		"requirements-dev.txt":            deps,
+		"pyproject.toml":                  deps,
+		"app/build.gradle.kts":            deps,
+		"Api/Api.csproj":                  deps,
+		"pubspec.lock":                    deps,
+		"docs/AGENTS.md.bak":              "",
+		"src/hooks/useThing.ts":           "",
+		"docs/claude/notes.md":            "",
+		"src/package.json.ts":             "",
+		"backend/go.mod.go":               "",
+		"README.md":                       "",
+	} {
+		t.Run(file, func(t *testing.T) {
+			got := agentwork.Flags([]git.FileDiff{changed(file, line("+", "anything", 1))})
+			if want == "" {
+				assert.Empty(t, got)
+				return
+			}
+			assert.Equal(t, []agentwork.Flag{{Kind: want, File: file}}, got)
+		})
+	}
+
+	t.Run("deleting one is flagged too, once", func(t *testing.T) {
+		assert.Equal(t, []agentwork.Flag{{Kind: agent, File: ".claude/settings.json"}},
+			agentwork.Flags([]git.FileDiff{deleted(".claude/settings.json")}))
+	})
+
+	t.Run("beside what its lines say", func(t *testing.T) {
+		got := agentwork.Flags([]git.FileDiff{changed("package.json", line("+", `"lint": "eslint . // eslint-disable"`, 4))})
+		assert.Equal(t, []agentwork.Flag{
+			{Kind: deps, File: "package.json"},
+			{Kind: agentwork.KindCheckSilenced, File: "package.json", Line: 4, Detail: `"lint": "eslint . // eslint-disable"`},
+		}, got)
+	})
+}
+
 func TestFlagsAreBounded(t *testing.T) {
 	files := make([]git.FileDiff, 0, 80)
 	for i := range 80 {

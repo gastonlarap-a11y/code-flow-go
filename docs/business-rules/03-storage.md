@@ -126,7 +126,10 @@ CREATE TABLE IF NOT EXISTS review_contexts (
     -- Not ported (REVIEW-056): a context read from a context folder. Both '' for a pasted one.
     -- Added to an existing database by a guarded ADD COLUMN.
     folder_id    TEXT NOT NULL DEFAULT '',
-    patterns     TEXT NOT NULL DEFAULT ''
+    patterns     TEXT NOT NULL DEFAULT '',
+    -- Not ported (REVIEW-057): the one project the context is for, '' for the whole workspace.
+    -- Not `project_id`: the 2.x column of that name is dropped by a migration on every start.
+    scope_project_id TEXT NOT NULL DEFAULT ''
 );
 `
 
@@ -242,6 +245,9 @@ CREATE TABLE IF NOT EXISTS workspace_context_folders (
     writable     INTEGER NOT NULL DEFAULT 0,
     enabled      INTEGER NOT NULL DEFAULT 1,
     created_at   TEXT NOT NULL,
+    -- WS-013: with writable, only a pipeline's context step may change it. Added to an existing
+    -- database by a guarded ADD COLUMN.
+    closing_only INTEGER NOT NULL DEFAULT 0,
     UNIQUE (workspace_id, path)
 );
 `

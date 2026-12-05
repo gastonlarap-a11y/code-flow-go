@@ -288,7 +288,11 @@ func registerContexts(r *bridge.Registry, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		source := ReviewContextSource{FolderID: folderID, Patterns: patterns}
+		projectID, err := bridge.ArgOr(p, "projectId", "")
+		if err != nil {
+			return nil, err
+		}
+		source := ReviewContextSource{FolderID: folderID, Patterns: patterns, ProjectID: projectID}
 		return deps.Store.UpsertReviewContext(ctx, id, workspaceID, name, content, enabled, source)
 	})
 
@@ -435,6 +439,10 @@ var ErrReservedMCPName = errors.New(`"codemap" is reserved for CodeFlow's own co
 // workspace is told on start (AGT-019).
 const AgentInstructionsKind = "agent_instructions"
 
+// ProtectedCommandsKind is the `workspace_prompts.kind` holding the commands the workspace's
+// agents may not run on their own, one pattern a line (AGT-030).
+const ProtectedCommandsKind = "protected_commands"
+
 // defaultPrompt resolves a prompt kind to its built-in text.
 //
 // An unrecognised kind is **not an error**: 2.x answers the review methodology for anything it
@@ -445,7 +453,7 @@ const AgentInstructionsKind = "agent_instructions"
 func defaultPrompt(kind string) string {
 	// Two text stores with no built-in default: the SDD stages, and the standing instructions an
 	// agent console is started with (AGT-019) — empty means "none".
-	if kind == "sdd_stages" || kind == AgentInstructionsKind {
+	if kind == "sdd_stages" || kind == AgentInstructionsKind || kind == ProtectedCommandsKind {
 		return ""
 	}
 	if prompt, known := ai.WorkspacePromptKinds[kind]; known {

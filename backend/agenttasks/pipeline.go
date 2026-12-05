@@ -49,6 +49,11 @@ type Step struct {
 	// by its path, and what the person asks to be done there. Blank on every other kind.
 	Folder string `json:"folder"`
 	Prompt string `json:"prompt"`
+	// Ask lets the step stop the pipeline to ask the person instead of deciding by itself
+	// (TASK-022); ObjectTo names an earlier step whose answer it may object to, with evidence
+	// (TASK-023). Both belong to a plan or a work step, and both are off unless the pipeline says so.
+	Ask      bool   `json:"ask"`
+	ObjectTo string `json:"object_to"`
 }
 
 // FolderFile is one file a context step left changed in its folder.
@@ -170,7 +175,17 @@ func (p Pipeline) validate() error {
 		}
 		kinds[step.ID] = step.Kind
 	}
-	for _, step := range p.Steps {
+	for at, step := range p.Steps {
+		if (step.Ask || step.ObjectTo != "") && !step.Kind.heeds() {
+			return fmt.Errorf("pipeline %q: step %q neither plans nor writes, so it cannot ask or object", p.label(), step.ID)
+		}
+		if step.ObjectTo != "" {
+			// Only what came before can have been answered, and only prose can be answered again.
+			objected := p.index(step.ObjectTo)
+			if objected < 0 || objected >= at || !p.Steps[objected].Kind.heeds() {
+				return fmt.Errorf("pipeline %q: step %q objects to %q, which is not an earlier step that plans or writes", p.label(), step.ID, step.ObjectTo)
+			}
+		}
 		target := step.OnFail
 		if target == "" {
 			target = step.ID
@@ -235,6 +250,9 @@ type Progress struct {
 	// Updated is what the run's context steps left uncommitted in their folders (TASK-020). Never
 	// nil on the wire: the store sees to it.
 	Updated []FolderUpdate `json:"updated"`
+	// Asks is how many times Step has stopped to ask the person in this run (TASK-022), kept so the
+	// count survives the halt each question is.
+	Asks int `json:"asks"`
 }
 
 // The states of a pipeline's progress.
