@@ -7,6 +7,13 @@ name: CI
 # 2.x ran no tests in CI at all — release.sh was the only gate, on the maintainer's machine. The
 # history that argues against that is in the repository: a named-pipe address bug and a credential
 # class marked "not verified on Windows" both shipped.
+#
+# **Windows is switched off for now** (since 3.27.1: nobody is running the app there). The
+# repository variable `WINDOWS_BUILDS` decides: anything but `true` leaves `windows-2025` out of
+# both matrices here and out of the release's. What still guards the Windows code is the macOS
+# job's `GOOS=windows go build ./...`, which needs no Windows runner. To bring it back:
+# `gh variable set WINDOWS_BUILDS --body true`, and put `Backend (windows-2025)` and
+# `Smoke test (windows-2025)` back among the required checks of the `protect-main` ruleset.
 
 on:
   push:
@@ -44,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false # a Windows-only failure must not hide a macOS one, and vice versa
       matrix:
-        os: [macos-15, windows-2025]
+        os: ${{ fromJSON(vars.WINDOWS_BUILDS == 'true' && '["macos-15","windows-2025"]' || '["macos-15"]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -245,7 +252,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025]
+        os: ${{ fromJSON(vars.WINDOWS_BUILDS == 'true' && '["macos-15","windows-2025"]' || '["macos-15"]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

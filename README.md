@@ -194,9 +194,13 @@ the macOS keychain or Windows Credential Manager under `com.codeflow.app`, never
   type-aware on typescript-go, configured in `frontend/.oxlintrc.json` to mirror
   `eslint.config.js` rule for rule; `pnpm lint:eslint` and its config are kept for the day support
   lands, when one of the two should be retired.
-- **Windows is verified by machine, not by hand.** The gate and the smoke test both run on
-  `windows-2025`, and the installer is built and published from CI — so the suite, the packaging and
-  the binary's own environment probes are exercised there every run. What has not happened is a
+- **Windows builds are switched off for now.** Since 3.27.1 neither the gate nor the release starts
+  a Windows runner, and a release carries no Windows installer: the repository variable
+  `WINDOWS_BUILDS` decides, and the header of `.github/workflows/ci.yml` says how to turn it back
+  on. The Windows code is still compiled on every run (`GOOS=windows go build ./...` on macOS).
+- **Windows was verified by machine, not by hand.** Until then the gate and the smoke test both ran
+  on `windows-2025`, and the installer was built and published from CI — so the suite, the packaging
+  and the binary's own environment probes were exercised there every run. What has not happened is a
   person walking the app: the frameless window, the caption buttons, ConPTY and the console-window
   suppression have never been looked at on a real Windows desktop.
 - **Unsigned builds.** As in 2.x: Gatekeeper and SmartScreen warn on first run. On macOS the

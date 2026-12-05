@@ -36,7 +36,8 @@
 > ([Apple's own instructions](https://support.apple.com/en-us/102445).) The install command above
 > avoids the dialog altogether, for this version and every one after it.
 >
-> **Windows** — "Windows protected your PC": click **More info → Run anyway**.
+> **Windows** — "Windows protected your PC": click **More info → Run anyway**. (Windows builds are
+> paused: a release without a `.exe` has none to offer, and an install on Windows stays as it is.)
 >
 > Both warnings say the same thing: the publisher paid no certificate authority. They are not a
 > verdict about the file.
