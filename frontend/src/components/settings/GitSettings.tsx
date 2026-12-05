@@ -14,6 +14,8 @@ export function GitSettings() {
   const t = useT();
   const autoFetchSeconds = usePreferencesStore((s) => s.autoFetchSeconds);
   const setAutoFetchSeconds = usePreferencesStore((s) => s.setAutoFetchSeconds);
+  const fetchOnOpen = usePreferencesStore((s) => s.fetchOnOpen);
+  const setFetchOnOpen = usePreferencesStore((s) => s.setFetchOnOpen);
   const secretScanEnabled = usePreferencesStore((s) => s.secretScanEnabled);
   const setSecretScanEnabled = usePreferencesStore((s) => s.setSecretScanEnabled);
   const [draft, setDraft] = useState(autoFetchSeconds || 30);
@@ -124,6 +126,12 @@ export function GitSettings() {
       <p className="text-body text-[var(--cf-text-muted)]">
         {t("settings.autoFetchHint", { n: MIN_AUTO_FETCH_SECONDS })}
       </p>
+
+      <label className="mb-1 mt-4 flex items-center gap-2 text-relaxed">
+        <Checkbox checked={fetchOnOpen} onChange={(checked) => void setFetchOnOpen(checked)} />
+        {t("settings.fetchOnOpenLabel")}
+      </label>
+      <p className="text-body text-[var(--cf-text-muted)]">{t("settings.fetchOnOpenHint")}</p>
 
       <p className="mb-2 mt-4 text-relaxed text-[var(--cf-text-muted)]">{t("settings.secretScanDescription")}</p>
       <label className="mb-1 flex items-center gap-2 text-relaxed">

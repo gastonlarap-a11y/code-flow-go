@@ -321,7 +321,7 @@ and were never tabulated.
 | `upsert_workspace_agent`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `id: Option&lt;string&gt;`<br>`workspace_id: string`<br>`name: string`<br>`role: string`<br>`provider: string`<br>`model: string`<br>`prompt: string`<br>`enabled: bool` | `Result&lt;WorkspaceAgent, string&gt;` | State | `upsertWorkspaceAgent` |
 | `delete_workspace_agent`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `id: string` | `Result&lt;(), string&gt;` | State | `deleteWorkspaceAgent` |
 | `list_review_contexts`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `workspace_id: string` | `Result&lt;Vec&lt;ReviewContext&gt;, string&gt;` | State | `listReviewContexts` |
-| `upsert_review_context`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `id: Option&lt;string&gt;`<br>`workspace_id: string`<br>`name: string`<br>`content: string`<br>`enabled: bool` | `Result&lt;ReviewContext, string&gt;` | State | `upsertReviewContext` |
+| `upsert_review_context`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `id: Option&lt;string&gt;`<br>`workspace_id: string`<br>`name: string`<br>`content: string`<br>`enabled: bool`<br>`folderId?: string`, `patterns?: string` (not ported — REVIEW-056) | `Result&lt;ReviewContext, string&gt;` | State | `upsertReviewContext` |
 | `delete_review_context`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `id: string` | `Result&lt;(), string&gt;` | State | `deleteReviewContext` |
 | `list_workspace_mcps`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `workspace_id: string` | `Result&lt;Vec&lt;WorkspaceMcp&gt;, string&gt;` | State | `listWorkspaceMcps` |
 | `upsert_workspace_mcp`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `id: Option&lt;string&gt;`<br>`workspace_id: string`<br>`name: string`<br>`command: string`<br>`args: string`<br>`env: string`<br>`enabled: bool` | `Result&lt;WorkspaceMcp, string&gt;` | State | `upsertWorkspaceMcp` |
@@ -609,6 +609,12 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `analyze_pr_ci_failure` | `projectId: string, prId: number, runId: string` | `Result&lt;CiFailureAnalysis, string&gt;` — `07-review-pipeline.md` REVIEW-054 | `ai:output` | `analyzePrCiFailure` |
 | `draft_pr_thread_reply` | `projectId: string, prId: number, threadId: number, runId: string` | `Result&lt;string, string&gt;` — the draft; posts nothing; `07-review-pipeline.md` REVIEW-055 | `ai:output` | `draftPrThreadReply` |
 | `reply_pr_thread` | `projectId: string, prId: number, threadId: number, content: string` | `Result&lt;null, string&gt;` — `07-review-pipeline.md` REVIEW-055 | — | `replyPrThread` |
+| `list_context_folders` | `workspaceId: string` | `Result&lt;ContextFolder[], string&gt;` — `09-workspace-scoped.md` WS-012 | — | `listContextFolders` |
+| `upsert_context_folder` | `workspaceId: string, path: string, purpose?: string, writable?: bool, enabled?: bool, id?: string` | `Result&lt;ContextFolder, string&gt;` — `09-workspace-scoped.md` WS-012 | — | `upsertContextFolder` |
+| `delete_context_folder` | `id: string` | `Result&lt;null, string&gt;` — `09-workspace-scoped.md` WS-012 | — | `deleteContextFolder` |
+| `set_project_fetch_on_open` | `id: string, mode: "always" \| "never" \| null` | `Result&lt;(), string&gt;` — `04-git.md` GIT-056 | — | `setProjectFetchOnOpen` |
+| `git_last_fetch` | `repoPath: string` | `Result&lt;{ at: string \| null }, string&gt;` — `04-git.md` GIT-056; `git_fetch` also takes `unattended?: bool` since then | — | `gitLastFetch` |
+| `preview_folder_context` | `folderId: string, patterns?: string` | `Result&lt;FolderContextPreview, string&gt;` — `07-review-pipeline.md` REVIEW-056 | — | `previewFolderContext` |
 | `list_agent_task_runs` | `taskId: string` | `Result&lt;AgentTaskRun[], string&gt;` — `23-agent-tasks.md` TASK-006 | — | `listAgentTaskRuns` |
 | `list_agent_turns` | `repoPath: string` | `Result&lt;AgentTurn[], string&gt;` — `22-agent-terminals.md` AGT-027 | — | `listAgentTurns` |
 | `restore_agent_turn` | `repoPath: string, turnId: string, paths?: string[]` | `Result&lt;string[], string&gt;` — the paths written; `22-agent-terminals.md` AGT-027 | — | `restoreAgentTurn` |

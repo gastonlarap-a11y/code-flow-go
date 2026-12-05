@@ -2,11 +2,16 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
 	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
 )
 
@@ -24,6 +29,7 @@ func (e taskEngine) Turn(ctx context.Context, runID string, turn agenttasks.Turn
 		Model:        turn.Model,
 		ReadOnly:     turn.ReadOnly,
 		OutputSchema: turn.Schema,
+		ExtraDirs:    turn.Folders,
 	})
 	answer := agenttasks.Outcome{
 		Text: outcome.Text, SessionID: outcome.SessionID, Provider: outcome.Provider, Model: outcome.Model,
@@ -155,6 +161,80 @@ func (w taskWorkplace) Role(ctx context.Context, workspaceID, role string) (agen
 		}
 	}
 	return agenttasks.Role{}, false
+}
+
+// Reach is the context folders of the workspace that repo is a project of, for a turn working in
+// dir (AGT-028) — the same folders and the same note a console of that workspace gets.
+//
+// Nothing is an answer too: a repository that is no project, or folders that cannot be read, leave
+// the turn with what it had. A turn is never held up for its context folders.
+func (w taskWorkplace) Reach(ctx context.Context, repo, dir string) (string, []extradirs.Dir) {
+	workspaceID, err := w.workspaceOf(ctx, repo)
+	if err != nil || workspaceID == "" {
+		return "", nil
+	}
+	grant, err := grantFolders(ctx, w.projects, workspaceID, dir)
+	if err != nil || len(grant.Dirs) == 0 {
+		return "", nil
+	}
+	return grant.Note, grant.Dirs
+}
+
+// workspaceOf is the workspace repo is a project of, "" when it is a project of none.
+func (w taskWorkplace) workspaceOf(ctx context.Context, repo string) (string, error) {
+	projects, err := w.projects.ListAllProjects(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, project := range projects {
+		if filepath.Clean(project.LocalPath) == filepath.Clean(repo) {
+			return project.WorkspaceID, nil
+		}
+	}
+	return "", nil
+}
+
+// The reasons a pipeline's step may not update a folder (TASK-020), in words for the person: they
+// are the note the halted pipeline shows.
+var (
+	errNotAContextFolder    = errors.New("it is not one of this workspace's context folders, or it is switched off")
+	errContextFolderIsFixed = errors.New("agents may not change this context folder: allow it in Settings → Agent consoles")
+	errContextFolderNotGit  = errors.New("it is not a git repository, so what an agent changes there could not be told apart or undone")
+)
+
+// ContextFolder answers what folder holds uncommitted, once it is known to be a folder a step of
+// a task in repo may update: an enabled, writable context folder of repo's workspace that is a
+// git repository. The folder is asked about as it is registered — nothing is resolved or guessed.
+func (w taskWorkplace) ContextFolder(ctx context.Context, repo, folder string) ([]agenttasks.FolderFile, error) {
+	workspaceID, err := w.workspaceOf(ctx, repo)
+	if err != nil {
+		return nil, fmt.Errorf("reading the workspace's projects: %w", err)
+	}
+	folders, err := w.projects.ListContextFolders(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("reading the workspace's context folders: %w", err)
+	}
+	registered := slices.IndexFunc(folders, func(f workspaces.ContextFolder) bool {
+		return f.Enabled && filepath.Clean(f.Path) == filepath.Clean(folder)
+	})
+	switch {
+	case workspaceID == "" || registered < 0:
+		return nil, errNotAContextFolder
+	case !folders[registered].Writable:
+		return nil, errContextFolderIsFixed
+	case !git.IsRepo(ctx, folder):
+		return nil, errContextFolderNotGit
+	}
+
+	uncommitted, err := git.Uncommitted(ctx, folder)
+	if err != nil {
+		return nil, fmt.Errorf("reading what is uncommitted there: %w", err)
+	}
+	files := make([]agenttasks.FolderFile, 0, len(uncommitted))
+	for _, file := range uncommitted {
+		files = append(files, agenttasks.FolderFile{Path: file.Path, Added: file.Added, Removed: file.Removed})
+	}
+	return files, nil
 }
 
 func (taskWorkplace) Commit(ctx context.Context, path, message string) (bool, error) {

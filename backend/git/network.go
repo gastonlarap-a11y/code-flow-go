@@ -68,6 +68,15 @@ func (n Network) Fetch(ctx context.Context, repo string, remote *string) error {
 	return n.run(ctx, "fetch", repo, "fetch", name)
 }
 
+// FetchUnattended is Fetch for a fetch nobody asked for (GIT-056): one made because a repository
+// was opened. It may not put a dialog in front of a person who did nothing, so git and its
+// credential helper are told not to ask — `credential.interactive=false`, which git and Git
+// Credential Manager both read — and a remote that needs a new sign-in fails instead. The fetch
+// the person asks for is still Fetch, which may ask.
+func (n Network) FetchUnattended(ctx context.Context, repo string) error {
+	return n.run(ctx, "fetch", repo, "-c", "credential.interactive=false", "fetch", "origin")
+}
+
 // FetchRefspecs fetches explicit refspecs rather than the remote's default branches.
 //
 // Not a command: the PR review pipeline calls it to pull a pull request's exact head ref, which is

@@ -85,7 +85,13 @@ export const SETTINGS_SECTIONS = [
     labelKey: "settings.projects",
     icon: FolderGit2,
     group: "global",
-    keywords: ["settings.projectsTitle", "settings.addWorkspace", "settings.renameWorkspace"],
+    keywords: [
+      "settings.projectsTitle",
+      "settings.addWorkspace",
+      "settings.renameWorkspace",
+      "settings.projectFetchOnOpen",
+      "settings.workspaceFetchOnOpen",
+    ],
   },
   {
     id: "git",
@@ -95,6 +101,7 @@ export const SETTINGS_SECTIONS = [
     keywords: [
       "settings.gitTitle",
       "settings.autoFetchLabel",
+      "settings.fetchOnOpenLabel",
       "settings.secretScanLabel",
       "settings.gitWorkspaceIdentitiesTitle",
       "settings.name",
@@ -183,6 +190,8 @@ export const SETTINGS_SECTIONS = [
       "settings.reviewTabStandard",
       "settings.reviewTabTicket",
       "settings.reviewTabContext",
+      "settings.contextSource",
+      "settings.contextPatterns",
       "settings.reviewTabMemories",
       "settings.reviewOutputMode",
       "settings.reviewLanguage",
@@ -216,7 +225,7 @@ export const SETTINGS_SECTIONS = [
     labelKey: "settings.agentConsoles",
     icon: SquareTerminal,
     group: "workspace",
-    keywords: ["settings.agentInstructions", "settings.agentInstructionsHint", "agents.notifySetting", "settings.agentTransport", "settings.agentTransportHint", "settings.pipelineAutoResume", "settings.pipelineAutoResumeHint"],
+    keywords: ["settings.agentInstructions", "settings.agentInstructionsHint", "agents.notifySetting", "settings.agentTransport", "settings.agentTransportHint", "settings.pipelineAutoResume", "settings.pipelineAutoResumeHint", "settings.contextFolders", "settings.contextFoldersHint", "settings.contextFolderAdd", "settings.contextFolderWritable"],
   },
 ] as const satisfies readonly SettingsSection[];
 

@@ -181,7 +181,10 @@ func drainHookEvents(dir string) []hookEvent {
 //
 // `--settings` adds to the user's own settings rather than replacing them, so their hooks keep
 // running beside these, and nothing is written into `~/.claude` or the repository.
-func hookSettings(executable, dir string) ([]byte, error) {
+//
+// deny are permission rules added beside them (AGT-028): what keeps the agent from editing a
+// context folder it may only read. They merge with the user's own rules, and a deny wins.
+func hookSettings(executable, dir string, deny []string) ([]byte, error) {
 	handler := map[string]any{
 		"type":    "command",
 		"command": hookCommandLine(executable, dir),
@@ -191,7 +194,11 @@ func hookSettings(executable, dir string) ([]byte, error) {
 	for _, event := range hookEvents {
 		hooks[event] = []any{map[string]any{"hooks": []any{handler}}}
 	}
-	raw, err := json.MarshalIndent(map[string]any{"hooks": hooks}, "", "  ")
+	settings := map[string]any{"hooks": hooks}
+	if len(deny) > 0 {
+		settings["permissions"] = map[string]any{"deny": deny}
+	}
+	raw, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("encoding the console's hook settings: %w", err)
 	}
@@ -225,14 +232,14 @@ func withHooks(command, settingsPath string) string {
 // prepareHooks creates a session's folder and answers the command to type: with the hook settings
 // handed over when the command starts a CLI that takes them, untouched otherwise — the folder is
 // still what the agent's tools report into (AGT-022).
-func prepareHooks(command, executable, dir string) (string, error) {
+func prepareHooks(command, executable, dir string, deny []string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("creating the console's folder: %w", err)
 	}
 	if !hookable(command) {
 		return command, nil
 	}
-	settings, err := hookSettings(executable, dir)
+	settings, err := hookSettings(executable, dir, deny)
 	if err != nil {
 		return "", err
 	}

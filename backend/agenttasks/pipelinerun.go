@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 )
 
 // Running a pipeline (TASK-009, TASK-010): one step after another in the task's worktree, each an
@@ -17,6 +19,16 @@ const ReadOnlySystemPrompt = `You are working on a task unattended, in the curre
 - You may only read: do not change, create or delete any file.
 - Follow the repository's own instructions (AGENTS.md, CLAUDE.md) when judging what belongs in it.
 - Ground what you say in the code you read: name files and lines.`
+
+// ContextStepSystemPrompt is what a step that updates a context folder is told besides its task
+// (TASK-020). The turn runs in the folder, not in the task's checkout.
+const ContextStepSystemPrompt = `You are working unattended in the current directory, which is a folder outside the repository a task was just worked on in. Your job is to bring this folder up to date with that work, as asked below. Nobody is watching and nobody can answer a question: decide, and say what you decided.
+
+- Change only files in the current directory. The task's checkout is there to be read: do not change anything in it.
+- Do not commit, push or publish anything. Leave what you change uncommitted: a person reads it before it is kept.
+- Follow this folder's own instructions (AGENTS.md, CLAUDE.md, README) and its existing structure and style.
+- If nothing here needs to change, change nothing and say so. That is a valid result.
+- End with what you changed and why, in a few lines.`
 
 // Check is how the project's verification command judged a checkout.
 type Check struct {
@@ -62,6 +74,8 @@ type job struct {
 	summary string
 	// required is what the last review required, to tell a round that repeats it.
 	required string
+	// updated is what the context steps left uncommitted in their folders, in the order they ran.
+	updated []FolderUpdate
 }
 
 // stepOutcome is what a finished step means for the pipeline.
@@ -103,11 +117,17 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 			Provider: firstOf(role.Provider, j.request.Provider), Model: firstOf(role.Model, j.request.Model),
 			SystemPrompt: withRole(SystemPrompt, role),
 		}
-		if step.Kind != StepWork {
+		switch step.Kind {
+		case StepWork:
+		case StepContext:
+			// In the folder it updates, with the task's checkout handed over to be read and no
+			// more: the folder's own rules are the ones in force there (TASK-020).
+			turn.WorkDir, turn.SystemPrompt = step.Folder, withRole(ContextStepSystemPrompt, role)
+			turn.Folders = []extradirs.Dir{{Path: j.site.path}}
+		case StepReview:
+			turn.ReadOnly, turn.SystemPrompt, turn.Schema = true, withRole(ReadOnlySystemPrompt, role), VerdictSchema
+		default:
 			turn.ReadOnly, turn.SystemPrompt = true, withRole(ReadOnlySystemPrompt, role)
-		}
-		if step.Kind == StepReview {
-			turn.Schema = VerdictSchema
 		}
 
 		run = r.turn(ctx, run, turn)
@@ -211,6 +231,40 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 			"Leave a list empty when you have nothing for it: never fill one with praise or with a statement that something is fine.\n\n" +
 			"Task:\n" + goal + "\n\nChange:\n" + changes + answerShape(VerdictShape), ""
 
+	case StepContext:
+		checkCtx, cancel := after(ctx, time.Minute)
+		defer cancel()
+		pending, err := r.place.ContextFolder(checkCtx, j.site.repo, step.Folder)
+		if err != nil {
+			return "", fmt.Sprintf("step %q cannot update %s: %s", step.ID, step.Folder, err.Error())
+		}
+		if len(pending) > 0 {
+			// What the step leaves is told apart from what was there by there being nothing there.
+			return "", fmt.Sprintf("step %q found %d uncommitted file(s) in %s: commit or discard them there, then resume",
+				step.ID, len(pending), step.Folder)
+		}
+
+		var prompt strings.Builder
+		prompt.WriteString(strings.TrimSpace(step.Prompt))
+		prompt.WriteString("\n\nThe task that was just worked on:\n")
+		prompt.WriteString(goal)
+		fmt.Fprintf(&prompt, "\n\nIts checkout is %s — read it for anything the summary below leaves out.", j.site.path)
+		if j.summary != "" {
+			prompt.WriteString("\n\nThe work's own account:\n")
+			prompt.WriteString(j.summary)
+		}
+		// Best effort: in the project's own folder there is no starting commit to compare with,
+		// and the checkout itself is there to be read.
+		if changes, err := r.place.Changes(checkCtx, j.site.path, j.site.base, 0); err == nil && strings.TrimSpace(changes) != "" {
+			prompt.WriteString("\n\nWhat it changed:\n")
+			prompt.WriteString(changes)
+		}
+		if feedback != "" {
+			prompt.WriteString("\n\nThe person adds:\n")
+			prompt.WriteString(feedback)
+		}
+		return prompt.String(), ""
+
 	default:
 		if feedback != "" {
 			return feedback, ""
@@ -252,6 +306,18 @@ func (r *Runner) judge(ctx context.Context, j *job, step Step, run Run) stepOutc
 		return stepOutcome{feedback: "A reviewer read your change for this task and requires the fixes below before it can be merged. " +
 			"Make them, verify, and say what you changed. If one of them is wrong, say why instead of making it.\n\n" + required}
 
+	case StepContext:
+		// Nothing is committed in the folder, here or anywhere: what the step left is listed for
+		// the person, who decides what becomes of it.
+		listCtx, cancel := after(ctx, time.Minute)
+		defer cancel()
+		files, err := r.place.ContextFolder(listCtx, j.site.repo, step.Folder)
+		if err != nil {
+			return stepOutcome{halt: fmt.Sprintf("what step %q changed in %s could not be read: %s", step.ID, step.Folder, err.Error())}
+		}
+		j.updated = append(j.updated, FolderUpdate{Step: step.ID, Folder: step.Folder, Files: files, Summary: run.Text})
+		return stepOutcome{passed: true}
+
 	default:
 		j.summary = run.Text
 		r.record(ctx, run, j.task.Title)
@@ -279,6 +345,9 @@ func (r *Runner) finish(ctx context.Context, j *job, step Step, index int) {
 	if j.notes != "" {
 		result = strings.TrimSpace(result + "\n\nReviewer's notes:\n" + j.notes)
 	}
+	for _, update := range j.updated {
+		result = strings.TrimSpace(result + "\n\n" + update.account())
+	}
 	r.settle(ctx, j.task.ID, StatusReview, result)
 	r.announce(ctx, j.task.ID)
 }
@@ -301,6 +370,7 @@ func (r *Runner) progressUntil(ctx context.Context, j *job, step Step, index int
 	_ = r.store.SetPipeline(saveCtx, j.task.ID, j.pipeline.ID, &Progress{
 		Step: step.ID, StepIndex: index + 1, Steps: len(j.pipeline.Steps),
 		Attempt: j.fails[step.ID] + 1, Dispatches: j.dispatches, State: state, Note: note, ResumeAt: resumeAt,
+		Updated: append(make([]FolderUpdate, 0, len(j.updated)), j.updated...),
 	})
 }
 

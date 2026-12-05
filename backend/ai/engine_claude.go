@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 )
 
 // The Claude CLI (AI-028 … AI-031).
@@ -30,6 +32,20 @@ func (ClaudeCommands) BuildCommand(inv Invocation) []string {
 	}
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model)
+	}
+
+	// Context folders (AGT-028): every one granted with a single `--add-dir`, which takes several
+	// values and is ended by the flag after it, and the rules that keep the run from editing the
+	// ones it may only read. `--settings` still applies under `--setting-sources user`, and a
+	// deny rule there wins over any allow. Verified with Claude Code 2.1.337 (2026-12-05).
+	if len(inv.ExtraDirs) > 0 {
+		args = append(args, "--add-dir")
+		args = append(args, extradirs.Paths(inv.ExtraDirs)...)
+		if deny := extradirs.ClaudeDeny(inv.ExtraDirs); len(deny) > 0 {
+			// Marshalling a map of string slices cannot fail.
+			settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"deny": deny}})
+			args = append(args, "--settings", string(settings))
+		}
 	}
 
 	args = append(args, "--output-format", "stream-json", "--verbose")

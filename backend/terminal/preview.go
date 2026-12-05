@@ -21,12 +21,30 @@ type AgentPreview struct {
 	InstructionsSkipped bool `json:"instructions_skipped"`
 	// Skills are the enabled skills the console is given.
 	Skills []string `json:"skills"`
+	// ContextFolders are the workspace's context folders, granted or left out (AGT-028).
+	ContextFolders []PreviewFolder `json:"context_folders"`
+}
+
+// PreviewFolder is one context folder as a console would get it.
+type PreviewFolder struct {
+	Path     string `json:"path"`
+	Writable bool   `json:"writable"`
+	// Protected: the console's settings refuse an edit in it. False for a writable folder, and for
+	// a read-only one that is held to reading by its instructions alone — Codex, or a Claude
+	// console that does not carry CodeFlow's settings.
+	Protected bool `json:"protected"`
+	// Skipped is why the console does not get it (`missing`, `inside`); "" when it does.
+	Skipped string `json:"skipped"`
 }
 
 // previewContext answers what withContext would do for command in root, without doing it. A
-// command that takes no context answers itself and empty lists.
-func previewContext(ctx context.Context, source ContextSource, command, root, workspaceID string) (AgentPreview, error) {
-	preview := AgentPreview{Command: command, Servers: []string{}, SkippedServers: []string{}, Skills: []string{}}
+// command that takes no context answers itself and empty lists. protects says whether a console
+// of this command carries the settings that protect a read-only folder.
+func previewContext(ctx context.Context, source ContextSource, command, root, workspaceID string, protects bool) (AgentPreview, error) {
+	preview := AgentPreview{
+		Command: command, Servers: []string{}, SkippedServers: []string{}, Skills: []string{},
+		ContextFolders: []PreviewFolder{},
+	}
 	cli := agentCLI(command)
 	if cli == "" || source == nil {
 		return preview, nil
@@ -50,7 +68,22 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 		if err != nil {
 			return AgentPreview{}, err
 		}
-		if strings.TrimSpace(instructions) != "" {
+		grant, err := source.Folders(ctx, root, workspaceID)
+		if err != nil {
+			return AgentPreview{}, err
+		}
+		extras.Folders = grant.Dirs
+		for _, folder := range grant.Dirs {
+			preview.ContextFolders = append(preview.ContextFolders, PreviewFolder{
+				Path: folder.Path, Writable: folder.Writable, Protected: protects && !folder.Writable,
+			})
+		}
+		for _, folder := range grant.Skipped {
+			preview.ContextFolders = append(preview.ContextFolders, PreviewFolder{Path: folder.Path, Skipped: folder.Reason})
+		}
+
+		// The folders' note travels in the same file, so there is one to hand over with either.
+		if withFolderNote(instructions, grant.Note) != "" {
 			stem := source.InstructionsPath(root)
 			switch {
 			case cli == "claude":
@@ -60,7 +93,7 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 			default:
 				preview.InstructionsSkipped = true
 			}
-			preview.Instructions = !preview.InstructionsSkipped
+			preview.Instructions = !preview.InstructionsSkipped && strings.TrimSpace(instructions) != ""
 		}
 
 		skills, err := source.EnabledSkills(ctx, workspaceID)

@@ -84,6 +84,10 @@ func Migrate(ctx context.Context, db *DB) error {
 		// New since the port: `agent_tasks` shipped in 3.19 without what pipelines, races and
 		// teams keep on a task (23-agent-tasks.md).
 		{"agent orchestration columns", addAgentOrchestrationColumns},
+		// New since the port: a review context that is read from a context folder (REVIEW-056).
+		{"review_contexts folder source", addFolderSourceToReviewContexts},
+		// New since the port: a project's own answer to "fetch when I am opened?" (GIT-056).
+		{"projects fetch on open", addFetchOnOpenToProjects},
 	}
 
 	for _, step := range steps {
@@ -513,6 +517,23 @@ func addAgentOrchestrationColumns(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// addFolderSourceToReviewContexts adds where a review context is read from when it is not pasted
+// (REVIEW-056). Both blank on every existing row, which is what a pasted context is.
+func addFolderSourceToReviewContexts(ctx context.Context, tx *sql.Tx) error {
+	for _, column := range []string{"folder_id", "patterns"} {
+		if err := addColumn(ctx, tx, "review_contexts", column, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addFetchOnOpenToProjects adds a project's own answer to "fetch when I am opened?" (GIT-056).
+// Null on every existing row, which is "follow the setting" — so no column default.
+func addFetchOnOpenToProjects(ctx context.Context, tx *sql.Tx) error {
+	return addColumn(ctx, tx, "projects", "fetch_on_open", "TEXT")
 }
 
 // addGitIdentityToWorkspaces adds the per-workspace commit identity (WS-008). Both null means

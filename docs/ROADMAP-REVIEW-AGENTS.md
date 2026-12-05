@@ -520,21 +520,49 @@ usuario escribe en la configuración, nunca código.
 - **A validar en la fase**: si «solo lectura» se puede imponer de verdad (permisos por `--settings`)
   o queda como instrucción; el diálogo de confianza de `--add-dir`.
 
+> **Validado 2026-12-05** (macOS, Claude Code 2.1.337, Codex 0.153.2): en Claude «solo lectura» se
+> impone de verdad — `--add-dir` más un deny `Edit(//ruta/**)` por `--settings` deja leer la carpeta
+> y rechaza crear o editar en ella; varias carpetas van en un solo `--add-dir`. Codex lee fuera de
+> su carpeta sin flag y su `--add-dir` da escritura: ahí «solo lectura» queda como instrucción.
+>
+> **Estado: implementado** — reglas `WS-012` (carpetas y comandos), `AGT-028` (consolas, turnos en
+> segundo plano y vista previa), `STORE-024` y `SEC-017`. **Cambio respecto del plan**: Gemini,
+> OpenCode y Antigravity quedan fuera porque sus consolas no reciben contexto (`AGT-019`). Sin
+> verificar: un turno de Codex escribiendo en una carpeta modificable, Windows, y la app real.
+
 ### C2 — El mismo contexto en la revisión y el chat
 Los contextos de revisión hoy son texto libre. Se agrega que un contexto pueda apuntar a archivos de
 una carpeta de contexto (rutas o patrón), leídos al revisar y con tope de tamaño, dentro del bloque
 `PROJECT REVIEW CONTEXT` existente. Así la revisión juzga contra decisiones escritas fuera del repo
 sin copiar y pegar.
 
+> **Estado: implementado para la revisión** — regla `REVIEW-056`. Un contexto elige una carpeta de
+> contexto y patrones (`*.md`, `decisions/*.md`); se lee en cada revisión de PR y de ticket, con
+> tope por archivo, por contexto y por revisión, sin secretos ni binarios, y el editor muestra qué
+> archivos entran y cuánto pesan. **El chat queda fuera**: hoy no recibe contextos de revisión
+> (su pedido no los lleva), así que dárselos es un cambio aparte, no parte de esta fase.
+
 ### C3 — Abrir una consola en una carpeta de contexto
 Desde una tarea o desde la lista de carpetas: abrir una consola parada en esa carpeta con un pedido
 ya escrito (reutiliza la tarea inicial de AGT-020). Para carpetas con reglas y permisos propios, que
 solo se activan cuando la sesión nace ahí.
 
+> **Estado: implementado** — regla `AGT-029`. El diálogo de consola nueva ofrece las carpetas de
+> contexto junto a los proyectos, y la lista de carpetas en Ajustes tiene el botón. Solo renderer:
+> no hubo comando nuevo. La entrada desde la tarjeta de una tarea llega con C4.
+
 ### C4 — Paso de cierre en un pipeline
 Un tipo de paso «actualizar una carpeta de contexto»: el usuario elige la carpeta y escribe la
 consigna; el agente deja los cambios **sin commit** y el tablero los muestra para revisar, igual que
 el trabajo de cualquier agente (`backend/agentwork/`). Nunca publica solo.
+
+> **Estado: implementado** — regla `TASK-020`. Tipo de paso `context` en los pipelines propios: corre
+> parado en la carpeta, con el objetivo y los cambios de la tarea, y lee el worktree sin poder
+> editarlo. Exige carpeta modificable, repositorio git y **sin cambios pendientes**; nunca commitea.
+> La tarjeta lista los archivos con sus líneas y abre una consola en la carpeta (`AGT-029`).
+> **Cambio respecto del plan**: no usa `backend/agentwork/` (solo trabaja sobre worktrees del
+> proyecto); la lista sale de `git.Uncommitted`. No se admite en carreras ni equipos: varias tareas
+> escribirían la misma carpeta a la vez. Sin verificar: un turno real de un motor en una carpeta real.
 
 ---
 

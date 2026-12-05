@@ -1,11 +1,14 @@
 package ai_test
 
 import (
+	"encoding/json"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -95,6 +98,36 @@ func TestClaudeCarriesTheOptionalFlagsWhenSet(t *testing.T) {
 	assert.Contains(t, args, "--permission-mode acceptEdits")
 	assert.Contains(t, args, "--mcp-config /tmp/mcp.json --strict-mcp-config")
 	assert.Contains(t, args, "--resume sess-1")
+}
+
+// Context folders (AGT-028): one `--add-dir` naming every folder, ended by the flag after it, and
+// a `--settings` whose deny rules keep the run out of the ones it may only read.
+func TestClaudeIsGrantedItsContextFolders(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no deny rule is written for a drive-letter path")
+	}
+	args := ai.ClaudeCommands{}.BuildCommand(ai.Invocation{
+		Prompt:    "ask",
+		ExtraDirs: []extradirs.Dir{{Path: "/work/docs"}, {Path: "/work/notes", Writable: true}},
+	})
+
+	i := slices.Index(args, "--add-dir")
+	require.GreaterOrEqual(t, i, 0)
+	assert.Equal(t, []string{"/work/docs", "/work/notes", "--settings"}, args[i+1:i+4],
+		"both folders, then a flag: the prompt is never read as a third")
+
+	var settings struct {
+		Permissions struct {
+			Deny []string `json:"deny"`
+		} `json:"permissions"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(args[i+4]), &settings))
+	assert.Contains(t, settings.Permissions.Deny, "Edit(//work/docs/**)")
+	assert.NotContains(t, settings.Permissions.Deny, "Edit(//work/notes/**)")
+	assert.Contains(t, settings.Permissions.Deny, "Read(//work/notes/**/.env)")
+
+	assert.NotContains(t, claudeArgs(ai.Invocation{Prompt: "ask"}), "--add-dir", "no folder, no flag")
+	assert.NotContains(t, claudeArgs(ai.Invocation{Prompt: "ask"}), "--settings")
 }
 
 func TestClaudePipesItsData(t *testing.T) {

@@ -116,7 +116,7 @@ func (f *fakeWorkspace) GetWorkspacePrompt(context.Context, string, string) (str
 	return f.template, nil
 }
 
-func (f *fakeWorkspace) ListReviewContexts(context.Context, string) ([]workspaces.ReviewContext, error) {
+func (f *fakeWorkspace) ReviewContextsForPrompt(context.Context, string) ([]workspaces.ReviewContext, error) {
 	return f.contexts, nil
 }
 

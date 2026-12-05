@@ -43,6 +43,7 @@ function project(id: string, name: string): Project {
     github_host: null,
     sort_order: 0,
     created_at: "",
+    fetch_on_open: null,
   };
 }
 

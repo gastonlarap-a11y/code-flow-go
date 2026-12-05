@@ -110,8 +110,12 @@ func (r *Runner) StartRace(ctx context.Context, request RaceRequest) ([]Task, er
 		return nil, err
 	}
 	if request.Pipeline != "" {
-		if _, err := r.store.Pipeline(ctx, task.WorkspaceID, request.Pipeline); err != nil {
+		pipeline, err := r.store.Pipeline(ctx, task.WorkspaceID, request.Pipeline)
+		if err != nil {
 			return nil, err
+		}
+		if pipeline.updatesFolders() {
+			return nil, ErrContextStepInGroup
 		}
 	}
 	switch {

@@ -27,6 +27,7 @@ const project: Project = {
   github_host: null,
   sort_order: 0,
   created_at: "",
+  fetch_on_open: null,
 };
 
 function openProject(open: boolean) {

@@ -9,14 +9,14 @@ import type { AgentPipeline, AgentPipelineStep } from "../../types/domain";
 /** The roles the built-in set knows, in the order a step's picker lists them (TASK-011). */
 export const STEP_ROLES = ["developer", "backend", "frontend", "qa", "architect", "reviewer", "security", "lead"] as const;
 
-export const STEP_KINDS: readonly AgentPipelineStep["kind"][] = ["plan", "work", "review"];
+export const STEP_KINDS: readonly AgentPipelineStep["kind"][] = ["plan", "work", "review", "context"];
 
 /** A pipeline that has not been saved: one step that writes and is checked. */
 export function draftPipeline(name: string): AgentPipeline {
   return {
     id: "",
     name,
-    steps: [{ id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2 }],
+    steps: [{ id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2, folder: "", prompt: "" }],
     max_minutes: 120,
     max_usd: 0,
     builtin: false,
@@ -37,16 +37,29 @@ function freeStepId(steps: readonly AgentPipelineStep[], kind: AgentPipelineStep
   }
 }
 
-/** The pipeline with one more step at its end. A review is sent back to the last step that writes. */
-export function addStep(pipeline: AgentPipeline, kind: AgentPipelineStep["kind"]): AgentPipeline {
+const DEFAULT_ROLE: Record<AgentPipelineStep["kind"], string> = {
+  plan: "architect",
+  work: "developer",
+  review: "reviewer",
+  // Nobody in particular: the folder's own instructions say how to work in it (TASK-020).
+  context: "",
+};
+
+/**
+ * The pipeline with one more step at its end. A review is sent back to the last step that writes;
+ * a context step starts on `folder`, when the workspace has one an agent may change.
+ */
+export function addStep(pipeline: AgentPipeline, kind: AgentPipelineStep["kind"], folder = ""): AgentPipeline {
   const lastWork = [...pipeline.steps].reverse().find((step) => step.kind === "work");
   const step: AgentPipelineStep = {
     id: freeStepId(pipeline.steps, kind),
     kind,
-    role: kind === "plan" ? "architect" : kind === "review" ? "reviewer" : "developer",
+    role: DEFAULT_ROLE[kind],
     check: kind === "work",
     on_fail: kind === "review" ? (lastWork?.id ?? "") : "",
-    retries: kind === "plan" ? 0 : 2,
+    retries: kind === "plan" || kind === "context" ? 0 : 2,
+    folder: kind === "context" ? folder : "",
+    prompt: "",
   };
   return { ...pipeline, steps: [...pipeline.steps, step] };
 }
@@ -58,7 +71,16 @@ export function changeStep(pipeline: AgentPipeline, index: number, change: Parti
   const after = { ...before, ...change };
   // Only a step that writes is checked, and only a step that does not write names where work goes back to.
   if (after.kind !== "work") after.check = false;
-  if (after.kind === "plan") after.on_fail = "";
+  if (after.kind === "plan" || after.kind === "context") after.on_fail = "";
+  // A context step has no verdict and no check, so nothing to retry; only it has a folder.
+  if (after.kind === "context") {
+    after.retries = 0;
+    if (before.kind !== "context") after.role = DEFAULT_ROLE.context;
+  } else {
+    after.folder = "";
+    after.prompt = "";
+    if (before.kind === "context" && !after.role) after.role = DEFAULT_ROLE[after.kind];
+  }
   const renamed = change.id !== undefined && change.id !== before.id;
   return {
     ...pipeline,

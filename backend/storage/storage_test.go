@@ -85,7 +85,7 @@ func columns(t *testing.T, db *storage.DB, table string) []string {
 func TestSchemaHasTwentySevenTablesAndTwelveIndexes(t *testing.T) {
 	db := open(t)
 
-	assert.Len(t, objects(t, db, "table"), 28)
+	assert.Len(t, objects(t, db, "table"), 29)
 	assert.Len(t, objects(t, db, "index"), 13)
 }
 
@@ -97,7 +97,7 @@ func TestSchemaCreatesTheExpectedTables(t *testing.T) {
 		"api_folders", "api_history", "api_requests", "app_settings", "conversation_titles",
 		"db_connections", "dbml_layouts", "job_history", "projects", "review_contexts",
 		"review_runs", "ticket_links", "ticket_review_runs", "tickets", "workspace_agents",
-		"workspace_mcps", "workspace_prompts", "workspace_skills", "workspaces",
+		"workspace_context_folders", "workspace_mcps", "workspace_prompts", "workspace_skills", "workspaces",
 	}, objects(t, db, "table"))
 }
 
@@ -475,7 +475,7 @@ func TestOpeningARealTwoSevenOneDatabaseChangesNothing(t *testing.T) {
 	assert.Subset(t, columns(t, db, "workspaces"),
 		[]string{"ado_org", "ado_project", "git_email", "git_name"})
 	assert.Subset(t, columns(t, db, "projects"),
-		[]string{"github_host", "github_owner", "github_repo"})
+		[]string{"fetch_on_open", "github_host", "github_owner", "github_repo"})
 
 	require.NoError(t, db.Read(t.Context(), func(ctx context.Context, sqlDB *sql.DB) error {
 		var result string

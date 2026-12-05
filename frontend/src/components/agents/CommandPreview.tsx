@@ -2,9 +2,17 @@ import { useEffect, useState } from "react";
 import { planAgentCommand } from "../../lib/ipc/commands";
 import { withInitialTask } from "../../lib/agents/context";
 import { useT } from "../../state/languageStore";
-import type { AgentCommandPreview } from "../../types/domain";
+import type { AgentCommandPreview, AgentPreviewFolder } from "../../types/domain";
 
 type Loaded = { key: string } & ({ preview: AgentCommandPreview } | { error: string });
+
+/** The line that says how a console gets one context folder, or why it does not (AGT-028). */
+function folderLine(folder: AgentPreviewFolder) {
+  if (folder.skipped === "missing") return "agents.previewFolderMissing" as const;
+  if (folder.skipped === "inside") return "agents.previewFolderInside" as const;
+  if (folder.writable) return "agents.previewFolderWrite" as const;
+  return folder.protected ? ("agents.previewFolderRead" as const) : ("agents.previewFolderReadAdvisory" as const);
+}
 
 /**
  * What the launch will type and hand the agent (AGT-020), asked of Go before anything is written,
@@ -70,6 +78,18 @@ export function CommandPreview({
             )}
           </li>
           <li>{t("agents.previewSkills", { list: preview.skills.join(", ") || "—" })}</li>
+          {preview.context_folders.length > 0 && (
+            <li>
+              {t("agents.previewFolders")}
+              <ul className="ml-3 flex flex-col gap-0.5">
+                {preview.context_folders.map((folder) => (
+                  <li key={folder.path} className="break-all">
+                    {t(folderLine(folder), { path: folder.path })}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          )}
         </ul>
       )}
     </details>

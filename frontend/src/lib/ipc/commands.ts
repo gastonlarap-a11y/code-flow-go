@@ -2,6 +2,7 @@ import { open, save } from "../bridge/dialog";
 import { host, invoke } from "../bridge/host";
 import { openUrl } from "../bridge/shell";
 import type {
+  ProjectFetchOnOpen,
   ActivityLogEntry,
   AgentCommandPreview,
   AgentTask,
@@ -85,6 +86,8 @@ import type {
   Workspace,
   WorkspaceAgent,
   WorkspaceMcp,
+  ContextFolder,
+  FolderContextPreview,
   WorkspaceSkill,
 } from "../../types/domain";
 import type { FindingLocation } from "../parseAnalysis";
@@ -153,6 +156,10 @@ export const moveProjectToWorkspace = (id: string, workspaceId: string) =>
 
 export const updateProjectColor = (id: string, color: string) =>
   invoke<void>("update_project_color", { id, color });
+
+/** A project's own answer to "fetch when I am opened?"; null gives it back to the setting (GIT-056). */
+export const setProjectFetchOnOpen = (id: string, mode: ProjectFetchOnOpen | null) =>
+  invoke<void>("set_project_fetch_on_open", { id, mode });
 
 // ---------- git: read ----------
 
@@ -487,6 +494,12 @@ export const gitClone = (url: string, dest: string) => invoke<void>("git_clone",
 export const gitFetch = (repoPath: string, remoteName?: string) =>
   invoke<void>("git_fetch", { repoPath, remoteName: remoteName ?? null });
 
+/** A fetch nobody asked for (GIT-056): from `origin`, and failing rather than asking to sign in. */
+export const gitFetchUnattended = (repoPath: string) => invoke<void>("git_fetch", { repoPath, unattended: true });
+
+/** When the repository last heard from a remote — its last fetch, or its clone; null for neither. */
+export const gitLastFetch = (repoPath: string) => invoke<{ at: string | null }>("git_last_fetch", { repoPath });
+
 export const gitPull = (repoPath: string) => invoke<void>("git_pull", { repoPath });
 
 export const gitPush = (repoPath: string, setUpstream: boolean) =>
@@ -634,6 +647,8 @@ export const upsertReviewContext = (
   name: string,
   content: string,
   enabled: boolean,
+  /** Where it is read from when it is not its own text (REVIEW-056). */
+  source: { folderId: string; patterns: string } = { folderId: "", patterns: "" },
 ) =>
   invoke<ReviewContext>("upsert_review_context", {
     id: id ?? null,
@@ -641,7 +656,13 @@ export const upsertReviewContext = (
     name,
     content,
     enabled,
+    folderId: source.folderId,
+    patterns: source.patterns,
   });
+
+/** What a review context would read from a context folder with these patterns (REVIEW-056). */
+export const previewFolderContext = (folderId: string, patterns: string) =>
+  invoke<FolderContextPreview>("preview_folder_context", { folderId, patterns });
 
 export const deleteReviewContext = (id: string) => invoke<void>("delete_review_context", { id });
 
@@ -701,6 +722,27 @@ export const upsertWorkspaceMcp = (
   });
 
 export const deleteWorkspaceMcp = (id: string) => invoke<void>("delete_workspace_mcp", { id });
+
+// ---------- workspace context folders (WS-012) ----------
+
+export const listContextFolders = (workspaceId: string) =>
+  invoke<ContextFolder[]>("list_context_folders", { workspaceId });
+
+/** Saves a context folder; `id` undefined creates one. Rejects with why a folder cannot be one. */
+export const upsertContextFolder = (
+  id: string | undefined,
+  folder: Pick<ContextFolder, "workspace_id" | "path" | "purpose" | "writable" | "enabled">,
+) =>
+  invoke<ContextFolder>("upsert_context_folder", {
+    id: id ?? null,
+    workspaceId: folder.workspace_id,
+    path: folder.path,
+    purpose: folder.purpose,
+    writable: folder.writable,
+    enabled: folder.enabled,
+  });
+
+export const deleteContextFolder = (id: string) => invoke<void>("delete_context_folder", { id });
 
 // ---------- secrets ----------
 

@@ -123,6 +123,12 @@ func (s *Store) SavePipeline(ctx context.Context, workspaceID string, pipeline P
 		pipeline.Steps[i].ID = strings.TrimSpace(pipeline.Steps[i].ID)
 		pipeline.Steps[i].Role = strings.TrimSpace(pipeline.Steps[i].Role)
 		pipeline.Steps[i].OnFail = strings.TrimSpace(pipeline.Steps[i].OnFail)
+		// A folder and what to do in it belong to a context step alone (TASK-020).
+		pipeline.Steps[i].Folder = strings.TrimSpace(pipeline.Steps[i].Folder)
+		pipeline.Steps[i].Prompt = strings.TrimSpace(pipeline.Steps[i].Prompt)
+		if pipeline.Steps[i].Kind != StepContext {
+			pipeline.Steps[i].Folder, pipeline.Steps[i].Prompt = "", ""
+		}
 	}
 	creating := pipeline.ID == ""
 	if creating {

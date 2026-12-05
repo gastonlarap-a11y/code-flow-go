@@ -63,7 +63,8 @@ type Deps struct {
 // pipeline makes, asked for here in this feature's own terms.
 type Prompts interface {
 	GetWorkspacePrompt(ctx context.Context, workspaceID, kind string) (string, error)
-	ListReviewContexts(ctx context.Context, workspaceID string) ([]workspaces.ReviewContext, error)
+	// ReviewContextsForPrompt is the contexts as a review reads them (REVIEW-056).
+	ReviewContextsForPrompt(ctx context.Context, workspaceID string) ([]workspaces.ReviewContext, error)
 	ListMCPs(ctx context.Context, workspaceID string) ([]workspaces.MCP, error)
 }
 
@@ -126,7 +127,7 @@ func (d Deps) reviewConfig(ctx context.Context, workspaceID, kind string) (revie
 	if err != nil {
 		return reviewConfiguration{}, err
 	}
-	stored, err := d.Prompts.ListReviewContexts(ctx, workspaceID)
+	stored, err := d.Prompts.ReviewContextsForPrompt(ctx, workspaceID)
 	if err != nil {
 		return reviewConfiguration{}, err
 	}

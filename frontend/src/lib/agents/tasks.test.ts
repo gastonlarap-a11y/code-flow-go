@@ -136,6 +136,7 @@ describe("a task run through a pipeline", () => {
     state: "halted",
     note: "",
     resume_at: null,
+    updated: [],
     ...fields,
   });
   const piped = (fields: Partial<AgentTask>) => task({ status: "active", pipeline: "plan-implement-review", ...fields });
@@ -184,7 +185,7 @@ describe("a task run through a pipeline", () => {
 
 // TASK-014: a team's card has no turn of its own while its parts work.
 describe("a team's card", () => {
-  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null };
+  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null, updated: [] };
 
   it("is in progress while its parts are worked on, though its own last turn is over", () => {
     const card = task({ status: "active", pipeline: "team", run: turn({ state: "done" }), progress: working });

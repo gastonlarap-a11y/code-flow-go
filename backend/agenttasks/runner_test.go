@@ -16,6 +16,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 )
 
 // fakeEngine answers each turn with what the test queued, when the test lets it.
@@ -77,12 +78,19 @@ func (e *fakeEngine) asked() []agenttasks.Turn {
 
 // fakePlace is a project folder and the worktrees made of it.
 type fakePlace struct {
-	mu        sync.Mutex
-	repo      string
-	worktree  string
-	opened    []string
-	committed []string
-	discarded []string
+	mu sync.Mutex
+	// folders are the workspace's context folders (AGT-028).
+	folders []extradirs.Dir
+	// What a context step meets in its folder (TASK-020): the uncommitted files on each asking,
+	// or the reason it may not update it.
+	pending     [][]agenttasks.FolderFile
+	folderErr   error
+	folderAsked []string
+	repo        string
+	worktree    string
+	opened      []string
+	committed   []string
+	discarded   []string
 	// from is the branch each worktree was made from, "" for where the project stands.
 	from   []string
 	merged []string
@@ -183,6 +191,31 @@ func (p *fakePlace) Discard(_ context.Context, _, path string) error {
 	defer p.mu.Unlock()
 	p.discarded = append(p.discarded, path)
 	return os.RemoveAll(path)
+}
+
+func (p *fakePlace) Reach(context.Context, string, string) (string, []extradirs.Dir) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.folders) == 0 {
+		return "", nil
+	}
+	return "CONTEXT FOLDERS", p.folders
+}
+
+// ContextFolder answers what the folder is scripted to hold: pending[n] on the n-th asking (the
+// last one from then on), or folderErr.
+func (p *fakePlace) ContextFolder(_ context.Context, _, folder string) ([]agenttasks.FolderFile, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.folderAsked = append(p.folderAsked, folder)
+	if p.folderErr != nil {
+		return nil, p.folderErr
+	}
+	if len(p.pending) == 0 {
+		return []agenttasks.FolderFile{}, nil
+	}
+	at := min(len(p.folderAsked), len(p.pending)) - 1
+	return p.pending[at], nil
 }
 
 func (p *fakePlace) Role(_ context.Context, _, role string) (agenttasks.Role, bool) {
@@ -311,6 +344,22 @@ func TestATaskRunsUnattendedAndLandsInReview(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, runs, 1)
 	require.NoError(t, jsonwire.AssertNoNilSlices(runs))
+}
+
+// A workspace's context folders reach an unattended turn as they reach a console (AGT-028): the
+// folders themselves, and the note about them after what every turn is told.
+func TestATurnIsHandedTheWorkspacesContextFolders(t *testing.T) {
+	b := newBench(t)
+	b.place.folders = []extradirs.Dir{{Path: "/work/docs"}, {Path: "/work/notes", Writable: true}}
+
+	_, err := b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: b.task.ID, Worktree: true})
+	require.NoError(t, err)
+	b.settled(t)
+
+	asked := b.engine.asked()
+	require.Len(t, asked, 1)
+	assert.Equal(t, b.place.folders, asked[0].Folders)
+	assert.Equal(t, agenttasks.SystemPrompt+"\n\nCONTEXT FOLDERS", asked[0].SystemPrompt)
 }
 
 // The turn after the first goes on where that one worked, in the same conversation, and is told

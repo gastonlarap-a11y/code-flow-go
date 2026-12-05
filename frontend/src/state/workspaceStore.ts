@@ -4,7 +4,7 @@ import { pushErrorToast } from "./toastStore";
 import { translate } from "./languageStore";
 import { parseRecent, pushRecent } from "../lib/ui/recentProjects";
 import { isLegacyDefault, nextProjectColor } from "../lib/ui/projectColor";
-import type { NewProject, Project, Workspace } from "../types/domain";
+import type { NewProject, Project, ProjectFetchOnOpen, Workspace } from "../types/domain";
 
 const LAST_WORKSPACE_KEY = "last_active_workspace_id";
 
@@ -37,6 +37,10 @@ interface WorkspaceState {
   addProject: (input: NewProject) => Promise<Project>;
   removeProject: (id: string, workspaceId: string) => Promise<void>;
   setProjectColor: (id: string, workspaceId: string, color: string) => Promise<void>;
+  /** Gives a project its own answer to "fetch when I am opened?", or with null takes it away (GIT-056). */
+  setProjectFetchOnOpen: (id: string, workspaceId: string, mode: ProjectFetchOnOpen | null) => Promise<void>;
+  /** The same answer for every project of a workspace. */
+  setWorkspaceFetchOnOpen: (workspaceId: string, mode: ProjectFetchOnOpen | null) => Promise<void>;
   moveProject: (id: string, fromWorkspaceId: string, toWorkspaceId: string) => Promise<void>;
   setActiveWorkspace: (id: string) => void;
   setActiveProject: (id: string) => void;
@@ -228,6 +232,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         ),
       },
     }));
+  },
+
+  setProjectFetchOnOpen: async (id, workspaceId, mode) => {
+    await api.setProjectFetchOnOpen(id, mode);
+    set((s) => ({
+      projectsByWorkspace: {
+        ...s.projectsByWorkspace,
+        [workspaceId]: (s.projectsByWorkspace[workspaceId] ?? []).map((p) =>
+          p.id === id ? { ...p, fetch_on_open: mode } : p,
+        ),
+      },
+    }));
+  },
+
+  setWorkspaceFetchOnOpen: async (workspaceId, mode) => {
+    // One at a time, each recorded as it is saved: a failure half-way leaves the list showing
+    // exactly what was stored, and the error says which project it stopped at.
+    for (const project of get().projectsByWorkspace[workspaceId] ?? []) {
+      if (project.fetch_on_open !== mode) await get().setProjectFetchOnOpen(project.id, workspaceId, mode);
+    }
   },
 
   moveProject: async (id, fromWorkspaceId, toWorkspaceId) => {

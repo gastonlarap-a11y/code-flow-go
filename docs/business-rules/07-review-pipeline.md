@@ -1604,6 +1604,28 @@ In the renderer the model only ever fills the box. The text is the user's to rew
 **Frontend dependency**: `draftPrThreadReply`, `replyPrThread`; `ThreadReply` inside `PrCommentCard`; the threads are read again after a post; `pr.reply.*`.
 **Markers**: none
 
+### REVIEW-056 A review context can be read from a context folder
+**Implementation**: `backend/workspaces/foldercontext.go` (`ReadFolderContext`, `ReviewContextsForPrompt`, `PreviewFolderContext`) · `backend/workspaces/store.go` (`UpsertReviewContext`) · `backend/storage/migrations.go` (`addFolderSourceToReviewContexts`) · `backend/review/pipeline.go` · `backend/tickets/commands.go` · `frontend/src/components/settings/FolderContextSource.tsx`
+**Behaviour**: written here, not ported. A review context was only text someone pasted. One may now name a context folder of its workspace (`09-workspace-scoped.md` WS-012) and patterns, and is then read from disk **each time a review is briefed**, so the review judges against what the folder says that day. It enters the same `PROJECT REVIEW CONTEXT` block as a pasted one, under the context's name.
+
+`review_contexts` gains `folder_id` and `patterns` (both `''` for a pasted context; a guarded `ADD COLUMN` on an existing database). `upsert_review_context` accepts `folderId?: string` and `patterns?: string`; a folder of another workspace is refused (`that context folder is not one of this workspace's`), and patterns without a folder are not kept. `list_review_contexts` returns the rows as stored — the folder's text never crosses the bridge.
+
+**Patterns**: separated by commas or line breaks. Each is `[dir/]name`: `name` is a shell pattern for the file's own name, matched without regard to case (`*.md`, `ADR-*.md`); `dir`, when given, is a folder the file must be somewhere under. So `*.md` is every Markdown file of the tree, and `decisions/*.md` every one under `decisions/` at any depth. There is no `**`. No pattern means `*.md`. A malformed pattern matches nothing.
+
+**What is read**: the matching files in path order, each under a `--- <path> ---` line. Never read: the directories `docwalk` prunes (`.git`, `node_modules`, `dist`…), a credential file by name (`10-security.md` SEC-017 — `.env`, `.env.*` but not a template such as `.env.example`, `*.pem`, `*.key`, `id_rsa*`, anything under `.ssh*` or `.aws`), and a file that is not text (a NUL byte, or bytes that are not UTF-8).
+
+**Bounds**: 64 KiB read of one file; 29 000 characters for one context — just under the 30 000 a pasted context is cut to, so a folder is cut at a file's edge and says so rather than mid-file by the briefing; 90 000 characters for all the folder-fed contexts of one review together. A file that crosses the bound is read up to it and marked `… (the rest of this file was left out)`; the files after it are counted in one closing line.
+
+What the person wrote in the context's own text box is kept as a note placed before the files, followed by `(read from <folder>)`.
+
+`preview_folder_context(folderId, patterns)` answers the account the editor shows before anything is saved: `{ files: { path, chars, skipped, cut }[], chars, limit }`, where `skipped` is `""`, `secret`, `binary`, `unreadable` or `budget`. Never the text.
+**Edge cases**:
+- A context whose folder was deleted, switched off or cannot be read contributes nothing and the review runs: a review is never refused for a folder it was only going to read. The editor shows such a context as reading "a context folder that is no longer registered".
+- A disabled context is not read at all.
+- Both consumers go through the same function: the pull-request review and the ticket review. **The chat does not receive review contexts** (its request carries none), so it does not receive these either.
+**Frontend dependency**: `ReviewContextEditor` → `FolderContextSource`: the source selector, the patterns field, and the account of files, re-read 400 ms after typing stops.
+**Markers**: none
+
 ## Test coverage
 
 Neither file in this document's scope carries a ` function — confirmed by grep

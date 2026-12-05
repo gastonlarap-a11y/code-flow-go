@@ -187,8 +187,12 @@ func (r *Runner) StartTeam(ctx context.Context, request TeamRequest) (Task, erro
 		return Task{}, err
 	}
 	if request.Pipeline != "" {
-		if _, err := r.store.Pipeline(ctx, task.WorkspaceID, request.Pipeline); err != nil {
+		pipeline, err := r.store.Pipeline(ctx, task.WorkspaceID, request.Pipeline)
+		if err != nil {
 			return Task{}, err
+		}
+		if pipeline.updatesFolders() {
+			return Task{}, ErrContextStepInGroup
 		}
 	}
 

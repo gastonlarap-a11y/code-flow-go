@@ -10,15 +10,37 @@ import { useT } from "../../state/languageStore";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { branchChoices, type BranchChoices } from "../../lib/agents/branches";
 import { acceptsInitialTask, contextCliOf } from "../../lib/agents/context";
-import { listBranches } from "../../lib/ipc/commands";
+import { listBranches, listContextFolders } from "../../lib/ipc/commands";
 import { CommandPreview } from "./CommandPreview";
 import type { Project } from "../../types/domain";
 
 const FIELD =
   "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
 
-/** What to run, where, and whether in a worktree of its own (AGT-010, GIT-050). */
-export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?: string | undefined; onClose: () => void }) {
+/** How a context folder is told apart from a project in the one "where" list: project ids are UUIDs. */
+const FOLDER = "folder:";
+
+const lastSegment = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+/**
+ * What to run, where, and whether in a worktree of its own (AGT-010, GIT-050).
+ *
+ * "Where" is a project of the workspace or one of its context folders (AGT-029). A folder is not a
+ * project: the console runs in it as it stands, with no worktree made of it.
+ */
+export function NewAgentDialog({
+  initialPresetId,
+  initialFolder,
+  initialTask,
+  onClose,
+}: {
+  initialPresetId?: string | undefined;
+  /** A context folder to open on, in place of the active project. */
+  initialFolder?: string | undefined;
+  /** The opening task, already written. */
+  initialTask?: string | undefined;
+  onClose: () => void;
+}) {
   const t = useT();
   const userPresets = useAgentsStore((s) => s.userPresets);
   const presets = allPresets(userPresets);
@@ -31,15 +53,45 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
   const preset = presets.find((p) => p.id === presetId) ?? presets[0];
   const [projectId, setProjectId] = useState(activeProject?.id ?? projects[0]?.id ?? "");
   const project: Project | undefined = projects.find((p) => p.id === projectId);
-  const [useWorktree, setUseWorktree] = useState(preset?.worktree ?? false);
+  const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
+
+  // The workspace's context folders that are on, offered after its projects. One the dialog was
+  // opened on is offered whether or not the list has arrived.
+  const [folderPath, setFolderPath] = useState<string | null>(initialFolder ?? null);
+  const [loadedFolders, setLoadedFolders] = useState<{ workspaceId: string; paths: string[] } | null>(null);
+  useEffect(() => {
+    if (!workspaceId) return;
+    let alive = true;
+    listContextFolders(workspaceId)
+      .then((list) => alive && setLoadedFolders({ workspaceId, paths: list.filter((f) => f.enabled).map((f) => f.path) }))
+      // Without the list the dialog still launches in a project: the folders are an extra.
+      .catch(() => alive && setLoadedFolders({ workspaceId, paths: [] }));
+    return () => {
+      alive = false;
+    };
+  }, [workspaceId]);
+  const listedFolders = loadedFolders?.workspaceId === workspaceId ? loadedFolders.paths : [];
+  const folders = folderPath && !listedFolders.includes(folderPath) ? [folderPath, ...listedFolders] : listedFolders;
+  const cwd = folderPath ?? project?.local_path;
+  const pickWhere = (value: string) => {
+    if (value.startsWith(FOLDER)) {
+      setFolderPath(value.slice(FOLDER.length));
+      return;
+    }
+    setFolderPath(null);
+    setProjectId(value);
+  };
+
+  const [wantsWorktree, setUseWorktree] = useState(preset?.worktree ?? false);
+  // A worktree is made of a project's repository; a context folder is worked in as it stands.
+  const useWorktree = wantsWorktree && !folderPath;
   const [name, setName] = useState(() => worktreeNameFor(preset?.id ?? "agent", new Date()));
   const [title, setTitle] = useState("");
   // On by default where it applies: it costs nothing until the agent asks the map something.
   const [repoContext, setRepoContext] = useState(true);
   const contextCli = preset ? contextCliOf(preset.command) : null;
-  const [task, setTask] = useState("");
+  const [task, setTask] = useState(initialTask ?? "");
   const takesTask = !!preset && acceptsInitialTask(preset.command);
-  const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,19 +124,20 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
   };
 
   const nameValid = !useWorktree || isValidWorktreeName(name);
-  const canLaunch = !!preset && !!project && nameValid && !pending;
+  const canLaunch = !!preset && !!cwd && nameValid && !pending;
 
   const launch = async () => {
-    if (!preset || !project) return;
+    if (!preset || !cwd) return;
     setPending(true);
     setError(null);
     try {
       await useAgentsStore.getState().launch({
         preset,
-        cwd: project.local_path,
-        projectId: project.id,
-        worktree: useWorktree ? { repoPath: project.local_path, name, base: chosenBase || undefined } : undefined,
-        title: title || undefined,
+        cwd,
+        projectId: folderPath ? null : (project?.id ?? null),
+        worktree: useWorktree && project ? { repoPath: project.local_path, name, base: chosenBase || undefined } : undefined,
+        // A console in a context folder says which, or two of them would read alike.
+        title: title || (folderPath ? `${preset.label} · ${lastSegment(folderPath)}` : undefined),
         repoContext: !!contextCli && repoContext,
         workspaceId,
         initialTask: takesTask ? task : undefined,
@@ -130,12 +183,16 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
         <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
           {t("agents.project")}
           <Select
-            value={projectId}
-            onChange={setProjectId}
+            value={folderPath ? FOLDER + folderPath : projectId}
+            onChange={pickWhere}
             ariaLabel={t("agents.project")}
             placeholder={t("agents.noProject")}
-            options={projects.map((p) => ({ value: p.id, label: p.name }))}
+            options={[
+              ...projects.map((p) => ({ value: p.id, label: p.name })),
+              ...folders.map((path) => ({ value: FOLDER + path, label: t("agents.whereFolder", { path }) })),
+            ]}
           />
+          {folderPath && <span className="text-badge">{t("agents.whereFolderHint")}</span>}
         </label>
         {contextCli && (
           <div className="flex flex-col gap-1">
@@ -148,10 +205,12 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
             </span>
           </div>
         )}
-        <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
-          <Checkbox checked={useWorktree} onChange={setUseWorktree} />
-          {t("agents.useWorktree")}
-        </label>
+        {!folderPath && (
+          <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
+            <Checkbox checked={useWorktree} onChange={setUseWorktree} />
+            {t("agents.useWorktree")}
+          </label>
+        )}
         {useWorktree && (
           <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
             {t("agents.worktreeName")}
@@ -193,9 +252,9 @@ export function NewAgentDialog({ initialPresetId, onClose }: { initialPresetId?:
           {t("agents.titleOptional")}
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={preset?.label} className={FIELD} />
         </label>
-        {preset?.command && project && (
+        {preset?.command && cwd && (
           <CommandPreview
-            cwd={project.local_path}
+            cwd={cwd}
             command={preset.command}
             workspaceId={workspaceId}
             withContext={!!contextCli && repoContext}

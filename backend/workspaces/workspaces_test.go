@@ -133,11 +133,70 @@ func TestProjectFieldNamesMatchTheRenderer(t *testing.T) {
 	for _, name := range []string{
 		"id", "workspace_id", "name", "local_path", "remote_url", "color", "icon",
 		"ado_org", "ado_project", "ado_repo_id", "github_owner", "github_repo", "github_host",
-		"sort_order", "created_at",
+		"sort_order", "created_at", "fetch_on_open",
 	} {
 		assert.Contains(t, fields, name)
 	}
-	assert.Len(t, fields, 15)
+	assert.Len(t, fields, 16)
+	assert.Equal(t, "null", string(fields["fetch_on_open"]), "a new project follows the setting")
+}
+
+// GIT-056: a project's own answer to "fetch when I am opened?".
+func TestAProjectsFetchOnOpen(t *testing.T) {
+	svc, store := newService(t)
+	w := seedWorkspace(t, store)
+	project, err := store.CreateProject(t.Context(), workspaces.NewProject{WorkspaceID: w.ID, Name: "Repo", LocalPath: "/tmp/repo"})
+	require.NoError(t, err)
+
+	stored := func(t *testing.T) *string {
+		t.Helper()
+		got, err := store.GetProject(t.Context(), project.ID)
+		require.NoError(t, err)
+		return got.FetchOnOpen
+	}
+	set := func(mode string) (json.RawMessage, error) {
+		return svc.Invoke(t.Context(), "set_project_fetch_on_open",
+			json.RawMessage(`{"id":"`+project.ID+`","mode":`+mode+`}`))
+	}
+
+	for _, tc := range []struct {
+		name string
+		mode string
+		want *string
+	}{
+		{"never", `"never"`, new("never")},
+		{"always", `"always"`, new("always")},
+		{"nothing takes it away", `null`, nil},
+		{"blank takes it away too", `""`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := set(tc.mode)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, stored(t))
+		})
+	}
+
+	t.Run("anything else is refused and changes nothing", func(t *testing.T) {
+		_, err := set(`"never"`)
+		require.NoError(t, err)
+
+		_, err = set(`"sometimes"`)
+
+		require.ErrorIs(t, err, workspaces.ErrFetchOnOpenMode)
+		assert.Equal(t, new("never"), stored(t))
+	})
+
+	t.Run("a project that is gone says so", func(t *testing.T) {
+		_, err := svc.Invoke(t.Context(), "set_project_fetch_on_open", json.RawMessage(`{"id":"nope","mode":"never"}`))
+		require.Error(t, err)
+	})
+
+	t.Run("it is listed with the project", func(t *testing.T) {
+		listed, err := store.ListProjects(t.Context(), w.ID)
+		require.NoError(t, err)
+		require.Len(t, listed, 1)
+		assert.Equal(t, new("never"), listed[0].FetchOnOpen)
+	})
 }
 
 // create_project is the one command taking a whole record, and its fields arrive in snake_case
@@ -387,7 +446,7 @@ func TestDeletingAWorkspaceTakesItsProjectsAndContexts(t *testing.T) {
 		WorkspaceID: w.ID, Name: "Repo", LocalPath: "/tmp/repo", Icon: "git-branch",
 	})
 	require.NoError(t, err)
-	_, err = store.UpsertReviewContext(t.Context(), nil, w.ID, "Conventions", "text", true)
+	_, err = store.UpsertReviewContext(t.Context(), nil, w.ID, "Conventions", "text", true, workspaces.ReviewContextSource{})
 	require.NoError(t, err)
 
 	require.NoError(t, store.DeleteWorkspace(t.Context(), w.ID))
@@ -559,12 +618,12 @@ func TestUpsertCreatesThenUpdates(t *testing.T) {
 	store := newStore(t)
 	w := seedWorkspace(t, store)
 
-	created, err := store.UpsertReviewContext(t.Context(), nil, w.ID, "Conventions", "v1", true)
+	created, err := store.UpsertReviewContext(t.Context(), nil, w.ID, "Conventions", "v1", true, workspaces.ReviewContextSource{})
 	require.NoError(t, err)
 	assert.NotEmpty(t, created.ID)
 	assert.Equal(t, "v1", created.Content)
 
-	updated, err := store.UpsertReviewContext(t.Context(), &created.ID, w.ID, "Conventions", "v2", false)
+	updated, err := store.UpsertReviewContext(t.Context(), &created.ID, w.ID, "Conventions", "v2", false, workspaces.ReviewContextSource{})
 	require.NoError(t, err)
 	assert.Equal(t, created.ID, updated.ID, "an update must not mint a new id")
 	assert.Equal(t, created.CreatedAt, updated.CreatedAt, "nor a new creation time")

@@ -3,6 +3,8 @@ package agenttasks
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -26,6 +28,9 @@ const (
 	StepPlan StepKind = "plan"
 	// StepReview reads and answers with a verdict; "fix" sends the work back.
 	StepReview StepKind = "review"
+	// StepContext updates a context folder of the workspace after the work (TASK-020): the turn
+	// runs in that folder, may read the task's checkout, and leaves what it changed uncommitted.
+	StepContext StepKind = "context"
 )
 
 // Step is one turn of a pipeline.
@@ -40,6 +45,40 @@ type Step struct {
 	OnFail string `json:"on_fail"`
 	// Retries is how many times this step may fail before the pipeline stops and asks the person.
 	Retries int `json:"retries"`
+	// Folder and Prompt belong to a context step alone (TASK-020): the context folder it updates,
+	// by its path, and what the person asks to be done there. Blank on every other kind.
+	Folder string `json:"folder"`
+	Prompt string `json:"prompt"`
+}
+
+// FolderFile is one file a context step left changed in its folder.
+type FolderFile struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added"`
+	Removed int    `json:"removed"`
+}
+
+// FolderUpdate is what a context step left uncommitted in the folder it updated (TASK-020).
+type FolderUpdate struct {
+	Step   string       `json:"step"`
+	Folder string       `json:"folder"`
+	Files  []FolderFile `json:"files"`
+	// Summary is the step's own account of what it did there.
+	Summary string `json:"summary"`
+}
+
+// account is the update as the card's result says it: the folder, each file with its lines, and
+// that none of it is committed.
+func (u FolderUpdate) account() string {
+	if len(u.Files) == 0 {
+		return fmt.Sprintf("Context folder %s: nothing was changed.", u.Folder)
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "Context folder %s — %d file(s) changed, NOT committed:\n", u.Folder, len(u.Files))
+	for _, file := range u.Files {
+		fmt.Fprintf(&out, "- %s (+%d −%d)\n", file.Path, file.Added, file.Removed)
+	}
+	return strings.TrimRight(out.String(), "\n")
 }
 
 // Pipeline is an ordered list of steps and the bounds they run within.
@@ -113,6 +152,16 @@ func (p Pipeline) validate() error {
 		}
 		switch step.Kind {
 		case StepWork, StepPlan, StepReview:
+		case StepContext:
+			switch {
+			case !filepath.IsAbs(strings.TrimSpace(step.Folder)):
+				return fmt.Errorf("pipeline %q: step %q needs the context folder it updates", p.label(), step.ID)
+			case strings.TrimSpace(step.Prompt) == "":
+				return fmt.Errorf("pipeline %q: step %q needs to say what to do in its folder", p.label(), step.ID)
+			case step.OnFail != "" || step.Check || step.Retries != 0:
+				// It has no verdict and no check: there is nothing for it to fail and go back from.
+				return fmt.Errorf("pipeline %q: step %q updates a folder and cannot be checked, retried or sent back", p.label(), step.ID)
+			}
 		default:
 			return fmt.Errorf("pipeline %q: step %q has unknown kind %q", p.label(), step.ID, step.Kind)
 		}
@@ -132,6 +181,8 @@ func (p Pipeline) validate() error {
 			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which is not a step", p.label(), step.ID, target)
 		case step.Kind == StepReview && kind != StepWork:
 			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which does not write", p.label(), step.ID, target)
+		case kind == StepContext && target != step.ID:
+			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which updates a folder and not the task", p.label(), step.ID, target)
 		}
 	}
 	return nil
@@ -145,6 +196,15 @@ func (p Pipeline) label() string {
 	}
 	return p.ID
 }
+
+// updatesFolders reports whether the pipeline has a context step. Such a pipeline is for one task
+// at a time: several running it at once would all write to the same folder.
+func (p Pipeline) updatesFolders() bool {
+	return slices.ContainsFunc(p.Steps, func(step Step) bool { return step.Kind == StepContext })
+}
+
+// ErrContextStepInGroup refuses a race or a team run through a pipeline that updates a folder.
+var ErrContextStepInGroup = errors.New("a pipeline that updates a context folder runs one task at a time: it cannot be used for a race or a team")
 
 func (p Pipeline) index(stepID string) int {
 	for i, step := range p.Steps {
@@ -172,6 +232,9 @@ type Progress struct {
 	Note string `json:"note"`
 	// ResumeAt is when a paused pipeline goes on by itself (TASK-016); null in any other state.
 	ResumeAt *time.Time `json:"resume_at"`
+	// Updated is what the run's context steps left uncommitted in their folders (TASK-020). Never
+	// nil on the wire: the store sees to it.
+	Updated []FolderUpdate `json:"updated"`
 }
 
 // The states of a pipeline's progress.

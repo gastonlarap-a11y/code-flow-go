@@ -301,7 +301,8 @@ func TestAVariantsOwnFieldsStaySnakeCaseWhileItsTagStaysPascalCase(t *testing.T)
 			"github_repo": "widget",
 			"github_host": "github.com",
 			"sort_order": 0,
-			"created_at": "2026-09-18T12:00:00Z"
+			"created_at": "2026-09-18T12:00:00Z",
+			"fetch_on_open": null
 		}
 	}`, string(out), "the arm's tag is PascalCase and the project's fields are snake_case")
 

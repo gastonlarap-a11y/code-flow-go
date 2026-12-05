@@ -8,9 +8,9 @@ const builtin: AgentPipeline = {
   id: "plan-implement-review",
   name: "Plan → implement → review",
   steps: [
-    { id: "plan", kind: "plan", role: "architect", check: false, on_fail: "", retries: 0 },
-    { id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2 },
-    { id: "review", kind: "review", role: "reviewer", check: false, on_fail: "implement", retries: 3 },
+    { id: "plan", kind: "plan", role: "architect", check: false, on_fail: "", retries: 0, folder: "", prompt: "" },
+    { id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2, folder: "", prompt: "" },
+    { id: "review", kind: "review", role: "reviewer", check: false, on_fail: "implement", retries: 3, folder: "", prompt: "" },
   ],
   max_minutes: 180,
   max_usd: 0,
@@ -21,7 +21,9 @@ describe("a pipeline being edited", () => {
   it("starts as one step that writes and is checked", () => {
     const draft = draftPipeline("Mine");
     expect(draft).toMatchObject({ id: "", name: "Mine", builtin: false });
-    expect(draft.steps).toEqual([{ id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2 }]);
+    expect(draft.steps).toEqual([
+      { id: "implement", kind: "work", role: "developer", check: true, on_fail: "", retries: 2, folder: "", prompt: "" },
+    ]);
   });
 
   it("is copied as the person's own, without sharing its steps", () => {
@@ -51,6 +53,35 @@ describe("a pipeline being edited", () => {
     const asPlan = changeStep(builtin, 2, { kind: "plan" });
     expect(asPlan.steps[2]).toMatchObject({ kind: "plan", check: false, on_fail: "" });
     expect(changeStep(builtin, 9, { id: "x" })).toBe(builtin);
+  });
+
+  // TASK-020: a step that updates a context folder has a folder and a request, and nothing to fail at.
+  it("gains a context step on the folder it is given, with nobody in particular doing it", () => {
+    const closing = addStep(builtin, "context", "/work/docs");
+    expect(closing.steps[3]).toEqual({
+      id: "context",
+      kind: "context",
+      role: "",
+      check: false,
+      on_fail: "",
+      retries: 0,
+      folder: "/work/docs",
+      prompt: "",
+    });
+    expect(addStep(builtin, "work", "/work/docs").steps[3]?.folder).toBe("");
+    expect(failTargets(closing, 2).map((s) => s.id)).toEqual(["implement"]);
+  });
+
+  it("gives a step that becomes a context step, or stops being one, the fields of its kind", () => {
+    const asContext = changeStep(builtin, 2, { kind: "context" });
+    expect(asContext.steps[2]).toMatchObject({ kind: "context", role: "", check: false, on_fail: "", retries: 0 });
+
+    const filled = changeStep(changeStep(asContext, 2, { folder: "/work/docs" }), 2, { prompt: "Record it." });
+    expect(filled.steps[2]).toMatchObject({ folder: "/work/docs", prompt: "Record it.", role: "" });
+    expect(changeStep(filled, 2, { retries: 3 }).steps[2]?.retries).toBe(0);
+
+    const back = changeStep(filled, 2, { kind: "review" });
+    expect(back.steps[2]).toMatchObject({ kind: "review", role: "reviewer", folder: "", prompt: "" });
   });
 
   it("loses a step, and what was sent back to it goes back to its own step", () => {

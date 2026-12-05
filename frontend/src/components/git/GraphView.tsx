@@ -13,6 +13,7 @@ import { CARD } from "../common/panelChrome";
 import { useT } from "../../state/languageStore";
 import { Skeleton, SkeletonRows } from "../common/Skeleton";
 import { fileStatusColor, fileStatusLabelKey } from "../../lib/fileStatus";
+import { StaleRemoteNotice } from "./StaleRemoteNotice";
 import type { CommitFileInfo } from "../../types/domain";
 
 const ROW_HEIGHT = 30;
@@ -338,6 +339,7 @@ export function GraphView() {
   return (
     <div className="flex h-full min-h-0 gap-1.5">
       <div className={`flex min-w-0 flex-1 flex-col overflow-hidden ${CARD}`}>
+        <StaleRemoteNotice />
         <CommitTable />
       </div>
 

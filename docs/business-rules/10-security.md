@@ -640,6 +640,35 @@ the renderer before anything is called.
 **Frontend dependency**: `AzureDevOpsSettings` through `lib/adoConnections.ts` (`editAdoConnection`).
 **Markers**: none
 
+### SEC-017 A context folder is handed to an agent without its credentials, and read-only unless said otherwise
+**Implementation**: `backend/workspaces/contextfolders.go` (`CleanContextFolder`) ·
+`backend/shared/extradirs/extradirs.go` (`ClaudeDeny`) · `backend/terminal/hooks.go` ·
+`backend/ai/engine_claude.go`
+**Behaviour**: written here, not ported. A context folder (WS-012) widens what an agent reaches,
+so three things bound it.
+
+1. **What can be registered.** Refused: a filesystem root, the person's home folder or a folder the
+   home is inside of, and a folder credentials are kept in under the home (`.ssh`, `.aws` and the
+   like) or anything inside one.
+2. **What an agent may read in it.** For Claude, every handed folder carries deny rules for the
+   files a credential is kept in by convention: `**/.env`, `**/.env.*`, `**/*.pem`, `**/*.key`,
+   `**/id_rsa*`, `**/.ssh*/**`, `**/.aws/**`, each as `Read(//<folder>/<pattern>)` — a `Read` deny
+   refuses editing too. Every agent is also told never to read credential files there.
+3. **What an agent may change in it.** Nothing, unless the folder is marked writable: Claude gets
+   `Edit(//<folder>/**)` denied; Codex is granted write (`--add-dir`) only to writable folders.
+
+The rules reach Claude through `--settings`, where a deny wins over any allow (AGT-028 says which
+file). They add nothing to a child's environment (SEC-007).
+**Edge cases**: this is protection against edits, not isolation — the deny covers Claude's file
+tools and the shell redirections it recognises, not a script that writes by itself. Codex has no
+read-only grant and reads outside its folder regardless, so for Codex both the read-only and the
+credential rule are instructions only. No rule is written on Windows (the `//path` form was
+measured on macOS only), nor for a Claude console launched without CodeFlow's settings file; the
+command preview marks such a folder as read-only "by its instructions alone". What an agent reads
+in a folder is sent to its AI engine, and the settings panel says so above the list.
+**Frontend dependency**: `ContextFoldersSettings.tsx`, `CommandPreview.tsx`.
+**Markers**: none
+
 ## Test coverage
 
 | extracted case | Source | Fixture | Kind |

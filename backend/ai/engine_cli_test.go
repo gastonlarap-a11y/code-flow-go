@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -59,6 +60,19 @@ func TestCodexResumeComesBeforeThePrompt(t *testing.T) {
 
 	require.GreaterOrEqual(t, len(args), 4)
 	assert.Equal(t, []string{"exec", "resume", "roll-1"}, args[:3])
+}
+
+// Context folders (AGT-028): Codex reads outside its working directory without a grant, so only
+// what it may write to is named, only for a run that writes, and before `resume`.
+func TestCodexIsGrantedOnlyTheFoldersItMayWriteTo(t *testing.T) {
+	dirs := []extradirs.Dir{{Path: "/work/docs"}, {Path: "/work/notes", Writable: true}}
+
+	writing := ai.CodexCommands{}.BuildCommand(ai.Invocation{AutoApproveEdits: true, SessionID: "roll-1", ExtraDirs: dirs})
+	assert.Equal(t, []string{"exec", "--add-dir", "/work/notes", "resume", "roll-1"}, writing[:5])
+	assert.NotContains(t, writing, "/work/docs")
+
+	reading := argsOf(ai.CodexCommands{}, ai.Invocation{ExtraDirs: dirs})
+	assert.NotContains(t, reading, "--add-dir", "a run that only reads is granted nothing to write to")
 }
 
 // Scraped leniently from prose the CLI prints for a person, not from a committed format.

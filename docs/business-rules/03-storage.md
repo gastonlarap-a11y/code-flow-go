@@ -99,13 +99,17 @@ CREATE TABLE IF NOT EXISTS projects (
     github_repo  TEXT,
     github_host  TEXT,
     sort_order   INTEGER NOT NULL DEFAULT 0,
-    created_at   TEXT NOT NULL
+    created_at   TEXT NOT NULL,
+    fetch_on_open TEXT
 );
 `
 
 `github_owner`/`github_repo` and `github_host` were added by later migrations (see
 Migrations) — they appear here already merged into the batch, which is the current shape a
-fresh database gets directly.
+fresh database gets directly. `fetch_on_open` is new since the port (`04-git.md` GIT-056): the
+project's own answer to "fetch when I am opened?" — `always`, `never`, or `NULL` to follow the
+setting `fetch_on_open_enabled`. Added to an existing database by `addFetchOnOpenToProjects`,
+with no default, so every project there follows the setting.
 
 ### `review_contexts`
 
@@ -118,7 +122,11 @@ CREATE TABLE IF NOT EXISTS review_contexts (
     name         TEXT NOT NULL,
     content      TEXT NOT NULL DEFAULT '',
     enabled      INTEGER NOT NULL DEFAULT 1,
-    created_at   TEXT NOT NULL
+    created_at   TEXT NOT NULL,
+    -- Not ported (REVIEW-056): a context read from a context folder. Both '' for a pasted one.
+    -- Added to an existing database by a guarded ADD COLUMN.
+    folder_id    TEXT NOT NULL DEFAULT '',
+    patterns     TEXT NOT NULL DEFAULT ''
 );
 `
 
@@ -217,6 +225,24 @@ CREATE TABLE IF NOT EXISTS workspace_mcps (
     env          TEXT NOT NULL DEFAULT '',
     enabled      INTEGER NOT NULL DEFAULT 1,
     created_at   TEXT NOT NULL
+);
+`
+
+### `workspace_context_folders`
+
+Not ported — written here (STORE-024).
+
+`sql
+-- Folders outside a workspace's repositories that its agents are handed (WS-012, AGT-028).
+CREATE TABLE IF NOT EXISTS workspace_context_folders (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    path         TEXT NOT NULL,
+    purpose      TEXT NOT NULL DEFAULT '',
+    writable     INTEGER NOT NULL DEFAULT 0,
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL,
+    UNIQUE (workspace_id, path)
 );
 `
 
@@ -708,7 +734,7 @@ Row removal is always physical and immediate.
 
 Deleting a **workspace** cascades (via `ON DELETE CASCADE`) to: `projects`,
 `review_contexts`, `workspace_prompts`, `workspace_skills`, `workspace_agents`,
-`workspace_mcps`, `api_collections` (→ `api_folders` → nested `api_folders`/`api_requests`),
+`workspace_mcps`, `workspace_context_folders` (STORE-024), `api_collections` (→ `api_folders` → nested `api_folders`/`api_requests`),
 `api_environments`, `api_history`, `api_cookies`. `review_runs` is **not** in this list
 directly — see `STORE-010`.
 
@@ -1196,6 +1222,20 @@ inconsistency rather than an oversight this document can resolve. Preserve exact
 port; do not move it to a keychain as part of this port without an explicit product decision,
 since the frontend's plain-JSON-blob editing model for `auth`/`spec` depends on it staying a
 transparent, freely-editable string.
+
+### STORE-024 `workspace_context_folders` holds one row per folder a workspace hands its agents
+**Implementation**: `backend/storage/schema.sql` · `backend/workspaces/contextfolders.go`
+**Behaviour**: written here, not ported. The table is created by the schema itself
+(`CREATE TABLE IF NOT EXISTS`), so an existing database gains it at the next start with no
+migration step. `path` is stored cleaned and absolute; `UNIQUE (workspace_id, path)` is what
+refuses the same folder twice, and the store turns that constraint into
+`ErrContextFolderDuplicate`. Rows go with their workspace (`ON DELETE CASCADE`).
+**Inputs / outputs**: the wire shape is `ContextFolder` (WS-012); `writable` and `enabled` are
+booleans there and `0`/`1` here.
+**Edge cases**: nothing about the folder's contents is stored — only where it is and what the
+person said it is for.
+**Frontend dependency**: `ContextFoldersSettings.tsx`.
+**Markers**: none
 
 ## Test coverage
 

@@ -681,6 +681,59 @@ worktree. The repository's own checkout is never touched.
 the worktree's branch with the given subject; the main checkout's status and HEAD unchanged.
 **Markers**: none
 
+### GIT-056 How old the picture of the remote is
+**Implementation**: `backend/git/lastfetch.go` (`LastFetched`) · `backend/git/network.go`
+(`FetchUnattended`) · `frontend/src/state/repoStore.ts` (`fetchOnOpen`, `afterFetch`) ·
+`frontend/src/lib/lastFetch.ts` · `frontend/src/components/git/StaleRemoteNotice.tsx` ·
+`frontend/src/components/layout/HeaderGitActions.tsx`
+**Behaviour**: New since the port. What the graph and the branch list show of a remote is what the
+last fetch brought. A repository opened days after its last fetch used to show the remote as it was
+then, say nothing about it, and bring nothing unless the person pressed Fetch or had turned the
+periodic fetch on (off by default). Three things now:
+
+1. **`git_last_fetch`** (`repoPath`) → `{ at: string | null }`: when the repository last heard from
+   a remote, RFC 3339 in UTC. It is the modification time of `FETCH_HEAD` (found with
+   `git rev-parse --git-path`, so a worktree answers for itself; a pull writes it too), or — for a
+   clone that has not fetched since — the moment of the reflog's `clone:` entry. `null` when there
+   is neither: a repository made with `git init`, one with no commit, a clone older than its reflog.
+2. **A fetch on opening.** When a repository is opened (`setRepoPath`), after it is shown, one
+   fetch from `origin` is made if the preference is on (`fetch_on_open_enabled`, on unless set to
+   `false`), the repository has an `origin`, no remote operation is under way, and `at` is `null`
+   or more than 10 minutes old. It is `git_fetch` with `unattended: true`, which runs
+   `git -c credential.interactive=false fetch origin`: git and Git Credential Manager then fail
+   rather than ask to sign in, because nobody asked for this fetch. Its failure raises no toast; the
+   message is kept (`fetchOnOpenError`) and shown on the fetch control and above the graph until a
+   fetch the person asks for, or another repository, clears it.
+3. **Saying it.** The fetch control's label carries the age (`Fetch — last fetch 3h ago`); past 24
+   hours, or after a failed fetch on opening, it wears a warning dot and says the remote branches
+   may be out of date. Above the graph a strip says the same, with a Fetch button, under the same
+   two conditions and only when the repository has a remote. With the periodic fetch counting down
+   the control shows the countdown instead, as before.
+
+A fetch — asked for or not — now reloads the commits and the unpushed list as well as the branches.
+Before, it reloaded the branches alone, so the graph went on ending where it ended.
+**Edge cases**:
+- A repository with no record of a fetch is fetched on opening but never called stale.
+- Not being able to read the date is not an error: the control then says only `Fetch`.
+- The preference is read when the repository is opened; the periodic fetch is unchanged.
+- **A project answers for itself.** `projects.fetch_on_open` (`set_project_fetch_on_open`,
+  `09-workspace-scoped.md`) is `always`, `never` or null. `never` holds with the setting on and
+  `always` with it off; null follows the setting (`fetchOnOpenAllowed`). The project is found by
+  the repository's folder. It is edited in three places that read one list of choices
+  (`FETCH_ON_OPEN_CHOICES`): the project's menu in the sidebar, its row in Settings → Workspaces
+  and projects, and — for every project of a workspace at once — the picker above those rows.
+  A project that says `never` is still told its remote is stale: that is when the notice matters.
+- An SSH remote whose key needs a passphrase is not covered by `credential.interactive`; with no
+  terminal to ask on, git fails, as it does for the periodic fetch.
+**Test coverage**: `lastfetch_test.go` — no record, a clone, after a fetch, a worktree; the
+unattended fetch moving the refs and failing without an `origin`. `repoStore.test.ts` — one fetch
+per opening and when not; a silent failure; the graph reloaded. `lastFetch.test.ts`,
+`StaleRemoteNotice.test.tsx`.
+**Not measured**: an Azure DevOps or GitHub remote whose stored sign-in has expired (that no dialog
+opens rests on git's and Git Credential Manager's documentation of `credential.interactive`), and
+Windows.
+**Markers**: none
+
 ## Test coverage
 
 | extracted case | Source | Fixture | Kind |

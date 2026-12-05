@@ -10,6 +10,7 @@ import (
 
 	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 	"github.com/gastonlarap-a11y/code-flow/backend/platform"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
 )
@@ -43,6 +44,9 @@ type Invocation struct {
 	// OutputSchema is a JSON Schema the engine should constrain its answer to, where it can
 	// (AI-061). Advisory: the answer is validated afterwards whatever the engine did with it.
 	OutputSchema string
+	// ExtraDirs are folders outside WorkingDir the run may reach (AGT-028): read, and written to
+	// only where one says so. An engine that cannot be handed a folder ignores them.
+	ExtraDirs []extradirs.Dir
 }
 
 // Result is what a finished run produced.

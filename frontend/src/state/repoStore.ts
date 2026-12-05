@@ -6,6 +6,9 @@ import { useLanguageStore } from "./languageStore";
 import { translations, type TranslationKey } from "../lib/i18n/translations";
 import { uncommittedCount } from "../lib/fileStatus";
 import { withCredentialHint } from "../lib/gitAuth";
+import { fetchOnOpenAllowed, wantsFetchOnOpen } from "../lib/lastFetch";
+import { usePreferencesStore } from "./preferencesStore";
+import { useWorkspaceStore } from "./workspaceStore";
 import type {
   BranchInfo,
   CommitFileInfo,
@@ -54,6 +57,16 @@ interface RepoState {
   /** Which of fetch/pull/push is currently running, if any — the three are mutually
    * exclusive so the status bar can show a single loader and block the other two. */
   remoteOp: "fetch" | "pull" | "push" | null;
+  /**
+   * When the repository last heard from a remote — its last fetch, or its clone (GIT-056); null
+   * when it has no record of either, or before it is read. What is shown of a remote is as old
+   * as this.
+   */
+  lastFetchAt: string | null;
+  /** Why the fetch made on opening the repository failed; null when it did not, or was not made.
+   * Shown on the fetch control instead of as a toast: nobody asked for that fetch. */
+  fetchOnOpenError: string | null;
+  refreshLastFetch: () => Promise<void>;
   merging: boolean;
   conflicts: ConflictFile[];
   commitsLoading: boolean;
@@ -366,6 +379,50 @@ async function carryStashOver(get: () => RepoState) {
   await tellUser(translate("checkout.nothingToCarry"), translate("common.gotIt"));
 }
 
+/**
+ * What a fetch can have changed: the remote-tracking branches, the commits the graph draws under
+ * them, what is still unpushed, and the moment of the fetch itself. Reloading the branches alone —
+ * which is all a fetch used to do — left the graph ending where it ended before the fetch.
+ */
+async function afterFetch(get: () => RepoState): Promise<void> {
+  await Promise.all([get().refreshBranches(), get().refreshCommits(), get().refreshUnpushedCommits(), get().refreshLastFetch()]);
+}
+
+/**
+ * The one fetch made because a repository was opened (GIT-056), when the preference is on, the
+ * repository has an `origin` and its last fetch is not recent. Nobody asked for it, so it may not
+ * ask anything back (`gitFetchUnattended`) and a failure — no network, a sign-in that expired — is
+ * kept for the fetch control to show rather than raised as a toast.
+ */
+async function fetchOnOpen(
+  set: (partial: Partial<RepoState>) => void,
+  get: () => RepoState,
+  path: string,
+): Promise<void> {
+  const state = get();
+  if (state.repoPath !== path || state.remoteOp) return;
+  // The repository's project, by its folder: this store knows paths, not projects. A path that is
+  // no project's — there is none today — follows the setting.
+  const project = Object.values(useWorkspaceStore.getState().projectsByWorkspace)
+    .flat()
+    .find((candidate) => candidate.local_path === path);
+  if (!fetchOnOpenAllowed(usePreferencesStore.getState().fetchOnOpen, project?.fetch_on_open)) return;
+  if (!state.remotes.some((remote) => remote.name === "origin")) return;
+  if (!wantsFetchOnOpen(state.lastFetchAt, Date.now())) return;
+
+  set({ remoteOp: "fetch" });
+  try {
+    await api.gitFetchUnattended(path);
+    if (get().repoPath === path) await afterFetch(get);
+  } catch (e) {
+    if (get().repoPath === path) set({ fetchOnOpenError: withCredentialHint(String(e)) });
+  } finally {
+    // `remoteOp` is the store's, not the repository's: it is cleared even if the person has
+    // moved on to another one, or the fetch control there would stay busy forever.
+    set({ remoteOp: null });
+  }
+}
+
 export const useRepoStore = create<RepoState>((set, get) => ({
   repoPath: null,
   status: null,
@@ -386,6 +443,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   error: null,
   checkingOutBranch: null,
   remoteOp: null,
+  lastFetchAt: null,
+  fetchOnOpenError: null,
   merging: false,
   conflicts: [],
   commitsLoading: false,
@@ -414,6 +473,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       stagedDiff: [],
       merging: false,
       conflicts: [],
+      lastFetchAt: null,
+      fetchOnOpenError: null,
     });
     if (!path) return;
 
@@ -434,7 +495,10 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
 
     try {
-      await get().refreshAll();
+      await Promise.all([get().refreshAll(), get().refreshLastFetch()]);
+      // Not awaited: the repository is shown as it is on disk first, and what the remote has since
+      // arrives when it arrives (GIT-056).
+      void fetchOnOpen(set, get, path);
     } finally {
       // In a `finally` because this is the only thing that clears the sidebar's skeleton. Each
       // refresher reports its own failures now, but a rejection that escapes anyway must not
@@ -825,13 +889,26 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     });
   },
 
+  refreshLastFetch: async () => {
+    const { repoPath } = get();
+    if (!repoPath) return;
+    try {
+      const { at } = await api.gitLastFetch(repoPath);
+      if (get().repoPath === repoPath) set({ lastFetchAt: at });
+    } catch {
+      // Not knowing how old the remote's picture is must not raise a toast on every refresh; the
+      // fetch control then simply does not say.
+      if (get().repoPath === repoPath) set({ lastFetchAt: null });
+    }
+  },
+
   fetch: async () => {
     const { repoPath, remoteOp } = get();
     if (!repoPath || remoteOp) return;
-    set({ remoteOp: "fetch" });
+    set({ remoteOp: "fetch", fetchOnOpenError: null });
     try {
       await api.gitFetch(repoPath);
-      await get().refreshBranches();
+      await afterFetch(get);
     } catch (e) {
       const message = withCredentialHint(String(e));
       set({ error: message });
@@ -848,7 +925,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     try {
       await guarded(set, async () => {
         await api.gitPull(repoPath);
-        await get().refreshAll();
+        // A pull is a fetch too: the picture of the remote is as new as it.
+        await Promise.all([get().refreshAll(), get().refreshLastFetch()]);
       });
     } finally {
       set({ remoteOp: null });

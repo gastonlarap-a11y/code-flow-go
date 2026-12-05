@@ -60,6 +60,10 @@ type Project struct {
 
 	SortOrder int64  `json:"sort_order"`
 	CreatedAt string `json:"created_at"`
+
+	// FetchOnOpen is the project's own answer to "fetch when I am opened?" — `always` or `never` —
+	// or null to follow the setting (GIT-056).
+	FetchOnOpen *string `json:"fetch_on_open"`
 }
 
 // NewProject is what create_project receives. It has no id, sort order or creation time — those
@@ -91,6 +95,16 @@ type ReviewContext struct {
 	Content     string `json:"content"`
 	Enabled     bool   `json:"enabled"`
 	CreatedAt   string `json:"created_at"`
+	// FolderID is the context folder this context is read from (REVIEW-056), "" for one that is
+	// the text in Content. Patterns say which of the folder's files, "" meaning its Markdown.
+	FolderID string `json:"folder_id"`
+	Patterns string `json:"patterns"`
+}
+
+// ReviewContextSource is where a review context's text comes from when it is not pasted.
+type ReviewContextSource struct {
+	FolderID string
+	Patterns string
 }
 
 // Agent is a user-defined role: a name, what it is for, and which model answers as it. There is no

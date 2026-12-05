@@ -78,6 +78,8 @@ vi.mock("../lib/ipc/commands", () => {
     stashPop: ok<StashApplyOutcome>("applied"),
     stashDrop: ok(undefined),
     gitFetch: ok(undefined),
+    gitFetchUnattended: ok(undefined),
+    gitLastFetch: ok<{ at: string | null }>({ at: null }),
     gitPull: ok(undefined),
     gitPush: ok(undefined),
   };
@@ -111,6 +113,9 @@ vi.mock("./toastStore", () => ({
 
 const api = vi.mocked(await import("../lib/ipc/commands"));
 const { useRepoStore } = await import("./repoStore");
+const { usePreferencesStore } = await import("./preferencesStore");
+const { useWorkspaceStore } = await import("./workspaceStore");
+const { wantsFetchOnOpen } = await import("../lib/lastFetch");
 
 const initial = useRepoStore.getState();
 
@@ -291,6 +296,127 @@ describe("pull() and a transient post-pull refresh race", () => {
     const [message] = toasts;
     expect(message).toContain("could not read from remote");
     expect(message?.toLowerCase()).not.toContain("refresh");
+  });
+});
+
+// GIT-056. The bug this covers: a clone that had not fetched for two days showed the remote as it
+// was two days before, said nothing about it, and a fetch reloaded the branches but not the graph.
+describe("how old the picture of the remote is", () => {
+  const origin = [{ name: "origin", url: "https://example.com/repo.git" }];
+  const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+  /** Lets the fetch that opening starts, and is not awaited, run to its end. */
+  const settled = () => vi.waitFor(() => expect(useRepoStore.getState().remoteOp).toBe(null));
+
+  beforeEach(() => {
+    usePreferencesStore.setState({ fetchOnOpen: true });
+    useWorkspaceStore.setState({ projectsByWorkspace: {} });
+  });
+
+  test("opening a repository whose last fetch is old fetches it once, without asking, and reloads the graph", async () => {
+    api.listRemotes.mockResolvedValue(origin);
+    api.gitLastFetch.mockResolvedValueOnce({ at: minutesAgo(60 * 48) }).mockResolvedValue({ at: minutesAgo(0) });
+
+    await useRepoStore.getState().setRepoPath("/repo/a");
+    await vi.waitFor(() => expect(api.gitFetchUnattended).toHaveBeenCalledWith("/repo/a"));
+    await settled();
+
+    expect(api.gitFetchUnattended).toHaveBeenCalledTimes(1);
+    expect(api.gitFetch).not.toHaveBeenCalled();
+    // Once for opening, once for what the fetch brought.
+    expect(api.listCommits).toHaveBeenCalledTimes(2);
+    expect(api.listBranches).toHaveBeenCalledTimes(2);
+    expect(wantsFetchOnOpen(useRepoStore.getState().lastFetchAt, Date.now())).toBe(false);
+    expect(toasts).toEqual([]);
+  });
+
+  test.each([
+    ["its last fetch is recent", { at: minutesAgo(3) }, origin, true],
+    ["it has no origin", { at: null }, [{ name: "upstream", url: "x" }], true],
+    ["the preference is off", { at: null }, origin, false],
+  ])("opening a repository does not fetch when %s", async (_case, last, remotes, preference) => {
+    usePreferencesStore.setState({ fetchOnOpen: preference });
+    api.listRemotes.mockResolvedValue(remotes);
+    api.gitLastFetch.mockResolvedValue(last);
+
+    await useRepoStore.getState().setRepoPath("/repo/a");
+    await settled();
+
+    expect(api.gitFetchUnattended).not.toHaveBeenCalled();
+    expect(useRepoStore.getState().lastFetchAt).toBe(last.at);
+  });
+
+  test.each([
+    ["never", true, 0],
+    ["always", false, 1],
+  ] as const)("a project that says %s is obeyed whatever the setting says", async (mode, setting, fetches) => {
+    usePreferencesStore.setState({ fetchOnOpen: setting });
+    useWorkspaceStore.setState({
+      projectsByWorkspace: {
+        w: [
+          {
+            id: "p",
+            workspace_id: "w",
+            name: "Repo",
+            local_path: "/repo/a",
+            remote_url: null,
+            color: "#03a447",
+            icon: "git-branch",
+            ado_org: null,
+            ado_project: null,
+            ado_repo_id: null,
+            github_owner: null,
+            github_repo: null,
+            github_host: null,
+            sort_order: 0,
+            created_at: "",
+            fetch_on_open: mode,
+          },
+        ],
+      },
+    });
+    api.listRemotes.mockResolvedValue(origin);
+
+    await useRepoStore.getState().setRepoPath("/repo/a");
+    await vi.waitFor(() => expect(api.gitFetchUnattended).toHaveBeenCalledTimes(fetches));
+    await settled();
+
+    expect(api.gitFetchUnattended).toHaveBeenCalledTimes(fetches);
+  });
+
+  test("the fetch made on opening fails without a toast, and says why on the store", async () => {
+    api.listRemotes.mockResolvedValue(origin);
+    api.gitFetchUnattended.mockRejectedValueOnce(new Error("could not read from remote"));
+
+    await useRepoStore.getState().setRepoPath("/repo/a");
+    await vi.waitFor(() => expect(useRepoStore.getState().fetchOnOpenError).toContain("could not read from remote"));
+
+    expect(toasts).toEqual([]);
+    expect(useRepoStore.getState().error).toBe(null);
+    expect(useRepoStore.getState().remoteOp).toBe(null);
+  });
+
+  test("a fetch the person asks for reloads the graph and forgets the earlier failure", async () => {
+    useRepoStore.setState({ repoPath: "/repo/a", fetchOnOpenError: "could not read from remote" });
+    api.gitLastFetch.mockResolvedValue({ at: minutesAgo(0) });
+
+    await useRepoStore.getState().fetch();
+
+    expect(api.gitFetch).toHaveBeenCalledWith("/repo/a");
+    expect(api.listBranches).toHaveBeenCalledTimes(1);
+    expect(api.listCommits).toHaveBeenCalledTimes(1);
+    expect(api.listUnpushedCommits).toHaveBeenCalledTimes(1);
+    expect(useRepoStore.getState().fetchOnOpenError).toBe(null);
+    expect(useRepoStore.getState().lastFetchAt).not.toBe(null);
+  });
+
+  test("not knowing when the last fetch was is not an error", async () => {
+    api.gitLastFetch.mockRejectedValue(new Error("boom"));
+
+    await useRepoStore.getState().setRepoPath("/repo/a");
+    await settled();
+
+    expect(toasts).toEqual([]);
+    expect(useRepoStore.getState().lastFetchAt).toBe(null);
   });
 });
 
