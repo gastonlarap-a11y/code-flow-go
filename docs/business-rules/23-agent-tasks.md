@@ -871,6 +871,17 @@ else under "More actions":
 | Needs you, with a console | Go to the console | the console |
 | Needs you, a step asked (TASK-022) | Answer | the detail |
 | Needs you, anything else that ran | See why | the detail |
+| Needs you, with neither a console nor a turn | Start again | the task's dialog, the task back in Pending |
+
+**Start again** (3.34.2). A task started in a console keeps nothing of its own: remove the console
+and the task is active with no console to go to and no turn to read. Its card had no button, and
+nothing under More started it — only a pending task can be started, and only a card under Review
+or Done could be reopened. The button saves the task as pending **without its console** and opens
+its dialog, where it is started in a console or in the background.
+
+**A pending task names no console.** Whatever sends a task back to Pending — Start again, or
+Reopen on a card whose console is gone — clears `console_key`. Reopen kept it before, so a task
+started again still named a console that had been removed.
 
 **Column.** An active task whose last background turn ended well and whose console is not
 running and not asking sits in **Review**, not in Needs you: a console opened on finished work and

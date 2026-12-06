@@ -208,8 +208,17 @@ describe("cardAction", () => {
     expect(cardAction("pending", task({}), undefined)).toBeNull();
     expect(cardAction("running", task({}), idle)).toBeNull();
     expect(cardAction("done", task({}), undefined)).toBeNull();
-    expect(cardAction("needs_you", task({}), undefined)).toBeNull();
     expect(cardAction("review", task({ pipeline: "team" }), undefined)).toBeNull();
+  });
+
+  // Started in a console that was removed since: no console to go to and no turn to read.
+  it("offers to start the task again when neither its console nor a turn is left", () => {
+    expect(cardAction("needs_you", task({ console_key: "gone" }), undefined)).toBe("restart");
+    expect(cardAction("needs_you", task({}), undefined)).toBe("restart");
+    // A console that is still listed, even stopped, is where to go.
+    expect(cardAction("needs_you", task({ console_key: "k" }), { sessionId: null, status: undefined })).toBe("console");
+    // A team's card keeps having no button of its own.
+    expect(cardAction("needs_you", task({ pipeline: "team" }), undefined)).toBeNull();
   });
 });
 

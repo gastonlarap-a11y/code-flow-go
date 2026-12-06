@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AgentTask } from "../../types/domain";
 
 // Only the module that reaches Go is mocked.
@@ -10,6 +10,7 @@ vi.mock("../../lib/bridge/host", () => ({
   host: {},
 }));
 
+import { invoke } from "../../lib/bridge/host";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -42,6 +43,24 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe("a card whose console was removed", () => {
+  // TASK-024: nothing of the task is left to go on from, so the card offers to start it again.
+  it("goes back to waiting without its console, and opens the dialog that starts it", async () => {
+    useAgentsStore.setState({ sessions: [], statuses: {}, openedAt: {} });
+    // Go answers a save with what it stored.
+    vi.mocked(invoke).mockImplementation((method, params) =>
+      // The cast: the mock stands for every command, and this test only saves a task.
+      Promise.resolve(method === "save_agent_task" ? (params as { task: AgentTask }).task : []),
+    );
+    render(<TaskBoard onOpenConsole={() => undefined} onReviewWork={() => undefined} />);
+
+    fireEvent.click(column("Needs you").getByRole("button", { name: "Start again" }));
+
+    await waitFor(() => expect(useAgentTasksStore.getState().tasks[0]).toMatchObject({ status: "pending", console_key: "" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
 });
 
 describe("a card whose task works in a console", () => {

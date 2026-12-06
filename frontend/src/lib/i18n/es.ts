@@ -2570,6 +2570,7 @@ export const es = {
   "tasks.plan.askChanges": "Pedir cambios",
   "tasks.plan.reject": "Rechazar",
   "tasks.action.reply": "Responder",
+  "tasks.action.restart": "Lanzar de nuevo",
   "tasks.action.console": "Ir a la consola",
   "tasks.action.why": "Ver por qué",
   "tasks.action.review": "Revisar cambios",

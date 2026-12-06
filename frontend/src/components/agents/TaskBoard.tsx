@@ -137,7 +137,18 @@ export function TaskBoard({
     }
   };
   const { save, remove, stopUnattended, openInConsole } = useAgentTasksStore.getState();
-  const moveTo = (task: AgentTask, status: AgentTask["status"]) => act(() => save({ ...task, status }));
+  // A task that waits to be started has no console: one sent back there lets go of the one it had,
+  // which by then was removed — or it would be started again still naming it.
+  const moveTo = (task: AgentTask, status: AgentTask["status"]) =>
+    act(() => save(status === "pending" ? { ...task, status, console_key: "" } : { ...task, status }));
+  // Started in a console that was removed since, with no turn to go on from (TASK-024): back to
+  // waiting, and straight to the dialog that starts it.
+  const restart = (task: AgentTask) =>
+    act(async () => {
+      const pending: AgentTask = { ...task, status: "pending", console_key: "" };
+      await save(pending);
+      setEditing(pending);
+    });
   const removeTask = async (task: AgentTask) => {
     if (!(await confirmAction(t("tasks.confirmDelete", { title: task.title })))) return;
     await act(() => remove(task.id));
@@ -320,9 +331,11 @@ export function TaskBoard({
                           <Button
                             size="sm"
                             variant="primary"
-                            onClick={() =>
-                              action === "console" ? onOpenConsole(task.console_key) : setDetail({ task, tab: action === "review" ? "changes" : "journey" })
-                            }
+                            onClick={() => {
+                              if (action === "restart") void restart(task);
+                              else if (action === "console") onOpenConsole(task.console_key);
+                              else setDetail({ task, tab: action === "review" ? "changes" : "journey" });
+                            }}
                           >
                             {t(CARD_ACTION_LABEL[action])}
                           </Button>
