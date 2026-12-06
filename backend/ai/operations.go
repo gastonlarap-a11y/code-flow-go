@@ -97,7 +97,10 @@ func (o Operations) invokeWith(ctx context.Context, runID string, config Config,
 	// what closed BUG-AI-a. A defer is the only placement that covers all four.
 	defer cleanup()
 
-	return o.runner.Execute(ctx, run, config.Binary, builder, interpreter, inv)
+	result, err := o.runner.Execute(ctx, run, config.Binary, builder, interpreter, inv)
+	// Kept for a run that failed too: what it read before it stopped is still what it read.
+	result.Activity = run.Activity()
+	return result, err
 }
 
 // ErrEngineNotReadOnly refuses a run that must only read the repository on an engine that cannot be

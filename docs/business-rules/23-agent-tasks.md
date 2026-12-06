@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
 CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace ON agent_tasks (workspace_id, created_at);
 ```
 
-The last three columns, and `agent_task_runs.base`, came after the tables shipped: a database that
+The last three columns, and `agent_task_runs.base` and `.activity`, came after the tables shipped: a database that
 already has the tables gains them through the guarded step `agent orchestration columns`
 (`backend/storage/migrations.go`).
 
@@ -160,6 +160,8 @@ CREATE TABLE IF NOT EXISTS agent_task_runs (
     repo_path     TEXT NOT NULL DEFAULT '',
     work_path     TEXT NOT NULL DEFAULT '', -- the worktree, or the project's folder
     branch        TEXT NOT NULL DEFAULT '', -- '' when it ran in the project's folder
+    base          TEXT NOT NULL DEFAULT '', -- the commit the worktree was made from
+    activity      TEXT NOT NULL DEFAULT '', -- TASK-029, JSON; '' for none
     prompt        TEXT NOT NULL DEFAULT '',
     text          TEXT NOT NULL DEFAULT '',
     error         TEXT NOT NULL DEFAULT '',
@@ -228,7 +230,7 @@ pipeline, a race or a team.
 | `start_agent_task_run` | `request: { task_id, worktree, message, provider, model, pipeline }` | the task as it now stands (`active`, `run.state = queued`); the turn outlives the call |
 | `stop_agent_task_run` | `taskId: string` | — ; not an error when nothing runs |
 | `list_agent_pipelines` | `workspaceId: string` | `AgentPipeline[]`: the built-in pipelines (TASK-009), then the workspace's own (TASK-017) |
-| `list_agent_task_runs` | `taskId: string` | `AgentTaskRun[]`, oldest first |
+| `list_agent_task_runs` | `taskId: string` | `AgentTaskRun[]`, oldest first; each with `activity` (TASK-029), `null` when unknown |
 
 `provider` and `model` override the routed engine; blank means as routed. `worktree` is read on
 the first turn only.
@@ -973,6 +975,57 @@ Reject); the card's action `plan`. `plansAhead`, `pipelineToApprove`, `awaitsPla
 **Why not the engine's own plan mode**: Claude Code's `--permission-mode plan` presents its plan
 to somebody at a terminal, and an unattended turn has nobody there; it is also one engine's. The
 halt is the pipeline's, so it holds for every engine a step can run on.
+
+### TASK-029 A turn read as it happens, and what it is remembered to have done
+**Implementation**: `backend/ai/activity.go` (`Run.tally`, `Run.Activity`) · `backend/ai/logview.go`
+(`reduce`) · `backend/agenttasks/activity.go` (`summarise`) · `runner.go` (`turn`) · `runs.go`
+**Behaviour**: New. Two things, from the same events of the engine (AI-012):
+
+- **While a turn runs**, the task's detail shows its activity log under the turn: what the agent
+  writes, that it is thinking, and each tool it calls with the argument the log names it by. No new
+  event: a task's turn has always emitted `ai:output` under its run id. The renderer's log listens
+  from the moment the board loads, so a detail opened mid-turn shows what came before — up to the
+  log's tail of 400 lines. The log is read there, not driven: stopping a task stays the card's,
+  which also settles the task. A turn that ended drops its lines.
+- **When a turn ends** — done, failed or stopped alike — it keeps a summary in
+  `agent_task_runs.activity` (JSON, `''` for none), returned as `activity` on each run:
+
+```json
+{ "tools": [{ "name": "Read", "count": 36 }],
+  "reads": [{ "root": "/…/worktree", "kind": "work", "files": 14 },
+            { "root": "/…/context-folder", "kind": "context", "files": 20 },
+            { "root": "", "kind": "elsewhere", "files": 2 }] }
+```
+
+  `tools` is most called first, then by name. `reads` counts the **distinct files** the turn read
+  (the engine's `Read` tool, `read` for opencode) under where it worked, then under **every context
+  folder it could reach (AGT-028) — one it read nothing in included, with `files: 0`** — then
+  `elsewhere`, present only when it has any. A file inside two of those folders counts under the
+  innermost. The summary exists for one question: did the agent look where it was pointed?
+
+A turn's answer is shown as the markdown it is written in (sanitized, as a repository's file is)
+with a button that copies it as the agent wrote it; the plan waiting for approval likewise.
+**Edge cases**:
+- `activity` is `null` for an engine that names no tool call (one that does not stream events, an
+  HTTP engine) and for a turn that only answered. Null is "not known", never "read nothing".
+- A search (`Grep`, `Glob`) or a shell command that reads a file is counted among `tools` and not
+  among `reads`: only a file the engine said it opened is a file read.
+- A path the log cut (over 300 characters) is counted as a call and not as a file. At most 500
+  files are kept per turn.
+- Thinking the engine withholds arrives as an empty part: the log shows the mark alone.
+**Frontend dependency**: `TaskDetailDialog` (`LiveActivity`, `ActivityLine`, `Answer`); `AiRunLog`;
+`readPlace`, `folderName`; `agentTasksStore` (`watch`).
+**Not measured**: an engine other than Claude Code and the stand-in used to verify this.
+
+### TASK-030 The model of a single turn
+**Implementation**: `backend/agenttasks/runner.go` (`work`) — unchanged; the renderer now sends it.
+**Behaviour**: New in the dialog. A single background turn can be given a model: `model` on
+`start_agent_task_run`, which wins over the chosen agent's own (TASK-026). Offered as that engine's
+list when the agent names its engine, typed otherwise; blank is the agent's model, or the routed
+one with no agent. Changing the agent clears it — another engine may not have that model.
+**Edge cases**: a pipeline, a race and a team are not offered it. A pipeline's steps keep the model
+of each step's agent (TASK-011), which wins over the request's; a race names a model per contender.
+**Frontend dependency**: `TaskDialog`; `aiModelsStore`, `modelOptionsFor`.
 
 ### What an unattended turn may run is the person's own configuration
 

@@ -4,6 +4,7 @@ import type {
   AgentPipeline,
   AgentReviewTally,
   AgentTask,
+  AgentTaskReadGroup,
   AgentTaskRun,
   FileDiffInfo,
   RepoStatusInfo,
@@ -183,4 +184,22 @@ export function castOf(pipeline: Pick<AgentPipeline, "steps">, agents: readonly 
     cast.push({ step: step.id, role, agent: agent ? { name: agent.name, model: agent.model } : null });
   }
   return cast;
+}
+
+/** A folder as a person names it: its last segment, whichever way its separators lean. */
+export function folderName(path: string): string {
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+
+/** The label of one place a turn read (TASK-029): the worktree and "elsewhere" have words, a context folder its name. */
+export function readPlace(group: AgentTaskReadGroup): { key: TranslationKey; params: Record<string, string | number> } {
+  switch (group.kind) {
+    case "work":
+      return { key: "tasks.detail.read.work", params: { files: group.files } };
+    case "elsewhere":
+      return { key: "tasks.detail.read.elsewhere", params: { files: group.files } };
+    case "context":
+      return { key: "tasks.detail.read.context", params: { folder: folderName(group.root), files: group.files } };
+  }
 }

@@ -48,6 +48,8 @@ type AgentOutcome struct {
 	Model    string
 	// Usage is nil when the engine reported none.
 	Usage *Usage
+	// Activity is the tools the turn called and the files it read; nil when the engine named none.
+	Activity *Activity
 }
 
 // RunAgentTurn runs one turn and waits for it. runID is what `stop_ai_run` and the output events
@@ -83,6 +85,7 @@ func (o Operations) RunAgentTurn(ctx context.Context, runID string, turn AgentTu
 	// still cost what it cost.
 	outcome.SessionID = result.SessionID
 	outcome.Usage = result.Usage
+	outcome.Activity = result.Activity
 	if err != nil {
 		return outcome, err
 	}
@@ -127,7 +130,9 @@ func (o Operations) agentTurn(ctx context.Context, runID string, config Config, 
 		run = o.runs.Begin(runID, false)
 		defer o.runs.End(run)
 	}
-	return o.runner.ExecuteACP(ctx, run, config.Binary, args, inv)
+	result, err := o.runner.ExecuteACP(ctx, run, config.Binary, args, inv)
+	result.Activity = run.Activity()
+	return result, err
 }
 
 // StopRun ends a run by its id, reporting whether there was one.

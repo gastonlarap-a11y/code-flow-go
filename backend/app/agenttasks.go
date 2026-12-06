@@ -35,6 +35,9 @@ func (e taskEngine) Turn(ctx context.Context, runID string, turn agenttasks.Turn
 	answer := agenttasks.Outcome{
 		Text: outcome.Text, SessionID: outcome.SessionID, Provider: outcome.Provider, Model: outcome.Model,
 	}
+	if did := outcome.Activity; did != nil {
+		answer.Seen = &agenttasks.Seen{Tools: did.Tools, Read: did.Read}
+	}
 	if usage := outcome.Usage; usage != nil {
 		answer.BilledTokens, answer.CachedTokens, answer.CostUSD = &usage.BilledTokens, &usage.CachedTokens, &usage.CostUSD
 	}

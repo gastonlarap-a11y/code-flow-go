@@ -91,6 +91,8 @@ type Outcome struct {
 	BilledTokens *int64
 	CachedTokens *int64
 	CostUSD      *float64
+	// Seen is the tools the turn called and the files it read; nil when the engine named none.
+	Seen *Seen
 }
 
 // Engine runs one turn and waits for it. Declared here, at the consumer: this package knows a turn
@@ -528,6 +530,8 @@ func (r *Runner) turn(ctx context.Context, run Run, turn Turn) Run {
 	defer unhook()
 
 	outcome, err := r.engine.Turn(ctx, run.ID, turn)
+	// Whatever its end: a turn that failed half-way read what it read (TASK-029).
+	run.Activity = summarise(outcome.Seen, turn.WorkDir, turn.Folders)
 	return r.close(ctx, run, outcome, err)
 }
 

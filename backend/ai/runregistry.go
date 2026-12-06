@@ -95,6 +95,10 @@ type Run struct {
 	cancelled bool
 	// lastRead is pushed forward by every read, which is what makes the deadline measure silence.
 	lastRead time.Time
+	// What the run did (activity.go): its tool calls counted, and the files it read, each once.
+	tools    map[string]int
+	read     []string
+	readSeen map[string]struct{}
 }
 
 // Begin registers a run and returns it.
@@ -271,7 +275,8 @@ func (run *Run) EmitLine(stream, line string) {
 	if line == "" {
 		return
 	}
-	line, keep := logView(line)
+	line, keep, calls := reduce(line)
+	run.tally(calls)
 	if !keep {
 		return
 	}

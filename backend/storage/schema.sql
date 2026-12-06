@@ -495,6 +495,8 @@ CREATE TABLE IF NOT EXISTS agent_task_runs (
     branch        TEXT NOT NULL DEFAULT '',
     -- The commit the worktree was made from: what the turn's changes are measured against.
     base          TEXT NOT NULL DEFAULT '',
+    -- What the turn did, as JSON: its tool calls counted and where it read (TASK-029). '' for none.
+    activity      TEXT NOT NULL DEFAULT '',
     prompt        TEXT NOT NULL DEFAULT '',
     text          TEXT NOT NULL DEFAULT '',
     error         TEXT NOT NULL DEFAULT '',

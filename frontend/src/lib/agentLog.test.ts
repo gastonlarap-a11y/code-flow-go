@@ -68,6 +68,16 @@ describe("an assistant turn", () => {
     );
   });
 
+  test("shows what it thought, as the backend sends it", () => {
+    expect(formatAgentLogLine(assistant([{ type: "thinking", text: "The bridge is the one door." }]))).toBe(
+      "✻ The bridge is the one door.",
+    );
+  });
+
+  test("says it is thinking when the engine withholds the thought", () => {
+    expect(formatAgentLogLine(assistant([{ type: "thinking" }]))).toBe("✻ …");
+  });
+
   test("is hidden when it carries nothing to say", () => {
     expect(formatAgentLogLine(assistant([]))).toBe(null);
   });

@@ -17,6 +17,7 @@ import { isLive, isStaleAnswer, TEAM, openingPrompt, reconcile, resumeInConsole 
 import { resumeCommandOf, type AgentPreset } from "../lib/agents/presets";
 import type { AgentContender, AgentPipeline, AgentTask } from "../types/domain";
 import { allPresets, useAgentsStore } from "./agentsStore";
+import { useAiRunStore } from "./aiRunStore";
 
 /** What starting a task needs beyond the task itself: who works on it, and where. */
 export interface StartRequest {
@@ -52,6 +53,8 @@ interface AgentTasksState {
       message?: string;
       pipeline?: string;
       agent?: string;
+      /** The model of a single turn, over the agent's own; "" or absent for the agent's (TASK-030). */
+      model?: string;
       /** Stop after each plan for it to be approved (TASK-028). */
       approvePlan?: boolean;
       /** The plan the run waits on stands: go on (TASK-028). */
@@ -119,7 +122,12 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     // lifetime, so the unsubscribe handle is not kept.
     void onAgentTaskChanged((task) => {
       if (task.workspace_id === get().workspaceId) put(task);
+      // A turn that ended is read from what it stored; its live lines are not kept beside it.
+      if (task.run && !isLive(task.run)) useAiRunStore.getState().clear(task.run.id);
     });
+    // A background turn's lines are read in the task's detail (TASK-029), which may be opened
+    // long after the turn began: the log listens from here on, not from the detail's first render.
+    useAiRunStore.getState().init();
   };
 
   return {
@@ -176,13 +184,13 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       await get().save({ ...task, status: "active", console_key: key, result: "" });
     },
 
-    startUnattended: async (id, { worktree, message, pipeline, agent, approvePlan, approve }) => {
+    startUnattended: async (id, { worktree, message, pipeline, agent, model, approvePlan, approve }) => {
       const answered = await startAgentTaskRun({
         task_id: id,
         worktree,
         message: message ?? "",
         provider: "",
-        model: "",
+        model: model ?? "",
         pipeline: pipeline ?? "",
         agent: agent ?? "",
         approve_plan: approvePlan ?? false,
