@@ -47,6 +47,8 @@ export interface LaunchRequest {
   workspaceId?: string | null | undefined;
   /** The workspace's agent the console works as: its prompt joins the instructions (AGT-031). */
   agentId?: string | null | undefined;
+  /** Its name, shown on the console (AGT-033). */
+  agentName?: string | undefined;
   title?: string | undefined;
   /** An opening task for Claude or Codex, sent on this first launch only (AGT-020). */
   initialTask?: string | undefined;
@@ -86,6 +88,11 @@ interface AgentsState {
   launch: (request: LaunchRequest) => Promise<string>;
   /** Starts a stopped console again, with its preset's resume command. */
   start: (key: string) => Promise<void>;
+  /**
+   * Changes the workspace's agent a console works as, null for none (AGT-033). A running console
+   * is stopped and started again, since its instructions are handed over at start.
+   */
+  setAgent: (key: string, agent: { id: string; name: string } | null) => Promise<void>;
   startAll: () => Promise<void>;
   stop: (key: string) => Promise<void>;
   /** Stops it and forgets it. A worktree it ran in stays — removing one is its own decision. */
@@ -268,7 +275,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       }));
     },
 
-    launch: async ({ preset, cwd, projectId, worktree, title, repoContext, workspaceId, agentId, initialTask, existingWorktree, openingCommand }) => {
+    launch: async ({ preset, cwd, projectId, worktree, title, repoContext, workspaceId, agentId, agentName, initialTask, existingWorktree, openingCommand }) => {
       let runIn = existingWorktree?.path ?? cwd;
       let worktreeRef: AgentSession["worktree"] = existingWorktree ?? null;
       if (worktree) {
@@ -296,6 +303,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         projectId,
         worktree: worktreeRef,
         ...context,
+        ...(context.agentId && agentName ? { agentName } : {}),
       };
       // A console maximized when another is launched gives the screen to the new one: focused but
       // hidden behind the old one would read as nothing having opened.
@@ -318,6 +326,20 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       });
       update(key, { sessionId });
       persist();
+    },
+
+    setAgent: async (key, agent) => {
+      const session = get().sessions.find((s) => s.key === key);
+      if (!session || (session.agentId ?? "") === (agent?.id ?? "")) return;
+      const running = !!session.sessionId;
+      // The prompt is handed over when the console starts, so one that is running starts again —
+      // with its preset's resume command, which goes on in the conversation it had.
+      if (running) await get().stop(key);
+      const { agentName: _was, ...rest } = session;
+      const next: AgentSession = { ...rest, sessionId: null, agentId: agent?.id ?? null, ...(agent ? { agentName: agent.name } : {}) };
+      set((s) => ({ sessions: s.sessions.map((held) => (held.key === key ? next : held)) }));
+      persist();
+      if (running) await get().start(key);
     },
 
     startAll: async () => {

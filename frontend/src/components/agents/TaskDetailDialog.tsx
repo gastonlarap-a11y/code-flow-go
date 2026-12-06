@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleAlert, CircleCheck, CornerDownLeft, FileDiff, GitCommitHorizontal, GitMerge, ListChecks, ListTodo, Play, Route, Sparkles } from "lucide-react";
+import { CircleAlert, CircleCheck, CornerDownLeft, FileDiff, GitCommitHorizontal, GitMerge, ListChecks, ListTodo, Play, Route, Sparkles, X } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
@@ -26,13 +26,14 @@ import { useToastStore } from "../../state/toastStore";
 import { branchChoices, cleanupAfterMerge, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
 import { diffToText } from "../../lib/diffText";
 import { outcomeOf } from "../../lib/agents/workCheck";
-import { isHalted } from "../../lib/agents/tasks";
+import { awaitsPlan, isHalted } from "../../lib/agents/tasks";
 import {
   canReply,
   uncommittedCount,
   deliverablePaths,
   diffPath,
   parseVerdict,
+  planToApprove,
   remarkRequest,
   withRequest,
   worktreeOf,
@@ -84,7 +85,7 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
   const [unreadable, setUnreadable] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState("");
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState<"send" | "approve" | "reject" | null>(null);
 
   const site = useMemo(() => (runs ? worktreeOf(runs) : null), [runs]);
   // Read again whenever the task's latest turn changes: a turn that ended has an answer to show.
@@ -127,17 +128,27 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
 
   const replying = canReply(task);
   const halted = isHalted(task);
-  const send = async () => {
-    setSending(true);
+  // A plan that waits to be approved (TASK-028): the same box, with three answers instead of one.
+  const planWaits = replying && awaitsPlan(task);
+  const plan = planWaits ? planToApprove(runs ?? [], task.progress?.step ?? "") : "";
+  const answer = async (kind: "send" | "approve" | "reject") => {
+    setSending(kind);
     setError(null);
     try {
-      await useAgentTasksStore.getState().startUnattended(task.id, { worktree: false, message });
+      const tasks = useAgentTasksStore.getState();
+      if (kind === "reject") {
+        // Back among the pending ones, as written down and not started: nothing was built.
+        await tasks.save({ ...task, status: "pending" });
+      } else {
+        // What is written is only sent when the plan is to change: an approval is the plan as it stands.
+        await tasks.startUnattended(task.id, { worktree: false, message: kind === "approve" ? "" : message, approve: kind === "approve" });
+      }
       setMessage("");
       onClose();
     } catch (e) {
       setError(String(e));
     } finally {
-      setSending(false);
+      setSending(null);
     }
   };
   const ask = replying ? (remark: ReviewRemark) => setMessage((held) => withRequest(held, remark)) : undefined;
@@ -148,7 +159,7 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
   ];
 
   return (
-    <Modal titleText={task.title} icon={ListTodo} size="3xl" scroll fill onClose={onClose} dismissible={!sending}>
+    <Modal titleText={task.title} icon={ListTodo} size="3xl" scroll fill onClose={onClose} dismissible={sending === null}>
       <div className="flex flex-col gap-3">
         <Tabs options={tabs} activeId={tab} onSelect={setTab} layoutId="task-detail" label={t("tasks.detail.tabs")} />
 
@@ -165,7 +176,42 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
           )}
         </div>
 
-        {replying && (
+        {planWaits && (
+          <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-accent)] p-3">
+            <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.plan.title")}</legend>
+            <p className="text-badge text-[var(--cf-text-muted)]">{t("tasks.plan.hint")}</p>
+            {plan && (
+              <p className="max-h-72 overflow-y-auto rounded-md border border-[var(--cf-border)] p-2 text-body break-words whitespace-pre-line">{plan}</p>
+            )}
+            <textarea
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              rows={3}
+              aria-label={t("tasks.plan.changes")}
+              placeholder={t("tasks.plan.changesPlaceholder")}
+              className={`${FIELD} resize-y`}
+            />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button size="sm" icon={X} pending={sending === "reject"} disabled={sending !== null} onClick={() => void answer("reject")}>
+                {t("tasks.plan.reject")}
+              </Button>
+              <Button
+                size="sm"
+                icon={CornerDownLeft}
+                pending={sending === "send"}
+                disabled={sending !== null || message.trim() === ""}
+                onClick={() => void answer("send")}
+              >
+                {t("tasks.plan.askChanges")}
+              </Button>
+              <Button size="sm" variant="primary" icon={CircleCheck} pending={sending === "approve"} disabled={sending !== null} onClick={() => void answer("approve")}>
+                {t("tasks.plan.approve")}
+              </Button>
+            </div>
+          </fieldset>
+        )}
+
+        {replying && !planWaits && (
           <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-3">
             <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t(halted ? "tasks.pipeline.resume" : "tasks.continue")}</legend>
             {/* Whole: it may be a step's questions, to be answered below (TASK-022). */}
@@ -190,10 +236,10 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
                 size="sm"
                 variant="primary"
                 icon={Play}
-                pending={sending}
+                pending={sending === "send"}
                 // A halted pipeline goes on with nothing said; a single turn needs to be told what.
                 disabled={!halted && message.trim() === ""}
-                onClick={() => void send()}
+                onClick={() => void answer("send")}
               >
                 {t(halted ? "tasks.pipeline.resumeSend" : "tasks.continueSend")}
               </Button>

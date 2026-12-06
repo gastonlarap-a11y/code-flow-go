@@ -1322,6 +1322,10 @@ export interface AgentTaskProgress {
   asks: number;
   /** How the run's last review read, by its counts (TASK-024); null until a review step answered. */
   review: AgentReviewTally | null;
+  /** What a halted run waits for besides an answer: `plan` is its plan, to be approved (TASK-028). */
+  awaiting: "" | "plan";
+  /** The run was started to stop after each plan. */
+  approve_plan: boolean;
 }
 
 /** A reviewer's verdict by its counts: what a card says at a glance. */

@@ -34,14 +34,17 @@ func TestAWorkspaceKeepsPipelinesOfItsOwnBesideTheBuiltInOnes(t *testing.T) {
 
 	mine, err := store.Pipelines(t.Context(), "w1")
 	require.NoError(t, err)
-	require.Len(t, mine, 3)
-	assert.True(t, mine[0].Builtin && mine[1].Builtin, "the built-in ones first")
-	assert.Equal(t, saved, mine[2])
+	builtin := len(agenttasks.Pipelines())
+	require.Len(t, mine, builtin+1)
+	for _, pipeline := range mine[:builtin] {
+		assert.True(t, pipeline.Builtin, "the built-in ones first")
+	}
+	assert.Equal(t, saved, mine[builtin])
 	require.NoError(t, jsonwire.AssertNoNilSlices(mine))
 
 	theirs, err := store.Pipelines(t.Context(), "w2")
 	require.NoError(t, err)
-	assert.Len(t, theirs, 2, "another workspace sees only the built-in ones")
+	assert.Len(t, theirs, builtin, "another workspace sees only the built-in ones")
 	_, err = store.Pipeline(t.Context(), "w2", saved.ID)
 	require.ErrorIs(t, err, agenttasks.ErrUnknownPipeline, "and cannot run this one")
 
@@ -57,7 +60,7 @@ func TestAWorkspaceKeepsPipelinesOfItsOwnBesideTheBuiltInOnes(t *testing.T) {
 	require.NoError(t, store.DeletePipeline(t.Context(), "w1", saved.ID))
 	mine, err = store.Pipelines(t.Context(), "w1")
 	require.NoError(t, err)
-	assert.Len(t, mine, 2)
+	assert.Len(t, mine, builtin)
 	require.NoError(t, store.DeletePipeline(t.Context(), "w1", saved.ID), "deleting what is gone is not an error")
 }
 
@@ -93,7 +96,7 @@ func TestAPipelineThatCouldNotRunIsNotStored(t *testing.T) {
 	}
 	all, err := store.Pipelines(t.Context(), "w1")
 	require.NoError(t, err)
-	assert.Len(t, all, 2)
+	assert.Len(t, all, len(agenttasks.Pipelines()), "the built-in ones and nothing else")
 }
 
 func TestTheBuiltInPipelinesCannotBeChangedAndAWorkspaceKeepsSoMany(t *testing.T) {

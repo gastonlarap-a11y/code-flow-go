@@ -30,6 +30,8 @@ export interface AgentSessionRecord {
   workspaceId: string | null;
   /** The workspace's agent it works as, whose prompt it is told on every start; null for none (AGT-031). */
   agentId: string | null;
+  /** That agent's name when it was chosen, for the console's header (AGT-033); absent with no agent or a save from before 3.32. */
+  agentName?: string | undefined;
   worktree: AgentWorktreeRef | null;
   /** Whether it is handed the code map and the workspace's MCP servers (AGT-018). */
   repoContext: boolean;
@@ -97,6 +99,7 @@ function toSession(entry: unknown): AgentSessionRecord | null {
     workspaceId: typeof e.workspaceId === "string" && e.workspaceId !== "" ? e.workspaceId : null,
     // Saved before 3.31: none.
     agentId: typeof e.agentId === "string" && e.agentId !== "" ? e.agentId : null,
+    ...(typeof e.agentId === "string" && e.agentId !== "" && typeof e.agentName === "string" && e.agentName !== "" ? { agentName: e.agentName } : {}),
     worktree: toWorktree(e.worktree),
     // Saved before 3.15: off, which is how those consoles ran.
     repoContext: e.repoContext === true,

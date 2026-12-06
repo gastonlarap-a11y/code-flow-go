@@ -1,5 +1,5 @@
 import type { TranslationKey } from "../i18n/translations";
-import { isHalted, isTeam, isWorking, type TaskColumn, type TaskConsole } from "./tasks";
+import { awaitsPlan, isHalted, isTeam, isWorking, type TaskColumn, type TaskConsole } from "./tasks";
 import type {
   AgentPipeline,
   AgentReviewTally,
@@ -114,9 +114,19 @@ export const uncommittedCount = (status: RepoStatusInfo | null): number =>
   status ? status.staged.length + status.unstaged.length + status.untracked.length + status.conflicted.length : 0;
 
 /** What a card's one named button does. */
-export type CardAction = "reply" | "console" | "why" | "review";
+/** The plan a halted run waits to have approved (TASK-028): what its plan step last answered, "" when it has not. */
+export function planToApprove(runs: readonly Pick<AgentTaskRun, "step" | "state" | "text">[], step: string): string {
+  for (let at = runs.length - 1; at >= 0; at--) {
+    const run = runs[at];
+    if (run && run.step === step && run.state === "done") return run.text;
+  }
+  return "";
+}
+
+export type CardAction = "reply" | "console" | "why" | "review" | "plan";
 
 export const CARD_ACTION_LABEL: Record<CardAction, TranslationKey> = {
+  plan: "tasks.action.plan",
   reply: "tasks.action.reply",
   console: "tasks.action.console",
   why: "tasks.action.why",
@@ -138,6 +148,7 @@ export function cardAction(
   if (column === "review") return isTeam(task) ? null : "review";
   if (column !== "needs_you" || isTeam(task)) return null;
   if (console) return "console";
+  if (awaitsPlan(task)) return "plan";
   if (isHalted(task)) return (task.progress?.asks ?? 0) > 0 && task.run?.state === "done" ? "reply" : "why";
   return task.run ? "why" : null;
 }

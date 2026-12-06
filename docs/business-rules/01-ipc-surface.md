@@ -593,7 +593,7 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `resolve_finding_in_worktree` | `projectId: string, findingPrompt: string, branch: string, label?: string, runId?: string` | `Result&lt;WorktreeFix, string&gt;` — `05-ai-engines.md` AI-062 | — | `resolveFindingInWorktree` |
 | `check_agent_work` | `repoPath: string, branch: string, target: string, projectId?: string` | `Result&lt;AgentWorkReport, string&gt;` — `22-agent-terminals.md` AGT-023 | — | `checkAgentWork` |
 | `review_agent_work` | `repoPath: string, branch: string, target: string, projectId: string, runId: string` | `Result&lt;string, string&gt;` — the review markdown; `22-agent-terminals.md` AGT-025 | — | `reviewAgentWork` |
-| `start_agent_task_run` | `request: AgentTaskRunRequest` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-006 | `agent-task:changed` | `startAgentTaskRun` |
+| `start_agent_task_run` | `request: AgentTaskRunRequest` (`approve_plan`, `approve`: TASK-028) | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-006 | `agent-task:changed` | `startAgentTaskRun` |
 | `stop_agent_task_run` | `taskId: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-006 | — | `stopAgentTaskRun` |
 | `list_agent_pipelines` | `workspaceId: string` | `Result&lt;AgentPipeline[], string&gt;` — `23-agent-tasks.md` TASK-009, TASK-017 | — | `listAgentPipelines` |
 | `save_agent_pipeline` | `workspaceId: string`, `pipeline: AgentPipeline` | `Result&lt;AgentPipeline, string&gt;` — `23-agent-tasks.md` TASK-017 | — | `saveAgentPipeline` |

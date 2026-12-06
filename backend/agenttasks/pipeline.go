@@ -111,6 +111,9 @@ const (
 	maxDispatches = 32
 )
 
+// PlanThenImplement is the built-in pipeline of a plan and the work that follows it.
+const PlanThenImplement = "plan-implement"
+
 // Pipelines are the built-in ones.
 func Pipelines() []Pipeline {
 	return []Pipeline{
@@ -120,6 +123,14 @@ func Pipelines() []Pipeline {
 				{ID: "plan", Kind: StepPlan, Role: "architect"},
 				{ID: "implement", Kind: StepWork, Role: "developer", Check: true, Retries: 2},
 				{ID: "review", Kind: StepReview, Role: "reviewer", OnFail: "implement", Retries: 3},
+			},
+		},
+		{
+			// What one turn becomes when its plan is to be approved first (TASK-028).
+			ID: PlanThenImplement, Name: "Plan → implement", MaxMinutes: 120, Builtin: true,
+			Steps: []Step{
+				{ID: "plan", Kind: StepPlan, Role: "architect"},
+				{ID: "implement", Kind: StepWork, Role: "developer", Check: true, Retries: 2},
 			},
 		},
 		{
@@ -256,7 +267,18 @@ type Progress struct {
 	// Review is how the run's last review read, for the card to say at a glance (TASK-024); null
 	// until a review step has answered.
 	Review *ReviewTally `json:"review"`
+	// Awaiting is what a halted run waits for besides an answer: AwaitingPlan when its plan is the
+	// person's to approve (TASK-028), "" otherwise. ApprovePlan is the run having been started to
+	// stop there, kept so that a plan asked to be changed is waited on again.
+	Awaiting    string `json:"awaiting"`
+	ApprovePlan bool   `json:"approve_plan"`
 }
+
+// AwaitingPlan is Progress.Awaiting for a plan nobody has approved yet.
+const AwaitingPlan = "plan"
+
+// planAwaits is the note of a run halted for its plan to be approved.
+const planAwaits = "The plan is ready and nothing has been changed yet: approve it to go on, ask for changes to it, or reject it."
 
 // ReviewTally is a verdict by its counts: what the card says without the verdict's text.
 type ReviewTally struct {

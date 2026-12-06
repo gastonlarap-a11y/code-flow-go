@@ -10,6 +10,7 @@ import { useT } from "../../state/languageStore";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { branchChoices, type BranchChoices } from "../../lib/agents/branches";
 import { acceptsInitialTask, contextCliOf } from "../../lib/agents/context";
+import { agentLabel, useWorkspaceAgents } from "../../lib/agents/useWorkspaceAgents";
 import { listBranches, listContextFolders } from "../../lib/ipc/commands";
 import { CommandPreview } from "./CommandPreview";
 import type { Project } from "../../types/domain";
@@ -90,6 +91,12 @@ export function NewAgentDialog({
   // On by default where it applies: it costs nothing until the agent asks the map something.
   const [repoContext, setRepoContext] = useState(true);
   const contextCli = preset ? contextCliOf(preset.command) : null;
+  // The workspace's agent the console works as (AGT-033): its prompt goes with the context, so it
+  // is offered only where the context is.
+  const agents = useWorkspaceAgents(workspaceId);
+  const [agentId, setAgentId] = useState("");
+  const offersAgent = !!contextCli && repoContext && agents.length > 0;
+  const agent = offersAgent ? agents.find((a) => a.id === agentId) : undefined;
   const [task, setTask] = useState(initialTask ?? "");
   const takesTask = !!preset && acceptsInitialTask(preset.command);
   const [pending, setPending] = useState(false);
@@ -140,6 +147,8 @@ export function NewAgentDialog({
         title: title || (folderPath ? `${preset.label} · ${lastSegment(folderPath)}` : undefined),
         repoContext: !!contextCli && repoContext,
         workspaceId,
+        agentId: agent?.id,
+        agentName: agent?.name,
         initialTask: takesTask ? task : undefined,
       });
       onClose();
@@ -204,6 +213,18 @@ export function NewAgentDialog({
               {t(contextCli === "codex" ? "agents.repoContextHintCodex" : "agents.repoContextHint")}
             </span>
           </div>
+        )}
+        {offersAgent && (
+          <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+            {t("tasks.agent")}
+            <Select
+              value={agentId}
+              onChange={setAgentId}
+              ariaLabel={t("tasks.agent")}
+              options={[{ value: "", label: t("tasks.agent.none") }, ...agents.map((a) => ({ value: a.id, label: agentLabel(a) }))]}
+            />
+            <span className="text-badge">{t("tasks.agent.consoleHint")}</span>
+          </label>
         )}
         {!folderPath && (
           <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">

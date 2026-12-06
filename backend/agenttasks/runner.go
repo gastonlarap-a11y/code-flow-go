@@ -203,6 +203,11 @@ type StartRequest struct {
 	// and model unless Provider and Model say otherwise. Blank is nobody in particular. A
 	// pipeline's steps choose their own by role, so it is not read there.
 	Agent string `json:"agent"`
+	// ApprovePlan starts a pipeline that stops after each plan for the person to approve it
+	// (TASK-028); Approve, on a run halted for that, is the approval: it goes on at the next step.
+	// Resuming with a Message instead asks for the plan to be changed.
+	ApprovePlan bool `json:"approve_plan"`
+	Approve     bool `json:"approve"`
 
 	// Base is the branch the task's worktree is made from, blank for where the project stands;
 	// Role is who does the work (TASK-011). Both are a team's to set (TASK-014), never the
@@ -240,7 +245,8 @@ func (r *Runner) begin(ctx context.Context, request StartRequest, attached bool)
 	}
 	// A pipeline that halted is gone on with, where it stopped, by starting the task again; so is
 	// one left waiting for quota by a run of the application that has ended (TASK-016).
-	resuming := request.Pipeline == "" && task.Pipeline != "" && task.Progress != nil &&
+	// A task put back among the pending ones — a plan rejected (TASK-028) — is started, not gone on with.
+	resuming := request.Pipeline == "" && task.Pipeline != "" && task.Progress != nil && task.Status != StatusPending &&
 		(task.Progress.State == ProgressHalted || task.Progress.State == ProgressPaused)
 	if resuming {
 		request.Pipeline = task.Pipeline
@@ -303,9 +309,10 @@ func (r *Runner) beginPipeline(
 	j := &job{
 		task: task, pipeline: pipeline, site: where, request: request, started: time.Now(),
 		sessions: make(map[string]string, len(pipeline.Steps)), fails: make(map[string]int, len(pipeline.Steps)),
-		asks: make(map[string]int, 1), answering: -1,
+		asks: make(map[string]int, 1), answering: -1, approvePlan: request.ApprovePlan,
 	}
 	index, feedback := 0, ""
+	approved := false
 	// Resuming is going on in the place the pipeline worked. With that gone — the worktree merged
 	// or discarded — there is nothing to go on from, and it starts over.
 	if resuming && task.Run != nil && task.Run.WorkPath == where.path {
@@ -313,7 +320,14 @@ func (r *Runner) beginPipeline(
 			index = at
 			// How often the step has asked already outlives the halt each question is (TASK-022).
 			j.asks[task.Progress.Step] = task.Progress.Asks
+			// The plan stands (TASK-028): the run goes on at the step after it, which is handed
+			// the plan as on any run. Anything else said to a plan that waits is a change to it.
+			if request.Approve && task.Progress.Awaiting == AwaitingPlan && at+1 < len(pipeline.Steps) {
+				index, approved = at+1, true
+			}
 		}
+		// How the run was started outlives its halts: a plan changed on request waits again.
+		j.approvePlan = task.Progress.ApprovePlan
 		// What its steps already know is in their conversations; they belong to the folder they
 		// were held in, so only the turns taken where the task works now count.
 		runs, err := r.store.Runs(ctx, task.ID)
@@ -333,8 +347,11 @@ func (r *Runner) beginPipeline(
 		}
 		// What the person wrote on resuming is what the step is told; a work step with nothing
 		// said is told to go on.
-		if feedback = strings.TrimSpace(request.Message); feedback == "" && pipeline.Steps[index].Kind == StepWork {
-			feedback = "Continue with the task: " + goalOf(task)
+		// A step begun on an approved plan was never started: it is told what any first turn is.
+		if !approved {
+			if feedback = strings.TrimSpace(request.Message); feedback == "" && pipeline.Steps[index].Kind == StepWork {
+				feedback = "Continue with the task: " + goalOf(task)
+			}
 		}
 	}
 
