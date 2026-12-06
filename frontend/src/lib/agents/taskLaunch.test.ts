@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   choosesAgent,
   choosesWorktree,
+  closingFolders,
   contendersFor,
   defaultLaunch,
   describeLaunch,
@@ -30,6 +31,7 @@ const pipeline = (id: string, steps: AgentPipelineStep[]): AgentPipeline => ({ i
 
 const planImplement = pipeline("plan-implement", [step("plan", "plan", "architect"), step("implement", "work", "developer")]);
 const full = pipeline("full", [step("plan", "plan", "architect"), step("build", "work", "developer"), step("close", "context")]);
+const midway = pipeline("midway", [step("note", "context"), step("build", "work", "developer")]);
 const plain = pipeline("plain", [step("build", "work", "developer"), step("check", "review", "reviewer")]);
 
 const architect: WorkspaceAgent = {
@@ -39,7 +41,7 @@ const architect: WorkspaceAgent = {
 
 const context: LaunchContext = {
   presets: [{ id: "claude", label: "Claude Code" }],
-  pipelines: [planImplement, full, plain],
+  pipelines: [planImplement, full, plain, midway],
   agents: [architect],
 };
 const launch = (fields: Partial<AgentTaskLaunch>): AgentTaskLaunch => ({ ...defaultLaunch("claude"), ...fields });
@@ -82,14 +84,31 @@ describe("resolveLaunch", () => {
   });
 
   // TASK-020: several tasks would all write to the same folder at once.
-  it("takes a race or a team off a pipeline that ends in a context folder, and says so", () => {
-    const resolved = resolveLaunch(launch({ mode: "background", who: "team", pipeline: "full" }), context);
+  it("takes a race or a team off a pipeline that updates a context folder before its end, and says so", () => {
+    const resolved = resolveLaunch(launch({ mode: "background", who: "team", pipeline: "midway" }), context);
     expect(resolved.teaming).toBe(false);
     expect(resolved.launch.who).toBe("one");
     expect(resolved.notes.map((note) => note.key)).toEqual(["tasks.launch.blocked.closing"]);
-    expect(groupBlock(full)).toBe("tasks.launch.blocked.closing");
+    expect(groupBlock(midway)).toBe("tasks.launch.blocked.closing");
+    expect(groupBlock(pipeline("only", [step("note", "context")]))).toBe("tasks.launch.blocked.closing");
     expect(groupBlock(plain)).toBeNull();
     expect(groupBlock(undefined)).toBeNull();
+  });
+
+  // The closing is the group's to run, once: the contender kept, or the team on all it merged.
+  it("lets a race or a team run a pipeline that only ends in a context folder, and says who updates it", () => {
+    expect(groupBlock(full)).toBeNull();
+    expect(closingFolders(full)).toEqual(["AI.Harness"]);
+    expect(closingFolders(plain)).toEqual([]);
+
+    const team = resolveLaunch(launch({ mode: "background", who: "team", pipeline: "full" }), context);
+    expect(team.teaming).toBe(true);
+    expect(team.notes).toEqual([]);
+    expect(describeLaunch(team, context, (key) => key).at(-1)).toEqual({ key: "tasks.summary.team.closing", params: { folders: "AI.Harness" } });
+
+    const race = resolveLaunch(launch({ mode: "background", who: "race", pipeline: "full", contenders: contendersFor(2, []) }), context);
+    expect(race.racing).toBe(true);
+    expect(describeLaunch(race, context, (key) => key).at(-1)).toEqual({ key: "tasks.summary.race.closing", params: { folders: "AI.Harness" } });
   });
 
   // TASK-028: one agent's own run only, and only where there is a plan to approve.
@@ -157,7 +176,7 @@ describe("describeLaunch", () => {
 
 describe("launchErrorKey", () => {
   it("has words for what the engine refuses a start with, and none for anything else", () => {
-    expect(launchErrorKey("Error: a pipeline that updates a context folder runs one task at a time: it cannot be used for a race or a team")).toBe(
+    expect(launchErrorKey("Error: a pipeline that updates a context folder before its last steps runs one task at a time: it cannot be used for a race or a team")).toBe(
       "tasks.launch.blocked.closing",
     );
     expect(launchErrorKey("this task has no project to work in")).toBe("tasks.needsProject");

@@ -223,14 +223,28 @@ func (p Pipeline) label() string {
 	return p.ID
 }
 
-// updatesFolders reports whether the pipeline has a context step. Such a pipeline is for one task
-// at a time: several running it at once would all write to the same folder.
-func (p Pipeline) updatesFolders() bool {
-	return slices.ContainsFunc(p.Steps, func(step Step) bool { return step.Kind == StepContext })
+// closingAt is the index of the first of the context steps the pipeline ends with — its closing —
+// and the number of its steps when it ends with none.
+func (p Pipeline) closingAt() int {
+	at := len(p.Steps)
+	for at > 0 && p.Steps[at-1].Kind == StepContext {
+		at--
+	}
+	return at
 }
 
-// ErrContextStepInGroup refuses a race or a team run through a pipeline that updates a folder.
-var ErrContextStepInGroup = errors.New("a pipeline that updates a context folder runs one task at a time: it cannot be used for a race or a team")
+// groupable reports whether a race or a team may run the pipeline (TASK-020): every context step
+// it has is part of its closing, which a group runs once, and something comes before the closing
+// for each of its tasks to do. A context step anywhere else would be run by all of them at once,
+// each writing to the same folder.
+func (p Pipeline) groupable() bool {
+	closing := p.closingAt()
+	return closing > 0 && !slices.ContainsFunc(p.Steps[:closing], func(step Step) bool { return step.Kind == StepContext })
+}
+
+// ErrContextStepInGroup refuses a race or a team run through a pipeline whose tasks would each
+// update a context folder.
+var ErrContextStepInGroup = errors.New("a pipeline that updates a context folder before its last steps runs one task at a time: it cannot be used for a race or a team")
 
 func (p Pipeline) index(stepID string) int {
 	for i, step := range p.Steps {

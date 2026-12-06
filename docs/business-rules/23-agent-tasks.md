@@ -446,7 +446,8 @@ kept leaves the group and **stays as it is**: under review, in its worktree, to 
 over as a draft pull request like any agent's work (AGT-023, AGT-026). It is not merged for the
 person — a merge into their checkout is theirs to start, and can conflict. It is refused while a
 contender is working, and a worktree that cannot be removed stops it there, with what was already
-discarded gone.
+discarded gone. The one exception to "stays as it is", since 3.36.0: a contender whose pipeline
+ends by updating context folders goes on to do that, and then comes back to Review (TASK-020).
 
 The dialog compares only when asked: it runs a check per contender and spends a turn.
 
@@ -526,7 +527,8 @@ on it never starts; the rest of the graph goes on. When nothing is running and n
 start the team ends: **done**, with every part merged — the card goes to `review` with the lead's
 summary and `n parts merged into <branch>` — or **halted**, with how many are in and the first
 reason. The integration branch is the team's work: nothing is merged into the person's branch for
-them; they merge it or open it as a pull request.
+them; they merge it or open it as a pull request. Between every part being merged and **done**,
+a pipeline's closing runs once (TASK-020, since 3.36.0); the card's result then lists its folders.
 
 **Edge cases**:
 - Two parts that do not depend on each other and edit the same file: the second to finish
@@ -723,9 +725,38 @@ never null.
 
 **What a pipeline may hold** (`validate`, on saving): a context step needs an absolute `folder` and
 a `prompt`; it has no `check`, no `retries` and no `on_fail` — it has no verdict to fail at — and no
-other step may send work back to it. A pipeline with one cannot be used for a race or a team
-(`a pipeline that updates a context folder runs one task at a time…`): their tasks would all write
-to the same folder at once.
+other step may send work back to it.
+
+**In a race or a team** (since 3.36.0; `closing.go`). The context steps a pipeline **ends with**
+are its *closing*, and a group runs it **once** — before, a pipeline with any context step was
+refused for a group outright.
+
+- A pipeline with a context step anywhere before its closing, or made of nothing else, is still
+  refused (`a pipeline that updates a context folder before its last steps runs one task at a
+  time…`, `groupable`): each of the group's tasks would write to the same folder at once. The
+  dialog disables that combination and says why (TASK-033).
+- **Every task of a group stops before the closing** (`job.holdClosing`, true for a task with a
+  `group_id`): a contender or a part goes to Review with its progress `done` at the step before,
+  `step_index` short of `steps`, and never looks at the folder.
+- **A race**: `keep_agent_race_contender` discards the others as before and, when the one kept
+  finished everything before the closing and its worktree is still there, goes on with its
+  pipeline at the first closing step — the same way a halted pipeline is resumed, so the step is
+  told the work's own account and reads the contender's own checkout. It comes back to Review
+  with the folders listed. A contender kept before it finished owes nothing here: it stands alone
+  from then on, and resuming it runs the pipeline to its end, closing included.
+- **A team**: once every part is merged, each closing step runs as a turn of the lead's task, in
+  its folder, reading a worktree of the integration branch made for it (`closing-…`) and
+  discarded afterwards. It is told the team's task, the lead's summary, the parts' titles and
+  what the branch holds that the commit the first part started from does not. `Team` gains
+  `closing_steps` and `closing` (the updates, never null); the lead's card carries them in
+  `progress.updated`, counts them in `steps`, and stands on the step `closing` meanwhile.
+- **What stops it**: the folder not being clean, or the workspace's to update, or the turn
+  failing. The kept contender then waits on the person — active, halted at the closing step,
+  with the reason — and starting it again retries that step. The team halts (`all N parts are in
+  <branch>; the closing did not finish: …`), and going on with it runs only the closing steps
+  that have not run: no part is worked on again.
+- Not carried over to the kept contender's result: what its reviewer noted without requiring,
+  which the first Review showed.
 
 **Before its turn**, each time, the step halts the pipeline with the reason unless the folder is:
 an enabled context folder of the task's workspace; one agents may change; a git repository; and
@@ -1139,9 +1170,11 @@ changed since says none. Which template a task came from is not stored.
 itself:
 
 - A race and a team are background work; a console is one agent's.
-- A race or a team cannot run a pipeline that updates a context folder (TASK-020). Those options
-  are **disabled, with the reason beside them**, in whichever of the two selects would make the
-  combination; the engine's refusal was the only notice before, on Start and in English.
+- A race or a team cannot run a pipeline that updates a context folder before its last steps
+  (TASK-020; in 3.35.0, any pipeline with a context step). Those options are **disabled, with
+  the reason beside them**, in whichever of the two selects would make the combination; the
+  engine's refusal was the only notice before, on Start and in English. One that only ends by
+  updating folders can, and the summary says who updates them and when (`closingFolders`).
 - The plan is the person's to approve for one agent's own run only (TASK-028).
 - The agent and the model are chosen for a single turn; a pipeline casts its own (TASK-026). The
   worktree is a choice for a console and a single turn.

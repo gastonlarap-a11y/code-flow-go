@@ -23,6 +23,7 @@ const step = (id: string, kind: AgentPipelineStep["kind"]): AgentPipelineStep =>
   id, kind, role: "", check: false, on_fail: "", retries: 0, folder: kind === "context" ? "/ctx/AI.Harness" : "", prompt: "", ask: false, object_to: "",
 });
 const closing: AgentPipeline = { id: "closing", name: "Full change", steps: [step("build", "work"), step("close", "context")], max_minutes: 0, max_usd: 0, builtin: false };
+const midway: AgentPipeline = { id: "midway", name: "Note, then build", steps: [step("note", "context"), step("build", "work")], max_minutes: 0, max_usd: 0, builtin: false };
 const plain: AgentPipeline = { id: "plain", name: "Build and check", steps: [step("build", "work"), step("check", "review")], max_minutes: 0, max_usd: 0, builtin: false };
 
 /** What Go holds, for the commands the dialog calls. */
@@ -91,7 +92,7 @@ beforeEach(() => {
     // The cast: a project has many more fields than the dialog reads.
     projectsByWorkspace: { w1: [{ id: "p1", name: "code-flow", local_path: "/repo" }] } as never,
   });
-  useAgentTasksStore.setState({ tasks: [], workspaceId: "w1", pipelines: [closing, plain], pipelinesOf: "w1" });
+  useAgentTasksStore.setState({ tasks: [], workspaceId: "w1", pipelines: [closing, plain, midway], pipelinesOf: "w1" });
   useAiProviderStore.setState({ providerId: "claude", taskProviders: {} });
   useAiModelsStore.setState({ byProvider: {} });
 });
@@ -137,12 +138,19 @@ describe("a task's dialog", () => {
   });
 
   // TASK-020: said where the choice is, before starting — not by the engine after.
-  it("does not offer a race or a team for a pipeline that ends in a context folder, and says why", () => {
-    render(<TaskDialog task={pending({ mode: "background", pipeline: "closing" })} onClose={() => undefined} />);
+  it("does not offer a race or a team for a pipeline that updates a context folder before its end, and says why", () => {
+    render(<TaskDialog task={pending({ mode: "background", pipeline: "midway" })} onClose={() => undefined} />);
     expect(screen.getByText(/is run by one task at a time/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "How many agents" }));
     expect(screen.getByRole("option", { name: "A team with a lead" }).getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByRole("option", { name: "One agent" }).getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  it("offers a team for a pipeline that only ends in a context folder, and says the folder is updated once", () => {
+    render(<TaskDialog task={pending({ mode: "background", pipeline: "closing" })} onClose={() => undefined} />);
+    expect(screen.queryByText(/is run by one task at a time/)).toBeNull();
+    choose("How many agents", "A team with a lead");
+    expect(summary()).toContain("AI.Harness is updated once from all of it");
   });
 
   it("closes an open menu on Escape, not the dialog and what was chosen in it", () => {

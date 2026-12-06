@@ -312,6 +312,8 @@ func (r *Runner) beginPipeline(
 		task: task, pipeline: pipeline, site: where, request: request, started: time.Now(),
 		sessions: make(map[string]string, len(pipeline.Steps)), fails: make(map[string]int, len(pipeline.Steps)),
 		asks: make(map[string]int, 1), answering: -1, approvePlan: request.ApprovePlan,
+		// One of a race or of a team's parts: the closing is the group's to run, once (TASK-020).
+		holdClosing: task.GroupID != "",
 	}
 	index, feedback := 0, ""
 	approved := false
@@ -343,8 +345,15 @@ func (r *Runner) beginPipeline(
 			if past.SessionID != "" {
 				j.sessions[past.Step] = past.SessionID
 			}
-			if pipeline.index(past.Step) >= 0 && pipeline.Steps[pipeline.index(past.Step)].Kind == StepPlan && past.State == RunDone {
-				j.plan = past.Text
+			if at := pipeline.index(past.Step); at >= 0 && past.State == RunDone {
+				switch pipeline.Steps[at].Kind {
+				case StepPlan:
+					j.plan = past.Text
+				case StepWork:
+					// What a context step gone on at is told the work was (TASK-020).
+					j.summary = past.Text
+				default:
+				}
 			}
 		}
 		// What the person wrote on resuming is what the step is told; a work step with nothing

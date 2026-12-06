@@ -114,7 +114,7 @@ func (r *Runner) StartRace(ctx context.Context, request RaceRequest) ([]Task, er
 		if err != nil {
 			return nil, err
 		}
-		if pipeline.updatesFolders() {
+		if !pipeline.groupable() {
 			return nil, ErrContextStepInGroup
 		}
 	}
@@ -235,7 +235,8 @@ func (r *Runner) Compare(ctx context.Context, groupID string) (Comparison, error
 
 // Keep ends a race in favour of one contender: the others' worktrees and branches are discarded
 // and their tasks deleted. The one kept stays as it is — a task under review, whose worktree is
-// merged or handed over like any agent's (AGT-023) — and stands alone from then on.
+// merged or handed over like any agent's (AGT-023) — and stands alone from then on. When its
+// pipeline ends by updating context folders, it goes on to do that first (TASK-020).
 func (r *Runner) Keep(ctx context.Context, taskID string) (Task, error) {
 	kept, err := r.store.Get(ctx, taskID)
 	if err != nil {
@@ -269,7 +270,15 @@ func (r *Runner) Keep(ctx context.Context, taskID string) (Task, error) {
 	if err := r.store.DeleteGroup(ctx, kept.GroupID); err != nil {
 		return Task{}, err
 	}
-	return r.store.Get(ctx, kept.ID)
+	kept, err = r.store.Get(ctx, kept.ID)
+	if err != nil {
+		return Task{}, err
+	}
+	// The closing every contender stopped before is run now, by the one that stays (TASK-020).
+	if step, index, owed := r.owesClosing(ctx, kept); owed {
+		return r.runClosing(ctx, kept, step, index)
+	}
+	return kept, nil
 }
 
 // contenders returns a race's tasks, refusing while any of them is still working.

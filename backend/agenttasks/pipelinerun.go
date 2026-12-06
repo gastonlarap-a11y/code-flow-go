@@ -89,6 +89,17 @@ type job struct {
 	// is what it is halted for, "" while it runs.
 	approvePlan bool
 	awaiting    string
+	// holdClosing ends the run before the pipeline's closing — the context steps it ends with —
+	// because the task is one of a race or a team, which runs them once (TASK-020).
+	holdClosing bool
+}
+
+// end is the index the run stops before: the pipeline's closing while it is held, its end otherwise.
+func (j *job) end() int {
+	if j.holdClosing {
+		return j.pipeline.closingAt()
+	}
+	return len(j.pipeline.Steps)
 }
 
 // heeding is what a step's signal means for the pipeline.
@@ -202,7 +213,7 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 				r.halt(ctx, j, step, index, planAwaits)
 				return
 			}
-			if index++; index == len(j.pipeline.Steps) {
+			if index++; index >= j.end() {
 				r.finish(ctx, j, step, index-1)
 				return
 			}
@@ -362,38 +373,7 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 			"Task:\n" + goal + "\n\nChange:\n" + changes + answerShape(VerdictShape), ""
 
 	case StepContext:
-		checkCtx, cancel := after(ctx, time.Minute)
-		defer cancel()
-		pending, err := r.place.ContextFolder(checkCtx, j.site.repo, step.Folder)
-		if err != nil {
-			return "", fmt.Sprintf("step %q cannot update %s: %s", step.ID, step.Folder, err.Error())
-		}
-		if len(pending) > 0 {
-			// What the step leaves is told apart from what was there by there being nothing there.
-			return "", fmt.Sprintf("step %q found %d uncommitted file(s) in %s: commit or discard them there, then resume",
-				step.ID, len(pending), step.Folder)
-		}
-
-		var prompt strings.Builder
-		prompt.WriteString(strings.TrimSpace(step.Prompt))
-		prompt.WriteString("\n\nThe task that was just worked on:\n")
-		prompt.WriteString(goal)
-		fmt.Fprintf(&prompt, "\n\nIts checkout is %s — read it for anything the summary below leaves out.", j.site.path)
-		if j.summary != "" {
-			prompt.WriteString("\n\nThe work's own account:\n")
-			prompt.WriteString(j.summary)
-		}
-		// Best effort: in the project's own folder there is no starting commit to compare with,
-		// and the checkout itself is there to be read.
-		if changes, err := r.place.Changes(checkCtx, j.site.path, j.site.base, 0); err == nil && strings.TrimSpace(changes) != "" {
-			prompt.WriteString("\n\nWhat it changed:\n")
-			prompt.WriteString(changes)
-		}
-		if feedback != "" {
-			prompt.WriteString("\n\nThe person adds:\n")
-			prompt.WriteString(feedback)
-		}
-		return prompt.String(), ""
+		return r.contextPrompt(ctx, step, j.site, goal, j.summary, feedback)
 
 	default:
 		if feedback != "" {
@@ -404,6 +384,44 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 		}
 		return goal + j.settled(step), ""
 	}
+}
+
+// contextPrompt is what a context step's turn is told about the work in the checkout at where, or
+// why it may not take one: the folder is not the workspace's to update, or holds something
+// uncommitted already. It is a task's own step's and a team's closing's alike (TASK-020).
+func (r *Runner) contextPrompt(ctx context.Context, step Step, where site, goal, summary, feedback string) (prompt, halt string) {
+	checkCtx, cancel := after(ctx, time.Minute)
+	defer cancel()
+	pending, err := r.place.ContextFolder(checkCtx, where.repo, step.Folder)
+	if err != nil {
+		return "", fmt.Sprintf("step %q cannot update %s: %s", step.ID, step.Folder, err.Error())
+	}
+	if len(pending) > 0 {
+		// What the step leaves is told apart from what was there by there being nothing there.
+		return "", fmt.Sprintf("step %q found %d uncommitted file(s) in %s: commit or discard them there, then resume",
+			step.ID, len(pending), step.Folder)
+	}
+
+	var text strings.Builder
+	text.WriteString(strings.TrimSpace(step.Prompt))
+	text.WriteString("\n\nThe task that was just worked on:\n")
+	text.WriteString(goal)
+	fmt.Fprintf(&text, "\n\nIts checkout is %s — read it for anything the summary below leaves out.", where.path)
+	if summary != "" {
+		text.WriteString("\n\nThe work's own account:\n")
+		text.WriteString(summary)
+	}
+	// Best effort: in the project's own folder there is no starting commit to compare with,
+	// and the checkout itself is there to be read.
+	if changes, err := r.place.Changes(checkCtx, where.path, where.base, 0); err == nil && strings.TrimSpace(changes) != "" {
+		text.WriteString("\n\nWhat it changed:\n")
+		text.WriteString(changes)
+	}
+	if feedback != "" {
+		text.WriteString("\n\nThe person adds:\n")
+		text.WriteString(feedback)
+	}
+	return text.String(), ""
 }
 
 // judge decides whether a finished step passed, and what the step the work goes back to is told.

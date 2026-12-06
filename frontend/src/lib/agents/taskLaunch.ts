@@ -62,8 +62,17 @@ export function sameLaunch(a: AgentTaskLaunch, b: AgentTaskLaunch): boolean {
   );
 }
 
-/** Whether a pipeline ends by updating a context folder (TASK-020). */
-export const updatesFolders = (pipeline: Pick<AgentPipeline, "steps">): boolean => pipeline.steps.some((step) => step.kind === "context");
+/** The index of the first of the context steps a pipeline ends with — its closing (TASK-020) — or its length. */
+export function closingAt(pipeline: Pick<AgentPipeline, "steps">): number {
+  let at = pipeline.steps.length;
+  while (at > 0 && pipeline.steps[at - 1]?.kind === "context") at--;
+  return at;
+}
+
+/** The folders a pipeline's closing updates, by name, each once. */
+export const closingFolders = (pipeline: Pick<AgentPipeline, "steps">): string[] => [
+  ...new Set(pipeline.steps.slice(closingAt(pipeline)).map((step) => folderName(step.folder))),
+];
 
 /** A pipeline's name in the person's language: a built-in one has words, one of theirs its own name. */
 export function pipelineName(pipeline: Pick<AgentPipeline, "id" | "name">, t: (key: TranslationKey) => string): string {
@@ -72,11 +81,16 @@ export function pipelineName(pipeline: Pick<AgentPipeline, "id" | "name">, t: (k
 }
 
 /**
- * Why a pipeline cannot be run by a race or a team, or null when it can: several tasks would all
- * write to the same context folder at once (TASK-020).
+ * Why a pipeline cannot be run by a race or a team, or null when it can (TASK-020). A group runs a
+ * pipeline's closing once; a context step anywhere before it would be run by every task of the
+ * group, all writing to the same folder at once — and a pipeline that is only its closing leaves
+ * them nothing to do.
  */
-export const groupBlock = (pipeline: Pick<AgentPipeline, "steps"> | undefined): TranslationKey | null =>
-  pipeline && updatesFolders(pipeline) ? "tasks.launch.blocked.closing" : null;
+export function groupBlock(pipeline: Pick<AgentPipeline, "steps"> | undefined): TranslationKey | null {
+  if (!pipeline) return null;
+  const closing = closingAt(pipeline);
+  return closing === 0 || pipeline.steps.slice(0, closing).some((step) => step.kind === "context") ? "tasks.launch.blocked.closing" : null;
+}
 
 /** A launch as it will run: what it names found, what cannot go together taken apart. */
 export interface ResolvedLaunch {
@@ -172,16 +186,23 @@ export function describeLaunch(resolved: ResolvedLaunch, context: LaunchContext,
 
   const each = (pipelineKey: TranslationKey, singleKey: TranslationKey) =>
     lines.push(resolved.pipeline ? line(pipelineKey, { pipeline: pipelineName(resolved.pipeline, t) }) : line(singleKey));
+  // A group runs the pipeline's closing once: said, with the folders, when it has one.
+  const closes = (key: TranslationKey) => {
+    const folders = resolved.pipeline ? closingFolders(resolved.pipeline) : [];
+    if (folders.length > 0) lines.push(line(key, { folders: folders.join(", ") }));
+  };
 
   if (resolved.racing) {
     lines.push(line("tasks.summary.race", { count: launch.contenders.length }));
     each("tasks.summary.each.pipeline", "tasks.summary.each.single");
+    closes("tasks.summary.race.closing");
     return lines;
   }
   if (resolved.teaming) {
     lines.push(line("tasks.summary.team"));
     if (launch.review_plan) lines.push(line("tasks.summary.teamPlanFirst"));
     each("tasks.summary.part.pipeline", "tasks.summary.part.single");
+    closes("tasks.summary.team.closing");
     return lines;
   }
 

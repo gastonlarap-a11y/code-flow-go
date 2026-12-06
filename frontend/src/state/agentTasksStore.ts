@@ -224,11 +224,16 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     },
 
     keepContender: async (taskId) => {
+      // Read before asking: the one kept leaves the race at once, and when it goes on to its
+      // pipeline's closing (TASK-020) its event says so before this answer arrives.
+      const groupId = get().tasks.find((t) => t.id === taskId)?.group_id;
       const kept = await keepAgentRaceContender(taskId);
       // The others are gone from the database; drop them from the board with it.
-      const groupId = get().tasks.find((t) => t.id === taskId)?.group_id;
       set((s) => ({
-        tasks: s.tasks.filter((t) => t.id === taskId || !groupId || t.group_id !== groupId).map((t) => (t.id === taskId ? kept : t)),
+        tasks: s.tasks
+          .filter((t) => t.id === taskId || !groupId || t.group_id !== groupId)
+          // What its closing has announced meanwhile says more than the answer.
+          .map((t) => (t.id === taskId && !isStaleAnswer(t, kept) ? kept : t)),
       }));
     },
 
