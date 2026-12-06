@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TerminalStatus } from "../types/domain";
+import type { AgentSession } from "./agentsStore";
 
 // The one module that reaches Go, and the event bridge; nothing here should reach either.
 vi.mock("../lib/ipc/commands", () => ({
@@ -171,6 +172,36 @@ describe("agentsStore", () => {
     });
     expect(useAgentsStore.getState().sessions[0]!.sessionId).toBe("go-1");
     api.getSetting.mockImplementation(() => Promise.resolve(null));
+  });
+
+  it("changes who a console works as: a running one is started again, a stopped one is told at its next start (AGT-033)", async () => {
+    const session = (fields: Partial<AgentSession>): AgentSession => ({
+      key: "k1", title: "Claude", presetId: "claude", command: "claude", cwd: "/w", projectId: null,
+      workspaceId: "ws1", agentId: null, worktree: null, repoContext: true, sessionId: null, ...fields,
+    });
+
+    useAgentsStore.setState({ sessions: [session({ sessionId: "go-old" })] });
+    await useAgentsStore.getState().setAgent("k1", { id: "agent-7", name: "Architect" });
+
+    expect(api.closeTerminal).toHaveBeenCalledWith("go-old");
+    // Started again with its resume command, so it goes on in the conversation it had.
+    expect(api.openAgentTerminal).toHaveBeenCalledWith(
+      expect.objectContaining({ command: "claude --continue", agentId: "agent-7", workspaceId: "ws1" }),
+    );
+    expect(useAgentsStore.getState().sessions[0]).toMatchObject({ agentId: "agent-7", agentName: "Architect", sessionId: "go-1" });
+
+    // The same agent again changes nothing and restarts nothing.
+    api.openAgentTerminal.mockClear();
+    await useAgentsStore.getState().setAgent("k1", { id: "agent-7", name: "Architect" });
+    expect(api.openAgentTerminal).not.toHaveBeenCalled();
+
+    // A stopped console is only told who it is; nothing is started for it.
+    useAgentsStore.setState({ sessions: [session({ agentId: "agent-7", agentName: "Architect" })] });
+    await useAgentsStore.getState().setAgent("k1", null);
+    expect(api.openAgentTerminal).not.toHaveBeenCalled();
+    const stopped = useAgentsStore.getState().sessions[0]!;
+    expect(stopped.agentId).toBeNull();
+    expect(stopped.agentName).toBeUndefined();
   });
 
   it("reattaches to the sessions Go still runs after a renderer reload, and only to those", async () => {

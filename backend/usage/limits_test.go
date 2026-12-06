@@ -339,6 +339,39 @@ func TestAReportedResetReplacesTheDerivedOne(t *testing.T) {
 }
 
 // Each probe spawns a process. Asking twice for one provider would be twice per poll.
+// The CLI writes the Unix epoch for a family the account has not used: no reset, not one in 1970.
+func TestAntigravitysEpochResetIsNoReset(t *testing.T) {
+	limits := usage.ParseAntigravityReport("Claude and GPT models\tWeekly Limit Remaining\t91%\t1970-01-01T00:00:00Z\n", at(10, 0))
+
+	require.NotNil(t, limits.Week)
+	assert.InDelta(t, 9, limits.Week.UsedPercent, 0.001)
+	assert.Nil(t, limits.Week.ResetsAt)
+}
+
+// USAGE-011: it is asked with the subcommand, which refuses without a session, and never with the
+// prompt form, which opens a sign-in.
+func TestAntigravityIsAskedWithTheFormThatCannotSignIn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for the CLI is a shell script")
+	}
+	home := t.TempDir()
+	session := filepath.Join(home, filepath.FromSlash(usage.AntigravitySessionFile))
+	require.NoError(t, os.MkdirAll(filepath.Dir(session), 0o700))
+	require.NoError(t, os.WriteFile(session, []byte("x"), 0o600))
+	args := filepath.Join(t.TempDir(), "args")
+	binary := filepath.Join(t.TempDir(), "agy")
+	script := "#!/bin/sh\necho \"$*\" > '" + args + "'\necho 'Error: Please sign in to view account usage.' >&2\nexit 1\n"
+	require.NoError(t, os.WriteFile(binary, []byte(script), 0o700)) //nolint:gosec // G306: a script the test runs
+
+	limits := usage.NewAntigravityProbe(binary, home).Read(t.Context(), at(10, 0))
+
+	assert.Nil(t, limits.Week, "a session that is gone costs the figures and nothing else")
+	assert.Nil(t, limits.Session)
+	asked, err := os.ReadFile(args)
+	require.NoError(t, err)
+	assert.Equal(t, "usage\n", string(asked))
+}
+
 // USAGE-011: Antigravity's CLI answers a question it has no session for by opening a sign-in, so
 // it is not run at all until it has one.
 func TestAntigravityIsNotAskedWithoutASession(t *testing.T) {

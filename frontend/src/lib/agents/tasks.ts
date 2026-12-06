@@ -1,5 +1,5 @@
 import type { TranslationKey } from "../i18n/translations";
-import type { AgentRaceStanding, AgentTask, AgentTaskRun, AgentTeamItem, TerminalStatus } from "../../types/domain";
+import type { AgentPipeline, AgentRaceStanding, AgentTask, AgentTaskRun, AgentTeamItem, TerminalStatus } from "../../types/domain";
 
 /**
  * Where a task sits on the board (TASK-003). Five columns over four stored statuses: `running`
@@ -124,7 +124,26 @@ export function draftTask(workspaceId: string, projectId: string | null): AgentT
 export const PIPELINE_LABEL: Record<string, TranslationKey> = {
   "plan-implement-review": "tasks.pipeline.planImplementReview",
   "implement-verify-repair": "tasks.pipeline.implementVerifyRepair",
+  "plan-implement": "tasks.pipeline.planImplement",
 };
+
+/** The built-in pipeline one turn becomes when its plan is to be approved first (TASK-028). */
+export const PLAN_THEN_IMPLEMENT = "plan-implement";
+
+/** Whether a pipeline writes a plan that something is then built on: what there is to approve. */
+export const plansAhead = (pipeline: Pick<AgentPipeline, "steps">): boolean =>
+  pipeline.steps.some((step, at) => step.kind === "plan" && at + 1 < pipeline.steps.length);
+
+/**
+ * The pipeline a background start runs when the person wants to approve its plan (TASK-028): the
+ * one chosen, or — for a single turn, which has no plan — the plan and the work that follows it.
+ */
+export const pipelineToApprove = (pipelineId: string, approvePlan: boolean): string =>
+  approvePlan && pipelineId === "" ? PLAN_THEN_IMPLEMENT : pipelineId;
+
+/** Whether a halted task waits for its plan to be approved (TASK-028). */
+export const awaitsPlan = (task: Pick<AgentTask, "progress">): boolean =>
+  task.progress?.state === "halted" && task.progress.awaiting === "plan";
 
 /** How each state of a team's part reads, and the token it is marked with (TASK-015). */
 export const TEAM_ITEM_LABEL: Record<AgentTeamItem["state"], TranslationKey> = {

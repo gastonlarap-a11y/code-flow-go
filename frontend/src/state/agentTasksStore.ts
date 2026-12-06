@@ -27,6 +27,8 @@ export interface StartRequest {
   worktree?: { name: string; base?: string | undefined } | undefined;
   /** The workspace's agent the console works as, "" or absent for none (AGT-031). */
   agentId?: string | undefined;
+  /** Its name, for the console's header (AGT-033). */
+  agentName?: string | undefined;
 }
 
 interface AgentTasksState {
@@ -43,7 +45,19 @@ interface AgentTasksState {
   /** Launches a console on the task's goal and links the two (TASK-004). */
   start: (id: string, request: StartRequest) => Promise<void>;
   /** Begins a turn with no console (TASK-005); `message` is what to tell the agent after the first. */
-  startUnattended: (id: string, options: { worktree: boolean; message?: string; pipeline?: string; agent?: string }) => Promise<void>;
+  startUnattended: (
+    id: string,
+    options: {
+      worktree: boolean;
+      message?: string;
+      pipeline?: string;
+      agent?: string;
+      /** Stop after each plan for it to be approved (TASK-028). */
+      approvePlan?: boolean;
+      /** The plan the run waits on stands: go on (TASK-028). */
+      approve?: boolean;
+    },
+  ) => Promise<void>;
   /** Gives the task to several agents at once, each in a worktree of its own (TASK-012). */
   startRace: (id: string, contenders: AgentContender[], pipeline: string) => Promise<void>;
   /** Has a lead plan the task and its parts worked on, or goes on with a team that halted (TASK-014). */
@@ -142,7 +156,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) }));
     },
 
-    start: async (id, { preset, cwd, worktree, agentId }) => {
+    start: async (id, { preset, cwd, worktree, agentId, agentName }) => {
       const task = get().tasks.find((t) => t.id === id);
       if (!task) return;
       const key = await useAgentsStore.getState().launch({
@@ -154,6 +168,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
         repoContext: true,
         workspaceId: task.workspace_id,
         agentId,
+        agentName,
         title: task.title,
         initialTask: openingPrompt(task),
       });
@@ -161,7 +176,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       await get().save({ ...task, status: "active", console_key: key, result: "" });
     },
 
-    startUnattended: async (id, { worktree, message, pipeline, agent }) => {
+    startUnattended: async (id, { worktree, message, pipeline, agent, approvePlan, approve }) => {
       const answered = await startAgentTaskRun({
         task_id: id,
         worktree,
@@ -170,6 +185,8 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
         model: "",
         pipeline: pipeline ?? "",
         agent: agent ?? "",
+        approve_plan: approvePlan ?? false,
+        approve: approve ?? false,
       });
       // The turn's own event may have arrived first, and says more.
       if (!isStaleAnswer(get().tasks.find((t) => t.id === id), answered)) put(answered);

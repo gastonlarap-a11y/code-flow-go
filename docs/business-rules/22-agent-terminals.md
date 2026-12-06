@@ -894,3 +894,29 @@ never forced) and the console leaves the grid; a task whose console it was becom
   merge did not take is not deleted with it.
 - Unticked, the merge leaves everything as before 3.31.
 **Markers**: none
+
+### AGT-033 Choosing a console's agent, and changing it
+**Implementation**: `frontend/src/components/agents/NewAgentDialog.tsx`, `ConsoleAgentDialog.tsx`,
+`AgentPane.tsx` · `frontend/src/state/agentsStore.ts` (`setAgent`) ·
+`frontend/src/lib/agents/useWorkspaceAgents.ts`
+**Behaviour**: New. The agent a console works as (AGT-031) is chosen in two more places than a
+task's dialog:
+
+- **New agent**: an "Agent" list of the workspace's enabled agents, offered where its prompt can
+  travel — a tool that takes the context (Claude Code, Codex) with the context ticked.
+- **A console that exists**: its header has "Change the agent it works as", and shows the name of
+  the one it has. The prompt is part of the instructions a console is *started* with, so a running
+  console is stopped and started again with its preset's resume command — it goes on in the
+  conversation it had when its tool can resume one — and the dialog says so before doing it. A
+  stopped console is only told who it is; its next start hands the prompt over.
+
+The session stores the agent's id and, for the header, its name as it was when chosen
+(`agentName` in `agents_layout`; absent for none and for a save from before 3.32).
+**Edge cases**:
+- A console launched without the context, or running a tool that takes none, has no agent and is
+  not offered one.
+- Choosing the agent it already has changes nothing and restarts nothing.
+- An agent switched off since stays in the list of the console that has it, by the stored name.
+- An agent renamed since keeps the old name in the header until it is chosen again; the prompt
+  told on every start is always the agent's current one (AGT-031).
+**Markers**: none

@@ -939,6 +939,51 @@ dialog, AGT-017), is not being worked on and is not done.
   committed, which keeps it and says how many (AGT-032).
 **Frontend dependency**: `TaskDetailDialog` (`MergeWork`); `cleanupAfterMerge`, `uncommittedCount`.
 
+### TASK-028 A plan the person approves before anything is built on it
+**Implementation**: `backend/agenttasks/pipelinerun.go` (`runPipeline`) · `runner.go`
+(`beginPipeline`, `StartRequest.ApprovePlan`, `StartRequest.Approve`) · `pipeline.go`
+(`Progress.Awaiting`, `Progress.ApprovePlan`, `PlanThenImplement`)
+**Behaviour**: New. `start_agent_task_run` with `approve_plan: true` runs a pipeline that **halts
+when a `plan` step has answered**, before the step after it starts: `progress.state` is `halted`,
+`progress.awaiting` is `plan`, the step is still the plan's, and no attempt is spent — waiting is
+not failing. A plan step is read-only (TASK-009), so nothing has been changed when it halts. What
+the person answers is the next `start_agent_task_run`:
+
+| Answer | Request | What happens |
+|---|---|---|
+| Approve | `approve: true` | The run goes on at the step after the plan, which is handed that plan as on any run, told what a first turn is |
+| Ask for changes | `message` | The plan step again, in its own conversation, asked for the complete plan (TASK-022's rule); it halts again when it answers |
+| Reject | none — `save_agent_task` with `status: "pending"` | Nothing is started. The task is among the pending ones, and starting it is starting it: a pending task is never resumed |
+
+`approve_plan` is kept in `progress` so that it outlives each halt. `approve` on a run that is not
+waiting for its plan means nothing: the run resumes where it stopped.
+
+**One turn** has no plan to approve, so the dialog starts the built-in pipeline `plan-implement`
+(a `plan` by the architect, then a `work` step with the project's check) in its place.
+**Edge cases**:
+- A plan with nothing after it is not held back: there is nothing to build on it.
+- A `plan` step that asks (TASK-022) or is objected to (TASK-023) is not a plan answered; the halt
+  for approval comes when its plan does.
+- A race and a team are not offered it: a team's plan has its own review (TASK-018).
+- The plan's worktree stays after a rejection, as after any halt; removing it is the agents view's.
+**Frontend dependency**: `TaskDialog` ("Approve the plan before implementing", remembered in the
+setting `agent_tasks_approve_plan`); `TaskDetailDialog` (the plan, and Approve / Ask for changes /
+Reject); the card's action `plan`. `plansAhead`, `pipelineToApprove`, `awaitsPlan`, `planToApprove`.
+
+**Why not the engine's own plan mode**: Claude Code's `--permission-mode plan` presents its plan
+to somebody at a terminal, and an unattended turn has nobody there; it is also one engine's. The
+halt is the pipeline's, so it holds for every engine a step can run on.
+
+### What an unattended turn may run is the person's own configuration
+
+A turn is started with `--setting-sources user` (AI-028), so the person's own Claude Code settings
+apply to it — their sandbox included. Measured 2026-12-05 with Claude Code 2.1.337: under a sandbox
+that does not allow binding local ports, `dotnet test` inside a turn fails with
+`SocketException (13): Permission denied`, because its test host listens on one; the same turn with
+`sandbox.network.allowLocalBinding: true` passes. `node --test` needs no port and ran either way.
+CodeFlow does not loosen that sandbox: it is the person's to configure. The project's own
+verification command (`check_agent_work`, a work step's `check`) is run by CodeFlow, outside it.
+
 ## Not here yet
 
 Agents other than Claude Code and Codex reporting through a protocol of their own. A separate change.

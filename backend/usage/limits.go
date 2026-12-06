@@ -24,7 +24,7 @@ which `SEC-007` exists to prevent. It is not the only route. Both CLIs run the c
 non-interactively:
 
 	claude -p "/usage" --output-format json
-	agy    -p "/usage"
+	agy    usage
 
 Supported flags, the user's **already established session**, and no credential in this app's hands
 at any point.
@@ -107,17 +107,18 @@ func NewLimitsProbe(binary string) *LimitsProbe {
 
 // NewAntigravityProbe builds the probe for the Antigravity CLI.
 //
-// Plain text rather than the JSON envelope: its report is already a table, and its `--output-format
-// json` wraps a conversational answer this command does not produce.
+// The `usage` subcommand, not `-p "/usage"`: both print the same table, and they part ways when
+// there is no session to ask under. The subcommand says "Please sign in" and exits 1. The prompt
+// form starts a Google sign-in, opens it and waits a minute for it — every ten minutes, for
+// somebody who may never have used Antigravity (both measured 2026-12-05, agy on PATH that day).
 //
-// home is the user's home folder; "" never asks. Without a session `agy -p` does not fail: it
-// starts a Google sign-in, opens it, and waits a minute for it — every ten minutes, for somebody
-// who may never have used Antigravity (measured 2026-12-05). So it is asked only when it has
-// signed in before, which is what AntigravitySessionFile being there says.
+// home is the user's home folder; "" never asks. The session file is still looked for first: a
+// version of the CLI without the subcommand would read `usage` as a prompt, and that is the form
+// that signs in. Asked only where it has signed in before, the worst that version does is answer.
 func NewAntigravityProbe(binary, home string) *LimitsProbe {
 	return &LimitsProbe{
 		binary: orDefault(binary, "agy"),
-		args:   []string{"-p", "/usage"},
+		args:   []string{"usage"},
 		parse:  parseAntigravityReport,
 		ready: func() bool {
 			if home == "" {
@@ -345,7 +346,9 @@ func parseAntigravityReport(report string, _ time.Time) Limits {
 		}
 
 		limit := &WindowLimit{UsedPercent: 100 - remaining}
-		if at, err := time.Parse(time.RFC3339, match[4]); err == nil {
+		// The Unix epoch is how the CLI writes "no reset to report" for a family the account has
+		// not used (seen 2026-12-05): not an instant to show.
+		if at, err := time.Parse(time.RFC3339, match[4]); err == nil && at.Unix() > 0 {
 			limit.ResetsAt = &at
 		}
 

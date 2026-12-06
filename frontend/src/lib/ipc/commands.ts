@@ -431,6 +431,10 @@ export interface AgentTaskRunRequest {
   pipeline: string;
   /** The workspace's agent a single turn works as, by its id; "" is nobody in particular (TASK-026). */
   agent: string;
+  /** Starts a pipeline that stops after each plan for the person to approve it (TASK-028). */
+  approve_plan: boolean;
+  /** On a run halted for its plan: the plan stands, go on with the step after it (TASK-028). */
+  approve: boolean;
 }
 
 /** The pipelines a workspace's tasks can be run through: the built-in ones, then its own (TASK-009, TASK-017). */

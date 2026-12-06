@@ -85,6 +85,10 @@ type job struct {
 	// the one whose objected step has not answered yet, -1 when there is none.
 	objections []Objection
 	answering  int
+	// approvePlan stops the run after each plan for the person to approve it (TASK-028); awaiting
+	// is what it is halted for, "" while it runs.
+	approvePlan bool
+	awaiting    string
 }
 
 // heeding is what a step's signal means for the pipeline.
@@ -191,6 +195,13 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 			r.halt(ctx, j, step, index, outcome.halt)
 			return
 		case outcome.passed:
+			// A plan the person asked to approve is theirs before anything is built on it
+			// (TASK-028). A plan with nothing after it has nothing to hold back.
+			if step.Kind == StepPlan && j.approvePlan && index+1 < len(j.pipeline.Steps) {
+				j.awaiting = AwaitingPlan
+				r.halt(ctx, j, step, index, planAwaits)
+				return
+			}
 			if index++; index == len(j.pipeline.Steps) {
 				r.finish(ctx, j, step, index-1)
 				return
@@ -496,7 +507,16 @@ func (r *Runner) progressUntil(ctx context.Context, j *job, step Step, index int
 		Updated: append(make([]FolderUpdate, 0, len(j.updated)), j.updated...),
 		Asks:    j.asks[step.ID],
 		Review:  j.review,
+		// Only a halt waits for anything.
+		Awaiting: awaitingIn(state, j.awaiting), ApprovePlan: j.approvePlan,
 	})
+}
+
+func awaitingIn(state, awaiting string) string {
+	if state != ProgressHalted {
+		return ""
+	}
+	return awaiting
 }
 
 // roleOf is who does a step: the workspace's own agent of that role when it has one, else the

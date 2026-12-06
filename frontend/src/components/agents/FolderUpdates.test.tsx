@@ -23,6 +23,8 @@ const taskWith = (updated: AgentFolderUpdate[] | undefined): AgentTask => ({
     steps: 2,
     asks: 0,
     review: null,
+    awaiting: "",
+    approve_plan: false,
     attempt: 1,
     dispatches: 2,
     state: "done",

@@ -10,11 +10,14 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { acceptsInitialTask, takesRepoContext } from "../../lib/agents/context";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
-import { isHalted, isTeam, isWorking, PIPELINE_LABEL, TEAM } from "../../lib/agents/tasks";
+import { isHalted, isTeam, isWorking, PIPELINE_LABEL, pipelineToApprove, plansAhead, TEAM } from "../../lib/agents/tasks";
 import { AI_PROVIDERS, isAgenticProvider, providerDisplayLabel } from "../../lib/aiProviders";
 import { castOf } from "../../lib/agents/taskDetail";
-import { listWorkspaceAgents } from "../../lib/ipc/commands";
+import { getSetting, listWorkspaceAgents, setSetting } from "../../lib/ipc/commands";
 import type { AgentContender, AgentTask, WorkspaceAgent } from "../../types/domain";
+
+/** The setting that remembers whether the last background task had its plan approved (TASK-028). */
+const APPROVE_PLAN_KEY = "agent_tasks_approve_plan";
 
 const FIELD =
   "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
@@ -61,7 +64,21 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
       current = false;
     };
   }, [task.workspace_id]);
-  const pipeline = pipelines.find((p) => p.id === pipelineId);
+  // The plan is the person's to approve before anything is built on it (TASK-028). What was
+  // chosen last is what the next task starts with; a failure to read it leaves it off.
+  const [approvePlan, setApprovePlan] = useState(false);
+  useEffect(() => {
+    let current = true;
+    getSetting(APPROVE_PLAN_KEY)
+      .then((stored) => current && setApprovePlan(stored === "true"))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, []);
+  // One turn has no plan to approve: with the box ticked it is a plan and then the work.
+  const runPipelineId = pipelineToApprove(pipelineId, approvePlan);
+  const pipeline = pipelines.find((p) => p.id === runPipelineId);
   const cast = pipeline ? castOf(pipeline, agents) : [];
   // More than one is a race: the same goal to each, in a worktree of its own (TASK-012).
   const [contenders, setContenders] = useState<AgentContender[]>([]);
@@ -69,6 +86,9 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
   // A team: a lead breaks the task into parts and each is worked on by an agent (TASK-014).
   const [team, setTeam] = useState(false);
   const teaming = mode === "background" && team;
+  // One agent's own run only: a race and a team have their own ways of being read first.
+  const canApprovePlan = mode === "background" && !racing && !teaming && (pipelineId === "" || (!!pipeline && plansAhead(pipeline)));
+  const approving = canApprovePlan && approvePlan;
   // The lead's plan waits to be read, and changed, before any part starts (TASK-018).
   const [reviewPlan, setReviewPlan] = useState(false);
   const engines = AI_PROVIDERS.filter((p) => p.available && isAgenticProvider(p.id));
@@ -102,11 +122,15 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
       } else if (kind === "start" && mode === "background" && contenders.length > 1) {
         await tasks.startRace(saved.id, contenders, pipelineId);
       } else if (kind === "start" && mode === "background") {
+        const startPipeline = approving ? runPipelineId : pipelineId;
+        // Remembered for the next task; failing to is not a reason to hold this one.
+        if (canApprovePlan) void setSetting(APPROVE_PLAN_KEY, String(approvePlan)).catch(() => undefined);
         await tasks.startUnattended(saved.id, {
-          worktree: useWorktree || pipelineId !== "",
-          pipeline: pipelineId,
+          worktree: useWorktree || startPipeline !== "",
+          pipeline: startPipeline,
           // A pipeline casts its own steps; the choice is for a single turn.
-          agent: pipelineId === "" ? agentId : "",
+          agent: startPipeline === "" ? agentId : "",
+          approvePlan: approving,
         });
       } else if (kind === "start" && preset && project) {
         await tasks.start(saved.id, {
@@ -114,6 +138,7 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
           cwd: project.local_path,
           worktree: useWorktree ? { name } : undefined,
           agentId,
+          agentName: agents.find((agent) => agent.id === agentId)?.name,
         });
       }
       onClose();
@@ -224,7 +249,18 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                 {pipelineId !== "" && <span className="text-badge">{t("tasks.pipeline.hint")}</span>}
               </label>
             )}
-            {mode === "background" && cast.length > 0 && (
+            {canApprovePlan && (
+              <label className="flex flex-col gap-1 text-ui">
+                <span className="flex items-center gap-2">
+                  <Checkbox checked={approvePlan} onChange={setApprovePlan} />
+                  {t("tasks.approvePlan")}
+                </span>
+                <span className="text-badge text-[var(--cf-text-muted)]">
+                  {t(pipelineId === "" ? "tasks.approvePlan.singleHint" : "tasks.approvePlan.hint")}
+                </span>
+              </label>
+            )}
+            {mode === "background" && (approving || pipelineId !== "") && cast.length > 0 && (
               <div className="flex flex-col gap-1 text-badge text-[var(--cf-text-muted)]">
                 <span>{t("tasks.cast.title")}</span>
                 <ul className="flex flex-col gap-0.5">
@@ -238,7 +274,7 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                 </ul>
               </div>
             )}
-            {(mode === "console" ? !!preset && takesRepoContext(preset.command) : pipelineId === "" && !racing && !teaming) && agents.length > 0 && (
+            {(mode === "console" ? !!preset && takesRepoContext(preset.command) : pipelineId === "" && !approving && !racing && !teaming) && agents.length > 0 && (
               <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
                 {t("tasks.agent")}
                 <Select

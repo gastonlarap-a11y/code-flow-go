@@ -244,7 +244,7 @@ has:
 | Provider | Command | Report |
 |---|---|---|
 | `claude` | `claude -p "/usage" --output-format json` | prose, one line per window, **percent used**, reset as `Sep 22 at 1pm (America/Santiago)` |
-| `gemini` (Antigravity) | `agy -p "/usage"` | tab-separated table, **percent remaining**, reset already RFC 3339 |
+| `gemini` (Antigravity) | `agy usage` | tab-separated table, **percent remaining**, reset already RFC 3339 (the Unix epoch means none) |
 
 A reported share is the percentage and is marked `reported`; when there is none, the ceiling learned
 by watching is used and marked `observed` (`USAGE-006`). A reported reset **replaces** the one
@@ -253,14 +253,21 @@ window length (`USAGE-003`).
 **Inputs / outputs**: `LimitsProbe.Read(ctx, now)` → `Limits{Session, Week}`, each a nil-able
 `WindowLimit{UsedPercent, ResetsAt}`. `WindowUsage.source` crosses the wire as
 `"reported" | "observed" | ""`.
-**Antigravity is asked only when it has a session.** Without one `agy -p "/usage"` does not fail:
-it prints `Authentication required`, opens a Google sign-in and waits a minute for it (measured
-2026-12-05) — which, asked every ten minutes, opened a sign-in for people who never used
-Antigravity. So the probe runs only when `~/.gemini/jetski-standalone-oauth-token` exists
-(`AntigravitySessionFile`; its presence is checked, its content never read). The name is the
-tool's own and undocumented: found by comparing a signed-in home with a new one. Without it the
-provider reports no limits, as with a missing CLI, and the next snapshot after a sign-in asks.
-**Not covered**: a session file that is there and expired would still start the sign-in.
+**Antigravity is asked in the form that cannot sign in.** `agy -p "/usage"` and `agy usage` print
+the same table, and differ with no session to ask under (both measured 2026-12-05): the prompt form
+prints `Authentication required`, opens a Google sign-in and waits a minute for it — which, asked
+every ten minutes, opened a sign-in for people who never used Antigravity — while the subcommand
+answers `Please sign in to view account usage` and exits 1. The probe runs the subcommand, so a
+session that is missing **or has expired** costs the figures and nothing else.
+
+It is still run only when `~/.gemini/jetski-standalone-oauth-token` exists
+(`AntigravitySessionFile`; its presence is checked, its content never read): a version of the CLI
+without the subcommand would read `usage` as a prompt, which is the form that signs in. The file's
+name is the tool's own and undocumented, found by comparing a signed-in home with a new one.
+Without it the provider reports no limits, as with a missing CLI, and the next snapshot after a
+sign-in asks.
+**Not measured**: an expired session itself — the subcommand's refusal was seen with no session at
+all, and an expired one is assumed to be refused the same way.
 **Edge cases**: a missing CLI, a non-zero exit, `is_error`, an unparseable envelope or an
 unrecognised report all answer empty limits and no error — the panel falls back. Cached for ten
 minutes: each probe spawns a process and the five-hour window moves slowly enough that the staleness

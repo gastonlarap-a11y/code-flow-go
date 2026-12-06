@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cardAction, castOf, deliverablePaths, parseVerdict, remarkRequest, reviewLine, withRequest, worktreeOf } from "./taskDetail";
-import { draftTask, type TaskConsole } from "./tasks";
+import { cardAction, castOf, deliverablePaths, parseVerdict, planToApprove, remarkRequest, reviewLine, withRequest, worktreeOf } from "./taskDetail";
+import { awaitsPlan, draftTask, pipelineToApprove, plansAhead, type TaskConsole } from "./tasks";
 import type { AgentPipelineStep, AgentTask, AgentTaskRun, FileDiffInfo, RepoStatusInfo, WorkspaceAgent } from "../../types/domain";
 
 const run = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
@@ -112,6 +112,43 @@ describe("deliverablePaths", () => {
   });
 });
 
+describe("a plan to approve (TASK-028)", () => {
+  const steps = (...kinds: AgentPipelineStep["kind"][]) => ({
+    steps: kinds.map((kind, at): AgentPipelineStep => ({ id: `s${at}`, kind, role: "", check: false, on_fail: "", retries: 0, folder: "", prompt: "", ask: false, object_to: "" })),
+  });
+
+  it("is there to approve only when something is built on the plan", () => {
+    expect(plansAhead(steps("plan", "work"))).toBe(true);
+    expect(plansAhead(steps("work", "review"))).toBe(false);
+    expect(plansAhead(steps("work", "plan"))).toBe(false);
+  });
+
+  it("turns one turn into a plan and the work, and leaves a chosen pipeline alone", () => {
+    expect(pipelineToApprove("", true)).toBe("plan-implement");
+    expect(pipelineToApprove("", false)).toBe("");
+    expect(pipelineToApprove("mine", true)).toBe("mine");
+  });
+
+  it("is the last thing the plan step answered", () => {
+    const runs = [
+      run({ step: "plan", state: "done", text: "first" }),
+      run({ step: "plan", state: "done", text: "second" }),
+      run({ step: "plan", state: "failed", text: "" }),
+      run({ step: "implement", state: "done", text: "work" }),
+    ];
+    expect(planToApprove(runs, "plan")).toBe("second");
+    expect(planToApprove([], "plan")).toBe("");
+  });
+
+  it("waits only while the pipeline is halted for it", () => {
+    const progress = { step: "plan", step_index: 1, steps: 2, attempt: 1, dispatches: 1, note: "", resume_at: null, updated: [], asks: 0, review: null, approve_plan: true };
+    expect(awaitsPlan(task({ progress: { ...progress, state: "halted", awaiting: "plan" } }))).toBe(true);
+    expect(awaitsPlan(task({ progress: { ...progress, state: "halted", awaiting: "" } }))).toBe(false);
+    expect(awaitsPlan(task({ progress: { ...progress, state: "running", awaiting: "plan" } }))).toBe(false);
+    expect(awaitsPlan(task({ progress: null }))).toBe(false);
+  });
+});
+
 describe("cardAction", () => {
   const idle: TaskConsole = { sessionId: "s1", status: undefined };
   const halted = (asks: number): AgentTask["progress"] => ({
@@ -126,6 +163,8 @@ describe("cardAction", () => {
     updated: [],
     asks,
     review: null,
+    awaiting: "",
+    approve_plan: false,
   });
 
   it("offers the work to read once it is under review", () => {
@@ -135,6 +174,13 @@ describe("cardAction", () => {
 
   it("sends the person to the console when the task has one", () => {
     expect(cardAction("needs_you", task({ console_key: "k" }), idle)).toBe("console");
+  });
+
+  it("asks for the plan to be approved when that is what the pipeline waits for (TASK-028)", () => {
+    const waiting = task({ pipeline: "p", progress: { ...halted(0)!, awaiting: "plan", approve_plan: true }, run: run({ state: "done" }) });
+    expect(cardAction("needs_you", waiting, undefined)).toBe("plan");
+    // With a console on it, what is needed is in the console, as for anything else.
+    expect(cardAction("needs_you", waiting, idle)).toBe("console");
   });
 
   it("tells a step's question from a pipeline that stopped", () => {

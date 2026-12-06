@@ -1,5 +1,7 @@
 import { Suspense, useState } from "react";
-import { GitBranch, GitMerge, Link2, Maximize2, Minimize2, Play, X } from "lucide-react";
+import { GitBranch, GitMerge, Link2, Maximize2, Minimize2, Play, UserCog, X } from "lucide-react";
+import { takesRepoContext } from "../../lib/agents/context";
+import { ConsoleAgentDialog } from "./ConsoleAgentDialog";
 import { StopSquare } from "../../lib/ui/icons";
 import { lazyRetry } from "../../lib/lazyRetry";
 import { displayState, stateLabel, withNote } from "../../lib/agents/status";
@@ -35,6 +37,10 @@ export function AgentPane({
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(session.title);
   const [starting, setStarting] = useState(false);
+  // An agent's prompt travels with the context a console is handed (AGT-031): one launched
+  // without it, or running a tool that takes none, has nobody to work as.
+  const takesAgent = session.repoContext && !!session.workspaceId && takesRepoContext(session.command);
+  const [choosingAgent, setChoosingAgent] = useState(false);
 
   const state = displayState(session.sessionId, status);
   const named = stateLabel(state, status);
@@ -104,6 +110,12 @@ export function AgentPane({
             </span>
           </Tooltip>
         )}
+        {takesAgent && session.agentName && (
+          <Tooltip label={t("agents.worksAs", { agent: session.agentName })}>
+            <span className="max-w-32 shrink-0 truncate rounded px-1.5 text-badge text-[var(--cf-text-muted)]">{session.agentName}</span>
+          </Tooltip>
+        )}
+        {takesAgent && <IconButton label="agents.changeAgent" icon={UserCog} onClick={() => setChoosingAgent(true)} />}
         {session.worktree && (
           <IconButton label="agents.reviewWorktree" icon={GitMerge} onClick={() => onReviewWorktree(session.key)} />
         )}
@@ -144,6 +156,7 @@ export function AgentPane({
           </div>
         )}
       </div>
+      {choosingAgent && <ConsoleAgentDialog session={session} onClose={() => setChoosingAgent(false)} />}
     </section>
   );
 }
