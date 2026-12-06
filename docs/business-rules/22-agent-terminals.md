@@ -961,3 +961,25 @@ starts either way.
   read it. A goal is not a credential (SEC-007 is about the environment).
 - fish is covered by its documentation, not by a test here: this repository's tests run zsh and bash.
 **Markers**: none
+
+### AGT-035 Closing a session never waits without end
+**Implementation**: `backend/terminal/registry.go` (`Close`, `CloseAll`, `closeGrace`)
+**Behaviour**: New in 3.34.1; it holds for every session, the dock terminal's included. `Close`
+kills the session's process tree and waits for its loop to end — the path FILE-015 describes,
+which a healthy session takes in milliseconds — for **2 s**. If the loop has not ended it closes
+the PTY itself, which returns whoever is reading or writing it, and waits 2 s more. If it still
+has not, the registry forgets the session and returns. `CloseAll` closes every session at once,
+so a shutdown costs at most those two graces in total, not per session.
+**Why**: the application's shutdown closes the terminals before the database (`main.go`,
+`OnShutdown`), and `Close` waited without a limit. A shell cannot finish dying while what it
+printed sits unread, so a session whose loop had stopped reading kept its process, the wait on it
+and its PTY alive together — and quitting CodeFlow hung there, with `shutdown complete` never
+logged and the database never closed (found 2026-12-06 behind the console of AGT-006's long
+line). The cause of that stopped loop is fixed; this is what keeps the next one from holding the
+application.
+**Edge cases**:
+- A session that ends inside the first grace emits `terminal:exit` once, as before.
+- A session forgotten after both graces emits none: its loop is the one that would have.
+- The database's write-ahead log is applied on the next start when a shutdown is cut short, so a
+  forced quit loses nothing that was committed.
+**Markers**: none
