@@ -90,7 +90,8 @@ export function Modal({
   useEffect(() => {
     if (!dismissible) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      // An Escape something inside already took — an open menu closing itself — is not the dialog's.
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

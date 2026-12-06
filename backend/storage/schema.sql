@@ -450,9 +450,24 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
     pipeline       TEXT NOT NULL DEFAULT '',
     pipeline_state TEXT NOT NULL DEFAULT '',
     -- The race or the team the task is one of, '' when it stands alone (TASK-012, TASK-014).
-    group_id       TEXT NOT NULL DEFAULT ''
+    group_id       TEXT NOT NULL DEFAULT '',
+    -- How the person chose to start it, as JSON (TASK-033): the dialog's choices, kept so a task
+    -- saved without being started, or looked at after it was, shows them. Never read by the runner.
+    launch         TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace ON agent_tasks (workspace_id, created_at);
+
+-- A workspace's launch templates (TASK-033): a task's launch kept under a name, to start others
+-- from. `launch` is the same JSON a task keeps.
+CREATE TABLE IF NOT EXISTS agent_launch_templates (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    launch       TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_launch_templates_workspace ON agent_launch_templates (workspace_id, created_at);
 
 -- A workspace's own pipelines (TASK-017). `definition` is the pipeline whole, as JSON: it is read
 -- and replaced as one thing. The built-in pipelines are code, not rows.

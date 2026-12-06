@@ -191,6 +191,11 @@ var newSincePort = []string{
 	// A workspace's own pipelines (23-agent-tasks.md TASK-017).
 	"save_agent_pipeline",
 	"delete_agent_pipeline",
+	// A workspace's launch templates: how a task is started, kept under a name
+	// (23-agent-tasks.md TASK-033).
+	"list_agent_launch_templates",
+	"save_agent_launch_template",
+	"delete_agent_launch_template",
 	// A race: one goal to several agents, compared and ended in favour of one
 	// (23-agent-tasks.md TASK-012, TASK-013).
 	"start_agent_race",

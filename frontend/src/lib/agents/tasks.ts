@@ -135,6 +135,8 @@ export function draftTask(workspaceId: string, projectId: string | null): AgentT
     pipeline: "",
     progress: null,
     group_id: "",
+    // Nothing chosen yet: its dialog offers what the workspace started last (TASK-033).
+    launch: { mode: "", preset: "", worktree: true, pipeline: "", approve_plan: false, who: "one", contenders: [], review_plan: false, agent: "", model: "" },
   };
 }
 

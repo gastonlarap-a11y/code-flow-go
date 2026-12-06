@@ -77,6 +77,9 @@ type Task struct {
 	// GroupID is the race or the team the task is one of; "" when it stands alone. Set when the
 	// task is created and never rewritten.
 	GroupID string `json:"group_id"`
+	// Launch is how the person chose to start it (TASK-033). Written by a save, read by the
+	// task's dialog; the runner never looks at it.
+	Launch Launch `json:"launch"`
 }
 
 var (
@@ -105,18 +108,20 @@ func NewStore(db *storage.DB, clock storage.Clock) *Store {
 }
 
 const taskColumns = `id, workspace_id, project_id, title, goal, status, console_key, result, created_at,
-	updated_at, pipeline, pipeline_state, group_id`
+	updated_at, pipeline, pipeline_state, group_id, launch`
 
 func scanTask(row scanner) (Task, error) {
 	var (
-		task  Task
-		state string
+		task   Task
+		state  string
+		launch string
 	)
 	err := row.Scan(&task.ID, &task.WorkspaceID, &task.ProjectID, &task.Title, &task.Goal, &task.Status,
-		&task.ConsoleKey, &task.Result, &task.CreatedAt, &task.UpdatedAt, &task.Pipeline, &state, &task.GroupID)
+		&task.ConsoleKey, &task.Result, &task.CreatedAt, &task.UpdatedAt, &task.Pipeline, &state, &task.GroupID, &launch)
 	if err != nil {
 		return Task{}, err
 	}
+	task.Launch = decodeLaunch(launch)
 	// A state that does not parse is no state: the pipeline starts over rather than the board
 	// failing to load.
 	if state != "" {
@@ -259,17 +264,22 @@ func (s *Store) Save(ctx context.Context, task Task) (Task, error) {
 		task.ProjectID = nil
 	}
 
+	launch, err := task.Launch.encode()
+	if err != nil {
+		return Task{}, err
+	}
+
 	now := s.clock.Now()
 	task.UpdatedAt = now
-	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	err = s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if task.ID == "" {
 			task.ID = uuid.NewString()
 			task.CreatedAt = now
 			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO agent_tasks (id, workspace_id, project_id, title, goal, status, console_key, result, created_at, updated_at, group_id)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				INSERT INTO agent_tasks (id, workspace_id, project_id, title, goal, status, console_key, result, created_at, updated_at, group_id, launch)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				task.ID, task.WorkspaceID, task.ProjectID, task.Title, task.Goal, task.Status,
-				task.ConsoleKey, task.Result, task.CreatedAt, task.UpdatedAt, task.GroupID); err != nil {
+				task.ConsoleKey, task.Result, task.CreatedAt, task.UpdatedAt, task.GroupID, launch); err != nil {
 				return fmt.Errorf("create agent task: %w", err)
 			}
 			return nil
@@ -277,9 +287,9 @@ func (s *Store) Save(ctx context.Context, task Task) (Task, error) {
 
 		result, err := tx.ExecContext(ctx, `
 			UPDATE agent_tasks
-			   SET project_id = ?, title = ?, goal = ?, status = ?, console_key = ?, result = ?, updated_at = ?
+			   SET project_id = ?, title = ?, goal = ?, status = ?, console_key = ?, result = ?, updated_at = ?, launch = ?
 			 WHERE id = ?`,
-			task.ProjectID, task.Title, task.Goal, task.Status, task.ConsoleKey, task.Result, task.UpdatedAt, task.ID)
+			task.ProjectID, task.Title, task.Goal, task.Status, task.ConsoleKey, task.Result, task.UpdatedAt, launch, task.ID)
 		if err != nil {
 			return fmt.Errorf("update agent task: %w", err)
 		}

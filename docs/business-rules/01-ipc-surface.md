@@ -598,6 +598,9 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `list_agent_pipelines` | `workspaceId: string` | `Result&lt;AgentPipeline[], string&gt;` — `23-agent-tasks.md` TASK-009, TASK-017 | — | `listAgentPipelines` |
 | `save_agent_pipeline` | `workspaceId: string`, `pipeline: AgentPipeline` | `Result&lt;AgentPipeline, string&gt;` — `23-agent-tasks.md` TASK-017 | — | `saveAgentPipeline` |
 | `delete_agent_pipeline` | `workspaceId: string`, `id: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-017 | — | `deleteAgentPipeline` |
+| `list_agent_launch_templates` | `workspaceId: string` | `Result&lt;AgentLaunchTemplate[], string&gt;` — `23-agent-tasks.md` TASK-033 | — | `listAgentLaunchTemplates` |
+| `save_agent_launch_template` | `workspaceId: string`, `template: AgentLaunchTemplate` | `Result&lt;AgentLaunchTemplate, string&gt;` — `23-agent-tasks.md` TASK-033 | — | `saveAgentLaunchTemplate` |
+| `delete_agent_launch_template` | `workspaceId: string`, `id: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-033 | — | `deleteAgentLaunchTemplate` |
 | `start_agent_race` | `request: { task_id, contenders: { provider, model }[], pipeline }` | `Result&lt;AgentTask[], string&gt;` — `23-agent-tasks.md` TASK-012 | `agent-task:changed` | `startAgentRace` |
 | `get_agent_race` | `groupId: string` | `Result&lt;AgentRace \| null, string&gt;` — `23-agent-tasks.md` TASK-013 | — | `getAgentRace` |
 | `compare_agent_race` | `groupId: string` | `Result&lt;AgentRace, string&gt;` — `23-agent-tasks.md` TASK-013 | — | `compareAgentRace` |
