@@ -678,7 +678,8 @@ and `TestAnUnavailableAnswerCarriesWhyAndTheRunningVersion`.
 (`formatAgentLogLine`, `TOOL_ARG_KEYS`)
 **Behaviour**: written here, after 3.9.0 (AI-012). The backend reduces each `stream-json` event to
 the fields the renderer's formatter reads before it sends the line: an `assistant` event's `text`
-parts and each `tool_use` part's `name` with the first of eight argument keys, and a `system` `init`
+parts, its `thinking` parts — sent with the thought under `text`, or with none when the engine
+withholds it — and each `tool_use` part's `name` with the first of eight argument keys, and a `system` `init`
 event's `model`. The eight keys are the formatter's, in its order:
 
 `

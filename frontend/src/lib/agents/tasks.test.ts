@@ -135,6 +135,7 @@ const turn = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
   billed_tokens: null,
   cached_tokens: null,
   cost_usd: null,
+  activity: null,
   started_at: "",
   ended_at: "",
   ...fields,

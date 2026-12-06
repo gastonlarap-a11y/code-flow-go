@@ -1478,8 +1478,25 @@ export interface AgentTaskRun {
   billed_tokens: number | null;
   cached_tokens: number | null;
   cost_usd: number | null;
+  /** What the turn did (TASK-029); null when the engine named no tool call, and while it runs. */
+  activity: AgentTaskActivity | null;
   started_at: string;
   ended_at: string;
+}
+
+/** A finished turn's summary: the tools it called and where it read. */
+export interface AgentTaskActivity {
+  /** Most called first. */
+  tools: { name: string; count: number }[];
+  /** Where the turn worked, then each context folder it could reach — unread ones included — then elsewhere. */
+  reads: AgentTaskReadGroup[];
+}
+
+export interface AgentTaskReadGroup {
+  /** The folder; "" for `elsewhere`. */
+  root: string;
+  kind: "work" | "context" | "elsewhere";
+  files: number;
 }
 
 /** A change that makes a check pass without the work being right (AGT-023). */

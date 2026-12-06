@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { cardAction, castOf, deliverablePaths, parseVerdict, planToApprove, remarkRequest, reviewLine, withRequest, worktreeOf } from "./taskDetail";
+import {
+  cardAction,
+  castOf,
+  deliverablePaths,
+  folderName,
+  parseVerdict,
+  planToApprove,
+  readPlace,
+  remarkRequest,
+  reviewLine,
+  withRequest,
+  worktreeOf,
+} from "./taskDetail";
 import { awaitsPlan, draftTask, pipelineToApprove, plansAhead, type TaskConsole } from "./tasks";
 import type { AgentPipelineStep, AgentTask, AgentTaskRun, FileDiffInfo, RepoStatusInfo, WorkspaceAgent } from "../../types/domain";
 
@@ -21,6 +33,7 @@ const run = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
   billed_tokens: null,
   cached_tokens: null,
   cost_usd: null,
+  activity: null,
   started_at: "",
   ended_at: "",
   ...fields,
@@ -238,5 +251,23 @@ describe("castOf", () => {
       { step: "plan", role: "architect", agent: { name: "Architect", model: "opus" } },
       { step: "write", role: "developer", agent: null },
     ]);
+  });
+});
+
+describe("where a turn read (TASK-029)", () => {
+  it("names a folder by its last segment, whichever way its separators lean", () => {
+    expect(folderName("/Users/me/Git/AI.Harness.Arquitectura")).toBe("AI.Harness.Arquitectura");
+    expect(folderName("/Users/me/docs/")).toBe("docs");
+    expect(folderName("C:\\work\\notes")).toBe("notes");
+    expect(folderName("")).toBe("");
+  });
+
+  it("has words for the worktree and for elsewhere, and a context folder's own name", () => {
+    expect(readPlace({ root: "/wt/task-1", kind: "work", files: 14 })).toEqual({ key: "tasks.detail.read.work", params: { files: 14 } });
+    expect(readPlace({ root: "/ctx/harness", kind: "context", files: 0 })).toEqual({
+      key: "tasks.detail.read.context",
+      params: { folder: "harness", files: 0 },
+    });
+    expect(readPlace({ root: "", kind: "elsewhere", files: 2 })).toEqual({ key: "tasks.detail.read.elsewhere", params: { files: 2 } });
   });
 });

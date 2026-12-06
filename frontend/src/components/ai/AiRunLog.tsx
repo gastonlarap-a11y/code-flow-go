@@ -18,6 +18,7 @@ export function AiRunLog({
   label,
   expanded,
   onToggle,
+  tall = false,
 }: {
   /** The live run to follow. Omit when passing `lines` — a stored trace has no live run to stop. */
   runId?: string;
@@ -30,6 +31,8 @@ export function AiRunLog({
   label?: string;
   expanded: boolean;
   onToggle: () => void;
+  /** Room for a long turn read as it happens (a task's detail), rather than a glance at a short run. */
+  tall?: boolean;
 }) {
   const t = useT();
   const liveLines = useAiRunStore((s) => (runId ? s.linesByRun[runId] : undefined));
@@ -89,7 +92,7 @@ export function AiRunLog({
           ref={scrollRef}
           /* Selectable: this is the trace somebody pastes into a bug report, and the whole reason
              the log is expandable at all. */
-          className="max-h-40 select-text overflow-auto border-t border-[var(--cf-border)] px-2 py-1 font-mono text-badge leading-[1.5]"
+          className={`${tall ? "max-h-96" : "max-h-40"} select-text overflow-auto border-t border-[var(--cf-border)] px-2 py-1 font-mono text-badge leading-[1.5]`}
         >
           {lines.map((line, i) => (
             <div

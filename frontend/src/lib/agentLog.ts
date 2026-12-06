@@ -35,7 +35,7 @@ function toolCallLabel(name: string, input: unknown): string {
   return name;
 }
 
-/** Summarizes an assistant turn: its prose, plus a line per tool it decided to call. */
+/** Summarizes an assistant turn: its prose, that it is thinking, plus a line per tool it decided to call. */
 function assistantLines(message: unknown): string[] {
   if (!isRecord(message)) return [];
   const content = message.content;
@@ -46,6 +46,11 @@ function assistantLines(message: unknown): string[] {
     if (!isRecord(part)) continue;
     if (part.type === "text" && typeof part.text === "string" && part.text.trim()) {
       lines.push(truncate(part.text));
+    } else if (part.type === "thinking") {
+      // An engine may withhold what it thought and still say that it is thinking: the mark alone
+      // is what tells a silent turn from a hung one.
+      const thought = typeof part.text === "string" ? truncate(part.text) : "";
+      lines.push(thought ? `✻ ${thought}` : "✻ …");
     } else if (part.type === "tool_use" && typeof part.name === "string") {
       lines.push(`⏵ ${toolCallLabel(part.name, part.input)}`);
     }

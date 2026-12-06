@@ -67,6 +67,9 @@ type Result struct {
 	// Usage is what the run spent, where the engine said. Nil when it did not: an unmeasured run
 	// must never read as a free one.
 	Usage *Usage
+	// Activity is the tools the run called and the files it read (TASK-029). Nil when the engine
+	// named none.
+	Activity *Activity
 }
 
 // Usage is an engine's own account of one run.

@@ -26,7 +26,12 @@ import { useToastStore } from "../../state/toastStore";
 import { branchChoices, cleanupAfterMerge, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
 import { diffToText } from "../../lib/diffText";
 import { outcomeOf } from "../../lib/agents/workCheck";
-import { awaitsPlan, isHalted } from "../../lib/agents/tasks";
+import { awaitsPlan, isHalted, isLive } from "../../lib/agents/tasks";
+import { renderMarkdown } from "../../lib/markdown";
+import { useAiRunStore, type AiRunLine } from "../../state/aiRunStore";
+import { AiRunLog } from "../ai/AiRunLog";
+import { CopyAnswer } from "../common/CopyAnswer";
+import { Tooltip } from "../common/Tooltip";
 import {
   canReply,
   uncommittedCount,
@@ -34,6 +39,7 @@ import {
   diffPath,
   parseVerdict,
   planToApprove,
+  readPlace,
   remarkRequest,
   withRequest,
   worktreeOf,
@@ -41,7 +47,10 @@ import {
   type ReviewVerdict,
 } from "../../lib/agents/taskDetail";
 import type { TranslationKey } from "../../lib/i18n/translations";
-import type { AgentTask, AgentTaskRun, AgentWorkReport, FileDiffInfo, RepoStatusInfo } from "../../types/domain";
+import type { AgentTask, AgentTaskActivity, AgentTaskRun, AgentWorkReport, FileDiffInfo, RepoStatusInfo } from "../../types/domain";
+
+/** One array for "no line yet", so the log does not see a new one on every render. */
+const NO_LINES: AiRunLine[] = [];
 
 const FIELD =
   "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
@@ -180,9 +189,7 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
           <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-accent)] p-3">
             <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.plan.title")}</legend>
             <p className="text-badge text-[var(--cf-text-muted)]">{t("tasks.plan.hint")}</p>
-            {plan && (
-              <p className="max-h-72 overflow-y-auto rounded-md border border-[var(--cf-border)] p-2 text-body break-words whitespace-pre-line">{plan}</p>
-            )}
+            {plan && <Answer text={plan} />}
             <textarea
               value={message}
               onChange={(e) => setMessage(e.target.value)}
@@ -279,12 +286,10 @@ function Journey({ runs, onAsk }: { runs: AgentTaskRun[] | null; onAsk: ((remark
                 </span>
               )}
             </div>
+            {isLive(run) && <LiveActivity runId={run.id} />}
+            {run.activity && <ActivityLine activity={run.activity} />}
             {run.error && <p className="mt-2 text-ui break-words whitespace-pre-line text-[var(--cf-danger)]">{run.error}</p>}
-            {verdict ? (
-              <VerdictView verdict={verdict} onAsk={onAsk} />
-            ) : (
-              run.text && <p className="mt-2 max-h-72 overflow-y-auto text-body break-words whitespace-pre-line">{run.text}</p>
-            )}
+            {verdict ? <VerdictView verdict={verdict} onAsk={onAsk} /> : run.text && <Answer text={run.text} />}
           </li>
         );
       })}
@@ -293,6 +298,64 @@ function Journey({ runs, onAsk }: { runs: AgentTaskRun[] | null; onAsk: ((remark
 }
 
 /** A reviewer's verdict as it is read: approved or not, then what it asks for, by weight. */
+/**
+ * What a turn answered, read as the markdown it is written in — a table is a table — with the
+ * button that copies it as the agent wrote it (TASK-029).
+ */
+function Answer({ text }: { text: string }) {
+  const html = useMemo(() => renderMarkdown(text), [text]);
+  return (
+    <div className="mt-2 flex flex-col gap-1">
+      <div
+        className="cf-markdown-preview max-h-96 overflow-y-auto rounded-md border border-[var(--cf-border)] px-3 py-2 text-body break-words select-text"
+        // Sanitized by renderMarkdown: an agent's answer is no more trusted than a repo's file.
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+      <CopyAnswer text={text} className="self-end" />
+    </div>
+  );
+}
+
+/**
+ * The turn as it happens (TASK-029): what the agent writes, that it is thinking, each tool it
+ * calls and on what. Read from the app-wide log, which has listened since the board loaded — so a
+ * detail opened mid-turn shows what came before it, up to the log's tail.
+ */
+function LiveActivity({ runId }: { runId: string }) {
+  const lines = useAiRunStore((s) => s.linesByRun[runId]);
+  const [expanded, setExpanded] = useState(true);
+  // By its lines and not its id: the stop that ends a task's turn is the card's, which also
+  // settles the task — the log's own would only kill the process under it.
+  return (
+    <div className="mt-2">
+      <AiRunLog lines={lines ?? NO_LINES} running expanded={expanded} onToggle={() => setExpanded((open) => !open)} tall />
+    </div>
+  );
+}
+
+/** Where a finished turn read and which tools it called: the answer to "did it look there?". */
+function ActivityLine({ activity }: { activity: AgentTaskActivity }) {
+  const t = useT();
+  return (
+    <div className="mt-2 flex flex-col gap-1 text-badge text-[var(--cf-text-muted)]">
+      <ul className="flex flex-wrap gap-x-3 gap-y-1" aria-label={t("tasks.detail.read.title")}>
+        {activity.reads.map((group) => {
+          const place = readPlace(group);
+          return (
+            // A context folder the turn never opened is the line worth noticing.
+            <li key={`${group.kind}:${group.root}`} className={group.kind === "context" && group.files === 0 ? "text-[var(--cf-warning)]" : ""}>
+              <Tooltip label={group.root} disabled={group.root === ""}>
+                <span>{t(place.key, place.params)}</span>
+              </Tooltip>
+            </li>
+          );
+        })}
+      </ul>
+      <span className="tabular-nums">{activity.tools.map((tool) => `${tool.name} ${tool.count}`).join(" · ")}</span>
+    </div>
+  );
+}
+
 function VerdictView({ verdict, onAsk }: { verdict: ReviewVerdict; onAsk: ((remark: ReviewRemark) => void) | undefined }) {
   const t = useT();
   const ok = verdict.verdict === "ok";

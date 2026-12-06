@@ -50,23 +50,28 @@ type Run struct {
 	BilledTokens *int64   `json:"billed_tokens"`
 	CachedTokens *int64   `json:"cached_tokens"`
 	CostUSD      *float64 `json:"cost_usd"`
-	StartedAt    string   `json:"started_at"`
-	EndedAt      string   `json:"ended_at"`
+	// Activity is the tools the turn called and where it read (TASK-029); null when the engine
+	// named none, and for a turn that has not ended.
+	Activity  *Activity `json:"activity"`
+	StartedAt string    `json:"started_at"`
+	EndedAt   string    `json:"ended_at"`
 }
 
 // ErrRunNotFound is returned when a run a command names does not exist.
 var ErrRunNotFound = errors.New("agent run not found")
 
 const runColumns = `id, task_id, state, step, provider, model, session_id, repo_path, work_path, branch,
-	base, prompt, text, error, billed_tokens, cached_tokens, cost_usd, started_at, ended_at`
+	base, prompt, text, error, billed_tokens, cached_tokens, cost_usd, activity, started_at, ended_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanRun(row scanner) (Run, error) {
 	var run Run
+	var activity string
 	err := row.Scan(&run.ID, &run.TaskID, &run.State, &run.Step, &run.Provider, &run.Model, &run.SessionID,
 		&run.RepoPath, &run.WorkPath, &run.Branch, &run.Base, &run.Prompt, &run.Text, &run.Error,
-		&run.BilledTokens, &run.CachedTokens, &run.CostUSD, &run.StartedAt, &run.EndedAt)
+		&run.BilledTokens, &run.CachedTokens, &run.CostUSD, &activity, &run.StartedAt, &run.EndedAt)
+	run.Activity = decodeActivity(activity)
 	return run, err
 }
 
@@ -99,10 +104,10 @@ func (s *Store) BeginRun(ctx context.Context, run Run) (Run, error) {
 	run.EndedAt = ""
 	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO agent_task_runs (`+runColumns+`)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			run.ID, run.TaskID, run.State, run.Step, run.Provider, run.Model, run.SessionID,
 			run.RepoPath, run.WorkPath, run.Branch, run.Base, run.Prompt, run.Text, run.Error,
-			run.BilledTokens, run.CachedTokens, run.CostUSD, run.StartedAt, run.EndedAt)
+			run.BilledTokens, run.CachedTokens, run.CostUSD, encodeActivity(run.Activity), run.StartedAt, run.EndedAt)
 		if err != nil {
 			return fmt.Errorf("record agent run: %w", err)
 		}
@@ -121,10 +126,10 @@ func (s *Store) UpdateRun(ctx context.Context, run Run) (Run, error) {
 		result, err := tx.ExecContext(ctx, `
 			UPDATE agent_task_runs
 			   SET state = ?, provider = ?, model = ?, session_id = ?, work_path = ?, branch = ?, text = ?,
-			       error = ?, billed_tokens = ?, cached_tokens = ?, cost_usd = ?, ended_at = ?
+			       error = ?, billed_tokens = ?, cached_tokens = ?, cost_usd = ?, activity = ?, ended_at = ?
 			 WHERE id = ?`,
 			run.State, run.Provider, run.Model, run.SessionID, run.WorkPath, run.Branch, run.Text,
-			run.Error, run.BilledTokens, run.CachedTokens, run.CostUSD, run.EndedAt, run.ID)
+			run.Error, run.BilledTokens, run.CachedTokens, run.CostUSD, encodeActivity(run.Activity), run.EndedAt, run.ID)
 		if err != nil {
 			return fmt.Errorf("update agent run: %w", err)
 		}

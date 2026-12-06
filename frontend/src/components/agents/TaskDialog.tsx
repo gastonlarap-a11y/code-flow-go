@@ -6,6 +6,8 @@ import { Checkbox } from "../common/Checkbox";
 import { Select } from "../common/Select";
 import { allPresets, useAgentsStore } from "../../state/agentsStore";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
+import { useAiModelsStore } from "../../state/aiModelsStore";
+import { modelOptionsFor } from "../settings/modelOptions";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { acceptsInitialTask, takesRepoContext } from "../../lib/agents/context";
@@ -64,6 +66,16 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
       current = false;
     };
   }, [task.workspace_id]);
+  // The model of a single background turn (TASK-030): the agent's own unless another is chosen.
+  // Offered as a list when the agent names its engine; typed otherwise, as a race's is.
+  const [model, setModel] = useState("");
+  const chosenAgent = agents.find((agent) => agent.id === agentId);
+  const modelEngine = chosenAgent?.provider ?? "";
+  const engineModels = useAiModelsStore((s) => s.byProvider[modelEngine]);
+  useEffect(() => {
+    if (modelEngine) void useAiModelsStore.getState().ensure([modelEngine]); // never rejects: a failed listing is an empty one
+  }, [modelEngine]);
+  const modelChoices = modelEngine ? modelOptionsFor(modelEngine, engineModels) : [];
   // The plan is the person's to approve before anything is built on it (TASK-028). What was
   // chosen last is what the next task starts with; a failure to read it leaves it off.
   const [approvePlan, setApprovePlan] = useState(false);
@@ -130,6 +142,8 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
           pipeline: startPipeline,
           // A pipeline casts its own steps; the choice is for a single turn.
           agent: startPipeline === "" ? agentId : "",
+          // As the agent: each step of a pipeline has its own, with its own model.
+          model: startPipeline === "" ? model : "",
           approvePlan: approving,
         });
       } else if (kind === "start" && preset && project) {
@@ -279,7 +293,10 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                 {t("tasks.agent")}
                 <Select
                   value={agentId}
-                  onChange={setAgentId}
+                  onChange={(id) => {
+                    setAgentId(id);
+                    setModel(""); // another agent's engine may not have the model chosen for this one
+                  }}
                   ariaLabel={t("tasks.agent")}
                   options={[
                     { value: "", label: t("tasks.agent.none") },
@@ -287,6 +304,32 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                   ]}
                 />
                 <span className="text-badge">{t(mode === "console" ? "tasks.agent.consoleHint" : "tasks.agent.hint")}</span>
+              </label>
+            )}
+            {mode === "background" && pipelineId === "" && !approving && !racing && !teaming && (
+              <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+                {t("tasks.model")}
+                {modelChoices.length > 0 ? (
+                  <Select
+                    value={model}
+                    onChange={setModel}
+                    ariaLabel={t("tasks.model")}
+                    options={[
+                      { value: "", label: chosenAgent?.model ? t("tasks.model.agents", { model: chosenAgent.model }) : t("tasks.race.routed") },
+                      ...modelChoices.map((option) => ({ value: option.id, label: option.labelKey ? t(option.labelKey) : (option.label ?? option.id) })),
+                    ]}
+                  />
+                ) : (
+                  <input
+                    value={model}
+                    onChange={(e) => setModel(e.target.value.trim())}
+                    aria-label={t("tasks.model")}
+                    placeholder={chosenAgent?.model || t("tasks.race.modelPlaceholder")}
+                    maxLength={80}
+                    className={FIELD}
+                  />
+                )}
+                <span className="text-badge">{t("tasks.model.hint")}</span>
               </label>
             )}
             {mode === "background" && (

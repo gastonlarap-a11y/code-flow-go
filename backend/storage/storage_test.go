@@ -419,6 +419,7 @@ func TestADatabaseFromBeforePipelinesGainsTheirColumns(t *testing.T) {
 			`ALTER TABLE agent_tasks DROP COLUMN pipeline_state`,
 			`ALTER TABLE agent_tasks DROP COLUMN group_id`,
 			`ALTER TABLE agent_task_runs DROP COLUMN base`,
+			`ALTER TABLE agent_task_runs DROP COLUMN activity`,
 		} {
 			if _, err := tx.ExecContext(ctx, statement); err != nil {
 				return err
@@ -434,7 +435,7 @@ func TestADatabaseFromBeforePipelinesGainsTheirColumns(t *testing.T) {
 	t.Cleanup(func() { _ = after.Close() })
 
 	assert.Subset(t, columns(t, after, "agent_tasks"), []string{"group_id", "pipeline", "pipeline_state"})
-	assert.Contains(t, columns(t, after, "agent_task_runs"), "base")
+	assert.Subset(t, columns(t, after, "agent_task_runs"), []string{"activity", "base"})
 }
 
 // ---- the real 2.7.1 database (§5.2) -----------------------------------------------------------
