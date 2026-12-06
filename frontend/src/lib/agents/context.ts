@@ -36,21 +36,24 @@ export function acceptsInitialTask(command: string): boolean {
   return !words.some((w) => !w.startsWith("-") && SUBCOMMANDS[cli].includes(w));
 }
 
-/** Single quotes for the POSIX shells consoles run in, as `shellQuote` in the backend. */
-export function shellQuote(text: string): string {
-  return `'${text.replaceAll("'", `'\\''`)}'`;
+/**
+ * The opening task a console's command is handed on its first launch, or "" when there is none
+ * or the command has no place for one (AGT-034). Only the first launch: the stored command stays
+ * the preset's, so restarting a console never sends the task again.
+ *
+ * The task is sent beside the command, never inside it: Go writes it to a file of the session's
+ * and types a short line that reads it, because a goal of thousands of characters typed into a
+ * shell depends on its line editor.
+ */
+export function initialTaskFor(command: string, task: string): string {
+  const text = task.trim();
+  return text && acceptsInitialTask(command) ? text : "";
 }
 
 /**
- * The command a console is first launched with when it is given an opening task. Only the first
- * launch: the stored command stays the preset's, so restarting a console never sends the task again.
+ * The line a console is launched with, as the launch dialog shows it: the task is named by the
+ * file it travels in, as `withTask` in `backend/terminal/task.go` types it.
  */
-export function withInitialTask(command: string, task: string): string {
-  const text = task.trim();
-  if (!text || !acceptsInitialTask(command)) return command;
-  // Claude's `--add-dir` and `--mcp-config` take several values, and the context flags go in
-  // before anything the preset has: a bare prompt after them was read as one more directory
-  // (Claude Code 2.1.336 says so and starts without it). `--` ends the options; both CLIs then read
-  // the next word as their prompt (checked with Claude Code 2.1.336 and Codex 0.153.2).
-  return `${command.trimEnd()} -- ${shellQuote(text)}`;
+export function shownWithTask(command: string, task: string): string {
+  return initialTaskFor(command, task) ? `${command.trimEnd()} -- "$(cat task.md)"` : command;
 }

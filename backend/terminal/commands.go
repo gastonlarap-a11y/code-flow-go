@@ -89,6 +89,12 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
+		// What the console's program is first told, "" for nothing (AGT-034). The renderer sends
+		// it only for a command that reads a positional word as its prompt.
+		task, err := bridge.ArgOr(p, "task", "")
+		if err != nil {
+			return nil, err
+		}
 		var extras ConsoleExtras
 		if repoContext && sources != nil && agentCLI(command) != "" {
 			if command, extras, err = withContext(ctx, sources, command, cwd, workspaceID, agentID); err != nil {
@@ -96,7 +102,7 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 			}
 		}
 		return registry.OpenWith(ctx, Options{
-			Cwd: cwd, Command: command, ShellIntegration: integration, Cols: cols, Rows: rows, Agent: true,
+			Cwd: cwd, Command: command, Task: task, ShellIntegration: integration, Cols: cols, Rows: rows, Agent: true,
 			Folders: extras.Folders, Protected: extras.Protected,
 		})
 	})

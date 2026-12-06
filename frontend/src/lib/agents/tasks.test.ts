@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnOf, draftTask, haltNote, isHalted, isPaused, isStaleAnswer, resumeTime, isTeam, isWorking, openingPrompt, orderStandings, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
+import { columnOf, CONSOLE_STARTING_MS, isStarting, draftTask, haltNote, isHalted, isPaused, isStaleAnswer, resumeTime, isTeam, isWorking, openingPrompt, orderStandings, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
 import type { AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
 
 const task = (fields: Partial<AgentTask>): AgentTask => ({ ...draftTask("w1", "p1"), id: "t1", title: "Export CSV", ...fields });
@@ -61,8 +61,20 @@ describe("columnOf", () => {
     expect(columnOf(finished, undefined)).toBe("needs_you");
   });
 
-  it("reads a console that has not reported yet as starting", () => {
-    expect(columnOf(task({ status: "active" }), { sessionId: "s1", status: undefined })).toBe("running");
+  // TASK-031: starting has an end. A console that failed to open looked like an agent at work.
+  it("reads a console that has not reported yet as starting, for as long as starting takes", () => {
+    const active = task({ status: "active" });
+    const silent = { sessionId: "s1", status: undefined, openedAt: 1_000 };
+    expect(columnOf(active, silent, 1_000)).toBe("running");
+    expect(columnOf(active, silent, 1_000 + CONSOLE_STARTING_MS - 1)).toBe("running");
+    expect(columnOf(active, silent, 1_000 + CONSOLE_STARTING_MS)).toBe("needs_you");
+    // Opened by an earlier run of the app and never heard from: there is no start to count from.
+    expect(columnOf(active, { sessionId: "s1", status: undefined }, 1_000)).toBe("needs_you");
+    // Once it has spoken, its state decides, however early.
+    expect(columnOf(active, { ...silent, status: status({ state: "idle" }) }, 1_000)).toBe("needs_you");
+    expect(isStarting(silent, 1_000)).toBe(true);
+    expect(isStarting(undefined, 1_000)).toBe(false);
+    expect(waitingReason(silent)).toBe("tasks.reason.consoleSilent");
   });
 });
 
@@ -104,16 +116,16 @@ describe("waitingReason", () => {
 });
 
 describe("openingPrompt", () => {
-  it("is the goal on one line, with how to say it is finished", () => {
-    const prompt = openingPrompt({ title: "Export", goal: "Add the export.\n\nKeep the old route." });
-    expect(prompt).not.toContain("\n");
-    expect(prompt.startsWith("Add the export. Keep the old route. — ")).toBe(true);
+  // AGT-034: it reaches the agent through a file, so its lines are kept.
+  it("is the goal as it was written, with how to say it is finished", () => {
+    const prompt = openingPrompt({ title: "Export", goal: "  Add the export.\n\n1. Keep the old route.\n" });
+    expect(prompt.startsWith("Add the export.\n\n1. Keep the old route.\n\nWhen the task is complete")).toBe(true);
     expect(prompt).toContain("task_done");
     expect(prompt).toContain("ask_user");
   });
 
   it("falls back to the title when there is no goal", () => {
-    expect(openingPrompt({ title: "Export CSV", goal: "  " }).startsWith("Export CSV — ")).toBe(true);
+    expect(openingPrompt({ title: "Export CSV", goal: "  " }).startsWith("Export CSV\n\nWhen the task")).toBe(true);
   });
 });
 

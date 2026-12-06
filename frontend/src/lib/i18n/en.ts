@@ -2413,6 +2413,8 @@ export const en = {
   "tasks.reason.permission": "Waiting for a permission",
   "tasks.reason.question": "It asked you something",
   "tasks.reason.turnOver": "It stopped without calling the task done",
+  "tasks.reason.consoleSilent": "Its console did not respond when it opened. Open it, or start the task again.",
+  "tasks.detail.inConsole": "This task works in a console: what the agent does is read there.",
   "tasks.reason.runFailed": "Its background turn failed",
   "tasks.reason.runStopped": "Its background turn was stopped",
   "tasks.reason.pipelineHalted": "The pipeline stopped and waits for your decision",

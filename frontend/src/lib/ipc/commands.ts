@@ -359,6 +359,8 @@ export interface OpenAgentTerminalOptions {
   cwd: string;
   /** Typed into the shell as its first line; omitted for a plain shell. */
   command?: string;
+  /** What `command` is first told; Go hands it over through a file, never typed (AGT-034). */
+  task?: string;
   shellIntegration: boolean;
   cols?: number;
   rows?: number;
@@ -374,6 +376,7 @@ export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
   invoke<string>("open_agent_terminal", {
     cwd: opts.cwd,
     command: opts.command ?? "",
+    task: opts.task ?? "",
     shell_integration: opts.shellIntegration,
     cols: opts.cols ?? 0,
     rows: opts.rows ?? 0,

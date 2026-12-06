@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { attentionKind, notifyEnabled } from "./attention";
-import { acceptsInitialTask, contextCliOf, takesRepoContext, withInitialTask } from "./context";
+import { acceptsInitialTask, contextCliOf, initialTaskFor, shownWithTask, takesRepoContext } from "./context";
 
-describe("withInitialTask", () => {
+describe("a console's opening task", () => {
   it.each([
     ["claude", true],
     ["claude --model opus --continue", true],
@@ -15,17 +15,19 @@ describe("withInitialTask", () => {
     expect(acceptsInitialTask(command)).toBe(want);
   });
 
-  // After `--`: the context flags go in before the preset's own, and Claude's `--add-dir` would
-  // swallow a bare prompt as one more directory.
-  it("appends the task after -- as one single-quoted argument", () => {
-    expect(withInitialTask("claude --continue ", "  fix it's $HOME `x`  ")).toBe(
-      "claude --continue -- 'fix it'\\''s $HOME `x`'",
-    );
+  // AGT-034: the task travels beside the command, as it was written — Go puts it in a file.
+  it("answers the task, trimmed and otherwise untouched, for a command that takes one", () => {
+    expect(initialTaskFor("claude --continue ", "  fix it's $HOME `x`\nand more  ")).toBe("fix it's $HOME `x`\nand more");
   });
 
-  it("leaves the command alone when there is no task or no place for one", () => {
-    expect(withInitialTask("claude", "   ")).toBe("claude");
-    expect(withInitialTask("codex resume --last", "do it")).toBe("codex resume --last");
+  it("answers no task when there is none or no place for one", () => {
+    expect(initialTaskFor("claude", "   ")).toBe("");
+    expect(initialTaskFor("codex resume --last", "do it")).toBe("");
+  });
+
+  it("shows the line with the task named by its file, never quoted", () => {
+    expect(shownWithTask("claude --continue ", "a very long goal")).toBe('claude --continue -- "$(cat task.md)"');
+    expect(shownWithTask("codex resume --last", "do it")).toBe("codex resume --last");
   });
 });
 

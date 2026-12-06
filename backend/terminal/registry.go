@@ -64,6 +64,9 @@ type Options struct {
 	// then inherits everything the user's shell sets up (PATH above all, which is where `claude`
 	// and `codex` live), and the shell is still there when it exits.
 	Command string
+	// Task is the opening prompt Command is handed, "" for none (AGT-034). It reaches the program
+	// through a file of the session's, not as text typed into the shell.
+	Task string
 	// ShellIntegration loads the scripts that mark prompts and commands (AGT-005).
 	ShellIntegration bool
 	// Cols and Rows size the PTY from the start; zero means the defaults.
@@ -237,6 +240,10 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 			env = append(env, SessionEnv+"="+dir)
 		}
 	}
+	// After the hooks: their flag goes right behind the program, the task is its last word.
+	if typed != "" {
+		typed = withTask(typed, opts.Task, hookDir, shell.Path)
+	}
 	integrated := false
 	if opts.ShellIntegration {
 		// A failure to write the scripts costs the blocks, not the terminal.
@@ -272,18 +279,15 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 	// it there is no telling when the shell is ready, so it goes now and the terminal driver holds
 	// it until the shell reads its first line. Typed that early the driver also echoes it, and the
 	// line shows twice — which is why the integrated path waits.
-	deferred := ""
+	//
+	// Either way it is written from a goroutine of its own, never from this call nor from the
+	// loop that reads the session: a line longer than the PTY holds waits for its echo to be
+	// read, and neither of those may be the one waiting.
+	deferred, immediate := "", ""
 	if typed != "" && integrated {
 		deferred = typed
-	} else if typed != "" {
-		if _, err := pty.Write([]byte(typed + "\r")); err != nil {
-			_ = cmd.KillTree()
-			_ = pty.Close()
-			if hookDir != "" {
-				_ = os.RemoveAll(hookDir)
-			}
-			return "", err
-		}
+	} else {
+		immediate = typed
 	}
 
 	// The status keeps the command as it was asked for: the flag added for the hooks is plumbing.
@@ -330,6 +334,14 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 
 	safego.Go("terminal-emit", func() { r.emitLoop(id, current, states, output, deferred, hookDir, opts.Cwd) })
 
+	if immediate != "" {
+		line := []byte(immediate + "\r")
+		safego.Go("terminal-type", func() {
+			// A failed write means the PTY is closing; the exit that follows says so.
+			_, _ = pty.Write(line)
+		})
+	}
+
 	return id, nil
 }
 
@@ -375,8 +387,15 @@ func (r *Registry) emitLoop(id string, current *session, states *tracker, output
 		if command == "" {
 			return
 		}
-		// A failed write means the PTY is closing; the exit that follows says so.
-		_, _ = current.pty.Write([]byte(command + "\r"))
+		// Never from this loop: the shell echoes what it is typed, this loop is what drains that
+		// echo, and a line longer than the PTY holds (measured on macOS: 1 500 characters hang,
+		// 600 do not) would wait for a reader that is itself waiting — the console then shows
+		// nothing and reports nothing, for good.
+		line := []byte(command + "\r")
+		safego.Go("terminal-type", func() {
+			// A failed write means the PTY is closing; the exit that follows says so.
+			_, _ = current.pty.Write(line)
+		})
 		command, fallback = "", nil
 		settle.Stop()
 	}
