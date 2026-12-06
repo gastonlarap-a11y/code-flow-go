@@ -35,6 +35,10 @@ const (
 	// commandSettle is how long the output after the first prompt mark must stay quiet before the
 	// command is typed: the prompt drawn and the line editor reading.
 	commandSettle = 100 * time.Millisecond
+	// closeGrace is how long closing a session waits for its loop to end, twice: once after the
+	// process is killed, once more after the PTY is closed under it (AGT-035). A healthy session
+	// ends in milliseconds; one that does not must never hold the application's shutdown.
+	closeGrace = 2 * time.Second
 
 	// readBufferBytes is one read from the PTY.
 	//
@@ -628,6 +632,9 @@ func (r *Registry) List() []Status {
 //
 // It kills the **tree**, not the process: a shell running a build has children, and killing only
 // the shell leaves them orphaned with a CPU pegged.
+//
+// It returns within two graces whatever the session does (AGT-035): the application's shutdown
+// closes every session before it closes the database, and waited here without end once.
 func (r *Registry) Close(id string) {
 	r.mu.Lock()
 	current, found := r.sessions[id]
@@ -641,10 +648,42 @@ func (r *Registry) Close(id string) {
 	// reader — the same path a shell exiting on its own takes, so `terminal:exit` is emitted once
 	// either way.
 	_ = current.cmd.KillTree()
-	<-current.done
+	if ended(current.done, closeGrace) {
+		return
+	}
+
+	// The session's loop did not end. A shell cannot finish dying while what it printed sits
+	// unread, so a loop that stopped reading keeps the process, the wait and the PTY alive
+	// together. Closing the PTY from here breaks that circle: whoever reads or writes it returns.
+	_ = current.pty.Close()
+	if ended(current.done, closeGrace) {
+		return
+	}
+
+	// Still not: the loop waits on something that is not this session's — an emitter that does not
+	// return. The process has its signal; the registry forgets the session rather than have
+	// whoever asked, the application's shutdown above all, wait for it.
+	r.mu.Lock()
+	delete(r.sessions, id)
+	r.mu.Unlock()
+}
+
+// ended waits for done up to within and reports whether it came.
+func ended(done <-chan struct{}, within time.Duration) bool {
+	timer := time.NewTimer(within)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
 }
 
 // CloseAll ends every session, for shutdown, and removes the shell integration scripts.
+//
+// All at once: a session that will not end costs the shutdown its own two graces, not those of
+// every session after it.
 func (r *Registry) CloseAll() {
 	r.mu.Lock()
 	ids := make([]string, 0, len(r.sessions))
@@ -653,9 +692,15 @@ func (r *Registry) CloseAll() {
 	}
 	r.mu.Unlock()
 
+	var closing sync.WaitGroup
 	for _, id := range ids {
-		r.Close(id)
+		closing.Add(1)
+		safego.Go("terminal-close", func() {
+			defer closing.Done()
+			r.Close(id)
+		})
 	}
+	closing.Wait()
 	r.integration.remove()
 }
 
