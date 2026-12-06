@@ -166,6 +166,10 @@ type Team struct {
 	Summary string `json:"summary"`
 	// ReviewPlan is whether the plan waits for the person before its parts start (TASK-018).
 	ReviewPlan bool `json:"review_plan"`
+	// ClosingSteps is how many context steps the pipeline ends with, which the team runs once all
+	// its parts are in (TASK-020); Closing is what the ones that ran left in their folders.
+	ClosingSteps int            `json:"closing_steps"`
+	Closing      []FolderUpdate `json:"closing"`
 }
 
 // Team answers a team by its group, or nil when the group is not a team that has a state yet.
@@ -174,6 +178,14 @@ func (r *Runner) Team(ctx context.Context, groupID string) (*Team, error) {
 	kind, known, err := r.store.GroupState(ctx, groupID, &team)
 	if err != nil || !known || kind != GroupTeam {
 		return nil, err
+	}
+	if team.Closing == nil {
+		team.Closing = make([]FolderUpdate, 0) // a team stored before it had a closing
+	}
+	for i := range team.Closing {
+		if team.Closing[i].Files == nil {
+			team.Closing[i].Files = make([]FolderFile, 0)
+		}
 	}
 	return &team, nil
 }
@@ -186,14 +198,16 @@ func (r *Runner) StartTeam(ctx context.Context, request TeamRequest) (Task, erro
 	if err != nil {
 		return Task{}, err
 	}
+	closingSteps := 0
 	if request.Pipeline != "" {
 		pipeline, err := r.store.Pipeline(ctx, task.WorkspaceID, request.Pipeline)
 		if err != nil {
 			return Task{}, err
 		}
-		if pipeline.updatesFolders() {
+		if !pipeline.groupable() {
 			return Task{}, ErrContextStepInGroup
 		}
+		closingSteps = len(pipeline.Steps) - pipeline.closingAt()
 	}
 
 	var team Team
@@ -242,6 +256,7 @@ func (r *Runner) StartTeam(ctx context.Context, request TeamRequest) (Task, erro
 		team = Team{
 			GroupID: groupID, TaskID: task.ID, Repo: repo, Pipeline: request.Pipeline,
 			Items: make([]TeamItem, 0, maxTeamItems), State: TeamPlanning, ReviewPlan: request.ReviewPlan,
+			ClosingSteps: closingSteps, Closing: make([]FolderUpdate, 0, closingSteps),
 		}
 	}
 
@@ -298,9 +313,19 @@ func (r *Runner) runTeam(ctx context.Context, team *Team, lead Task) {
 		}
 	}
 	if merged == len(team.Items) {
+		// What the pipeline ends by doing to its context folders is done once, on all of it (TASK-020).
+		if err := r.closeTeam(ctx, team, lead); err != nil {
+			r.endTeam(ctx, team, TeamHalted,
+				fmt.Sprintf("all %d parts are in %s; the closing did not finish: %s", merged, team.Branch, err.Error()))
+			return
+		}
+		var result strings.Builder
+		result.WriteString(strings.TrimSpace(team.Summary + fmt.Sprintf("\n\n%d parts merged into %s.", merged, team.Branch)))
+		for _, update := range team.Closing {
+			result.WriteString("\n\n" + update.account())
+		}
 		r.endTeam(ctx, team, TeamDone, "")
-		r.settle(ctx, lead.ID, StatusReview,
-			strings.TrimSpace(team.Summary+fmt.Sprintf("\n\n%d parts merged into %s.", merged, team.Branch)))
+		r.settle(ctx, lead.ID, StatusReview, result.String())
 		r.announce(ctx, lead.ID)
 		return
 	}
@@ -721,6 +746,14 @@ func (r *Runner) teamProgress(ctx context.Context, team *Team) {
 			progress.StepIndex++
 		}
 	}
+	// The closing counts as steps after the parts, and is the step once they are all in.
+	if len(team.Items) > 0 && progress.StepIndex == len(team.Items) && len(team.Closing) < team.ClosingSteps {
+		progress.Step = stepClosing
+	}
+	progress.Steps += team.ClosingSteps
+	progress.StepIndex += min(len(team.Closing), team.ClosingSteps)
+	// On the card as on any task's: the folders, their files, and the way into each.
+	progress.Updated = append(make([]FolderUpdate, 0, len(team.Closing)), team.Closing...)
 	switch team.State {
 	case TeamDone:
 		progress.State = ProgressDone

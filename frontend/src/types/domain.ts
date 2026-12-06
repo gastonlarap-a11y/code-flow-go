@@ -1434,6 +1434,10 @@ export interface AgentTeam {
   summary: string;
   /** Whether the plan waits for the person before its parts start. */
   review_plan: boolean;
+  /** How many context steps the pipeline ends with, run once when every part is in (TASK-020). */
+  closing_steps: number;
+  /** What the ones that ran left in their folders; never null. */
+  closing: AgentFolderUpdate[];
 }
 
 /** A plan as it is written back while it waits to be reviewed (TASK-018). */

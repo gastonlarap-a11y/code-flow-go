@@ -7,6 +7,7 @@ import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { confirmAction } from "../../state/confirmStore";
 import { useT } from "../../state/languageStore";
 import { isLive, orderStandings } from "../../lib/agents/tasks";
+import { closingFolders } from "../../lib/agents/taskLaunch";
 import type { AgentRace } from "../../types/domain";
 
 /**
@@ -22,6 +23,10 @@ export function RaceDialog({ groupId, onClose }: { groupId: string; onClose: () 
   const tasks = useAgentTasksStore((s) => s.tasks);
   const contenders = tasks.filter((task) => task.group_id === groupId);
   const running = contenders.some((task) => task.run && isLive(task.run));
+  // The folders the contenders' pipeline ends by updating, which the one kept goes on to do (TASK-020).
+  const pipelines = useAgentTasksStore((s) => s.pipelines);
+  const raced = pipelines.find((pipeline) => pipeline.id === contenders[0]?.pipeline);
+  const closes = raced ? closingFolders(raced) : [];
   const [race, setRace] = useState<AgentRace | null>(null);
   const [pending, setPending] = useState<"load" | "compare" | "keep" | null>("load");
   const [error, setError] = useState<string | null>(null);
@@ -138,6 +143,7 @@ export function RaceDialog({ groupId, onClose }: { groupId: string; onClose: () 
               ))}
             </ul>
             <p className="text-badge text-[var(--cf-text-muted)]">{t("tasks.race.keepHint")}</p>
+            {closes.length > 0 && <p className="text-badge text-[var(--cf-text-muted)]">{t("tasks.race.keepCloses", { folders: closes.join(", ") })}</p>}
           </>
         )}
 

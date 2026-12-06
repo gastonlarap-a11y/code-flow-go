@@ -209,21 +209,3 @@ func TestAContextStepIsHeldToWhatItCanDo(t *testing.T) {
 		assert.Equal(t, saved, read)
 	})
 }
-
-// Several tasks through one such pipeline would all write to the same folder at once.
-func TestAPipelineThatUpdatesAFolderIsNotForARaceOrATeam(t *testing.T) {
-	b := newBench(t)
-	own := b.saved(t, writeThenRecord("Write and record"))
-
-	_, err := b.runner.StartRace(t.Context(), agenttasks.RaceRequest{
-		TaskID: b.task.ID, Pipeline: own.ID,
-		Contenders: []agenttasks.Contender{{Provider: "claude"}, {Provider: "codex"}},
-	})
-	require.ErrorIs(t, err, agenttasks.ErrContextStepInGroup)
-
-	_, err = b.runner.StartTeam(t.Context(), agenttasks.TeamRequest{TaskID: b.task.ID, Pipeline: own.ID})
-	require.ErrorIs(t, err, agenttasks.ErrContextStepInGroup)
-
-	assert.Empty(t, b.engine.asked())
-	assert.Empty(t, b.place.opened)
-}

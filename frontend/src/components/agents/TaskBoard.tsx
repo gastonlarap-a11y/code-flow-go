@@ -276,7 +276,9 @@ export function TaskBoard({
                         <p className="mt-1 text-badge tabular-nums text-[var(--cf-text-muted)]">
                           {task.progress.step === "plan"
                             ? t("tasks.team.planning")
-                            : t("tasks.team.progress", { index: task.progress.step_index, steps: task.progress.steps })}
+                            : task.progress.step === "closing"
+                              ? t("tasks.team.closing")
+                              : t("tasks.team.progress", { index: task.progress.step_index, steps: task.progress.steps })}
                         </p>
                       )}
                       {isPaused(task) && (

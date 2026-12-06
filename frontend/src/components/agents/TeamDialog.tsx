@@ -7,6 +7,7 @@ import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useT } from "../../state/languageStore";
 import { useCopy } from "../../lib/ui/useCopy";
 import { isTeam, TEAM_ITEM_COLOR, TEAM_ITEM_LABEL } from "../../lib/agents/tasks";
+import { FolderUpdates } from "./FolderUpdates";
 import { TeamPlanEditor } from "./TeamPlanEditor";
 import type { AgentTeam } from "../../types/domain";
 
@@ -89,6 +90,14 @@ export function TeamDialog({ groupId, onClose }: { groupId: string; onClose: () 
                 </li>
               ))}
             </ul>
+
+            {/* The pipeline's closing, run once for the whole team (TASK-020). */}
+            {team.closing_steps > 0 && team.state !== "planned" && (
+              <div className="text-badge text-[var(--cf-text-muted)]">
+                <p>{t(team.closing.length >= team.closing_steps ? "tasks.team.closingDone" : "tasks.team.closingPending")}</p>
+                {card && <FolderUpdates task={card} />}
+              </div>
+            )}
 
             {team.branch && (
               <div className="flex items-center gap-2 text-badge text-[var(--cf-text-muted)]">

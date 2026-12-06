@@ -39,6 +39,8 @@ const team = (fields: Partial<AgentTeam>): AgentTeam => ({
   note: "",
   summary: "Model first, then the button.",
   review_plan: false,
+  closing_steps: 0,
+  closing: [],
   items: [
     { id: "a", role: "backend", title: "Export model", goal: "Add the model.", depends_on: [], task_id: "t1", state: "merged", note: "" },
     { id: "b", role: "frontend", title: "Export button", goal: "Add the button.", depends_on: ["a"], task_id: "", state: "waiting", note: "" },
@@ -67,6 +69,25 @@ describe("TeamDialog", () => {
     // A dependency reads by the part's title, not its id.
     expect(screen.getByText(translate("tasks.team.after", { parts: "Export model" }))).toBeTruthy();
     expect(screen.getByText(translate("tasks.team.branch", { branch: "agent/team-export-csv-x1" }))).toBeTruthy();
+  });
+
+  // TASK-020: the pipeline's closing is the team's, run once.
+  it("says a pipeline's closing waits for every part, and that it ran once it has", async () => {
+    read.mockResolvedValue(team({ closing_steps: 1 }));
+    const view = render(<TeamDialog groupId="g1" onClose={vi.fn()} />);
+    expect(await screen.findByText(translate("tasks.team.closingPending"))).toBeTruthy();
+    view.unmount();
+
+    read.mockResolvedValue(team({ closing_steps: 1, closing: [{ step: "record", folder: "/ctx/AI.Harness", files: [], summary: "" }] }));
+    render(<TeamDialog groupId="g1" onClose={vi.fn()} />);
+    expect(await screen.findByText(translate("tasks.team.closingDone"))).toBeTruthy();
+  });
+
+  it("says nothing of a closing for a team whose pipeline has none", async () => {
+    read.mockResolvedValue(team({}));
+    render(<TeamDialog groupId="g1" onClose={vi.fn()} />);
+    await screen.findByText("Model first, then the button.");
+    expect(screen.queryByText(translate("tasks.team.closingPending"))).toBeNull();
   });
 
   it("reads the team again when its card changes", async () => {
