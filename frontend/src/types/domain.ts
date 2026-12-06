@@ -1295,6 +1295,38 @@ export interface AgentTask {
   progress: AgentTaskProgress | null;
   /** The race or team the task is one of; "" when it stands alone. */
   group_id: string;
+  /** How the person chose to start it (TASK-033); `mode` is "" when its dialog was never filled in. */
+  launch: AgentTaskLaunch;
+}
+
+/** What the task's dialog was left on (TASK-033). Kept with the task; the runner never reads it. */
+export interface AgentTaskLaunch {
+  mode: "" | "console" | "background";
+  /** A console's preset, by id. */
+  preset: string;
+  /** In a worktree of its own, where that is a choice. */
+  worktree: boolean;
+  /** The pipeline's id; "" for a single turn. */
+  pipeline: string;
+  /** Stop a single agent's run at its plan (TASK-028). */
+  approve_plan: boolean;
+  who: "one" | "race" | "team";
+  /** A race's contenders, in order; never null. */
+  contenders: AgentContender[];
+  /** Hold a team's plan to be read first (TASK-018). */
+  review_plan: boolean;
+  /** The workspace agent of a console or a single turn; "" for none. */
+  agent: string;
+  /** The model of a single turn; "" for the agent's own (TASK-030). */
+  model: string;
+}
+
+/** A launch kept under a name, for a workspace's tasks to be started from (TASK-033). */
+export interface AgentLaunchTemplate {
+  /** "" before it is saved. */
+  id: string;
+  name: string;
+  launch: AgentTaskLaunch;
 }
 
 /** Where a task's pipeline stands (TASK-009). */

@@ -517,6 +517,8 @@ func addAgentOrchestrationColumns(ctx context.Context, tx *sql.Tx) error {
 		{"agent_task_runs", "base"},
 		// What a turn did (TASK-029), as JSON. Later than the rest; the step is guarded per column.
 		{"agent_task_runs", "activity"},
+		// How the person chose to start a task (TASK-033), as JSON.
+		{"agent_tasks", "launch"},
 	} {
 		if err := addColumn(ctx, tx, column.table, column.name, "TEXT NOT NULL DEFAULT ''"); err != nil {
 			return err

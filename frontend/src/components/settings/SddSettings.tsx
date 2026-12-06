@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { BookOpen, ChevronDown, Plus, Trash2, Users, Workflow, type LucideIcon } from "lucide-react";
 import { deleteWorkspaceAgent, listWorkspaceAgents, upsertWorkspaceAgent } from "../../lib/ipc/commands";
 import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
+import { EngineModelField } from "./EngineModelField";
+import { useTaskProvider } from "../../state/aiProviderStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { confirmAction } from "../../state/confirmStore";
 import { useLanguageStore, useT } from "../../state/languageStore";
@@ -102,6 +104,8 @@ function AgentsTab({ workspaceId }: { workspaceId: string }) {
   const t = useT();
   const [agents, setAgents] = useState<WorkspaceAgent[] | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  // An agent that names no engine works on the one agents' work is routed to.
+  const routedEngine = useTaskProvider("fix");
 
   const reload = async () => setAgents(await listWorkspaceAgents(workspaceId));
 
@@ -180,7 +184,8 @@ function AgentsTab({ workspaceId }: { workspaceId: string }) {
                       <Select
                         size="sm"
                         value={agent.provider}
-                        onChange={(v) => void update(agent, { provider: v })}
+                        // Another engine's models are not this one's: the model goes back to its default.
+                        onChange={(v) => void update(agent, { provider: v, model: "" })}
                         options={[
                           { value: "", label: t("settings.sddAgentProviderDefault") },
                           ...AI_PROVIDERS.filter((p) => p.available).map((p) => ({
@@ -190,13 +195,16 @@ function AgentsTab({ workspaceId }: { workspaceId: string }) {
                         ]}
                       />
                     </div>
-                    <input
-                      value={agent.model}
-                      aria-label={t("settings.sddAgentModelPlaceholder")}
-                      onChange={(e) => void update(agent, { model: e.target.value })}
-                      placeholder={t("settings.sddAgentModelPlaceholder")}
-                      className="flex-1 rounded-md border border-[var(--cf-border)] bg-transparent px-2 py-1 font-mono text-body outline-none focus:border-[var(--cf-accent)]"
-                    />
+                    {/* Chosen from the engine's own list (TASK-033); with no engine named, the one tasks are routed to. */}
+                    <div className="min-w-0 flex-1">
+                      <EngineModelField
+                        size="sm"
+                        engine={agent.provider || routedEngine}
+                        value={agent.model}
+                        onChange={(model) => void update(agent, { model })}
+                        defaultLabel={t("settings.sddAgentModelDefault")}
+                      />
+                    </div>
                   </div>
                   <label className="flex flex-col gap-1 text-body text-[var(--cf-text-muted)]">
                     {t("settings.sddAgentRole")}

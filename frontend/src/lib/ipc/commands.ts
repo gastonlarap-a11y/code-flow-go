@@ -7,6 +7,7 @@ import type {
   AgentCommandPreview,
   AgentTask,
   AgentContender,
+  AgentLaunchTemplate,
   AgentPipeline,
   AgentRace,
   AgentTaskRun,
@@ -448,6 +449,17 @@ export const saveAgentPipeline = (workspaceId: string, pipeline: AgentPipeline) 
   invoke<AgentPipeline>("save_agent_pipeline", { workspaceId, pipeline });
 
 export const deleteAgentPipeline = (workspaceId: string, id: string) => invoke<null>("delete_agent_pipeline", { workspaceId, id });
+
+/** A workspace's launch templates, oldest first (TASK-033). */
+export const listAgentLaunchTemplates = (workspaceId: string) =>
+  invoke<AgentLaunchTemplate[]>("list_agent_launch_templates", { workspaceId });
+
+/** Creates when `id` is "", replaces otherwise; answers the template as stored. */
+export const saveAgentLaunchTemplate = (workspaceId: string, template: AgentLaunchTemplate) =>
+  invoke<AgentLaunchTemplate>("save_agent_launch_template", { workspaceId, template });
+
+export const deleteAgentLaunchTemplate = (workspaceId: string, id: string) =>
+  invoke<null>("delete_agent_launch_template", { workspaceId, id });
 
 /**
  * Turns a task into the first contender of a race and starts them all, each in a worktree of its

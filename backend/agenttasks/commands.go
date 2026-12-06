@@ -110,6 +110,41 @@ func Register(r *bridge.Registry, deps Deps) {
 		return nil, deps.Store.DeletePipeline(ctx, workspaceID, id)
 	})
 
+	// ---- launch templates (TASK-033) ----------------------------------------------------------
+
+	r.Add("list_agent_launch_templates", func(ctx context.Context, p bridge.Params) (any, error) {
+		workspaceID, err := bridge.Arg[string](p, "workspaceId")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Store.LaunchTemplates(ctx, workspaceID)
+	})
+
+	// Creates when `id` is empty, replaces otherwise; answers the template as stored.
+	r.Add("save_agent_launch_template", func(ctx context.Context, p bridge.Params) (any, error) {
+		workspaceID, err := bridge.Arg[string](p, "workspaceId")
+		if err != nil {
+			return nil, err
+		}
+		template, err := bridge.Arg[LaunchTemplate](p, "template")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Store.SaveLaunchTemplate(ctx, workspaceID, template)
+	})
+
+	r.Add("delete_agent_launch_template", func(ctx context.Context, p bridge.Params) (any, error) {
+		workspaceID, err := bridge.Arg[string](p, "workspaceId")
+		if err != nil {
+			return nil, err
+		}
+		id, err := bridge.Arg[string](p, "id")
+		if err != nil {
+			return nil, err
+		}
+		return nil, deps.Store.DeleteLaunchTemplate(ctx, workspaceID, id)
+	})
+
 	// ---- races (TASK-012, TASK-013) -----------------------------------------------------------
 
 	// Answers the contenders, and an error when one of them could not be started.

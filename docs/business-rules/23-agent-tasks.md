@@ -36,12 +36,13 @@ CREATE TABLE IF NOT EXISTS agent_tasks (
     updated_at   TEXT NOT NULL,
     pipeline       TEXT NOT NULL DEFAULT '',   -- TASK-009
     pipeline_state TEXT NOT NULL DEFAULT '',   -- TASK-009, JSON
-    group_id       TEXT NOT NULL DEFAULT ''    -- the race or team it is one of
+    group_id       TEXT NOT NULL DEFAULT '',   -- the race or team it is one of
+    launch         TEXT NOT NULL DEFAULT ''    -- TASK-033, JSON
 );
 CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace ON agent_tasks (workspace_id, created_at);
 ```
 
-The last three columns, and `agent_task_runs.base` and `.activity`, came after the tables shipped: a database that
+The last four columns, and `agent_task_runs.base` and `.activity`, came after the tables shipped: a database that
 already has the tables gains them through the guarded step `agent orchestration columns`
 (`backend/storage/migrations.go`).
 
@@ -980,8 +981,8 @@ waiting for its plan means nothing: the run resumes where it stopped.
   for approval comes when its plan does.
 - A race and a team are not offered it: a team's plan has its own review (TASK-018).
 - The plan's worktree stays after a rejection, as after any halt; removing it is the agents view's.
-**Frontend dependency**: `TaskDialog` ("Approve the plan before implementing", remembered in the
-setting `agent_tasks_approve_plan`); `TaskDetailDialog` (the plan, and Approve / Ask for changes /
+**Frontend dependency**: `TaskDialog` ("Approve the plan before implementing", kept with the
+task's launch since 3.35.0, TASK-033); `TaskDetailDialog` (the plan, and Approve / Ask for changes /
 Reject); the card's action `plan`. `plansAhead`, `pipelineToApprove`, `awaitsPlan`, `planToApprove`.
 
 **Why not the engine's own plan mode**: Claude Code's `--permission-mode plan` presents its plan
@@ -1076,6 +1077,100 @@ read outside the console. Two places now lead there:
   removed the line says so and has no button.
 **Why**: what a background turn does is read in the detail (TASK-029); a task in a console had
 nothing to read and, while it worked, no visible way to where its work is.
+
+### TASK-033 How a task is started is kept with it, and under a name
+**Implementation**: `backend/agenttasks/launch.go` · `store.go` · `commands.go` ·
+`frontend/src/lib/agents/taskLaunch.ts` · `frontend/src/components/agents/TaskDialog.tsx` ·
+`frontend/src/components/settings/EngineModelField.tsx`
+**Behaviour**: New in 3.35.0.
+
+**What is kept.** A task has a `launch`, what its dialog's "Start with" was left on:
+
+```ts
+{ mode: "" | "console" | "background", preset: string, worktree: boolean, pipeline: string,
+  approve_plan: boolean, who: "one" | "race" | "team", contenders: { provider, model }[],
+  review_plan: boolean, agent: string, model: string }
+```
+
+`save_agent_task` writes it and every read answers it; `contenders` is never null. It is the
+**renderer's**: the runner never reads it and is told what to do by the command that starts the
+task, exactly as before. `mode: ""` is a task whose dialog was never filled in. Each string is cut
+at 200 bytes and the contenders at four; a stored value that does not parse reads as the empty
+launch. A database that already has the table gains the column through the guarded step
+`agent orchestration columns`.
+
+- **Save** keeps the launch without starting; **opening the dialog again** shows it as it was
+  left. Before, only the title, the goal and the project outlived the dialog.
+- A task **already started** keeps the launch it was started with, and its dialog says so
+  ("Started with", as the sentences below). Start again (TASK-024) begins from it.
+- A **new** task opens on what the workspace started last — the setting
+  `agent_tasks_last_launch:<workspaceId>`, `{ template, launch }`, written on every start — and
+  on a console in a worktree when there is none. It replaces `agent_tasks_approve_plan`, which
+  remembered one box.
+
+**Templates.** A workspace keeps launches under a name:
+
+```sql
+CREATE TABLE IF NOT EXISTS agent_launch_templates (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    launch       TEXT NOT NULL,   -- the same JSON a task keeps
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+```
+
+| Command | Parameters | Answers |
+|---|---|---|
+| `list_agent_launch_templates` | `workspaceId: string` | the workspace's templates, oldest first; never null |
+| `save_agent_launch_template` | `workspaceId: string`, `template: { id, name, launch }` | the template as stored; `id: ""` creates, any other replaces |
+| `delete_agent_launch_template` | `workspaceId: string`, `id: string` | — ; not an error when it is already gone |
+
+A name is 1–80 bytes after trimming (`a launch template needs a name`); a workspace keeps at most
+30 (`a workspace keeps at most 30 launch templates`); replacing one of another workspace answers
+`launch template not found`. In the dialog, "Template" sets every choice at once and each can
+still be changed for the one task; "Templates…" saves the choices as a new template, replaces the
+one chosen — its name included — or deletes it. The select names the template the choices are
+the same as (`sameLaunch`): a task opened again says which one it was left on, and a choice
+changed since says none. Which template a task came from is not stored.
+
+**What goes together** (`resolveLaunch`). The dialog draws what this decides and decides nothing
+itself:
+
+- A race and a team are background work; a console is one agent's.
+- A race or a team cannot run a pipeline that updates a context folder (TASK-020). Those options
+  are **disabled, with the reason beside them**, in whichever of the two selects would make the
+  combination; the engine's refusal was the only notice before, on Start and in English.
+- The plan is the person's to approve for one agent's own run only (TASK-028).
+- The agent and the model are chosen for a single turn; a pipeline casts its own (TASK-026). The
+  worktree is a choice for a console and a single turn.
+- What a kept launch names that is gone — a pipeline, an agent, a console preset — falls back to
+  its default **and is said**, under the summary. A list that has not arrived drops nothing.
+
+**What it will do** (`describeLaunch`). Under the choices, in sentences: a console and where it
+works; a single turn, or the plan it stops at; a pipeline's steps in order with who does each, its
+stop at the plan, and the folder it closes in; a race; a team and what each part runs.
+
+**Models are chosen, not typed** (`EngineModelField`). The model of a single turn, of each
+contender of a race, and of a workspace agent (Settings → SDD → Agents) is a list: what the engine
+itself lists (`list_ai_models`) or the built-in list when it lists nothing, with a custom id left
+for one neither knows. With no engine named, the list is of the engine agents' work is routed to
+(the `fix` task). Changing an agent's or a contender's engine sets its model back to the default.
+
+**What the engine refuses a start with** is shown in the person's language where it has words
+(`launchErrorKey`): the pipeline that cannot be a group's, a task with no project, one already
+running, an unknown pipeline, no engine. Anything else is shown as it came.
+**Why**: the dialog lost everything but three fields when it closed, so a task could not be
+prepared and started later, and nothing said what it had been started with; four controls
+cancelled each other out silently; and a model had to be typed from memory.
+**Edge cases**:
+- A move on the board saves the whole task, so the launch comes back with it unchanged.
+- A team's parts and a race's contenders are tasks the runner makes: their launch is empty.
+- The worktree's name is made when the dialog opens and is not kept: it carries the date.
+- Escape with a menu open closes the menu, not the dialog (`Modal` leaves an Escape that was
+  already taken): before, it closed both and the choices were lost. True of every dialog.
+**Markers**: none
 
 ### What an unattended turn may run is the person's own configuration
 

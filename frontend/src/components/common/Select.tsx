@@ -203,6 +203,7 @@ export function Select({
         key={`o-${opt.value}-${i}`}
         role="option"
         aria-selected={isSelected}
+        aria-disabled={opt.disabled || undefined}
         data-index={i}
         onMouseEnter={() => !opt.disabled && setActiveIndex(i)}
         onMouseDown={(e) => e.preventDefault()}

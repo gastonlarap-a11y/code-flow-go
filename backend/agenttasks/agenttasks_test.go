@@ -203,6 +203,8 @@ func TestTheCommandsSpeakTheRenderersShape(t *testing.T) {
 		"run", "spent_tokens", "spent_usd",
 		// Nor these: the pipeline it is run through, where that stands, and its group (TASK-009).
 		"pipeline", "progress", "group_id",
+		// How the person chose to start it (TASK-033).
+		"launch",
 	}, keys)
 	assert.Nil(t, task["progress"])
 	assert.Nil(t, task["project_id"])
