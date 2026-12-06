@@ -2568,6 +2568,7 @@ export const en = {
   "tasks.plan.askChanges": "Ask for changes",
   "tasks.plan.reject": "Reject",
   "tasks.action.reply": "Answer",
+  "tasks.action.restart": "Start again",
   "tasks.action.console": "Go to the console",
   "tasks.action.why": "See why",
   "tasks.action.review": "Review changes",

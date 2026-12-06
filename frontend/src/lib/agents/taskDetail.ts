@@ -124,9 +124,10 @@ export function planToApprove(runs: readonly Pick<AgentTaskRun, "step" | "state"
   return "";
 }
 
-export type CardAction = "reply" | "console" | "why" | "review" | "plan";
+export type CardAction = "reply" | "console" | "why" | "review" | "plan" | "restart";
 
 export const CARD_ACTION_LABEL: Record<CardAction, TranslationKey> = {
+  restart: "tasks.action.restart",
   plan: "tasks.action.plan",
   reply: "tasks.action.reply",
   console: "tasks.action.console",
@@ -139,7 +140,9 @@ export const CARD_ACTION_LABEL: Record<CardAction, TranslationKey> = {
  * working, it is done).
  *
  * With a console, what is needed is in the console. Without one it is in the detail: a question to
- * answer, a pipeline that stopped, or work to read.
+ * answer, a pipeline that stopped, or work to read. With neither a console nor a turn — the task
+ * was started in a console that was removed since — nothing of it is left to go on from, and the
+ * one thing to do is start it again.
  */
 export function cardAction(
   column: TaskColumn,
@@ -151,7 +154,7 @@ export function cardAction(
   if (console) return "console";
   if (awaitsPlan(task)) return "plan";
   if (isHalted(task)) return (task.progress?.asks ?? 0) > 0 && task.run?.state === "done" ? "reply" : "why";
-  return task.run ? "why" : null;
+  return task.run ? "why" : "restart";
 }
 
 /**
