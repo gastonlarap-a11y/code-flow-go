@@ -130,11 +130,17 @@ worse tool than none.
 
 ### AGT-006 A session can be opened to run a command
 **Implementation**: `backend/terminal/registry.go` (`OpenWith`) · `open_agent_terminal`
-**Behaviour**: `open_agent_terminal { cwd, command?, shell_integration?, cols?, rows?, repo_context?, workspace_id? }` (the last two: AGT-018) opens a
+**Behaviour**: `open_agent_terminal { cwd, command?, task?, shell_integration?, cols?, rows?, repo_context?, workspace_id? }` (`task`: AGT-034; the last two: AGT-018) opens a
 shell, sized from the start when `cols` and `rows` are given, and types `command` as its first
 line. With the shell integration it waits for the first prompt mark (OSC 133;A) and then for the
 output to stay quiet 100 ms — the mark comes from precmd, before the prompt is drawn and the line
 editor reads — or 5 s if no mark comes; without the integration, it types at once. `open_terminal` is unchanged.
+**The line is written from a goroutine of its own** (`terminal-type`), never from the call that
+opens the session nor from the loop that reads it. The shell echoes what it is typed and that loop
+is what drains the echo: written from it, a line longer than the PTY holds waited for a reader
+that was itself waiting. Measured on macOS 26 with zsh (2026-12-06): 600 characters went through,
+1 500 never did — the console stayed blank, published no state, and the task that opened it read
+"In progress" for good (found with a task whose goal was 2 826 characters; fixed in 3.34.0).
 **Why**: typed rather than run directly, so the agent inherits everything the user's shell sets up
 (PATH above all, which is where `claude` and `codex` live), and the shell is still there when the
 agent exits. Waiting for the prompt is what keeps the line from showing twice: typed earlier, the
@@ -332,23 +338,23 @@ original purpose) are not handed yet: those run with `--setting-sources user`, u
 `--add-dir` loads no skills, and are left for a separate change.
 
 ### AGT-020 An opening task, and the command previewed
-**Implementation**: `frontend/src/lib/agents/context.ts` (`acceptsInitialTask`, `withInitialTask`) ·
+**Implementation**: `frontend/src/lib/agents/context.ts` (`acceptsInitialTask`, `initialTaskFor`, `shownWithTask`) ·
 `backend/terminal/preview.go` (`previewContext`) · command `plan_agent_command` ·
 `frontend/src/components/agents/CommandPreview.tsx`
 **Behaviour**: written here, not ported.
 - **Opening task**: for a Claude or Codex preset whose command has no subcommand (`codex resume`,
   `claude mcp`…) and is not Claude's `-p`/`--print`, the launch dialog takes an optional task. It
-  is appended after `--`, single-quoted, as the CLI's positional prompt (`claude [prompt]`,
-  `codex [PROMPT]`) — without `--`, Claude's multi-valued `--add-dir` (AGT-019) read the task as
-  one more directory and started without it (found in the E2E run, Claude Code 2.1.336) — on
-  that first launch only: the console stores the preset's own command, so restarting it — which
-  uses the resume command — never sends the task again.
+  is handed over after `--` as the CLI's positional prompt (`claude [prompt]`, `codex [PROMPT]`)
+  — without `--`, Claude's multi-valued `--add-dir` (AGT-019) read the task as one more directory
+  and started without it (found in the E2E run, Claude Code 2.1.336) — on that first launch only:
+  the console stores the preset's own command, so restarting it — which uses the resume command —
+  never sends the task again. How it travels is AGT-034: beside the command, through a file.
 - **Preview**: a collapsed "Show the command that will run" asks `plan_agent_command {cwd, command,
   workspace_id}` for exactly what `open_agent_terminal` would type with the context on — the same
   `planContext`, the same paths — plus the servers handed over, those Codex skips for carrying an
   environment, whether the instructions go along (or why not) and the enabled skills. It writes no
-  file and copies no skill. With the context off it shows the preset's command; the task is added
-  in the renderer either way.
+  file and copies no skill. With the context off it shows the preset's command. A task is shown
+  the way it is typed — `-- "$(cat task.md)"`, named by its file and never quoted (`shownWithTask`).
 **Edge cases**: the preview uses the project's folder; a console launched into a new worktree gets
 the same flags with that worktree's file paths (the hash of its folder). The `--settings` flag a
 Claude console is also launched with (AGT-021) is not in the preview: its file lives in a folder
@@ -919,4 +925,39 @@ The session stores the agent's id and, for the header, its name as it was when c
 - An agent switched off since stays in the list of the console that has it, by the stored name.
 - An agent renamed since keeps the old name in the header until it is chosen again; the prompt
   told on every start is always the agent's current one (AGT-031).
+**Markers**: none
+
+### AGT-034 A console's opening task travels through a file
+**Implementation**: `backend/terminal/task.go` (`withTask`, `substitutesCommands`) ·
+`backend/terminal/registry.go` (`Options.Task`) · `open_agent_terminal` (`task`) ·
+`frontend/src/lib/agents/context.ts` (`initialTaskFor`) · `frontend/src/state/agentsStore.ts` (`launch`)
+**Behaviour**: New in 3.34.0. The task a console is opened with (AGT-020, TASK-004) is sent
+**beside** the command — `task` on `open_agent_terminal` — and not inside it. The registry writes
+it, trimmed, to `task.md` (0600) in the session's own folder (the one its hooks report into,
+AGT-021, removed when the session ends) and types one short line whose length does not depend on
+the task:
+
+```
+claude <flags> -- "$(cat '<session folder>/task.md')"
+```
+
+The shell reads the file into a single word, so the CLI receives exactly the argument it would
+have been typed — the contract with Claude Code and Codex is unchanged.
+**Why**: a card's goal is thousands of characters over dozens of lines. Typed, it depended on the
+shell's line editor, on the echo and on the person's rc files, and it filled the console with the
+goal as if it were a command. Measured 2026-12-06: the bash macOS ships (3.2) does not take a
+typed line of 1 500 characters whole even when nothing blocks. A prompt that only says "read your
+task in this file" was not chosen: it changes what the agent is told and depends on it obeying.
+Because nothing is typed, a task keeps its lines and lists — the opening prompt is no longer
+flattened into one (TASK-004).
+**Which shells**: zsh, bash, sh, dash, ksh, fish (3.4 on) and Git Bash — the only shell a console
+has on Windows. Any other `$SHELL`, a session with no folder (hooks off) or a file that cannot be
+written gets the task single-quoted on the line, which AGT-006 now writes whole. The console
+starts either way.
+**Edge cases**:
+- The renderer sends `task` only for a command that reads a positional word as its prompt
+  (`acceptsInitialTask`), and never with a command that resumes a conversation.
+- The task is on the program's argument list, as it always was: any process of the same user can
+  read it. A goal is not a credential (SEC-007 is about the environment).
+- fish is covered by its documentation, not by a test here: this repository's tests run zsh and bash.
 **Markers**: none

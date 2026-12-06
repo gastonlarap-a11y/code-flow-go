@@ -2415,6 +2415,8 @@ export const es = {
   "tasks.reason.permission": "Espera un permiso",
   "tasks.reason.question": "Te preguntó algo",
   "tasks.reason.turnOver": "Se detuvo sin dar la tarea por terminada",
+  "tasks.reason.consoleSilent": "Su consola no respondió al abrirse. Ábrela o vuelve a lanzar la tarea.",
+  "tasks.detail.inConsole": "Esta tarea trabaja en una consola: lo que hace el agente se lee ahí.",
   "tasks.reason.runFailed": "Su turno en segundo plano falló",
   "tasks.reason.runStopped": "Su turno en segundo plano fue detenido",
   "tasks.reason.pipelineHalted": "El pipeline se detuvo y espera tu decisión",

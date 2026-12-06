@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { planAgentCommand } from "../../lib/ipc/commands";
-import { withInitialTask } from "../../lib/agents/context";
+import { shownWithTask } from "../../lib/agents/context";
 import { useT } from "../../state/languageStore";
 import type { AgentCommandPreview, AgentPreviewFolder } from "../../types/domain";
 
@@ -48,7 +48,7 @@ export function CommandPreview({
 
   const current = withContext && loaded?.key === key ? loaded : null;
   const base = current && "preview" in current ? current.preview.command : command;
-  const line = withInitialTask(base, task);
+  const line = shownWithTask(base, task);
   const preview = current && "preview" in current ? current.preview : null;
 
   return (

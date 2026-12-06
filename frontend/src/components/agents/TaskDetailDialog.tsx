@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleAlert, CircleCheck, CornerDownLeft, FileDiff, GitCommitHorizontal, GitMerge, ListChecks, ListTodo, Play, Route, Sparkles, X } from "lucide-react";
+import { CircleAlert, CircleCheck, CornerDownLeft, FileDiff, GitCommitHorizontal, GitMerge, ListChecks, ListTodo, Play, Route, Sparkles, SquareTerminal, X } from "lucide-react";
+import { StateDot } from "./StateDot";
+import { useAgentsStore } from "../../state/agentsStore";
+import { displayState, stateLabel } from "../../lib/agents/status";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
@@ -82,7 +85,18 @@ interface Work {
  * the same place — telling the agent what to change and handing the work over as one commit
  * (TASK-025). None of it needs a console.
  */
-export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose }: { task: AgentTask; initialTab?: DetailTab; onClose: () => void }) {
+export function TaskDetailDialog({
+  task: opened,
+  initialTab = "journey",
+  onClose,
+  onOpenConsole,
+}: {
+  task: AgentTask;
+  initialTab?: DetailTab;
+  onClose: () => void;
+  /** Shows the console a task works in (TASK-032); absent where there is no agents view to show it in. */
+  onOpenConsole?: ((key: string) => void) | undefined;
+}) {
   const t = useT();
   // The board's own copy, so the dialog follows the task while it is open.
   const task = useAgentTasksStore((s) => s.tasks.find((held) => held.id === opened.id)) ?? opened;
@@ -178,6 +192,8 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
           </p>
         )}
 
+        {task.console_key && <ConsoleLine consoleKey={task.console_key} onOpen={onOpenConsole} />}
+
         <div {...tabPanelProps("task-detail", tab)} className="flex flex-col gap-3">
           {tab === "journey" && <Journey runs={runs} onAsk={ask} />}
           {tab === "changes" && (
@@ -255,6 +271,34 @@ export function TaskDetailDialog({ task: opened, initialTab = "journey", onClose
         )}
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Where a task that works in a console is to be watched (TASK-032): a console's turns are not
+ * stored, so the detail has nothing of them to show — it says so, how the console is right now,
+ * and takes the person there.
+ */
+function ConsoleLine({ consoleKey, onOpen }: { consoleKey: string; onOpen: ((key: string) => void) | undefined }) {
+  const t = useT();
+  const session = useAgentsStore((s) => s.sessions.find((held) => held.key === consoleKey));
+  const status = useAgentsStore((s) => (session?.sessionId ? s.statuses[session.sessionId] : undefined));
+  if (!session) {
+    return <p className="rounded-md border border-[var(--cf-border)] p-2 text-ui text-[var(--cf-text-muted)]">{t("tasks.reason.noConsole")}</p>;
+  }
+  const state = displayState(session.sessionId, status);
+  const named = stateLabel(state, status);
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--cf-border)] p-2 text-ui">
+      <StateDot state={state} label={t(named.key, named.params)} />
+      <span className="font-medium">{t(named.key, named.params)}</span>
+      <span className="min-w-0 flex-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.detail.inConsole")}</span>
+      {onOpen && (
+        <Button size="sm" icon={SquareTerminal} onClick={() => onOpen(consoleKey)}>
+          {t("tasks.openConsole")}
+        </Button>
+      )}
+    </div>
   );
 }
 

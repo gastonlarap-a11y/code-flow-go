@@ -19,7 +19,7 @@ import {
   type AgentPreset,
 } from "../lib/agents/presets";
 import { AGENTS_SETTING, parseAgents, serializeAgents, type AgentSessionRecord, type AgentWorktreeRef } from "../lib/agents/persist";
-import { takesRepoContext, withInitialTask } from "../lib/agents/context";
+import { initialTaskFor, takesRepoContext } from "../lib/agents/context";
 import { attentionKind, NOTIFY_SETTING, notifyEnabled, type AttentionKind } from "../lib/agents/attention";
 import { host } from "../lib/bridge/host";
 import type { AgentLayout } from "../lib/agents/layout";
@@ -65,6 +65,18 @@ interface AgentsState {
   sessions: AgentSession[];
   /** Every Go session's last reported state — the dock's too — keyed by Go session id. */
   statuses: Record<string, TerminalStatus>;
+  /**
+   * When this run of the app opened each Go session, in Unix milliseconds: how long one that has
+   * reported nothing is still given to start (TASK-031). Not stored — a session from before a
+   * reload is known by the state Go lists for it.
+   */
+  openedAt: Record<string, number>;
+  /**
+   * Asks Go for every session's state again and takes what it says for the ones not heard from
+   * (TASK-031): a console that never reported is then read from what Go holds, and one Go no
+   * longer has is stopped.
+   */
+  refreshStatuses: () => Promise<void>;
   layout: AgentLayout;
   focusedKey: string | null;
   maximizedKey: string | null;
@@ -167,6 +179,9 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
 
   const presetById = (id: string) => allPresets(get().userPresets).find((p) => p.id === id);
 
+  /** Notes when a Go session was opened: the start of the time it is given to report (TASK-031). */
+  const opened = (sessionId: string) => set((s) => ({ openedAt: { ...s.openedAt, [sessionId]: Date.now() } }));
+
   /**
    * A console asked for the user while they look elsewhere: say so once, by name (AGT-012). Not
    * while the agents view is open — the pane's border and dot already say it there.
@@ -199,6 +214,30 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
   return {
     sessions: [],
     statuses: {},
+    openedAt: {},
+
+    refreshStatuses: async () => {
+      let live: TerminalStatus[];
+      try {
+        live = await listTerminals();
+      } catch {
+        // Unanswered: what is held stands, and a silent console reads as silent.
+        return;
+      }
+      const listed: Record<string, TerminalStatus> = {};
+      for (const status of live) listed[status.id] = status;
+      set((s) => ({
+        // An event is newer than a list: only the sessions not heard from take the list's word.
+        statuses: { ...listed, ...s.statuses },
+        sessions: s.sessions.map((session) =>
+          session.sessionId && (!listed[session.sessionId] || listed[session.sessionId]?.state === "exited")
+            ? { ...session, sessionId: null }
+            : session,
+        ),
+      }));
+      persist();
+    },
+
     layout: "auto",
     focusedKey: null,
     maximizedKey: null,
@@ -290,8 +329,17 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         agentId: agentId || null,
       };
       // The task rides on this launch only; the session below stores the preset's own command.
-      const command = openingCommand ?? withInitialTask(preset.command, initialTask ?? "");
-      const sessionId = await openAgentTerminal({ cwd: runIn, command, shellIntegration: true, ...context });
+      // An opening command resumes a conversation: it is whole as it is, and takes no task.
+      const task = openingCommand ? "" : initialTaskFor(preset.command, initialTask ?? "");
+      const sessionId = await openAgentTerminal({
+        cwd: runIn,
+        command: openingCommand ?? preset.command,
+        // Beside the command, never inside it: Go hands it over through a file (AGT-034).
+        ...(task ? { task } : {}),
+        shellIntegration: true,
+        ...context,
+      });
+      opened(sessionId);
       const key = newKey();
       const session: AgentSession = {
         key,
@@ -324,6 +372,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         workspaceId: session.workspaceId,
         agentId: session.agentId,
       });
+      opened(sessionId);
       update(key, { sessionId });
       persist();
     },

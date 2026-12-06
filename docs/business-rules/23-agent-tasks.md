@@ -91,7 +91,7 @@ carries the stored values whatever the request said.
 | Column | A task is here when |
 |---|---|
 | To do | `pending` |
-| In progress | `active`, and its console is `running` (or has started and not reported yet) |
+| In progress | `active`, and its console is `running` — or has started and not reported yet, for the 10 s starting is given (TASK-031) |
 | Needs you | `active`, and anything else: its turn ended without the task being called done, it asked something, it waits for a permission, its console is stopped or was removed. The card says which |
 | Review | `review` |
 | Done | `done` |
@@ -128,10 +128,11 @@ launches a console exactly as the agents view does — titled with the task's ti
 project, with the repository's map attached, because the tools the task is finished with travel on
 that server (AGT-018, AGT-022) — and stores `status = active` with the console's key.
 
-The opening prompt is the goal (the title when there is none) on one line, followed by one
-sentence: call `task_done` with a short summary when the work is complete and verified; call
-`ask_user` and stop when a decision is needed. One line because the prompt is typed into a shell as
-part of a command (AGT-006).
+The opening prompt is the goal (the title when there is none) as it was written — its lines and
+lists kept — followed, after a blank line, by one sentence: call `task_done` with a short summary
+when the work is complete and verified; call `ask_user` and stop when a decision is needed. Until
+3.34.0 it was flattened into one line, because it was typed into a shell; it now reaches the
+agent through a file (AGT-034).
 
 Saving and starting are two buttons: a board is also where work is written down before anyone is
 asked to do it, and starting spends the user's quota.
@@ -1026,6 +1027,44 @@ one with no agent. Changing the agent clears it — another engine may not have 
 **Edge cases**: a pipeline, a race and a team are not offered it. A pipeline's steps keep the model
 of each step's agent (TASK-011), which wins over the request's; a race names a model per contender.
 **Frontend dependency**: `TaskDialog`; `aiModelsStore`, `modelOptionsFor`.
+
+### TASK-031 A console that says nothing is not at work
+**Implementation**: `frontend/src/lib/agents/tasks.ts` (`columnOf`, `isStarting`,
+`CONSOLE_STARTING_MS`, `waitingReason`) · `frontend/src/state/agentsStore.ts` (`openedAt`,
+`refreshStatuses`) · `frontend/src/components/agents/TaskBoard.tsx`
+**Behaviour**: New in 3.34.0. A console that has reported no state counts as starting — and its
+task as "In progress" — for 10 s from the moment this run of the app opened it. Past that:
+
+1. the store asks `list_terminals` once and takes Go's word for every session it has not heard
+   from (an event is newer than a list and is kept); a session Go no longer has is stopped;
+2. the board is read again. A console still without a state puts its task in "Needs you", with
+   "Its console did not respond when it opened. Open it, or start the task again."
+
+The board holds one timer, for the first console to run out of time, and none when no console is
+inside it. The opening instant is kept in memory only: after a reload a session is known by the
+state Go lists for it, and one with neither a state nor an opening instant is not starting.
+**Why**: "has not reported yet" had no end, so a console that failed to open was indistinguishable
+from an agent working — a task sat in "In progress" for half an hour over a console that had never
+been typed its command (AGT-006).
+**Edge cases**: a console that reports within the 10 s is read from its state from then on, as
+before. A task whose work goes on without a console (TASK-005) is not affected.
+
+### TASK-032 Where a task that works in a console is watched
+**Implementation**: `frontend/src/components/agents/TaskBoard.tsx` (the card's title) ·
+`TaskDetailDialog.tsx` (`ConsoleLine`)
+**Behaviour**: New in 3.34.0. A console's turns are not stored, so there is nothing of them to
+read outside the console. Two places now lead there:
+
+- **The card's title.** A task with a console and no background turn has no detail to open
+  (TASK-024); its title opens its console, in whichever column the card sits. Before, a card "In
+  progress" had no visible way to its console — only "Open its console" under More.
+- **The detail**, for a task that has both — background turns, and a console opened on their work
+  since (TASK-008). A line above its tabs gives the console's state as the agents view names it
+  (the same dot and words), "This task works in a console: what the agent does is read there",
+  and "Open its console", which closes the detail and shows that console. When the console was
+  removed the line says so and has no button.
+**Why**: what a background turn does is read in the detail (TASK-029); a task in a console had
+nothing to read and, while it worked, no visible way to where its work is.
 
 ### What an unattended turn may run is the person's own configuration
 

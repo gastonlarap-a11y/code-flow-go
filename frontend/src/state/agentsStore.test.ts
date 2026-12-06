@@ -232,11 +232,41 @@ describe("agentsStore", () => {
       .getState()
       .launch({ preset: claude, cwd: "/w", projectId: null, initialTask: "arregla el test" });
 
+    // AGT-034: beside the command, as it was written — Go hands it over through a file.
     expect(api.openAgentTerminal).toHaveBeenLastCalledWith(
-      expect.objectContaining({ command: `${claude.command} -- 'arregla el test'` }),
+      expect.objectContaining({ command: claude.command, task: "arregla el test" }),
     );
     const stored = useAgentsStore.getState().sessions.find((s) => s.key === key);
     expect(stored?.command).toBe(claude.command);
+  });
+
+  it("sends no task with a command that resumes a conversation", async () => {
+    await useAgentsStore
+      .getState()
+      .launch({ preset: claude, cwd: "/w", projectId: null, initialTask: "arregla el test", openingCommand: "claude --resume abc" });
+
+    const sent = api.openAgentTerminal.mock.lastCall?.[0];
+    expect(sent).toMatchObject({ command: "claude --resume abc" });
+    expect(sent).not.toHaveProperty("task");
+  });
+
+  // TASK-031: a console not heard from is read from what Go holds, and one Go no longer has is stopped.
+  it("notes when a session was opened, and asks Go again for the ones not heard from", async () => {
+    api.openAgentTerminal.mockResolvedValueOnce("go-silent");
+    const silent = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
+    api.openAgentTerminal.mockResolvedValueOnce("go-gone");
+    const gone = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null });
+    expect(useAgentsStore.getState().openedAt["go-silent"]).toBeTypeOf("number");
+
+    handlers.state?.(status("go-silent", "running"));
+    api.listTerminals.mockResolvedValueOnce([status("go-silent", "idle")]);
+    await useAgentsStore.getState().refreshStatuses();
+
+    const state = useAgentsStore.getState();
+    // The event is newer than the list.
+    expect(state.statuses["go-silent"]?.state).toBe("running");
+    expect(state.sessions.find((s) => s.key === silent)?.sessionId).toBe("go-silent");
+    expect(state.sessions.find((s) => s.key === gone)?.sessionId).toBeNull();
   });
 
   it("shows a console launched while another is maximized", async () => {

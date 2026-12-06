@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, GitMerge, ListTodo, Pencil, Play, Plus, RotateCcw, Square, SquareTerminal, Trash2, Trophy, Users, Workflow } from "lucide-react";
 import { RaceDialog } from "./RaceDialog";
 import { TeamDialog } from "./TeamDialog";
@@ -6,6 +6,7 @@ import { PipelinesDialog } from "./PipelinesDialog";
 import { Button } from "../common/Button";
 import { EmptyState } from "../common/EmptyState";
 import { RowActions, type RowAction } from "../common/RowActions";
+import { Tooltip } from "../common/Tooltip";
 import { TaskDialog } from "./TaskDialog";
 import { TaskDetailDialog } from "./TaskDetailDialog";
 import { CARD_ACTION_LABEL, cardAction, reviewLine } from "../../lib/agents/taskDetail";
@@ -17,7 +18,9 @@ import { pushErrorToast } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import {
   COLUMN_LABEL,
+  CONSOLE_STARTING_MS,
   columnOf,
+  isStarting,
   draftTask,
   haltNote,
   isHalted,
@@ -70,6 +73,8 @@ export function TaskBoard({
   const error = useAgentTasksStore((s) => s.error);
   const sessions = useAgentsStore((s) => s.sessions);
   const statuses = useAgentsStore((s) => s.statuses);
+  const openedAt = useAgentsStore((s) => s.openedAt);
+  const refreshStatuses = useAgentsStore((s) => s.refreshStatuses);
   const [editing, setEditing] = useState<AgentTask | null>(null);
   // The task being read whole, and the tab it opens on (TASK-024).
   const [detail, setDetail] = useState<{ task: AgentTask; tab: "journey" | "changes" } | null>(null);
@@ -85,18 +90,44 @@ export function TaskBoard({
   const consoleOf = (task: AgentTask): TaskConsole | undefined => {
     const session = task.console_key ? sessions.find((s) => s.key === task.console_key) : undefined;
     if (!session) return undefined;
-    return { sessionId: session.sessionId, status: session.sessionId ? statuses[session.sessionId] : undefined };
+    return {
+      sessionId: session.sessionId,
+      status: session.sessionId ? statuses[session.sessionId] : undefined,
+      openedAt: session.sessionId ? openedAt[session.sessionId] : undefined,
+    };
   };
+
+  // A console that says nothing counts as starting only for a while (TASK-031). When the first
+  // of those runs out of time, Go is asked what it holds and the board is read again: one timer,
+  // and only while some console is inside that time.
+  const [now, setNow] = useState(() => Date.now());
+  const startingUntil = useMemo(() => {
+    const ends = tasks
+      .map((task) => consoleOf(task))
+      .filter((linked) => isStarting(linked, now))
+      .map((linked) => (linked?.openedAt ?? 0) + CONSOLE_STARTING_MS);
+    return ends.length > 0 ? Math.min(...ends) : null;
+    // consoleOf reads `sessions`, `statuses` and `openedAt`, which are dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, sessions, statuses, openedAt, now]);
+  useEffect(() => {
+    if (startingUntil === null) return;
+    const timer = window.setTimeout(
+      () => void refreshStatuses().finally(() => setNow(Date.now())),
+      Math.max(0, startingUntil - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [startingUntil, refreshStatuses]);
 
   const hasWorktree = (task: AgentTask) => !!task.console_key && !!sessions.find((s) => s.key === task.console_key)?.worktree;
 
   const columns = useMemo(() => {
     const byColumn: Record<TaskColumn, AgentTask[]> = { pending: [], running: [], needs_you: [], review: [], done: [] };
-    for (const task of tasks) byColumn[columnOf(task, consoleOf(task))].push(task);
+    for (const task of tasks) byColumn[columnOf(task, consoleOf(task), now)].push(task);
     return byColumn;
-    // consoleOf reads `sessions` and `statuses`, which are dependencies.
+    // consoleOf reads `sessions`, `statuses` and `openedAt`, which are dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, sessions, statuses]);
+  }, [tasks, sessions, statuses, openedAt, now]);
 
   const act = async (action: () => Promise<unknown>) => {
     try {
@@ -203,6 +234,18 @@ export function TaskBoard({
                         >
                           {task.title}
                         </button>
+                      ) : linked ? (
+                        // A task that works in a console has no stored turns to read: its title
+                        // opens where its work is, in whichever column it sits (TASK-032).
+                        <Tooltip label={t("tasks.openConsole")}>
+                          <button
+                            type="button"
+                            className="text-left text-ui font-medium break-words hover:underline"
+                            onClick={() => onOpenConsole(task.console_key)}
+                          >
+                            {task.title}
+                          </button>
+                        </Tooltip>
                       ) : (
                         <p className="text-ui font-medium break-words">{task.title}</p>
                       )}
@@ -307,7 +350,17 @@ export function TaskBoard({
       )}
 
       {editing && <TaskDialog task={editing} onClose={() => setEditing(null)} />}
-      {detail && <TaskDetailDialog task={detail.task} initialTab={detail.tab} onClose={() => setDetail(null)} />}
+      {detail && (
+        <TaskDetailDialog
+          task={detail.task}
+          initialTab={detail.tab}
+          onClose={() => setDetail(null)}
+          onOpenConsole={(key) => {
+            setDetail(null);
+            onOpenConsole(key);
+          }}
+        />
+      )}
       {racing && <RaceDialog groupId={racing} onClose={() => setRacing(null)} />}
       {teaming && <TeamDialog groupId={teaming} onClose={() => setTeaming(null)} />}
       {pipelining && <PipelinesDialog onClose={() => setPipelining(false)} />}

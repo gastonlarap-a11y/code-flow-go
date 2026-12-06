@@ -23,6 +23,20 @@ export interface TaskConsole {
   /** The Go session behind it; null while the console is stopped. */
   sessionId: string | null;
   status: TerminalStatus | undefined;
+  /** When this run of the app opened that session, in Unix milliseconds; absent when it did not. */
+  openedAt?: number | undefined;
+}
+
+/**
+ * How long a console that has reported nothing still counts as starting (TASK-031). A shell with
+ * heavy rc files prints its first prompt well inside it; past it, silence is not work.
+ */
+export const CONSOLE_STARTING_MS = 10_000;
+
+/** Whether a console is still inside the time it is given to report its first state (TASK-031). */
+export function isStarting(console: TaskConsole | undefined, now: number): boolean {
+  if (!console?.sessionId || console.status || console.openedAt === undefined) return false;
+  return now - console.openedAt < CONSOLE_STARTING_MS;
 }
 
 /**
@@ -30,7 +44,7 @@ export interface TaskConsole {
  *
  * `console` is undefined when the task has none, or when the one it had was removed.
  */
-export function columnOf(task: AgentTask, console: TaskConsole | undefined): TaskColumn {
+export function columnOf(task: AgentTask, console: TaskConsole | undefined, now: number = Date.now()): TaskColumn {
   if (task.status === "pending" || task.status === "done" || task.status === "review") {
     // Stored and final until someone moves it — except a task under review whose agent was sent
     // back to work, which the reconciliation below turns `active` again.
@@ -43,8 +57,10 @@ export function columnOf(task: AgentTask, console: TaskConsole | undefined): Tas
   // that ended, a question, a console that stopped or is gone.
   const state = console?.sessionId ? console.status?.state : undefined;
   if (state === "running") return "running";
-  // A console that has not reported yet is starting, which reads as running (AGT-004).
-  if (console?.sessionId && !console.status) return "running";
+  // A console that has not reported yet is starting, which reads as running (AGT-004) — for as
+  // long as starting takes. One that stays silent is not working: read as running, a console
+  // that failed to open looked exactly like an agent at work, for good (TASK-031).
+  if (isStarting(console, now)) return "running";
   // Its last unattended turn ended well and a console was opened on the work since (TASK-008): a
   // console sitting idle is not a question. The work is there to read, which is Review — unless
   // the console is actually asking, or a pipeline stopped short.
@@ -82,6 +98,8 @@ export function waitingReason(console: TaskConsole | undefined, run: AgentTaskRu
   if (!console) return "tasks.reason.noConsole";
   if (!console.sessionId) return "tasks.reason.stopped";
   const status = console.status;
+  // Open, and it never said anything (TASK-031).
+  if (!status) return "tasks.reason.consoleSilent";
   if (status?.asking === "permission") return "tasks.reason.permission";
   if (status?.asking === "input" || status?.state === "attention") return "tasks.reason.question";
   return "tasks.reason.turnOver";
@@ -92,10 +110,10 @@ export function waitingReason(console: TaskConsole | undefined, run: AgentTaskRu
  * the board hears it from the agent instead of guessing from a quiet console.
  */
 export function openingPrompt(task: Pick<AgentTask, "title" | "goal">): string {
-  // One line: the prompt is typed into a shell as part of a command (AGT-006), and a line break
-  // inside its quotes would leave the shell waiting for the rest.
-  const goal = (task.goal.trim() || task.title.trim()).replace(/\s*\n+\s*/g, " ");
-  return `${goal} — When the task is complete and verified, call the task_done tool with a short summary. If you need a decision from me, call ask_user and stop.`;
+  // As it was written, lines and lists included: the prompt reaches the agent through a file
+  // (AGT-034), not typed into a shell, so nothing has to be flattened into one line.
+  const goal = task.goal.trim() || task.title.trim();
+  return `${goal}\n\nWhen the task is complete and verified, call the task_done tool with a short summary. If you need a decision from me, call ask_user and stop.`;
 }
 
 /** A new, unsaved task for a workspace. */
