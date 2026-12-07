@@ -30,7 +30,7 @@ import { useToastStore } from "../../state/toastStore";
 import { branchChoices, cleanupAfterMerge, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
 import { diffToText } from "../../lib/diffText";
 import { outcomeOf } from "../../lib/agents/workCheck";
-import { awaitsPlan, isHalted, isLive } from "../../lib/agents/tasks";
+import { awaitsPlan, hasConsole, isHalted, isLive } from "../../lib/agents/tasks";
 import { renderMarkdown } from "../../lib/markdown";
 import { useAiRunStore, type AiRunLine } from "../../state/aiRunStore";
 import { AiRunLog } from "../ai/AiRunLog";
@@ -150,7 +150,10 @@ export function TaskDetailDialog({
     };
   }, [loadWork, runMark]);
 
-  const replying = canReply(task);
+  // The console the task works in, while the agents view holds it: one removed since has taken
+  // nothing over, and the task is answered and merged from here (TASK-008).
+  const inConsole = useAgentsStore((s) => hasConsole(task, s.sessions));
+  const replying = canReply(task, inConsole);
   const halted = isHalted(task);
   // A plan that waits to be approved (TASK-028): the same box, with three answers instead of one.
   const planWaits = replying && awaitsPlan(task);
@@ -193,12 +196,24 @@ export function TaskDetailDialog({
           </p>
         )}
 
-        {task.console_key && <ConsoleLine consoleKey={task.console_key} onOpen={onOpenConsole} />}
+        {/* A console that is gone is worth saying only where it was all the task had: with turns
+            of its own, the task is read and answered below. */}
+        {(inConsole || (task.console_key !== "" && !task.run)) && <ConsoleLine consoleKey={task.console_key} onOpen={onOpenConsole} />}
 
         <div {...tabPanelProps("task-detail", tab)} className="flex flex-col gap-3">
           {tab === "journey" && <Journey runs={runs} workspaceId={task.workspace_id} onAsk={ask} />}
           {tab === "changes" && (
-            <Changes task={task} site={site} loaded={runs !== null} work={work} unreadable={unreadable} onDelivered={loadWork} onError={setError} onMerged={onClose} />
+            <Changes
+              task={task}
+              inConsole={inConsole}
+              site={site}
+              loaded={runs !== null}
+              work={work}
+              unreadable={unreadable}
+              onDelivered={loadWork}
+              onError={setError}
+              onMerged={onClose}
+            />
           )}
         </div>
 
@@ -462,6 +477,7 @@ function VerdictView({ verdict, onAsk }: { verdict: ReviewVerdict; onAsk: ((rema
 /** What the task's worktree holds since it was made, the project's check of it, and the hand-over. */
 function Changes({
   task,
+  inConsole,
   site,
   loaded,
   work,
@@ -471,6 +487,8 @@ function Changes({
   onMerged,
 }: {
   task: AgentTask;
+  /** Whether a console the agents view still holds has the task: its merge is that console's. */
+  inConsole: boolean;
   site: AgentTaskRun | null;
   /** Whether the turns were read: until then "no worktree" cannot be said. */
   loaded: boolean;
@@ -622,7 +640,7 @@ function Changes({
       )}
 
       {/* With a console the merge is the console's own dialog, which also stops it (AGT-017). */}
-      {!task.console_key && !working && task.status !== "done" && (
+      {!inConsole && !working && task.status !== "done" && (
         <MergeWork task={task} site={site} uncommitted={uncommittedCount(work.status)} onError={onError} onMerged={onMerged} />
       )}
 

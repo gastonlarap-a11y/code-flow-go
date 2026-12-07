@@ -546,6 +546,25 @@ func TestAFollowUpContinuesWhereTheTaskWorked(t *testing.T) {
 	assert.Equal(t, "second", task.Result)
 }
 
+// TASK-008: a console opened on a turn's work and removed since still has its name on the task.
+// The next turn with no console is the task's own, and the task says so — a name left there hid
+// what the turn waits for (its plan to approve, its work to merge) behind a console that is gone.
+func TestATurnWithNoConsoleLetsGoOfTheOneTheTaskNamed(t *testing.T) {
+	b := newBench(t)
+	b.engine.outcome = agenttasks.Outcome{Text: "first", SessionID: "conv-1"}
+	_, err := b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: b.task.ID, Worktree: true})
+	require.NoError(t, err)
+	opened := b.settled(t)
+	opened.ConsoleKey = "agent-removed-since"
+	_, err = b.store.Save(t.Context(), opened)
+	require.NoError(t, err)
+
+	started, err := b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: b.task.ID, Message: "Go on."})
+	require.NoError(t, err)
+	assert.Empty(t, started.ConsoleKey)
+	assert.Empty(t, b.settled(t).ConsoleKey)
+}
+
 // Without a worktree the agent works in the project's folder, and nothing is committed there: that
 // checkout is the person's.
 func TestWithoutAWorktreeNothingIsCommitted(t *testing.T) {

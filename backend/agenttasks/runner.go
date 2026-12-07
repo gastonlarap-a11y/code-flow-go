@@ -341,7 +341,9 @@ func (r *Runner) begin(ctx context.Context, request StartRequest, attached bool)
 		r.release(task.ID)
 		return Task{}, nil, err
 	}
-	task.Status, task.Result = StatusActive, ""
+	// A turn with no console is the task's own: whatever console it named — one opened on an
+	// earlier turn's work and removed since (TASK-008) — has it no longer.
+	task.Status, task.Result, task.ConsoleKey = StatusActive, "", ""
 	if _, err := r.store.Save(ctx, task); err != nil {
 		r.forget(ctx, where)
 		r.release(task.ID)

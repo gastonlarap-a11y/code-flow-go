@@ -167,9 +167,12 @@ export function cardAction(
  * Whether the task can be told something with no console (TASK-005): its background turn is over,
  * no console took it over, and it is not finished. A team's card is gone on with as a team, from
  * its own dialog.
+ *
+ * `inConsole` is whether a console the agents view still holds has the task (`hasConsole`), not
+ * whether the task names one: a console that was removed has taken nothing over.
  */
-export const canReply = (task: Pick<AgentTask, "status" | "run" | "pipeline" | "progress" | "console_key">): boolean =>
-  task.status !== "pending" && task.status !== "done" && !!task.run && !isWorking(task) && !task.console_key && !isTeam(task);
+export const canReply = (task: Pick<AgentTask, "status" | "run" | "pipeline" | "progress">, inConsole: boolean): boolean =>
+  task.status !== "pending" && task.status !== "done" && !!task.run && !isWorking(task) && !inConsole && !isTeam(task);
 
 /** Who does one step of a pipeline: the workspace's agent of its role, or nobody of its own. */
 export interface CastMember {

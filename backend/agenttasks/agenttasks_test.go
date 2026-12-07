@@ -86,6 +86,15 @@ func TestATaskIsCreatedThenReplaced(t *testing.T) {
 	other, err := store.List(ctx, "w2")
 	require.NoError(t, err)
 	assert.Empty(t, other, "a workspace sees only its own")
+
+	// TASK-024: sent back to wait, it names no console — whoever sends it.
+	saved.Status = agenttasks.StatusPending
+	waiting, err := store.Save(ctx, saved)
+	require.NoError(t, err)
+	assert.Empty(t, waiting.ConsoleKey, "a task that waits to be started names no console")
+	held, err := store.Get(ctx, saved.ID)
+	require.NoError(t, err)
+	assert.Empty(t, held.ConsoleKey)
 }
 
 func TestSaveRefusesWhatTheBoardCannotShow(t *testing.T) {

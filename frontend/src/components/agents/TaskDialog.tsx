@@ -13,7 +13,7 @@ import { useT } from "../../state/languageStore";
 import { acceptsInitialTask, takesRepoContext } from "../../lib/agents/context";
 import { EFFORT_LABEL, effortLevels, modelAndEffort } from "../../lib/agents/effort";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
-import { isHalted, isTeam, isWorking, TEAM } from "../../lib/agents/tasks";
+import { hasConsole, isHalted, isTeam, isWorking, TEAM } from "../../lib/agents/tasks";
 import {
   choosesAgent,
   choosesEngine,
@@ -179,10 +179,11 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
 
   const project = projects.find((p) => p.id === projectId);
   const startable = task.status === "pending";
-  // A task whose background turn is over, and that no console took over, can be sent back to it.
+  // A task whose background turn is over, and that no console took over, can be sent back to it —
+  // a console removed since has taken nothing over (TASK-008).
   // A team's card is only ever gone on with as a team, and only once it has halted.
-  const resumable =
-    !startable && !!task.run && !isWorking(task) && !task.console_key && task.status !== "done" && (!isTeam(task) || halted);
+  const inConsole = useAgentsStore((s) => hasConsole(task, s.sessions));
+  const resumable = !startable && !!task.run && !isWorking(task) && !inConsole && task.status !== "done" && (!isTeam(task) || halted);
   const background = launch.mode === "background";
   const nameValid = background || !launch.worktree || isValidWorktreeName(name);
   // What "With what" has to offer: an agent where one can be given, and a model and effort where the launch has its own.

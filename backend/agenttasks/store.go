@@ -263,6 +263,11 @@ func (s *Store) Save(ctx context.Context, task Task) (Task, error) {
 	if task.ProjectID != nil && *task.ProjectID == "" {
 		task.ProjectID = nil
 	}
+	// A task that waits to be started names no console (TASK-024): one it kept from an earlier
+	// start would be read as a console that has it, by whatever starts it next.
+	if task.Status == StatusPending {
+		task.ConsoleKey = ""
+	}
 
 	launch, err := task.Launch.encode()
 	if err != nil {

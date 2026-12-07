@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canReply,
   cardAction,
   castOf,
   deliverablePaths,
@@ -12,7 +13,7 @@ import {
   withRequest,
   worktreeOf,
 } from "./taskDetail";
-import { awaitsPlan, draftTask, pipelineToApprove, plansAhead, type TaskConsole } from "./tasks";
+import { awaitsPlan, draftTask, hasConsole, pipelineToApprove, plansAhead, type TaskConsole } from "./tasks";
 import type { AgentPipelineStep, AgentTask, AgentTaskRun, FileDiffInfo, RepoStatusInfo, WorkspaceAgent } from "../../types/domain";
 
 const run = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
@@ -291,5 +292,37 @@ describe("where a turn read (TASK-029)", () => {
       params: { folder: "harness", files: 0 },
     });
     expect(readPlace({ root: "", kind: "elsewhere", files: 2 })).toEqual({ key: "tasks.detail.read.elsewhere", params: { files: 2 } });
+  });
+});
+
+describe("canReply", () => {
+  const over = task({ status: "active", run: run({ state: "done" }) });
+
+  it("is for a task whose background turn is over and that no console has", () => {
+    expect(canReply(over, false)).toBe(true);
+    expect(canReply(over, true)).toBe(false);
+  });
+
+  // TASK-008: what it names is not what has it — the console may have been removed since.
+  it("does not ask what console the task names, only whether one has it", () => {
+    const named = task({ ...over, console_key: "k1" });
+    expect(canReply(named, hasConsole(named, []))).toBe(true);
+    expect(canReply(named, hasConsole(named, [{ key: "k1" }]))).toBe(false);
+  });
+
+  it("is not for a task that waits, is finished, is working or is a team's card", () => {
+    expect(canReply(task({ status: "pending", run: run({}) }), false)).toBe(false);
+    expect(canReply(task({ status: "done", run: run({}) }), false)).toBe(false);
+    expect(canReply(task({ status: "active", run: run({ state: "running" }) }), false)).toBe(false);
+    expect(canReply(task({ status: "active", run: null }), false)).toBe(false);
+    expect(canReply(task({ status: "active", run: run({}), pipeline: "team" }), false)).toBe(false);
+  });
+});
+
+describe("hasConsole", () => {
+  it("is a console the agents view holds, not a name the task kept", () => {
+    expect(hasConsole({ console_key: "" }, [{ key: "" }])).toBe(false);
+    expect(hasConsole({ console_key: "k1" }, [])).toBe(false);
+    expect(hasConsole({ console_key: "k1" }, [{ key: "k2" }, { key: "k1" }])).toBe(true);
   });
 });
