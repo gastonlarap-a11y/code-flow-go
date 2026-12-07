@@ -407,6 +407,8 @@ func (b *bench) settled(t *testing.T) agenttasks.Task {
 		task, err = b.store.Get(t.Context(), b.task.ID)
 		return err == nil && task.Run != nil && task.Run.ID == last.Run.ID
 	}, 10*time.Second, 5*time.Millisecond)
+	// And that announcement comes a moment before the goroutine lets the task go.
+	require.Eventually(t, func() bool { return !b.runner.Busy(b.task.ID) }, 5*time.Second, 5*time.Millisecond)
 	return task
 }
 

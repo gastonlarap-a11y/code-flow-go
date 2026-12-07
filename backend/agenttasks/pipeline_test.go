@@ -32,6 +32,9 @@ func (b *bench) finished(t *testing.T) agenttasks.Task {
 		task = last
 		return true
 	}, 5*time.Second, 5*time.Millisecond)
+	// Its last announcement comes a moment before its goroutine lets the task go: a test that
+	// goes on with it at once is not to be refused as busy.
+	require.Eventually(t, func() bool { return !b.runner.Busy(b.task.ID) }, 5*time.Second, 5*time.Millisecond)
 	return task
 }
 

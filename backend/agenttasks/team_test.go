@@ -48,6 +48,9 @@ func (b *bench) teamEnded(t *testing.T) (agenttasks.Task, agenttasks.Team) {
 			return false
 		}
 	}, 5*time.Second, 5*time.Millisecond)
+	// What is stored says the team ended a moment before its goroutine lets the lead go, and a
+	// test that goes on with the team at once would be refused as busy — on a slow machine only.
+	require.Eventually(t, func() bool { return !b.runner.Busy(b.task.ID) }, 5*time.Second, 5*time.Millisecond)
 	team, err := b.runner.Team(t.Context(), lead.GroupID)
 	require.NoError(t, err)
 	require.NotNil(t, team)
