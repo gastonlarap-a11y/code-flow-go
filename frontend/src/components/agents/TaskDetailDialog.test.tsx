@@ -267,3 +267,47 @@ describe("the detail of a task that works in a console (TASK-032)", () => {
     expect(screen.queryByRole("button", { name: "Open its console" })).toBeNull();
   });
 });
+
+// TASK-008: a console opened on a background task's work, or one it was first started in, and
+// removed since. The task still names it; nothing has it.
+describe("the detail of a background task whose console was removed", () => {
+  const planned = run({ step: "plan", text: "## Plan\n\n1. Add the export." });
+  const waiting: AgentTask = {
+    ...draftTask("w1", null),
+    id: "t1",
+    title: "Validate",
+    status: "active",
+    console_key: "k-gone",
+    pipeline: "plan-implement",
+    run: planned,
+    progress: {
+      step: "plan", step_index: 1, steps: 2, attempt: 1, dispatches: 1, state: "halted", note: "The plan is ready.", resume_at: null,
+      updated: [], asks: 0, review: null, awaiting: "plan", approve_plan: true, provider: "", model: "", effort: "",
+    },
+  };
+  const session: AgentSession = {
+    key: "k-gone", sessionId: "go-1", title: "Validate", presetId: "claude", command: "claude", cwd: "/w", projectId: null,
+    worktree: null, repoContext: true, workspaceId: "w1", agentId: null,
+  };
+  const show = (sessions: AgentSession[]) => {
+    vi.mocked(invoke).mockImplementation((command: string) => Promise.resolve(command === "list_agent_task_runs" ? [planned] : []));
+    useAgentsStore.setState({ sessions, statuses: {} });
+    render(<TaskDetailDialog task={waiting} onClose={() => undefined} onOpenConsole={() => undefined} />);
+  };
+
+  it("offers the plan to approve, to change or to reject, and says nothing of the console", async () => {
+    show([]);
+
+    expect(await screen.findByRole("button", { name: "Approve and implement" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ask for changes" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
+    expect(screen.queryByText("Its console was removed")).toBeNull();
+  });
+
+  it("leaves the answer to the console while the agents view still holds it", async () => {
+    show([session]);
+
+    expect(await screen.findByRole("button", { name: "Open its console" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve and implement" })).toBeNull();
+  });
+});

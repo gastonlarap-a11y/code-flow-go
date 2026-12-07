@@ -291,9 +291,26 @@ its own: it is stopped by the person, or by the pipeline's `max_minutes`.
   review and the merge are where they are for any agent (AGT-023). From then on the task is the
   console's (TASK-003).
 
+**A console that was removed has taken nothing over** (3.37.1). `console_key` is a name, and the
+console it names may be gone: removing a console does not rewrite the task. Until 3.37.1 the board
+read the task by the console the agents view held, and its detail and its form by the name alone —
+so a task whose plan waited to be approved (TASK-028) showed "Approve the plan" on its card and,
+once opened, "Its console was removed" with no box to approve, to answer or to merge in. Now
+everything that asks "does a console have this task" asks the same thing, `hasConsole(task,
+sessions)`: the name, and a console of that name in the agents view. A task with turns of its own
+and no such console is read, answered, approved and merged from its detail; the line about the
+removed console is said only where the console was all the task had (TASK-032).
+
+Two rules keep the name from outliving its use, in Go, where every row is written:
+- `Store.Save` stores a `pending` task with no `console_key` (the rule of TASK-024, for whoever
+  saves it).
+- `Runner.begin` clears it when a turn with no console starts: that turn is the task's own.
+
 **Edge cases**:
 - A task under review whose turns are continued in a console goes back to "In progress" as soon as
   that console is working (TASK-003): opening the console is going back to work.
+- A row written before 3.37.1 that still names a removed console needs no repair: it reads as a
+  task with no console, and its next background turn clears the name.
 
 **Measured** (2026-12-04, macOS, Claude Code 2.1.337, the server build driven in a browser): a task
 asking for one new file, started in the background in a worktree of its own, went "In progress"
@@ -979,7 +996,8 @@ its dialog, where it is started in a console or in the background.
 
 **A pending task names no console.** Whatever sends a task back to Pending — Start again, or
 Reopen on a card whose console is gone — clears `console_key`. Reopen kept it before, so a task
-started again still named a console that had been removed.
+started again still named a console that had been removed. Since 3.37.1 the store holds to it as
+well (`Store.Save`), for a row saved by anything else (TASK-008).
 
 **Column.** An active task whose last background turn ended well and whose console is not
 running and not asking sits in **Review**, not in Needs you: a console opened on finished work and
@@ -1188,7 +1206,8 @@ read outside the console. Two places now lead there:
   since (TASK-008). A line above its tabs gives the console's state as the agents view names it
   (the same dot and words), "This task works in a console: what the agent does is read there",
   and "Open its console", which closes the detail and shows that console. When the console was
-  removed the line says so and has no button.
+  removed the line is not shown and the detail is that of a task with no console (TASK-008,
+  3.37.1); a task with no turn of its own, whose console was all it had, is still told so.
 **Why**: what a background turn does is read in the detail (TASK-029); a task in a console had
 nothing to read and, while it worked, no visible way to where its work is.
 

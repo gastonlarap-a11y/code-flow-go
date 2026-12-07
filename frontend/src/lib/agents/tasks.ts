@@ -28,6 +28,14 @@ export interface TaskConsole {
 }
 
 /**
+ * Whether the console a task names is one the agents view still holds (TASK-008). A key alone is
+ * not a console: the one it names may have been removed since, and a task whose turns ran in the
+ * background is then answered, approved and merged from its detail, as if it never had one.
+ */
+export const hasConsole = (task: Pick<AgentTask, "console_key">, sessions: readonly { key: string }[]): boolean =>
+  task.console_key !== "" && sessions.some((session) => session.key === task.console_key);
+
+/**
  * How long a console that has reported nothing still counts as starting (TASK-031). A shell with
  * heavy rc files prints its first prompt well inside it; past it, silence is not work.
  */
