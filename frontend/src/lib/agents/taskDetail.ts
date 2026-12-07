@@ -1,3 +1,4 @@
+import { changedPath } from "../changedFiles";
 import type { TranslationKey } from "../i18n/translations";
 import { awaitsPlan, awaitsRefused, isHalted, isTeam, isWorking, type TaskColumn, type TaskConsole } from "./tasks";
 import type {
@@ -94,7 +95,41 @@ export function worktreeOf(runs: readonly AgentTaskRun[]): AgentTaskRun | null {
 }
 
 /** A diffed file's path: its new side, or the old one for a deletion. */
-export const diffPath = (file: FileDiffInfo): string => file.new_path ?? file.old_path ?? "";
+export const diffPath = changedPath;
+
+/**
+ * The turns the journey shows open before the person opens or folds any (TASK-045): the one in
+ * course, and the last one when the task waits for the person — it holds what they have to read to
+ * go on. Every other turn is its one line: a long task read as a list, not as a scroll.
+ */
+export function openTurns(runs: readonly Pick<AgentTaskRun, "id" | "state">[], waits: boolean): string[] {
+  const open = runs.filter((run) => run.state === "queued" || run.state === "running").map((run) => run.id);
+  const last = runs[runs.length - 1];
+  if (waits && last && !open.includes(last.id)) open.push(last.id);
+  return open;
+}
+
+/** How long the gist of a folded turn may be. */
+const GIST_LENGTH = 140;
+
+/**
+ * What a folded turn says of its answer in one line (TASK-045): its first line that says
+ * something, without the Markdown that would only be noise there. "" when it answered nothing.
+ */
+export function turnGist(text: string): string {
+  for (const raw of text.split("\n")) {
+    // A fence names a language, which is not what the turn said.
+    if (/^\s*(```|~~~)/.test(raw)) continue;
+    const line = raw
+      .replace(/^[\s>#*\-+]+/, "")
+      .replace(/[*_`]/g, "")
+      .trim();
+    // A rule says nothing; neither does the opening brace of a structured answer.
+    if (line === "" || /^[{}[\]|=-]+$/.test(line)) continue;
+    return line.length > GIST_LENGTH ? `${line.slice(0, GIST_LENGTH - 1)}…` : line;
+  }
+  return "";
+}
 
 /**
  * Every path a hand-over can take: the files the diff holds, then what git does not diff — the

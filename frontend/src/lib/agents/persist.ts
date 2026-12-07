@@ -16,6 +16,11 @@ export interface AgentWorktreeRef {
   repoPath: string;
   /** The branch it started from, offered as the merge target; null for one made before 3.15. */
   base: string | null;
+  /**
+   * The worktree is a task's, which the console was opened on (TASK-008): closing the console
+   * leaves it, since the task's turns still work in it (AGT-038). Absent for the console's own.
+   */
+  ofTask?: true;
 }
 
 export interface AgentSessionRecord {
@@ -120,5 +125,5 @@ function toWorktree(value: unknown): AgentWorktreeRef | null {
   const w = value as Record<string, unknown>; // narrowed field by field below
   if (typeof w.path !== "string" || typeof w.branch !== "string" || typeof w.repoPath !== "string") return null;
   const base = typeof w.base === "string" && w.base !== "" ? w.base : null;
-  return { path: w.path, branch: w.branch, repoPath: w.repoPath, base };
+  return { path: w.path, branch: w.branch, repoPath: w.repoPath, base, ...(w.ofTask === true ? { ofTask: true as const } : {}) };
 }

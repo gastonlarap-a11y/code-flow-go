@@ -291,6 +291,22 @@ func Register(r *bridge.Registry, deps Deps) {
 		}
 		return MergeWorktree(ctx, repo, deps.WorktreeRoot, branch, target, name, email)
 	})
+	// The worktree's work, committed or not, left in the target's checkout as uncommitted changes;
+	// the worktree and its agent branch go (GIT-057).
+	withRepo("worktree_land", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
+		path, err := bridge.Arg[string](p, "path")
+		if err != nil {
+			return nil, err
+		}
+		target, err := bridge.Arg[string](p, "target")
+		if err != nil {
+			return nil, err
+		}
+		return LandWorktree(ctx, repo, deps.WorktreeRoot, path, target)
+	})
+	withRepo("landed_conflicts", func(ctx context.Context, repo string, _ bridge.Params) (any, error) {
+		return LandedConflicts(ctx, repo)
+	})
 	withRepo("worktree_remove", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
 		path, err := bridge.Arg[string](p, "path")
 		if err != nil {

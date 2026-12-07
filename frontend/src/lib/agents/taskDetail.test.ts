@@ -5,11 +5,13 @@ import {
   castOf,
   deliverablePaths,
   folderName,
+  openTurns,
   parseVerdict,
   planToApprove,
   readPlace,
   remarkRequest,
   reviewLine,
+  turnGist,
   withRequest,
   worktreeOf,
 } from "./taskDetail";
@@ -104,6 +106,36 @@ describe("worktreeOf", () => {
     expect(worktreeOf([first, run({ id: "r3" })])?.id).toBe("r1");
     expect(worktreeOf([run({})])).toBeNull();
     expect(worktreeOf([])).toBeNull();
+  });
+});
+
+describe("the journey folded (TASK-045)", () => {
+  const turn = (id: string, state: AgentTaskRun["state"]) => ({ id, state });
+
+  it.each([
+    { name: "a finished task shows every turn as its line", runs: [turn("a", "done"), turn("b", "done")], waits: false, open: [] },
+    { name: "the turn in course is open", runs: [turn("a", "done"), turn("b", "running")], waits: false, open: ["b"] },
+    { name: "a queued turn counts as in course", runs: [turn("a", "done"), turn("b", "queued")], waits: false, open: ["b"] },
+    { name: "the last turn is open when the task waits for the person", runs: [turn("a", "done"), turn("b", "failed")], waits: true, open: ["b"] },
+    { name: "a turn in course is not listed twice", runs: [turn("a", "running")], waits: true, open: ["a"] },
+    { name: "no turns, nothing open", runs: [], waits: true, open: [] },
+  ])("$name", ({ runs, waits, open }) => {
+    expect(openTurns(runs, waits)).toEqual(open);
+  });
+
+  it.each([
+    { name: "the first line that says something", text: "\n\n## Plan\n\n- do this", gist: "Plan" },
+    { name: "without Markdown marks", text: "**Done**: the `reader` now reads it", gist: "Done: the reader now reads it" },
+    { name: "past a fence and the brace of a structured answer", text: "```json\n{\n  \"verdict\": \"ok\"\n}\n```", gist: '"verdict": "ok"' },
+    { name: "nothing for an empty answer", text: "  \n", gist: "" },
+  ])("the gist is $name", ({ text, gist }) => {
+    expect(turnGist(text)).toBe(gist);
+  });
+
+  it("cuts a long first line", () => {
+    const gist = turnGist("x".repeat(400));
+    expect(gist).toHaveLength(140);
+    expect(gist.endsWith("…")).toBe(true);
   });
 });
 

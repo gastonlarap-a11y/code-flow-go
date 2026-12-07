@@ -80,6 +80,14 @@ func (ClaudeCommands) BuildCommand(inv Invocation) []string {
 		args = append(args, "--settings", string(encoded))
 	}
 
+	// The workspace's skills, as a plugin of this run alone (AI-068). `--add-dir` loads a folder's
+	// `.claude/skills` only with the `project` setting source, which the line below leaves out;
+	// a plugin folder loads under `user` alone, in print mode, and its skill's own files can be
+	// read by a run held to reading — measured 2026-12-07 (Claude Code 2.1.337).
+	if inv.SkillsPlugin != "" {
+		args = append(args, "--plugin-dir", inv.SkillsPlugin)
+	}
+
 	args = append(args, "--output-format", "stream-json", "--verbose")
 
 	// `--setting-sources user` keeps the *analysed* repository's own configuration out of the run.
@@ -111,8 +119,16 @@ func (ClaudeCommands) BuildCommand(inv Invocation) []string {
 		//
 		// A run can also have tools that exist and are not approved (AI-066): a call to one is
 		// refused, and listed in the result's `permission_denials`, unless a rule allows it.
-		args = append(args, "--tools", strings.Join(union(inv.AllowedTools, inv.Tools), ","))
-		if approved := approvedAhead(inv.AllowedTools); len(approved) > 0 {
+		exist, approved := union(inv.AllowedTools, inv.Tools), approvedAhead(inv.AllowedTools)
+		// A run that names its tools has no way to open a skill unless the tool that opens one is
+		// among them (AI-068): the skill was listed to the model and never used — measured
+		// 2026-12-07 (Claude Code 2.1.337). The tool hands over a skill's text and nothing else,
+		// so it joins a run that only reads without making it one that writes.
+		if inv.SkillsPlugin != "" {
+			exist, approved = append(exist, skillTool), append(approved, skillTool)
+		}
+		args = append(args, "--tools", strings.Join(exist, ","))
+		if len(approved) > 0 {
 			args = append(args, "--allowedTools", strings.Join(approved, ","))
 		}
 		// A run that names its tools and brings no servers of its own cannot call the person's:
@@ -232,6 +248,9 @@ func union(first, second []string) []string {
 	}
 	return out
 }
+
+// skillTool is the built-in tool that opens a skill.
+const skillTool = "Skill"
 
 // readsWhereItRuns are the tools that need no approval inside the run's folder and the folders
 // added to it, and are refused everywhere else unless named bare in `--allowedTools`.

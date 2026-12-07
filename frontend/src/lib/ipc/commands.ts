@@ -53,6 +53,8 @@ import type {
   FileEntry,
   GitIdentity,
   JobHistoryEntry,
+  LandOutcome,
+  Landing,
   MergeOutcome,
   NewProject,
   PrActionOutcome,
@@ -340,6 +342,16 @@ export const worktreeList = (repoPath: string, against?: string) =>
  * `target` is the branch it has checked out (GIT-053). */
 export const worktreeMerge = (repoPath: string, branch: string, target: string) =>
   invoke<MergeOutcome>("worktree_merge", { repoPath, branch, target });
+
+/** Brings everything a worktree holds, committed or not, into the checkout of `target` as
+ * uncommitted changes, then removes the worktree and its agent branch (GIT-057). Nothing is
+ * committed; a conflict is left in the checkout's index for the conflict panel. */
+export const worktreeLand = (repoPath: string, path: string, target: string) =>
+  invoke<LandOutcome>("worktree_land", { repoPath, path, target });
+
+/** Whether the conflicts a checkout holds were left by a landing, and from which branch (GIT-057):
+ * conflicts with no merge in progress are otherwise a stash's, and are discarded as such. */
+export const landedConflicts = (repoPath: string) => invoke<Landing>("landed_conflicts", { repoPath });
 
 /** Refused for uncommitted work unless `force`; only an `agent/` branch is ever deleted. */
 export const worktreeRemove = (repoPath: string, path: string, opts: { force: boolean; deleteBranch: boolean }) =>

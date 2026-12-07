@@ -978,11 +978,15 @@ A card whose task has a background turn opens, by its title, **the task's detail
 - **Journey**: every turn, oldest first (`list_agent_task_runs`) — its step, how it ended, engine
   and model, tokens, its error and its whole answer. An answer that is a reviewer's verdict
   (`{"verdict","must","should","nit"}`) is shown as that: approved or not, then its remarks by
-  weight with their `file:line`. Anything else is shown as it came.
+  weight with their `file:line`. Anything else is shown as it came. Since 3.41.0 a turn is one
+  line until it is opened (TASK-045).
 - **Changes**: what the task's worktree holds that the commit it was made from does not, uncommitted
   edits to tracked files included (`worktree_changes_since`, the base being the turn's own `base`),
   with the project's check of it (`check_agent_work`, AGT-023, whose `target` may be that commit).
-  A task that worked in the project's folder has no worktree and says so.
+  A task that worked in the project's folder has no worktree and says so. Since 3.41.0 the files
+  are a tree — folders and their files on the left, the chosen file's diff on the right
+  (`ChangedFilesBrowser`, `22-agent-terminals.md` AGT-037) — instead of every file's diff one
+  under another.
 - **Answering**: the box that sends the agent back to work (TASK-005) is in the detail; each remark
   of a verdict has "Ask for this change", which adds it to the box as `- file:line — text`, once.
 
@@ -1075,21 +1079,32 @@ A task started **in a console** takes an agent too, when its tool is one that is
 workspace's context: the console is told the agent's prompt (`22-agent-terminals.md` AGT-031). The
 tool and its model stay the preset's.
 
-### TASK-027 Merging a task's work from its detail
+### TASK-027 Taking a task's work from its detail
 
-The detail's Changes tab merges the task's branch into a local branch of the person's — the
-checked-out one by default — with `worktree_merge` (GIT-053), so work done in the background needs
-no console to be taken. Offered when the task has no console (with one, the merge is the console's
-dialog, AGT-017), is not being worked on and is not done.
+The detail's Changes tab takes the task's work into a local branch of the person's — the
+checked-out one by default — so work done in the background needs no console to be taken. Offered
+when the task has no console (with one, it is the console's dialog, AGT-017), is not being worked
+on and is not done.
+
+Since 3.41.0 the main button is **Bring in** (`worktree_land`, GIT-057): the work — its commits and
+whatever the worktree holds uncommitted — arrives in the target branch's checkout **as uncommitted
+changes**, the worktree and its `agent/` branch are removed, and the task becomes **done**. What
+the work is recorded as, and when, is the person's (`22-agent-terminals.md` AGT-037 has the rule
+whole: the confirmation, conflicts, a target checked out nowhere). **Merge with a commit**
+(`worktree_merge`, GIT-053) stays beside it as the secondary button, and is the only one offered
+for a target that is checked out nowhere — there is no folder to leave changes in, and the panel
+says so. What follows is that merge's:
 
 - A branch with more than one commit of its own says so, pointing at the hand-over above it
-  (TASK-025): merging does not squash.
+  (TASK-025): merging does not squash. Said only where the merge is what is offered — bringing in
+  leaves no commits to count.
 - Conflicts merge nothing into a branch that is not checked out, and leave the checked-out one
   mid-merge for the Changes view; either way the task stays where it is and the dialog says which.
 - A merge that settles marks the task **done** and, when "Delete the worktree and its branch after
   merging" is ticked (the default), removes both — unless the worktree holds files that are not
   committed, which keeps it and says how many (AGT-032).
-**Frontend dependency**: `TaskDetailDialog` (`MergeWork`); `cleanupAfterMerge`, `uncommittedCount`.
+**Frontend dependency**: `TaskDetailDialog` (`MergeWork`); `cleanupAfterMerge`, `uncommittedCount`;
+`lib/agents/worktreeEnd.ts` (`reportLanding`), `branches.ts` (`checkoutOf`).
 
 ### TASK-028 A plan the person approves before anything is built on it
 **Implementation**: `backend/agenttasks/pipelinerun.go` (`runPipeline`) · `runner.go`
@@ -2220,6 +2235,58 @@ whose last turn was refused something says so in a line.
 **Frontend dependency**: the files above; `TaskBoard.tsx`, `lib/agents/tasks.ts` (`waitsFor`,
 `awaitsRefused`), `taskDetail.ts` (`cardAction`), `taskCalls.ts` (`callOf`, `callCount`).
 **Markers**: none. What was measured against the real CLI is AI-067's note.
+
+### TASK-045 The journey is read folded
+**Implementation**: `frontend/src/lib/agents/taskDetail.ts` (`openTurns`, `turnGist`) ·
+`frontend/src/components/agents/TaskDetailDialog.tsx` (`Journey`)
+**Behaviour**: New in 3.41.0. A task of a dozen turns was a dozen whole answers one under another,
+and the turn that mattered was found by scrolling. Each turn of the Journey (TASK-024) is now
+**one line** — its step, how it ended, engine and model, what it spent, and a gist — and opens when
+the line is pressed (`aria-expanded`); its answer, its error, its refusals and what the person said
+to it are inside.
+
+- **Open to begin with** (`openTurns`): the turn that is running, and the last turn when the task
+  waits for the person's answer — a step that asked, a plan to approve, a refusal to decide
+  (TASK-022, TASK-028, TASK-044). Every other turn starts folded. What the person opens or folds
+  by hand is kept while the detail is open, and wins over that default.
+- **The gist** (`turnGist`) is a reviewer's verdict in its own words (TASK-024); "It asks N
+  question(s)" for a turn that asked; otherwise the first line of its error or its answer that says something —
+  a line that only opens a code fence is passed over, Markdown marks are taken off, and it is cut
+  at 140 characters with `…`.
+- **Open all / Fold all** above the list, when the task has more than one turn.
+**Edge cases**:
+- A task with one turn shows no button; its turn follows the same rule.
+- A turn with neither answer nor error has no gist and still opens.
+- Following a live task (TASK-041) scrolls to the running turn, which is open by the rule above.
+**Frontend dependency**: `TaskDetailDialog`.
+**Markers**: none
+
+### TASK-046 A background turn is handed the workspace's skills
+**Implementation**: `backend/agenttasks/runner.go` (`Turn.SkillsPlugin`, `Workplace.Skills`,
+`Runner.turn`) · `backend/app/agenttasks.go` (`taskWorkplace.Skills`, `taskEngine.Turn`) ·
+`backend/app/agentplugin.go` (`agentContext.SkillsPlugin`)
+**Behaviour**: New in 3.41.0. A console of a workspace has always had its enabled skills
+(`22-agent-terminals.md` AGT-019); a background turn had none, so how a team builds, tests and
+names things reached the work only when someone watched it. Every turn of a task whose repository
+is a project of a workspace — one that writes, one that only reads, a pipeline's step, a judge —
+is now started with them, where its engine can load them (Claude Code, `05-ai-engines.md` AI-068).
+
+- **Staged per workspace**, as each turn starts: `{base}/agents/skills-plugin-<hash(workspace)>/`,
+  built aside and renamed into place, holding the enabled skills only and removed when none is
+  enabled. Nothing is written into the repository or into the person's Claude Code.
+- **Not the folder a console is granted.** A console's copy is the skill as installed; a turn's
+  copy has each skill's `allowed-tools` removed (AI-068), because a skill may not approve for
+  itself what nobody is there to be asked about.
+- **The turn is told nothing more.** The engine lists the skills to the model by name and
+  description, as `workspace:<name>`; the prompts of `backend/agenttasks/prompts/` are unchanged.
+**Edge cases**:
+- Skills that cannot be listed or staged are no skills for that turn: it runs as it did before
+  3.41.0 and is not held up.
+- A repository that is a project of no workspace has none.
+- A turn routed to another engine is started without them and is not told of them.
+- A skill switched off between two turns of a pipeline is gone from the next one.
+**Frontend dependency**: none — Settings → Skills is what it always was.
+**Markers**: none. What was measured against the real CLI is AI-068's note.
 
 ### What an unattended turn may run is the person's own configuration
 

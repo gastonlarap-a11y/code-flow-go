@@ -117,7 +117,10 @@ interface AgentsState {
   setAgent: (key: string, agent: { id: string; name: string } | null) => Promise<void>;
   startAll: () => Promise<void>;
   stop: (key: string) => Promise<void>;
-  /** Stops it and forgets it. A worktree it ran in stays — removing one is its own decision. */
+  /**
+   * Stops it and forgets it. A worktree it ran in stays: what becomes of one is decided by whoever
+   * closes the console (`closeConsole`, AGT-038), not here.
+   */
   remove: (key: string) => Promise<void>;
   rename: (key: string, title: string) => void;
   focus: (key: string) => void;

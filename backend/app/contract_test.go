@@ -147,6 +147,10 @@ var newSincePort = []string{
 	"worktree_remove",
 	"worktree_merge",
 	"worktree_diff",
+	// An agent's work left in the target's checkout as uncommitted changes (04-git.md GIT-057).
+	"worktree_land",
+	// Whether a checkout's conflicts were left by that landing, for the conflict panel (GIT-057).
+	"landed_conflicts",
 
 	// The change a saved review judged, for reading its findings in line (07-review-pipeline.md
 	// REVIEW-049).

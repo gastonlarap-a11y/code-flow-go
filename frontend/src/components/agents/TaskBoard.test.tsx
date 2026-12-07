@@ -13,6 +13,7 @@ vi.mock("../../lib/bridge/host", () => ({
 import { invoke } from "../../lib/bridge/host";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
+import { useConfirmStore } from "../../state/confirmStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { CONSOLE_STARTING_MS, draftTask } from "../../lib/agents/tasks";
 import { TaskBoard } from "./TaskBoard";
@@ -182,5 +183,85 @@ describe("a card under review", () => {
     useAgentTasksStore.setState({ tasks: [underReview("")] });
     render(<TaskBoard onOpenConsole={() => undefined} onReviewWork={() => undefined} />);
     expect(column("Review").getByRole("button", { name: "Review changes" })).toBeTruthy();
+  });
+});
+
+// AGT-038: a task's worktree does not outlive it as a branch nobody remembers.
+describe("deleting a card whose turns worked in a worktree", () => {
+  const turn: NonNullable<AgentTask["run"]> = {
+    id: "r1", task_id: "t4", state: "done", step: "", provider: "claude", model: "opus", effort: "", session_id: "", repo_path: "/repo",
+    work_path: "/wt/task-4", branch: "agent/task-4", base: "abc", prompt: "", message: "", text: "Done.", error: "", billed_tokens: null,
+    cached_tokens: null, cost_usd: null, activity: null, started_at: "", ended_at: "",
+  };
+  const worked: AgentTask = { ...draftTask("w1", null), id: "t4", title: "Export the list", status: "review", run: turn };
+  const called = (command: string) => vi.mocked(invoke).mock.calls.filter(([name]) => name === command);
+
+  /** The board with the task, its worktree holding `ahead` commits and `changed` uncommitted files. */
+  const show = (ahead: number, changed: number) => {
+    useAgentsStore.setState({ sessions: [], statuses: {}, openedAt: {} });
+    useAgentTasksStore.setState({ tasks: [worked] });
+    const answers: Record<string, unknown> = {
+      list_agent_task_runs: [turn],
+      list_branches: [
+        { name: "main", is_head: true, is_remote: false, upstream: null, ahead: 0, behind: 0, target: null },
+        { name: "agent/task-4", is_head: false, is_remote: false, upstream: null, ahead: 0, behind: 0, target: null },
+      ],
+      worktree_list: [
+        { path: "/repo", branch: "main", head: "abc", main: true, managed: false, ahead: 0, behind: 0, changed: 0, prunable: false },
+        { path: "/wt/task-4", branch: "agent/task-4", head: "def", main: false, managed: true, ahead, behind: 0, changed, prunable: false },
+      ],
+      get_setting: null,
+      // Read by the detail, when it is opened on the task's changes.
+      get_status: { staged: [], unstaged: [], untracked: [], conflicted: [] },
+    };
+    vi.mocked(invoke).mockImplementation((command: string) => Promise.resolve(command in answers ? answers[command] : []));
+    render(<TaskBoard onOpenConsole={() => undefined} onReviewWork={() => undefined} />);
+    // The menu is a popover, which jsdom never opens: its item is there all the same.
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete", hidden: true }));
+  };
+  const answer = async (value: string | null) => {
+    await waitFor(() => expect(useConfirmStore.getState().request).not.toBeNull());
+    await act(async () => {
+      useConfirmStore.getState().respond(value);
+      await Promise.resolve();
+    });
+  };
+
+  it("removes a worktree that holds no work, and its branch, with the task", async () => {
+    show(0, 0);
+    await answer("confirm");
+
+    await waitFor(() => expect(called("worktree_remove")).toHaveLength(1));
+    expect(called("delete_agent_task")[0]?.[1]).toEqual({ id: "t4" });
+    expect(called("worktree_remove")[0]?.[1]).toEqual({ repoPath: "/repo", path: "/wt/task-4", force: false, deleteBranch: true });
+  });
+
+  it("says what the worktree holds, and deletes nothing when the person goes to its changes instead", async () => {
+    show(2, 1);
+    await waitFor(() => expect(useConfirmStore.getState().request?.message).toContain("2 commit(s) and 1 uncommitted file(s)"));
+    await answer("changes");
+
+    // The detail opens on what the task changed, where the work is brought in from.
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(called("delete_agent_task")).toHaveLength(0);
+    expect(called("worktree_remove")).toHaveLength(0);
+    expect(useAgentTasksStore.getState().tasks).toHaveLength(1);
+  });
+
+  it("discards the work only when the person chose to", async () => {
+    show(2, 1);
+    await answer("discard");
+
+    await waitFor(() => expect(called("worktree_remove")).toHaveLength(1));
+    expect(called("delete_agent_task")).toHaveLength(1);
+    expect(called("worktree_remove")[0]?.[1]).toMatchObject({ path: "/wt/task-4", force: true, deleteBranch: true });
+  });
+
+  it("deletes nothing when the question is cancelled", async () => {
+    show(2, 1);
+    await answer(null);
+
+    expect(called("delete_agent_task")).toHaveLength(0);
+    expect(called("worktree_remove")).toHaveLength(0);
   });
 });

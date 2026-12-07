@@ -129,6 +129,26 @@ export interface MergeOutcome {
   conflicts: string[];
 }
 
+/** What bringing a worktree's work into its target's checkout left (GIT-057). */
+export interface LandOutcome {
+  status: "landed" | "conflicts" | "nothing";
+  target: string;
+  /** The working tree that received the changes. */
+  checkout: string;
+  /** Paths written or removed there, conflicted ones included. */
+  files: string[];
+  conflicts: string[];
+  /** Whether the worktree and its agent branch are gone, and why not. */
+  removed: boolean;
+  remove_error: string | null;
+}
+
+/** Whether a checkout's unresolved conflicts were left by a landing, and from which branch (GIT-057). */
+export interface Landing {
+  pending: boolean;
+  branch: string;
+}
+
 export interface ConflictFile {
   path: string;
 }

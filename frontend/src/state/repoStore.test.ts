@@ -69,6 +69,7 @@ vi.mock("../lib/ipc/commands", () => {
     listRemotes: ok([]),
     isMerging: ok(false),
     listConflicts: ok([]),
+    landedConflicts: ok({ pending: false, branch: "" }),
     getCommitDiff: ok([]),
     listCommitFiles: ok([]),
     getCommitFileDiff: ok([]),
@@ -704,5 +705,35 @@ describe("conflicts outside a merge", () => {
 
     expect(useRepoStore.getState().merging).toBe(false);
     expect(useRepoStore.getState().conflicts).toEqual([{ path: "src/api/manga.ts" }]);
+    expect(useRepoStore.getState().landedFrom).toBeNull();
+  });
+
+  test("say when a landing left them, and from which branch (GIT-057)", async () => {
+    api.isMerging.mockResolvedValueOnce(false);
+    api.listConflicts.mockResolvedValueOnce([{ path: "README.md" }]);
+    api.landedConflicts.mockResolvedValueOnce({ pending: true, branch: "agent/two" });
+
+    useRepoStore.setState({ repoPath: "/repo/a" });
+    await useRepoStore.getState().refreshMergeState();
+
+    expect(useRepoStore.getState().landedFrom).toBe("agent/two");
+
+    // Resolved: the next read finds none — and still asks, which is what removes the landing's note.
+    api.landedConflicts.mockClear();
+    await useRepoStore.getState().refreshMergeState();
+    expect(useRepoStore.getState().landedFrom).toBeNull();
+    expect(api.landedConflicts).toHaveBeenCalledWith("/repo/a");
+  });
+
+  test("of a merge in progress are the merge's, and no landing is asked about", async () => {
+    api.isMerging.mockResolvedValueOnce(true);
+    api.listConflicts.mockResolvedValueOnce([{ path: "README.md" }]);
+    api.landedConflicts.mockClear();
+
+    useRepoStore.setState({ repoPath: "/repo/a" });
+    await useRepoStore.getState().refreshMergeState();
+
+    expect(useRepoStore.getState().landedFrom).toBeNull();
+    expect(api.landedConflicts).not.toHaveBeenCalled();
   });
 });

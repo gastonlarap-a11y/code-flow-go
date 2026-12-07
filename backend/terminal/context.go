@@ -97,7 +97,8 @@ type SkippedFolder struct {
 type ConsoleExtras struct {
 	// Folders are the context folders the console is granted (AGT-028).
 	Folders []extradirs.Dir
-	// Protected are the workspace's protected commands (AGT-030).
+	// Protected are what the console is held to: a commit and a push (AGT-039), then the
+	// workspace's protected commands (AGT-030).
 	Protected []string
 	// InstructionsFile holds the instructions as plain text, for Claude.
 	InstructionsFile string
@@ -168,10 +169,11 @@ func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspa
 	if err != nil {
 		return ConsoleExtras{}, err
 	}
-	extras.Folders, extras.Protected = grant.Dirs, grant.Protected
+	// Recording and sending are held in every workspace, before its own list (AGT-039).
+	extras.Folders, extras.Protected = grant.Dirs, protected.Held(grant.Protected)
 	// The folders' note and the protected commands ride with the instructions: a workspace with
-	// either and no instructions of its own still has something to say.
-	if text := withFolderNote(instructions, withFolderNote(grant.Note, protected.Note(grant.Protected))); text != "" {
+	// no instructions of its own still has something to say.
+	if text := withFolderNote(instructions, withFolderNote(grant.Note, protected.Note(extras.Protected))); text != "" {
 		stem := source.InstructionsPath(root) + suffix
 		switch cli {
 		case "claude":

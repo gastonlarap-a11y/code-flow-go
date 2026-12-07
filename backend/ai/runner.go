@@ -67,6 +67,9 @@ type Invocation struct {
 	// DenyCommands are shell command patterns the run is refused (AGT-030). Only Claude Code can
 	// be held to them; every other engine is told and no more.
 	DenyCommands []string
+	// SkillsPlugin is a folder holding skills laid out as a Claude Code plugin, loaded for this
+	// run only (AI-068). Claude Code alone takes one; elsewhere it is ignored.
+	SkillsPlugin string
 }
 
 // Result is what a finished run produced.

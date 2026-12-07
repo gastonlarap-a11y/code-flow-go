@@ -82,7 +82,7 @@ type Options struct {
 	// it from editing the ones it may only read.
 	Folders []extradirs.Dir
 	// Protected are the workspace's protected commands (AGT-030): the console's settings ask the
-	// person before running one.
+	// person before running one — and before a commit or a push, whatever this holds (AGT-039).
 	Protected []string
 }
 
@@ -237,7 +237,10 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 	typed, hookDir := opts.Command, ""
 	if opts.Agent && r.hooks.enabled() {
 		dir := filepath.Join(r.hooks.root, id)
-		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir, extradirs.ClaudeDeny(opts.Folders), protected.ClaudeRules(opts.Protected)); hookErr == nil {
+		// Held, not the workspace's list alone: a console opened with no workspace context still
+		// asks before it records or sends anything (AGT-039).
+		ask := protected.ClaudeRules(protected.Held(opts.Protected))
+		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir, extradirs.ClaudeDeny(opts.Folders), ask); hookErr == nil {
 			typed, hookDir = hooked, dir
 			// Names a folder, not a credential (SEC-007): it is how the tools an agent is handed
 			// find the console they were called from.

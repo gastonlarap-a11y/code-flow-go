@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BranchInfo } from "../../types/domain";
-import { branchChoices, cleanupAfterMerge, defaultMergeTarget, mergeChoices } from "./branches";
+import { branchChoices, checkoutOf, cleanupAfterMerge, defaultMergeTarget, fateOnClose, holdsWork, mergeChoices } from "./branches";
 
 const branch = (name: string, opts: Partial<BranchInfo> = {}): BranchInfo => ({
   name,
@@ -40,6 +40,48 @@ describe("mergeChoices", () => {
   it("never offers the worktree's own branch as its merge target", () => {
     const withAgent = branchChoices([branch("main", { is_head: true }), branch("agent/fix")]);
     expect(mergeChoices(withAgent, "agent/fix").local).toEqual(["main"]);
+  });
+});
+
+describe("where work can be brought in (GIT-057)", () => {
+  const worktrees = [
+    { branch: "main", prunable: false, path: "/repo" },
+    { branch: "feat/x", prunable: false, path: "/wt/x" },
+    { branch: "feat/gone", prunable: true, path: "/wt/gone" },
+    { branch: "", prunable: false, path: "/wt/detached" },
+  ];
+
+  it.each([
+    { name: "the main checkout's branch", branch: "main", path: "/repo" },
+    { name: "a branch checked out in another worktree", branch: "feat/x", path: "/wt/x" },
+    { name: "a branch whose worktree is gone from disk", branch: "feat/gone", path: null },
+    { name: "a branch nothing has checked out", branch: "develop", path: null },
+    { name: "no branch", branch: null, path: null },
+    { name: "a detached worktree is no branch's checkout", branch: "", path: null },
+  ])("$name", ({ branch: name, path }) => {
+    expect(checkoutOf(worktrees, name)?.path ?? null).toBe(path);
+  });
+});
+
+describe("holdsWork", () => {
+  it.each([
+    { ahead: 0, changed: 0, holds: false },
+    { ahead: 1, changed: 0, holds: true },
+    { ahead: 0, changed: 3, holds: true },
+  ])("ahead $ahead, uncommitted $changed", ({ ahead, changed, holds }) => {
+    expect(holdsWork({ ahead, changed })).toBe(holds);
+  });
+});
+
+describe("a console's worktree when the console is closed (AGT-038)", () => {
+  it.each([
+    { name: "no work: it goes with the console", worktree: { ahead: 0, changed: 0, prunable: false }, fate: "remove" },
+    { name: "commits of its own: the person decides", worktree: { ahead: 2, changed: 0, prunable: false }, fate: "ask" },
+    { name: "uncommitted files: the person decides", worktree: { ahead: 0, changed: 1, prunable: false }, fate: "ask" },
+    { name: "its directory is gone, so its commits were not counted: left", worktree: { ahead: 0, changed: 0, prunable: true }, fate: "leave" },
+    { name: "git does not list it: left", worktree: null, fate: "leave" },
+  ])("$name", ({ worktree, fate }) => {
+    expect(fateOnClose(worktree)).toBe(fate);
   });
 });
 
