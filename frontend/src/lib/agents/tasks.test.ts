@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnOf, CONSOLE_STARTING_MS, isStarting, draftTask, haltNote, isHalted, isPaused, isStaleAnswer, resumeTime, isTeam, isWorking, openingPrompt, orderStandings, reconcile, resumeInConsole, spentLabel, waitingReason, type TaskConsole } from "./tasks";
+import { columnOf, CONSOLE_STARTING_MS, isStarting, draftTask, haltNote, isHalted, isPaused, isStaleAnswer, resumeTime, isTeam, isWorking, openingPrompt, orderStandings, reconcile, resumeInConsole, spentLabel, waitingReason, waitsFor, type TaskConsole } from "./tasks";
 import type { AgentTask, AgentTaskRun, TerminalStatus } from "../../types/domain";
 
 const task = (fields: Partial<AgentTask>): AgentTask => ({ ...draftTask("w1", "p1"), id: "t1", title: "Export CSV", ...fields });
@@ -180,7 +180,7 @@ describe("a task run through a pipeline", () => {
     note: "",
     resume_at: null,
     updated: [],
-    asks: 0, review: null, awaiting: "", approve_plan: false, provider: "", model: "", effort: "",
+    asks: 0, questions: [], review: null, awaiting: "", approve_plan: false, provider: "", model: "", effort: "",
     ...fields,
   });
   const piped = (fields: Partial<AgentTask>) => task({ status: "active", pipeline: "plan-implement-review", ...fields });
@@ -190,6 +190,16 @@ describe("a task run through a pipeline", () => {
     expect(isHalted(piped({ progress: progress({ state: "running" }) }))).toBe(false);
     expect(isHalted(piped({ progress: null }))).toBe(false);
     expect(isHalted(task({ progress: progress({}) }))).toBe(false);
+  });
+
+  // TASK-041: halted to ask is not stuck, and the card says which.
+  it("says what it waits for when it halted to ask, and nothing when it is stuck", () => {
+    const question = { question: "CSV or XLSX?", options: [], recommended: "" };
+    expect(waitsFor(piped({ progress: progress({ awaiting: "plan" }) }))).toEqual({ key: "tasks.reason.planAwaits", params: {} });
+    expect(waitsFor(piped({ progress: progress({ questions: [question, question] }) }))).toEqual({ key: "tasks.reason.asked", params: { n: 2 } });
+    expect(waitsFor(piped({ progress: progress({}) }))).toBeNull();
+    expect(waitsFor(piped({ progress: progress({ state: "running", awaiting: "plan", questions: [question] }) }))).toBeNull();
+    expect(waitsFor(piped({ progress: null }))).toBeNull();
   });
 
   it("says why it halted when its turns ended well", () => {
@@ -229,7 +239,7 @@ describe("a task run through a pipeline", () => {
 
 // TASK-014: a team's card has no turn of its own while its parts work.
 describe("a team's card", () => {
-  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null, updated: [], asks: 0, review: null, awaiting: "", approve_plan: false, provider: "", model: "", effort: "" };
+  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null, updated: [], asks: 0, questions: [], review: null, awaiting: "", approve_plan: false, provider: "", model: "", effort: "" };
 
   it("is in progress while its parts are worked on, though its own last turn is over", () => {
     const card = task({ status: "active", pipeline: "team", run: turn({ state: "done" }), progress: working });

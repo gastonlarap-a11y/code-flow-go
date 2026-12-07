@@ -56,6 +56,8 @@ beforeEach(() => {
   // jsdom has no Popover API, which the tooltips over the read places open through.
   HTMLElement.prototype.showPopover = () => {};
   HTMLElement.prototype.hidePopover = () => {};
+  // Nor does it scroll: a turn that is live is brought into view.
+  Element.prototype.scrollIntoView = () => {};
   useAgentTasksStore.setState({ tasks: [], workspaceId: "w1" });
   useAiRunStore.setState({ linesByRun: {} });
 });
@@ -282,7 +284,7 @@ describe("the detail of a background task whose console was removed", () => {
     run: planned,
     progress: {
       step: "plan", step_index: 1, steps: 2, attempt: 1, dispatches: 1, state: "halted", note: "The plan is ready.", resume_at: null,
-      updated: [], asks: 0, review: null, awaiting: "plan", approve_plan: true, provider: "", model: "", effort: "",
+      updated: [], asks: 0, questions: [], review: null, awaiting: "plan", approve_plan: true, provider: "", model: "", effort: "",
     },
   };
   const session: AgentSession = {
@@ -309,5 +311,122 @@ describe("the detail of a background task whose console was removed", () => {
 
     expect(await screen.findByRole("button", { name: "Open its console" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve and implement" })).toBeNull();
+  });
+});
+
+// TASK-041: what the task asks and plans is answered where its turns are read, and answering does
+// not send the person back to the board — the next turn is followed in the same place.
+describe("a task followed as a session", () => {
+  const progress: NonNullable<AgentTask["progress"]> = {
+    step: "plan", step_index: 1, steps: 2, attempt: 1, dispatches: 1, state: "halted", note: "Step \"plan\" needs your answer.", resume_at: null,
+    updated: [], asks: 1, questions: [], review: null, awaiting: "", approve_plan: true, provider: "", model: "", effort: "",
+  };
+  const asking = run({ id: "r1", step: "plan", text: '{"signal":"ask","questions":[{"question":"CSV or XLSX?","options":["CSV","XLSX"],"recommended":""}]}' });
+  const halted = (fields: Partial<NonNullable<AgentTask["progress"]>>, latest = asking): AgentTask => ({
+    ...draftTask("w1", null), id: "t1", title: "Export", status: "active", pipeline: "plan-implement", run: latest, progress: { ...progress, ...fields },
+  });
+  const closed = vi.fn();
+  /** Opens the detail on a halted task; `runs` is what Go lists for it, and starting a turn answers the task at work. */
+  const follow = (task: AgentTask, runs: AgentTaskRun[]) => {
+    const next = run({ id: "r2", step: "plan", state: "running" });
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "list_agent_task_runs") return Promise.resolve(runs);
+      if (command === "start_agent_task_run") return Promise.resolve({ ...task, run: next, progress: { ...progress, state: "running" } });
+      if (command === "save_agent_task") return Promise.resolve({ ...task, status: "pending" });
+      return Promise.resolve([]);
+    });
+    useAgentsStore.setState({ sessions: [], statuses: {} });
+    useAgentTasksStore.setState({ tasks: [task], workspaceId: "w1" });
+    closed.mockClear();
+    render(<TaskDetailDialog task={task} onClose={closed} />);
+  };
+  /** The request the dialog started a turn with. */
+  const started = () => {
+    const call = vi.mocked(invoke).mock.calls.find(([command]) => command === "start_agent_task_run");
+    // The cast: the mock stands for every command, and this is the one whose request is read.
+    return (call?.[1] as { request: { message: string; approve: boolean } } | undefined)?.request;
+  };
+
+  it("answers what a step asked by choosing, and stays open on the turn that follows", async () => {
+    follow(
+      halted({
+        questions: [
+          { question: "CSV or XLSX?", options: ["CSV", "XLSX"], recommended: "CSV: nothing else reads XLSX" },
+          { question: "Who may export?", options: [], recommended: "" },
+        ],
+      }),
+      [asking],
+    );
+
+    const send = await screen.findByRole("button", { name: "Answer and continue" });
+    // The cast: Testing Library answers HTMLElement, and `disabled` is the button's.
+    expect((send as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Unanswered: 2")).toBeTruthy();
+    // The turn that asked is read as its questions, not as the JSON it wrote them in.
+    expect(screen.getByText("It stopped to ask:")).toBeTruthy();
+    expect(screen.getByText("CSV · XLSX")).toBeTruthy();
+    expect(screen.queryByText(/"signal"/)).toBeNull();
+    // The choice its recommendation begins with carries the mark.
+    expect(screen.getByRole("radio", { name: /^CSV\s*Recommended$/ }).getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(screen.getByRole("radio", { name: "XLSX" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Your own answer to question 2" }), { target: { value: "Admins only" } });
+    expect(screen.getByRole("radio", { name: "XLSX" }).getAttribute("aria-checked")).toBe("true");
+    expect((send as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(send);
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Answer and continue" })).toBeNull());
+    expect(started()).toMatchObject({
+      message: "My answers to your questions:\n1. CSV or XLSX?\n   Answer: XLSX\n2. Who may export?\n   Answer: Admins only",
+      approve: false,
+    });
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it("takes words of the person's own over a choice, and a choice over words left blank", async () => {
+    follow(halted({ questions: [{ question: "CSV or XLSX?", options: ["CSV", "XLSX"], recommended: "" }] }), [asking]);
+
+    fireEvent.click(await screen.findByRole("radio", { name: "CSV" }));
+    const other = screen.getByRole("textbox", { name: "Your own answer to question 1" });
+    fireEvent.change(other, { target: { value: "Both, in a zip" } });
+    expect(screen.getByRole("radio", { name: "CSV" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.change(other, { target: { value: "" } });
+    expect(screen.getByText("Unanswered: 1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "XLSX" }));
+    fireEvent.click(screen.getByRole("button", { name: "Answer and continue" }));
+
+    await waitFor(() => expect(started()?.message).toBe("My answers to your questions:\n1. CSV or XLSX?\n   Answer: XLSX"));
+  });
+
+  const planned = run({ id: "r1", step: "plan", text: "## Plan\n\n1. Add the export." });
+
+  it("says the plan once, and goes on to its work without closing when it is approved", async () => {
+    follow(halted({ awaiting: "plan", asks: 0, note: "The plan is ready." }, planned), [planned]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Approve and implement" }));
+    expect(document.querySelectorAll(".cf-markdown-preview")).toHaveLength(1);
+
+    await waitFor(() => expect(started()).toMatchObject({ message: "", approve: true }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Approve and implement" })).toBeNull());
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it("writes the plan again, in the same place, when changes are asked for", async () => {
+    follow(halted({ awaiting: "plan", asks: 0 }, planned), [planned]);
+
+    fireEvent.change(await screen.findByRole("textbox", { name: "What to change in the plan" }), { target: { value: "Add a test." } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask for changes" }));
+
+    await waitFor(() => expect(started()).toMatchObject({ message: "Add a test.", approve: false }));
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it("closes when the plan is rejected: nothing is left to follow", async () => {
+    follow(halted({ awaiting: "plan", asks: 0 }, planned), [planned]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
+
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    expect(started()).toBeUndefined();
   });
 });

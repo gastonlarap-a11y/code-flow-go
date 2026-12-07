@@ -211,6 +211,18 @@ export const pipelineToApprove = (pipelineId: string, approvePlan: boolean): str
 export const awaitsPlan = (task: Pick<AgentTask, "progress">): boolean =>
   task.progress?.state === "halted" && task.progress.awaiting === "plan";
 
+/**
+ * What a halted pipeline waits for when it is not stuck but asking (TASK-041): its plan to be
+ * approved, or its step's questions to be answered. The card says that, in the person's language —
+ * not that "the pipeline stopped", under a note written for the step. null for any other halt.
+ */
+export function waitsFor(task: Pick<AgentTask, "pipeline" | "progress">): { key: TranslationKey; params: Record<string, number> } | null {
+  if (!isHalted(task)) return null;
+  if (awaitsPlan(task)) return { key: "tasks.reason.planAwaits", params: {} };
+  const asked = task.progress?.questions.length ?? 0;
+  return asked > 0 ? { key: "tasks.reason.asked", params: { n: asked } } : null;
+}
+
 /** How each state of a team's part reads, and the token it is marked with (TASK-015). */
 export const TEAM_ITEM_LABEL: Record<AgentTeamItem["state"], TranslationKey> = {
   waiting: "tasks.team.item.waiting",

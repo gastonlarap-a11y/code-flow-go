@@ -156,7 +156,7 @@ describe("a plan to approve (TASK-028)", () => {
   });
 
   it("waits only while the pipeline is halted for it", () => {
-    const progress = { step: "plan", step_index: 1, steps: 2, attempt: 1, dispatches: 1, note: "", resume_at: null, updated: [], asks: 0, review: null, approve_plan: true, provider: "", model: "", effort: "" };
+    const progress = { step: "plan", step_index: 1, steps: 2, attempt: 1, dispatches: 1, note: "", resume_at: null, updated: [], asks: 0, questions: [], review: null, approve_plan: true, provider: "", model: "", effort: "" };
     expect(awaitsPlan(task({ progress: { ...progress, state: "halted", awaiting: "plan" } }))).toBe(true);
     expect(awaitsPlan(task({ progress: { ...progress, state: "halted", awaiting: "" } }))).toBe(false);
     expect(awaitsPlan(task({ progress: { ...progress, state: "running", awaiting: "plan" } }))).toBe(false);
@@ -177,6 +177,7 @@ describe("cardAction", () => {
     resume_at: null,
     updated: [],
     asks,
+    questions: [],
     review: null,
     awaiting: "",
     approve_plan: false,

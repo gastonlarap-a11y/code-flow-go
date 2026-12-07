@@ -34,6 +34,7 @@ import {
   spentLabel,
   TASK_COLUMNS,
   waitingReason,
+  waitsFor,
   type TaskColumn,
   type TaskConsole,
 } from "../../lib/agents/tasks";
@@ -211,6 +212,9 @@ export function TaskBoard({
                   const reads = onlyReads(pipelines.find((p) => p.id === task.pipeline));
                   const action = cardAction(column, task, linked, reads);
                   const review = teamCard ? null : (task.progress?.review ?? null);
+                  // Halted to ask, not stuck (TASK-041): the card says what it waits for, and the
+                  // note written for the step is left to the detail.
+                  const waits = linked || teamCard ? null : waitsFor(task);
                   const more: RowAction[] = [];
                   if (task.run && !teamCard) {
                     more.push({ id: "detail", labelKey: "tasks.detail.open", icon: ListTodo, onSelect: () => setDetail({ task, tab: "journey" }) });
@@ -271,13 +275,15 @@ export function TaskBoard({
                       <p className="truncate text-badge text-[var(--cf-text-muted)]">{project?.name ?? t("tasks.noProjectLeft")}</p>
                       {column === "needs_you" && (
                         <p className="mt-1 text-badge text-[var(--cf-warning)]">
-                          {t(
-                            isPlanned(task)
-                              ? "tasks.reason.planReady"
-                              : teamCard && isHalted(task)
-                                ? "tasks.reason.teamHalted"
-                                : waitingReason(linked, task.run, isHalted(task)),
-                          )}
+                          {waits
+                            ? t(waits.key, waits.params)
+                            : t(
+                                isPlanned(task)
+                                  ? "tasks.reason.planReady"
+                                  : teamCard && isHalted(task)
+                                    ? "tasks.reason.teamHalted"
+                                    : waitingReason(linked, task.run, isHalted(task)),
+                              )}
                         </p>
                       )}
                       {teamWorking && task.progress && (
@@ -306,7 +312,7 @@ export function TaskBoard({
                           })}
                         </p>
                       )}
-                      {!linked && column === "needs_you" && halt && (
+                      {!linked && column === "needs_you" && halt && !waits && (
                         <p className="mt-1 line-clamp-4 text-badge break-words whitespace-pre-line text-[var(--cf-danger)]">{halt}</p>
                       )}
                       {background && (
@@ -372,7 +378,14 @@ export function TaskBoard({
         </div>
       )}
 
-      {editing && <TaskDialog task={editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <TaskDialog
+          task={editing}
+          onClose={() => setEditing(null)}
+          // Started in the background: its detail opens on the turn, to be followed as a session (TASK-041).
+          onFollow={(task) => setDetail({ task, tab: "journey" })}
+        />
+      )}
       {detail && (
         <TaskDetailDialog
           task={detail.task}

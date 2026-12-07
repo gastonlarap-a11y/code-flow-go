@@ -136,6 +136,21 @@ describe("a task's dialog", () => {
     expect(JSON.parse(settings[lastLaunchKey("w1")] ?? "{}")).toMatchObject({ template: "", launch: { mode: "background", pipeline: "plain" } });
   });
 
+  // TASK-041: a turn with no console is read in the task's detail, which the board opens on it.
+  it("says which task to follow once one agent is started in the background, and only then", async () => {
+    const followed: string[] = [];
+    const view = render(<TaskDialog task={pending({ mode: "background", pipeline: "plain" })} onClose={() => undefined} onFollow={(task) => followed.push(task.id)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save and start" }));
+    await waitFor(() => expect(followed).toEqual(["t1"]));
+
+    // Saved and not started: there is no turn to follow.
+    view.unmount();
+    render(<TaskDialog task={pending({ mode: "background", pipeline: "plain" })} onClose={() => undefined} onFollow={(task) => followed.push(task.id)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(followed).toEqual(["t1"]);
+  });
+
   it("opens a new task on what the workspace started last", async () => {
     settings[lastLaunchKey("w1")] = JSON.stringify({ template: "", launch: { ...defaultLaunch("claude"), mode: "background", pipeline: "plain" } });
     render(<TaskDialog task={draftTask("w1", "p1")} onClose={() => undefined} />);
