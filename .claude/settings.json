@@ -52,13 +52,7 @@
       "Read(./**/secrets)",
       "Read(./**/secrets.*)",
       "Read(./**/secrets-*)",
-      "Read(./**/secrets_*)",
-      "Read(./frontend/node_modules/**)",
-      "Read(./frontend/dist/assets/**)",
-      "Read(./bin/**)",
-      "Read(./build/bin/**)",
-      "Read(./dist-installers/**)",
-      "Read(./.pnpm-store/**)"
+      "Read(./**/secrets_*)"
     ]
   },
   "hooks": {
