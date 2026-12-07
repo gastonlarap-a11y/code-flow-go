@@ -656,6 +656,111 @@ func TestEnabledSurvivesAsABoolean(t *testing.T) {
 	assert.Contains(t, string(encoded), `"enabled":false`, "not 0")
 }
 
+// TASK-034: an agent's effort is stored with it, replaced with it, and "" for a caller that names
+// none — which is every caller written before the column existed.
+func TestAnAgentKeepsTheEffortItsTurnsAskFor(t *testing.T) {
+	svc, store := newService(t)
+	w := seedWorkspace(t, store)
+	upsert := func(params map[string]any) workspaces.Agent {
+		t.Helper()
+		params["workspaceId"] = w.ID
+		raw, err := json.Marshal(params)
+		require.NoError(t, err)
+		var agent workspaces.Agent
+		require.NoError(t, json.Unmarshal(call(t, svc, "upsert_workspace_agent", string(raw)), &agent))
+		return agent
+	}
+
+	created := upsert(map[string]any{"name": "Reviewer", "role": "reviewer", "provider": "claude", "model": "opus", "effort": "xhigh"})
+	assert.Equal(t, "xhigh", created.Effort)
+
+	agents, err := store.ListAgents(t.Context(), w.ID)
+	require.NoError(t, err)
+	require.Len(t, agents, 1)
+	assert.Equal(t, "xhigh", agents[0].Effort)
+	assert.Equal(t, "opus", agents[0].Model)
+
+	replaced := upsert(map[string]any{"id": created.ID, "name": "Reviewer", "effort": "low"})
+	assert.Equal(t, "low", replaced.Effort)
+
+	unnamed := upsert(map[string]any{"id": created.ID, "name": "Reviewer"})
+	assert.Empty(t, unnamed.Effort, "the engine's own default")
+
+	encoded, err := json.Marshal(unnamed)
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"effort":""`, "always on the wire: the renderer reads it as a string")
+}
+
+// TASK-036: a workspace is given an agent for each role it has nobody for — once, after the ones it
+// has, and never a second agent for a role somebody already holds, switched on or not.
+func TestAWorkspaceIsGivenAnAgentForEachRoleItHasNobodyFor(t *testing.T) {
+	seeds := []workspaces.AgentSeed{
+		{Name: "Architect", Role: "architect", Prompt: "You are the architect.", Effort: "high"},
+		{Name: "Developer", Role: "developer", Prompt: "You are the developer.", Effort: "medium"},
+		{Name: "Reviewer", Role: "reviewer", Prompt: "You are the reviewer.", Effort: "high"},
+		{Name: "Nobody", Role: "  ", Prompt: "A seed with no role is nobody's."},
+	}
+	store := newStore(t)
+	r := bridge.NewRegistry()
+	workspaces.Register(r, workspaces.Deps{Store: store, Paths: platform.NewPaths(t.TempDir()), AgentSeeds: seeds})
+	r.Seal()
+	svc := bridge.NewService(r, nil)
+	w, other := seedWorkspace(t, store), seedWorkspace(t, store)
+
+	// Theirs already: a reviewer under another spelling of the role, switched off.
+	mine, err := store.UpsertAgent(t.Context(), nil, workspaces.Agent{
+		WorkspaceID: w.ID, Name: "Strict reviewer", Role: " Reviewer ", Provider: "codex", Prompt: "Mine.", Enabled: false,
+	})
+	require.NoError(t, err)
+
+	seed := func(workspaceID string) []workspaces.Agent {
+		t.Helper()
+		params, err := json.Marshal(map[string]string{"workspaceId": workspaceID})
+		require.NoError(t, err)
+		raw := call(t, svc, "seed_workspace_agents", string(params))
+		var agents []workspaces.Agent
+		require.NoError(t, json.Unmarshal(raw, &agents))
+		assert.NotEqual(t, "null", string(raw))
+		return agents
+	}
+
+	agents := seed(w.ID)
+	require.Len(t, agents, 3)
+	assert.Equal(t, mine.ID, agents[0].ID, "the one they had stays first, and as it was")
+	assert.Equal(t, "Mine.", agents[0].Prompt)
+	assert.False(t, agents[0].Enabled)
+
+	architect, developer := agents[1], agents[2]
+	assert.Equal(t, []string{"Architect", "architect", "You are the architect.", "high"},
+		[]string{architect.Name, architect.Role, architect.Prompt, architect.Effort})
+	assert.Equal(t, []string{"Developer", "developer", "medium"}, []string{developer.Name, developer.Role, developer.Effort})
+	for _, agent := range agents[1:] {
+		assert.True(t, agent.Enabled, agent.Role)
+		assert.Empty(t, agent.Provider, "as routed: the engine is the person's to choose")
+		assert.Empty(t, agent.Model)
+		assert.Equal(t, w.ID, agent.WorkspaceID)
+	}
+	assert.Less(t, architect.SortOrder, developer.SortOrder, "in the seeds' order")
+	assert.Greater(t, architect.SortOrder, agents[0].SortOrder, "after the ones the workspace had")
+
+	assert.Equal(t, agents, seed(w.ID), "asked again, nothing is added")
+
+	// A role given up is offered again; the others are left alone.
+	require.NoError(t, store.DeleteAgent(t.Context(), developer.ID))
+	again := seed(w.ID)
+	require.Len(t, again, 3)
+	assert.Equal(t, "developer", again[2].Role)
+	assert.NotEqual(t, developer.ID, again[2].ID)
+
+	assert.Len(t, seed(other.ID), 3, "another workspace gets its own, all of them")
+
+	empty := bridge.NewRegistry()
+	workspaces.Register(empty, workspaces.Deps{Store: store, Paths: platform.NewPaths(t.TempDir())})
+	empty.Seal()
+	raw := call(t, bridge.NewService(empty, nil), "seed_workspace_agents", `{"workspaceId":"`+seedWorkspace(t, store).ID+`"}`)
+	assert.JSONEq(t, "[]", string(raw), "with no roster there is nothing to give, and the answer is still a list")
+}
+
 func TestCommandsReportAMissingParameterByName(t *testing.T) {
 	svc, _ := newService(t)
 

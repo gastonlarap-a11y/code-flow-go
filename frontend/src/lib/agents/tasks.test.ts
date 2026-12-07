@@ -119,13 +119,22 @@ describe("openingPrompt", () => {
   // AGT-034: it reaches the agent through a file, so its lines are kept.
   it("is the goal as it was written, with how to say it is finished", () => {
     const prompt = openingPrompt({ title: "Export", goal: "  Add the export.\n\n1. Keep the old route.\n" });
-    expect(prompt.startsWith("Add the export.\n\n1. Keep the old route.\n\nWhen the task is complete")).toBe(true);
+    expect(prompt.startsWith("Add the export.\n\n1. Keep the old route.\n\nBefore you write, read")).toBe(true);
     expect(prompt).toContain("task_done");
     expect(prompt).toContain("ask_user");
   });
 
   it("falls back to the title when there is no goal", () => {
-    expect(openingPrompt({ title: "Export CSV", goal: "  " }).startsWith("Export CSV\n\nWhen the task")).toBe(true);
+    expect(openingPrompt({ title: "Export CSV", goal: "  " }).startsWith("Export CSV\n\nBefore you write")).toBe(true);
+  });
+
+  // TASK-038: task_done moves the card on the agent's word, so the word is asked to mean something.
+  it("asks for the checks to have been seen passing before the task is called done", () => {
+    const rules = openingPrompt({ title: "Export", goal: "Add the export." }).slice("Add the export.\n\n".length);
+    expect(rules).toContain("you have seen its checks pass, call the task_done tool");
+    expect(rules).toContain("what you changed, what you ran, and what is left");
+    expect(rules.indexOf("read the repository's own instructions")).toBeLessThan(rules.indexOf("task_done"));
+    expect(rules).not.toContain("\n");
   });
 });
 
@@ -136,6 +145,7 @@ const turn = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
   step: "",
   provider: "claude",
   model: "opus",
+  effort: "",
   session_id: "0f8fad5b-d9cb-469f-a165-70867728950e",
   repo_path: "/repo",
   work_path: "/wt",
@@ -165,7 +175,7 @@ describe("a task run through a pipeline", () => {
     note: "",
     resume_at: null,
     updated: [],
-    asks: 0, review: null, awaiting: "", approve_plan: false,
+    asks: 0, review: null, awaiting: "", approve_plan: false, provider: "", model: "", effort: "",
     ...fields,
   });
   const piped = (fields: Partial<AgentTask>) => task({ status: "active", pipeline: "plan-implement-review", ...fields });
@@ -214,7 +224,7 @@ describe("a task run through a pipeline", () => {
 
 // TASK-014: a team's card has no turn of its own while its parts work.
 describe("a team's card", () => {
-  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null, updated: [], asks: 0, review: null, awaiting: "", approve_plan: false };
+  const working: AgentTask["progress"] = { step: "parts", step_index: 1, steps: 3, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null, updated: [], asks: 0, review: null, awaiting: "", approve_plan: false, provider: "", model: "", effort: "" };
 
   it("is in progress while its parts are worked on, though its own last turn is over", () => {
     const card = task({ status: "active", pipeline: "team", run: turn({ state: "done" }), progress: working });

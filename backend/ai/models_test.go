@@ -128,6 +128,29 @@ func TestCodexModelsComeFromItsCacheWithNoProcessSpawned(t *testing.T) {
 		"ascending by priority, and only what the cache marks as listed")
 }
 
+// The catalogue Codex writes names a model by `slug` and carries no `id` at all (codex-cli 0.153):
+// read by `id` alone, every model was skipped and the list never came from Codex.
+func TestCodexModelsAreNamedByTheirSlug(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+
+	// The keys of a real entry, with the fields this reader does not use left out.
+	content := `{"fetched_at":"2026-12-01T10:00:00Z","models":[
+		{"slug":"gpt-second","display_name":"Second","visibility":"list","priority":2,"default_reasoning_level":"medium",
+		 "supported_reasoning_levels":[{"effort":"low","description":"Fast"},{"effort":"high","description":"Deep"}]},
+		{"slug":"gpt-first","display_name":"First","visibility":"list","priority":1},
+		{"slug":"gpt-hidden","display_name":"Hidden","visibility":"hide","priority":0},
+		{"slug":"gpt-slug","id":"gpt-id","visibility":"list","priority":3},
+		{"display_name":"Nameless","visibility":"list","priority":4}]}`
+	require.NoError(t, os.WriteFile(filepath.Join(home, "models_cache.json"), []byte(content), 0o600))
+
+	models, err := ai.NewCatalogue(nil, nil).ListModels(t.Context(), "codex", "codex")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"gpt-first", "gpt-second", "gpt-slug"}, models,
+		"by slug — which wins over an id — and never a model with neither")
+}
+
 // An unreadable cache is "nobody asked Codex", not "Codex has no models" — and only the first
 // falls through to the renderer's curated list.
 func TestCodexWithNoCacheAnswersAnEmptyList(t *testing.T) {

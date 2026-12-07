@@ -23,6 +23,51 @@ type Activity struct {
 	Tools map[string]int
 	// Read is the files the run read, each once, in the order it first read them.
 	Read []string
+	// Refused are the calls the engine would not make because nothing approved them (AI-066), each
+	// once, in the order they were refused.
+	Refused []Refusal
+}
+
+// Refusal is one call an engine refused for want of an approval nobody was there to give.
+type Refusal struct {
+	// Tool is the engine's own name for the tool.
+	Tool string
+	// What is what it was called with — the command, the address, the path; "" when the engine
+	// did not say.
+	What string
+}
+
+// The bounds of what is remembered of a run's refusals: a turn that is refused the same command in
+// a loop is told apart by one entry, and a command is long enough at a line.
+const (
+	maxRefusals    = 20
+	maxRefusalText = 300
+)
+
+// withRefused is activity with the run's refusals added, each once and no more than maxRefusals;
+// activity itself when there are none. A run that called nothing and was refused something still
+// has that to show, so a nil activity becomes one.
+func withRefused(activity *Activity, refused []Refusal) *Activity {
+	if len(refused) == 0 {
+		return activity
+	}
+	if activity == nil {
+		activity = &Activity{Tools: map[string]int{}}
+	}
+	seen := make(map[Refusal]struct{}, len(refused))
+	for _, refusal := range refused {
+		refusal.Tool = strings.TrimSpace(refusal.Tool)
+		refusal.What = truncate(strings.TrimSpace(refusal.What), maxRefusalText)
+		if refusal.Tool == "" {
+			continue
+		}
+		if _, dup := seen[refusal]; dup || len(activity.Refused) >= maxRefusals {
+			continue
+		}
+		seen[refusal] = struct{}{}
+		activity.Refused = append(activity.Refused, refusal)
+	}
+	return activity
 }
 
 // reads reports whether a tool call is the reading of one file. Claude's `Read` and opencode's

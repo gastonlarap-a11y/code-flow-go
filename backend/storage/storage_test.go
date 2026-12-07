@@ -439,6 +439,43 @@ func TestADatabaseFromBeforePipelinesGainsTheirColumns(t *testing.T) {
 	assert.Subset(t, columns(t, after, "agent_task_runs"), []string{"activity", "base"})
 }
 
+// TASK-034: a database from before a turn could be asked for an effort gains the two columns, and
+// what is in it reads as the engine's own default — which is what every turn before this ran at.
+func TestADatabaseFromBeforeEffortGainsItsColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codeflow.db")
+	before, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+	require.NoError(t, before.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		for _, statement := range []string{
+			`ALTER TABLE workspace_agents DROP COLUMN effort`,
+			`ALTER TABLE agent_task_runs DROP COLUMN effort`,
+			`INSERT INTO workspaces (id, name, created_at) VALUES ('w1', 'Work', 'now')`,
+			`INSERT INTO workspace_agents (id, workspace_id, name, created_at) VALUES ('a1', 'w1', 'Reviewer', 'now')`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	require.NotContains(t, columns(t, before, "workspace_agents"), "effort")
+	require.NotContains(t, columns(t, before, "agent_task_runs"), "effort")
+	require.NoError(t, before.Close())
+
+	after, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = after.Close() })
+
+	assert.Contains(t, columns(t, after, "workspace_agents"), "effort")
+	assert.Contains(t, columns(t, after, "agent_task_runs"), "effort")
+
+	var effort string
+	require.NoError(t, after.Read(t.Context(), func(ctx context.Context, db *sql.DB) error {
+		return db.QueryRowContext(ctx, `SELECT effort FROM workspace_agents WHERE id = 'a1'`).Scan(&effort)
+	}))
+	assert.Empty(t, effort, "an agent that was there keeps the engine's default")
+}
+
 // ---- the real 2.7.1 database (§5.2) -----------------------------------------------------------
 
 // The drop-in proof. Opening a real 2.7.1 database with the Go layer must leave its schema

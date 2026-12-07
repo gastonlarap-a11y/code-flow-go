@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
@@ -28,6 +29,9 @@ type AgentTurn struct {
 	// Provider and Model override the routed ones; a blank provider means "as routed".
 	Provider string
 	Model    string
+	// Effort is the reasoning effort asked for (AI-064); "" is the engine's own default, and one
+	// the routed engine does not take is dropped.
+	Effort string
 	// ReadOnly holds the turn to reading: for a step that judges work and must not touch it.
 	ReadOnly bool
 	// OutputSchema constrains the answer, where the engine can (AI-061).
@@ -37,6 +41,48 @@ type AgentTurn struct {
 	// DenyCommands are the workspace's protected commands (AGT-030), as patterns: the turn is
 	// refused them, where the engine can refuse.
 	DenyCommands []string
+	// MCPConfig is a file naming the MCP servers the turn is started with, and MCPServers their
+	// names (AI-065). Claude Code alone takes them here: it is started on that file and no other
+	// server, and each server's tools are allowed by name. Any other engine runs without them.
+	MCPConfig  string
+	MCPServers []string
+	// Shell lets a turn that only reads run commands that only read (AI-066). Its caller sets it
+	// where a stray file can be undone: a checkout made for the task, never the person's own.
+	Shell bool
+	// Allowed are the rules the workspace allows its agents without asking (AI-066): a command,
+	// a site. Claude Code alone can be handed them.
+	Allowed []string
+}
+
+// mcpEngine is the engine an unattended turn's MCP servers reach (AI-065) — and, for the same
+// reason, the one whose permissions a turn can be held to rule by rule (AI-066).
+const mcpEngine = "claude"
+
+// The built-in tools a turn has without their being approved (AI-066): a call is refused, the
+// refusal is shown to the person, and a rule of theirs is what lets the next one through.
+var (
+	// askableTools are those of a turn that writes: its shell is already its own.
+	askableTools = []string{"WebFetch", "WebSearch"}
+	// readingShellTools are those of a turn that only reads. Of `Bash` it gets what Claude Code
+	// itself counts as reading, which is not approved by anyone and cannot be turned off.
+	readingShellTools = []string{"Bash", "WebFetch", "WebSearch"}
+)
+
+// readingLeaks are commands Claude Code runs as reading that write (measured 2026-12-06, Claude
+// Code 2.1.337, under `dontAsk`): `git log --output=<file>` wrote the file, and `git branch <name>`
+// was let through to create the branch. Denied to a turn that only reads; `git for-each-ref` lists
+// branches without the second.
+var readingLeaks = []string{"git * --output*", "git branch *"}
+
+// withServers is tools and, after them, every tool of each server: `mcp__<server>` allows them
+// all, which is how Claude Code names a server's tools in an allow list.
+func withServers(tools, servers []string) []string {
+	out := make([]string, 0, len(tools)+len(servers))
+	out = append(out, tools...)
+	for _, server := range servers {
+		out = append(out, "mcp__"+server)
+	}
+	return out
 }
 
 // AgentOutcome is what a finished turn came to.
@@ -46,41 +92,67 @@ type AgentOutcome struct {
 	// Provider and Model are the ones the turn was handed to.
 	Provider string
 	Model    string
+	// Effort is the one the engine was handed: "" when none was asked for, or the engine takes none.
+	Effort string
 	// Usage is nil when the engine reported none.
 	Usage *Usage
 	// Activity is the tools the turn called and the files it read; nil when the engine named none.
 	Activity *Activity
 }
 
-// RunAgentTurn runs one turn and waits for it. runID is what `stop_ai_run` and the output events
-// know it by.
-func (o Operations) RunAgentTurn(ctx context.Context, runID string, turn AgentTurn) (AgentOutcome, error) {
-	config := o.router.ResolveWith(ctx, turn.Provider, turn.Model, TaskFix)
-	outcome := AgentOutcome{Provider: config.Provider, Model: config.Model}
-	if !agentic(config.Provider) {
-		return outcome, ErrAgentCannotWrite
-	}
-
+// agentInvocation is turn as the engine of provider is started on it, at effort — the one that
+// engine takes, already settled by the caller.
+func agentInvocation(provider string, turn AgentTurn, effort string) Invocation {
 	inv := Invocation{
 		SystemPrompt: turn.SystemPrompt,
 		Prompt:       turn.Prompt,
+		Effort:       effort,
 		WorkingDir:   turn.WorkingDir,
 		SessionID:    turn.SessionID,
 		OutputSchema: turn.OutputSchema,
 		ExtraDirs:    turn.ExtraDirs,
 		DenyCommands: turn.DenyCommands,
 	}
-	if turn.ReadOnly {
+	ruled := provider == mcpEngine
+	switch {
+	case turn.ReadOnly:
 		inv.AllowedTools = defaultJudgingTools
 		inv.ReadOnly = true
-	} else {
+		if turn.Shell && ruled {
+			inv.Tools = readingShellTools
+			inv.DenyUnapproved = true
+			inv.DenyCommands = append(slices.Clone(turn.DenyCommands), readingLeaks...)
+			inv.AllowRules = turn.Allowed
+		}
+	default:
 		// As for a fix (AI-026): asking for the work is the write-access opt-in, and nobody is
 		// there to answer a permission prompt.
-		inv.AllowedTools = fixTools(config.Provider)
+		inv.AllowedTools = fixTools(provider)
 		inv.AutoApproveEdits = true
+		if ruled {
+			inv.Tools = askableTools
+			inv.AllowRules = turn.Allowed
+		}
+	}
+	// The servers written for the turn (AI-065). A read-only turn stays one (AI-057): a server's
+	// tools are named `mcp__…`, which that check lets through, and its caller hands it only the map.
+	if turn.MCPConfig != "" && provider == mcpEngine {
+		inv.MCPConfig = turn.MCPConfig
+		inv.AllowedTools = withServers(inv.AllowedTools, turn.MCPServers)
+	}
+	return inv
+}
+
+// RunAgentTurn runs one turn and waits for it. runID is what `stop_ai_run` and the output events
+// know it by.
+func (o Operations) RunAgentTurn(ctx context.Context, runID string, turn AgentTurn) (AgentOutcome, error) {
+	config := o.router.ResolveWith(ctx, turn.Provider, turn.Model, TaskFix)
+	outcome := AgentOutcome{Provider: config.Provider, Model: config.Model, Effort: EffortFor(config.Provider, turn.Effort)}
+	if !agentic(config.Provider) {
+		return outcome, ErrAgentCannotWrite
 	}
 
-	result, err := o.agentTurn(ctx, runID, config, inv)
+	result, err := o.agentTurn(ctx, runID, config, agentInvocation(config.Provider, turn, outcome.Effort))
 	// What a turn spent and which conversation it was are kept when it fails too: a stopped turn
 	// still cost what it cost.
 	outcome.SessionID = result.SessionID

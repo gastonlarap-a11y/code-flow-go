@@ -1,0 +1,14 @@
+Break the task below into the parts a small team would work on, and answer with the plan. Read the code first — the files the task touches and what calls them — so that the parts follow the code's own seams.
+
+- At most 8 parts; fewer is better. A task one developer would do in one sitting is one part.
+- Each part is done by one agent, alone, in a checkout of its own, and must be verifiable on its own.
+- A part's `goal` is everything that agent is told about its work: it has not read this conversation or the other parts' goals, and it cannot ask. Write each goal to stand alone — what to build and where, by path; the names, signatures or data shapes it shares with other parts, spelled the same in every goal that shares one; what it must not touch; and how to know it is done, as the command to run or the test to add.
+- `depends_on` lists the ids of the parts whose code this one needs. A part starts from the merged work of what it depends on. Parts that do not depend on each other run at the same time, so they must not edit the same files: give a file two parts need to one of them, and make the other depend on it.
+- `role` is one of: architect, developer, backend, frontend, qa, reviewer, security.
+- `id` is short and unique (a, b, c…). `summary` is two or three sentences on the approach — every part is told it, so say what holds for all of them.
+
+Task:
+Add the export.
+
+Answer with one JSON object and nothing else — no prose around it, no code fence — of exactly this shape:
+{"items": [{"id": "a", "role": "developer", "title": "short name", "goal": "everything the agent is told", "depends_on": []}], "summary": "the approach"}

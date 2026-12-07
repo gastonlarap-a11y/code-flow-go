@@ -23,6 +23,7 @@ export function WorkspacePromptEditor({
   resetConfirmKey,
   rows = 22,
   warnOwnOutputFormat = false,
+  leftOut,
 }: {
   kind: string;
   hintKey: TranslationKey;
@@ -31,6 +32,11 @@ export function WorkspacePromptEditor({
   rows?: number;
   /** For a review standard: say so when the text still spells out its own output format. */
   warnOwnOutputFormat?: boolean;
+  /**
+   * For a text read as a list: the lines of it that will not be used, said under the field as the
+   * person writes — the text is saved as written either way, so nothing they typed is lost.
+   */
+  leftOut?: (value: string) => string[];
 }) {
   const t = useT();
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
@@ -106,6 +112,7 @@ export function WorkspacePromptEditor({
   if (value === null) return <Skeleton className="h-64 w-full" />;
 
   const isCustom = value.trim() !== fallback.trim();
+  const unused = leftOut?.(value) ?? [];
 
   return (
     <div>
@@ -138,6 +145,19 @@ export function WorkspacePromptEditor({
         placeholder={t(placeholderKey)}
         className="w-full resize-y rounded-md border border-[var(--cf-border)] bg-transparent px-2.5 py-1.5 font-mono text-body leading-relaxed outline-none focus:border-[var(--cf-accent)]"
       />
+      {unused.length > 0 && (
+        <div role="status" className="mt-1 text-badge text-[var(--cf-warning)]">
+          <p>{t("settings.listLeftOut")}</p>
+          <ul className="mt-0.5 flex flex-col gap-0.5 font-mono">
+            {unused.map((line, index) => (
+              // By position as well: the same unusable line can be written twice.
+              <li key={`${index}:${line}`} className="break-all">
+                {line}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="mt-1.5 flex items-center justify-between">
         <span className="text-badge text-[var(--cf-text-muted)]">{t("settings.templateAutosave")}</span>
         {isCustom && (

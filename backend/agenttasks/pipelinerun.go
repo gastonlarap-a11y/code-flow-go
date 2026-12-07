@@ -2,7 +2,6 @@ package agenttasks
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -15,21 +14,11 @@ import (
 // unattended turn with its own row, until the last one passes or something stops it.
 
 // ReadOnlySystemPrompt is what a step that only reads is told besides its task.
-const ReadOnlySystemPrompt = `You are working on a task unattended, in the current directory, which is a git checkout made for it. Nobody is watching and nobody can answer a question: decide, and say what you decided.
-
-- You may only read: do not change, create or delete any file.
-- Follow the repository's own instructions (AGENTS.md, CLAUDE.md) when judging what belongs in it.
-- Ground what you say in the code you read: name files and lines.`
+var ReadOnlySystemPrompt = brief("system-readonly")
 
 // ContextStepSystemPrompt is what a step that updates a context folder is told besides its task
 // (TASK-020). The turn runs in the folder, not in the task's checkout.
-const ContextStepSystemPrompt = `You are working unattended in the current directory, which is a folder outside the repository a task was just worked on in. Your job is to bring this folder up to date with that work, as asked below. Nobody is watching and nobody can answer a question: decide, and say what you decided.
-
-- Change only files in the current directory. The task's checkout is there to be read: do not change anything in it.
-- Do not commit, push or publish anything. Leave what you change uncommitted: a person reads it before it is kept.
-- Follow this folder's own instructions (AGENTS.md, CLAUDE.md, README) and its existing structure and style.
-- If nothing here needs to change, change nothing and say so. That is a valid result.
-- End with what you changed and why, in a few lines.`
+var ContextStepSystemPrompt = brief("system-context")
 
 // Check is how the project's verification command judged a checkout.
 type Check struct {
@@ -48,6 +37,8 @@ type site struct {
 	base string
 	// session is the conversation the task's last turn there left, to go on from.
 	session string
+	// fresh is a worktree this very start made: one to remove if the start then fails.
+	fresh bool
 }
 
 // job is one run of a pipeline for a task.
@@ -71,10 +62,19 @@ type job struct {
 	plan string
 	// notes are what a reviewer said that does not hold the work, kept for the card.
 	notes string
-	// summary is the last work step's own account.
-	summary string
-	// required is what the last review required, to tell a round that repeats it.
+	// summary is the last work step's own account; accounts is each work step's latest, by step,
+	// for a pipeline where more than one writes (TASK-035).
+	summary  string
+	accounts map[string]string
+	// required is what the last review required, to tell a round that repeats it; demanded is what
+	// each review step required in its last round and has not yet seen made, which its next round
+	// is reminded of (TASK-038). By step, because a pipeline may have two reviewers.
 	required string
+	demanded map[string]string
+	// repaired is the review steps asked once already to answer again because their verdict could
+	// not be read, until one is; repairing is that asking under way, read by the step's prompt.
+	repaired  map[string]bool
+	repairing bool
 	// updated is what the context steps left uncommitted in their folders, in the order they ran.
 	updated []FolderUpdate
 	// review is how the last review step read (TASK-024); nil until one has answered.
@@ -118,6 +118,9 @@ type stepOutcome struct {
 	feedback string
 	// halt, when not empty, stops the pipeline whatever passed says.
 	halt string
+	// again, when not empty, is what the same step is told in a turn that is not one of its
+	// attempts: its answer could not be read, which says nothing about the work.
+	again string
 }
 
 // runPipeline runs the steps from index on. first is the turn already recorded for that step;
@@ -145,11 +148,8 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 			who = j.request.Role // a team's item is written by the role its lead gave it
 		}
 		role := r.roleOf(ctx, j.task.WorkspaceID, who)
-		turn := Turn{
-			Prompt: run.Prompt, WorkDir: j.site.path, SessionID: run.SessionID,
-			Provider: firstOf(role.Provider, j.request.Provider), Model: firstOf(role.Model, j.request.Model),
-			SystemPrompt: withRole(SystemPrompt, role),
-		}
+		turn := Turn{Prompt: run.Prompt, WorkDir: j.site.path, SessionID: run.SessionID, SystemPrompt: withRole(SystemPrompt, role)}
+		turn.Provider, turn.Model, turn.Effort = castAs(role, j.request)
 		switch step.Kind {
 		case StepWork:
 		case StepContext:
@@ -205,6 +205,8 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 		case outcome.halt != "":
 			r.halt(ctx, j, step, index, outcome.halt)
 			return
+		case outcome.again != "":
+			feedback, j.repairing = outcome.again, true
 		case outcome.passed:
 			// A plan the person asked to approve is theirs before anything is built on it
 			// (TASK-028). A plan with nothing after it has nothing to hold back.
@@ -344,17 +346,30 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 	goal := goalOf(j.task)
 	switch step.Kind {
 	case StepPlan:
+		// A step with an instruction of its own answers with what that asks for — a diagnosis, a
+		// report — instead of an implementation plan (TASK-035). It still only reads.
+		own := strings.TrimSpace(step.Prompt)
+		if feedback != "" && own != "" {
+			return feedback + "\n\nThen answer in full again, as your answer now stands — it replaces the earlier one. Do not change any file.\n\n" +
+				"What this step is for:\n" + own + "\n\nTask:\n" + goal, ""
+		}
 		if feedback != "" {
 			// The person's answer to its questions, or a later step's objection (TASK-022, TASK-023):
 			// the plan that comes back is the whole plan, because it replaces the one before.
-			return feedback + "\n\nThen answer with the complete plan as it now stands — it replaces the earlier one. Do not change any file.\n\n" +
+			return feedback + "\n\nThen answer with the complete plan as it now stands, under the same headings — it replaces the earlier one. Do not change any file.\n\n" +
 				"Task:\n" + goal, ""
 		}
-		return "Write an implementation plan for the task below. Do not change any file.\n\n" +
-			"State the files to touch, the order of the work, how it will be verified, and what is out of scope.\n\n" +
-			"Task:\n" + goal, ""
+		if own != "" {
+			return own + "\n\nDo not change any file.\n\nTask:\n" + goal, ""
+		}
+		return brief("step-plan") + "\n\nTask:\n" + goal, ""
 
 	case StepReview:
+		if j.repairing {
+			// Asked again in its own conversation, which holds the change: only why, and the shape.
+			j.repairing = false
+			return feedback, ""
+		}
 		diffCtx, cancel := after(ctx, time.Minute)
 		defer cancel()
 		changes, err := r.place.Changes(diffCtx, j.site.path, j.site.base, 0)
@@ -362,15 +377,9 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 			return "", "the change could not be read for review: " + err.Error()
 		}
 		if strings.TrimSpace(changes) == "" {
-			return "", "there is no change to review: the work left the checkout as it was"
+			return "", nothingToReview(j.summary)
 		}
-		return "Review the change below, made in this checkout for the task that follows. Open the files it touches " +
-			"and whatever calls them before you judge.\n\n" +
-			"Answer \"fix\" only if something must change before this can be merged, and put each such thing in `must` " +
-			"with its file and line. What would improve it without holding it goes in `should`; taste goes in `nit`. " +
-			"A change with nothing to require is \"ok\" — that is a valid result, not a failure to look. " +
-			"Leave a list empty when you have nothing for it: never fill one with praise or with a statement that something is fine.\n\n" +
-			"Task:\n" + goal + "\n\nChange:\n" + changes + answerShape(VerdictShape), ""
+		return j.reviewBrief(step) + "\n\nTask:\n" + goal + "\n\nChange:\n" + changes + answerShape(VerdictShape), ""
 
 	case StepContext:
 		return r.contextPrompt(ctx, step, j.site, goal, j.summary, feedback)
@@ -379,11 +388,69 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 		if feedback != "" {
 			return feedback, ""
 		}
+		var text strings.Builder
+		text.WriteString(goal)
 		if j.plan != "" {
-			return goal + "\n\nFollow this plan. Where the code contradicts it, the code wins — say what you did instead.\n\n" + j.plan + j.settled(step), ""
+			text.WriteString("\n\nFollow this plan. Where the code contradicts it, the code wins — say what you did instead.\n\n")
+			text.WriteString(j.plan)
 		}
-		return goal + j.settled(step), ""
+		if own := strings.TrimSpace(step.Prompt); own != "" {
+			text.WriteString(j.workSoFar())
+			text.WriteString("\n\nFor this step:\n")
+			text.WriteString(own)
+		}
+		text.WriteString(j.settled(step))
+		return text.String(), ""
 	}
+}
+
+// reviewBrief is how a review step is told to review (TASK-038). From its second round on it is
+// first reminded what it required the round before: it reads the whole change again, and a
+// reviewer that does not know what it asked for either lets an unmade fix through or asks for
+// something else each time.
+//
+// It is also handed what the work answered — the account of the step it sends the work back to —
+// because that is where a requirement the author refused is argued, and the change alone does not
+// say why something was left as it was.
+func (j *job) reviewBrief(step Step) string {
+	before := strings.TrimSpace(j.demanded[step.ID])
+	if before == "" {
+		return brief("step-review")
+	}
+	answer := clip(firstOf(j.accounts[step.OnFail], j.summary), maxHaltAnswer)
+	if answer == "" {
+		answer = "(it left no account)"
+	}
+	reminder := strings.NewReplacer("{{required}}", before, "{{answer}}", answer).Replace(brief("step-review-again"))
+	return reminder + "\n\n" + brief("step-review")
+}
+
+// workSoFar is what a work step with an instruction of its own is told of the step that wrote
+// before it (TASK-035), "" when none has: it works in the same checkout but not in the same
+// conversation, and would otherwise have to find out that the task is already done.
+func (j *job) workSoFar() string {
+	if strings.TrimSpace(j.summary) == "" {
+		return ""
+	}
+	note := "\n\nAn earlier step has already worked on this task in this checkout, and its work is committed on this branch."
+	if j.site.base != "" {
+		note += " `git diff " + j.site.base + "` shows all of it."
+	}
+	return note + " Its own account:\n" + clip(j.summary, maxHaltAnswer)
+}
+
+// maxHaltAnswer bounds what a halt quotes of a step's answer, in bytes: a card's note, not a log.
+const maxHaltAnswer = 1500
+
+// nothingToReview is why a review step may not take its turn, with what the work said of itself:
+// "left the checkout as it was" alone sends the person to the run's detail to learn that the agent
+// decided nothing needed changing, or said why it could not.
+func nothingToReview(summary string) string {
+	const why = "there is no change to review: the work left the checkout as it was"
+	if summary = strings.TrimSpace(summary); summary == "" {
+		return why
+	}
+	return why + ". What it answered:\n\n" + clip(summary, maxHaltAnswer)
 }
 
 // contextPrompt is what a context step's turn is told about the work in the checkout at where, or
@@ -434,11 +501,20 @@ func (r *Runner) judge(ctx context.Context, j *job, step Step, run Run) stepOutc
 	case StepReview:
 		verdict, ok := parseVerdict(run.Text)
 		if !ok {
+			// One more turn in the reviewer's own conversation, once: the review is done and only
+			// its answer is missing. Without a conversation to go on in there is nobody to ask.
+			if !j.repaired[step.ID] && run.SessionID != "" {
+				j.repaired[step.ID] = true
+				return stepOutcome{again: repair("it could not be read as a verdict", VerdictShape)}
+			}
 			return stepOutcome{halt: "the reviewer's answer could not be read as a verdict"}
 		}
+		delete(j.repaired, step.ID)
 		j.review = &ReviewTally{Verdict: verdict.Verdict, Must: len(verdict.Must), Should: len(verdict.Should), Nit: len(verdict.Nit)}
 		j.notes = remarks(append(verdict.Should, verdict.Nit...))
 		if verdict.Verdict == "ok" {
+			// Nothing stands from this reviewer: a later round of it starts as a first one.
+			delete(j.demanded, step.ID)
 			return stepOutcome{passed: true}
 		}
 		required := remarks(verdict.Must)
@@ -452,8 +528,11 @@ func (r *Runner) judge(ctx context.Context, j *job, step Step, run Run) stepOutc
 			return stepOutcome{halt: "the reviewer required the same fixes twice and the work did not make them:\n" + required}
 		}
 		j.required = required
+		j.demanded[step.ID] = required
 		return stepOutcome{feedback: "A reviewer read your change for this task and requires the fixes below before it can be merged. " +
-			"Make them, verify, and say what you changed. If one of them is wrong, say why instead of making it.\n\n" + required}
+			"Open the code each one names before you act on it. Make each fix, verify, and answer under your five headings, " +
+			"saying for each requirement what you changed. If one of them is wrong, say why instead of making it — " +
+			"the reviewer reads your answer.\n\n" + required}
 
 	case StepContext:
 		// Nothing is committed in the folder, here or anywhere: what the step left is listed for
@@ -469,7 +548,13 @@ func (r *Runner) judge(ctx context.Context, j *job, step Step, run Run) stepOutc
 
 	default:
 		j.summary = run.Text
-		r.record(ctx, run, j.task.Title)
+		j.accounts[step.ID] = run.Text
+		if err := r.record(ctx, run, j.task.Title); err != nil {
+			// Whatever comes next reads the commit: a review would judge a change that is not in
+			// it, and a team would merge a branch without the work. The step is not repeated — the
+			// work is done and in the worktree; what refused the commit is the person's to settle.
+			return stepOutcome{halt: uncommitted(err)}
+		}
 		if !step.Check || j.task.ProjectID == nil {
 			return stepOutcome{passed: true}
 		}
@@ -490,7 +575,9 @@ func (r *Runner) judge(ctx context.Context, j *job, step Step, run Run) stepOutc
 // account, and what the reviewer noted without requiring.
 func (r *Runner) finish(ctx context.Context, j *job, step Step, index int) {
 	r.progress(ctx, j, step, index, ProgressDone, "")
-	result := j.summary
+	// A pipeline that only reads — one whose single step is a plan — has written nothing to give
+	// an account of: what it found is the plan, and that is its result.
+	result := firstOf(j.account(), j.plan)
 	if j.notes != "" {
 		result = strings.TrimSpace(result + "\n\nReviewer's notes:\n" + j.notes)
 	}
@@ -502,6 +589,22 @@ func (r *Runner) finish(ctx context.Context, j *job, step Step, index int) {
 	}
 	r.settle(ctx, j.task.ID, StatusReview, result)
 	r.announce(ctx, j.task.ID)
+}
+
+// account is the work's own account for the card. Where one step writes it is that step's; where
+// more than one does — the change, then its tests — it is each one's latest under its step's name,
+// in the pipeline's order: the last one's alone would say what was tested and not what was built.
+func (j *job) account() string {
+	parts := make([]string, 0, len(j.accounts))
+	for _, step := range j.pipeline.Steps {
+		if text := strings.TrimSpace(j.accounts[step.ID]); text != "" {
+			parts = append(parts, step.ID+":\n"+text)
+		}
+	}
+	if len(parts) < 2 {
+		return j.summary
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // halt stops a pipeline short: the task stays active — the board's "Needs you" — and says why.
@@ -527,6 +630,7 @@ func (r *Runner) progressUntil(ctx context.Context, j *job, step Step, index int
 		Review:  j.review,
 		// Only a halt waits for anything.
 		Awaiting: awaitingIn(state, j.awaiting), ApprovePlan: j.approvePlan,
+		Provider: j.request.Provider, Model: j.request.Model, Effort: j.request.Effort,
 	})
 }
 
@@ -559,6 +663,21 @@ func withRole(system string, role Role) string {
 	return system + "\n\n" + role.Prompt
 }
 
+// castAs is the engine, model and effort a turn works with when a role does it: the role's own,
+// and where it names none, what the task was started with.
+//
+// A model is an engine's. One the task was started with is for the engine it was started on, so a
+// role that names another engine and no model takes that engine's default — handed the request's,
+// a reviewer on Codex was started with a Claude model and failed before it read anything. An
+// effort has no such tie: one an engine does not take is dropped at its door (AI-064).
+func castAs(role Role, request StartRequest) (provider, model, effort string) {
+	provider, model, effort = firstOf(role.Provider, request.Provider), role.Model, firstOf(role.Effort, request.Effort)
+	if model == "" && (role.Provider == "" || role.Provider == request.Provider) {
+		model = request.Model
+	}
+	return provider, model, effort
+}
+
 func firstOf(a, b string) string {
 	if a != "" {
 		return a
@@ -577,16 +696,7 @@ func turnEnd(run Run) string {
 // parseVerdict reads a review step's answer. An engine held to the schema answers the object
 // alone; one that is not may wrap it in prose or a fence, so the outermost object is what is read.
 func parseVerdict(text string) (Verdict, bool) {
-	start, end := strings.Index(text, "{"), strings.LastIndex(text, "}")
-	if start < 0 || end <= start {
-		return Verdict{}, false
-	}
-	var verdict Verdict
-	if json.Unmarshal([]byte(text[start:end+1]), &verdict) != nil {
-		return Verdict{}, false
-	}
-	if verdict.Verdict != "ok" && verdict.Verdict != "fix" {
-		return Verdict{}, false
-	}
-	return verdict, true
+	return readAnswer(text, func(verdict Verdict) bool {
+		return verdict.Verdict == "ok" || verdict.Verdict == "fix"
+	})
 }

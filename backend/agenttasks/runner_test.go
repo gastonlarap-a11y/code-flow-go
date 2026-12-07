@@ -85,6 +85,14 @@ type fakePlace struct {
 	instructions string
 	// protected are the workspace's protected commands (AGT-030).
 	protected []string
+	// allowed are the rules the workspace allows its agents without asking (TASK-040).
+	allowed []string
+	// strays, when set, is how many uncommitted files each asking finds, the last one repeating:
+	// what a turn that was only to read left behind (TASK-039). restored records what was put back,
+	// and restoreErr is what putting it back answers.
+	strays     []int
+	restored   []string
+	restoreErr error
 	// What a context step meets in its folder (TASK-020): the uncommitted files on each asking,
 	// or the reason it may not update it.
 	pending     [][]agenttasks.FolderFile
@@ -95,6 +103,10 @@ type fakePlace struct {
 	opened      []string
 	committed   []string
 	discarded   []string
+	// commitErr is what every commit answers instead of committing: a hook that refuses it, a
+	// repository with no identity. uncommitted is how many files a worktree is found to hold.
+	commitErr   error
+	uncommitted int
 	// from is the branch each worktree was made from, "" for where the project stands.
 	from   []string
 	merged []string
@@ -121,6 +133,18 @@ type fakePlace struct {
 	// squashed are the hand-overs asked for (TASK-025); squashErr is what the next one answers.
 	squashed  []string
 	squashErr error
+	// tools is what a turn is handed to ask (TASK-037), and readTools what a read-only one is when
+	// it differs; toolsAsked records each asking and toolsRemoved how many were taken away again.
+	tools        agenttasks.Toolbox
+	readTools    *agenttasks.Toolbox
+	toolsAsked   []toolsAsk
+	toolsRemoved int
+}
+
+// toolsAsk is one asking for a turn's tools.
+type toolsAsk struct {
+	repo, root string
+	readOnly   bool
 }
 
 func (p *fakePlace) ProjectPath(context.Context, string) (string, error) { return p.repo, nil }
@@ -202,6 +226,23 @@ func (p *fakePlace) Discard(_ context.Context, _, path string) error {
 	return os.RemoveAll(path)
 }
 
+// Tools answers the toolbox the test set, recording what it was asked for and that it was taken
+// away again.
+func (p *fakePlace) Tools(_ context.Context, repo, root string, readOnly bool) (agenttasks.Toolbox, func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.toolsAsked = append(p.toolsAsked, toolsAsk{repo: repo, root: root, readOnly: readOnly})
+	box := p.tools
+	if readOnly && p.readTools != nil {
+		box = *p.readTools
+	}
+	return box, func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.toolsRemoved++
+	}
+}
+
 func (p *fakePlace) Protected(context.Context, string) []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -263,8 +304,37 @@ func (p *fakePlace) Squash(_ context.Context, path, base, message string, paths 
 func (p *fakePlace) Commit(_ context.Context, path, message string) (bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.commitErr != nil {
+		return false, p.commitErr
+	}
 	p.committed = append(p.committed, path+" "+message)
 	return true, nil
+}
+
+func (p *fakePlace) Pending(context.Context, string) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.strays) > 0 {
+		count := p.strays[0]
+		if len(p.strays) > 1 {
+			p.strays = p.strays[1:]
+		}
+		return count, nil
+	}
+	return p.uncommitted, nil
+}
+
+func (p *fakePlace) Allowed(context.Context, string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.allowed
+}
+
+func (p *fakePlace) Restore(_ context.Context, path string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.restored = append(p.restored, path)
+	return p.restoreErr
 }
 
 type changes struct {

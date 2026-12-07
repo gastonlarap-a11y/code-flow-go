@@ -200,6 +200,7 @@ func TestWorkThatChangedNothingIsNotReviewed(t *testing.T) {
 
 	assert.Len(t, b.engine.asked(), 2, "no reviewer's turn is spent on an empty change")
 	assert.Contains(t, task.Progress.Note, "no change to review")
+	assert.Contains(t, task.Progress.Note, "Nothing to do.", "with what the work said of itself: why is the next question")
 }
 
 func TestAStepThatFailsStopsThePipelineAndItResumesThere(t *testing.T) {

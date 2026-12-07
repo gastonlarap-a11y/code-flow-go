@@ -13,6 +13,7 @@ import { acceptsInitialTask, contextCliOf } from "../../lib/agents/context";
 import { agentLabel, useWorkspaceAgents } from "../../lib/agents/useWorkspaceAgents";
 import { listBranches, listContextFolders } from "../../lib/ipc/commands";
 import { CommandPreview } from "./CommandPreview";
+import { ModelEffortFields } from "../settings/ModelEffortFields";
 import type { Project } from "../../types/domain";
 
 const FIELD =
@@ -97,6 +98,12 @@ export function NewAgentDialog({
   const [agentId, setAgentId] = useState("");
   const offersAgent = !!contextCli && repoContext && agents.length > 0;
   const agent = offersAgent ? agents.find((a) => a.id === agentId) : undefined;
+  // What the console's program thinks with (AGT-036), for the two it can be told to. Kept apart by
+  // program: another one's models are not this one's, so a preset of the other starts on its own.
+  const [engineChoice, setEngineChoice] = useState<{ cli: string; model: string; effort: string } | null>(null);
+  const model = contextCli && engineChoice?.cli === contextCli ? engineChoice.model : "";
+  const effort = contextCli && engineChoice?.cli === contextCli ? engineChoice.effort : "";
+  const chooseEngine = (patch: { model?: string; effort?: string }) => contextCli && setEngineChoice({ cli: contextCli, model, effort, ...patch });
   const [task, setTask] = useState(initialTask ?? "");
   const takesTask = !!preset && acceptsInitialTask(preset.command);
   const [pending, setPending] = useState(false);
@@ -149,6 +156,8 @@ export function NewAgentDialog({
         workspaceId,
         agentId: agent?.id,
         agentName: agent?.name,
+        model,
+        effort,
         initialTask: takesTask ? task : undefined,
       });
       onClose();
@@ -226,6 +235,22 @@ export function NewAgentDialog({
             <span className="text-badge">{t("tasks.agent.consoleHint")}</span>
           </label>
         )}
+        {contextCli && (
+          <div className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]" role="group" aria-label={t("tasks.model")}>
+            {t("tasks.modelEffort")}
+            <ModelEffortFields
+              engine={contextCli}
+              model={model}
+              effort={effort}
+              onModel={(next) => chooseEngine({ model: next })}
+              onEffort={(next) => chooseEngine({ effort: next })}
+              modelDefault={t("tasks.model.default")}
+              effortDefault={t("tasks.effort.default")}
+              effortLabel={t("effort.label")}
+            />
+            <span className="text-badge">{t("tasks.model.consoleHint")}</span>
+          </div>
+        )}
         {!folderPath && (
           <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
             <Checkbox checked={useWorktree} onChange={setUseWorktree} />
@@ -279,6 +304,8 @@ export function NewAgentDialog({
             command={preset.command}
             workspaceId={workspaceId}
             withContext={!!contextCli && repoContext}
+            model={model}
+            effort={effort}
             task={takesTask ? task : ""}
           />
         )}

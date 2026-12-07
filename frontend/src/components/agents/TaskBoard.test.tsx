@@ -50,10 +50,12 @@ describe("a card whose console was removed", () => {
   it("goes back to waiting without its console, and opens the dialog that starts it", async () => {
     useAgentsStore.setState({ sessions: [], statuses: {}, openedAt: {} });
     // Go answers a save with what it stored.
-    vi.mocked(invoke).mockImplementation((method, params) =>
+    vi.mocked(invoke).mockImplementation((method, params) => {
       // The cast: the mock stands for every command, and this test only saves a task.
-      Promise.resolve(method === "save_agent_task" ? (params as { task: AgentTask }).task : []),
-    );
+      if (method === "save_agent_task") return Promise.resolve((params as { task: AgentTask }).task);
+      // A setting that was never written is null, never a list: the dialog reads a few as it opens.
+      return Promise.resolve(method === "get_setting" ? null : []);
+    });
     render(<TaskBoard onOpenConsole={() => undefined} onReviewWork={() => undefined} />);
 
     fireEvent.click(column("Needs you").getByRole("button", { name: "Start again" }));

@@ -1,19 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
   choosesAgent,
+  choosesEngine,
   choosesWorktree,
   closingFolders,
   contendersFor,
   defaultLaunch,
   describeLaunch,
   groupBlock,
+  launchEngine,
   launchErrorKey,
   parseLastLaunch,
   resolveLaunch,
   sameLaunch,
+  sharesEngine,
+  templateLabel,
+  templateOf,
   type LaunchContext,
 } from "./taskLaunch";
-import type { AgentPipeline, AgentPipelineStep, AgentTaskLaunch, WorkspaceAgent } from "../../types/domain";
+import type { AgentLaunchTemplate, AgentPipeline, AgentPipelineStep, AgentTaskLaunch, WorkspaceAgent } from "../../types/domain";
 
 const step = (id: string, kind: AgentPipelineStep["kind"], role = ""): AgentPipelineStep => ({
   id,
@@ -35,7 +40,7 @@ const midway = pipeline("midway", [step("note", "context"), step("build", "work"
 const plain = pipeline("plain", [step("build", "work", "developer"), step("check", "review", "reviewer")]);
 
 const architect: WorkspaceAgent = {
-  id: "a1", workspace_id: "w1", name: "Architect", role: "architect", provider: "claude", model: "opus", prompt: "You plan.",
+  id: "a1", workspace_id: "w1", name: "Architect", role: "architect", provider: "claude", model: "opus", effort: "", prompt: "You plan.",
   enabled: true, sort_order: 0, created_at: "",
 };
 
@@ -74,13 +79,15 @@ describe("resolveLaunch", () => {
 
   it("keeps a race and a team for the background, and a race at two contenders or more", () => {
     expect(resolveLaunch(launch({ mode: "console", who: "team" }), context)).toMatchObject({ teaming: false, launch: { who: "one" } });
-    const race = resolveLaunch(launch({ mode: "background", who: "race", contenders: [{ provider: "codex", model: "" }] }), context);
+    const race = resolveLaunch(launch({ mode: "background", who: "race", contenders: [{ provider: "codex", model: "", effort: "high" }] }), context);
     expect(race.racing).toBe(true);
     expect(race.launch.contenders).toEqual([
-      { provider: "codex", model: "" },
-      { provider: "", model: "" },
+      { provider: "codex", model: "", effort: "high" },
+      { provider: "", model: "", effort: "" },
     ]);
-    expect(resolveLaunch(launch({ mode: "background", who: "one", contenders: [{ provider: "x", model: "" }] }), context).launch.contenders).toEqual([]);
+    expect(
+      resolveLaunch(launch({ mode: "background", who: "one", contenders: [{ provider: "x", model: "", effort: "" }] }), context).launch.contenders,
+    ).toEqual([]);
   });
 
   // TASK-020: several tasks would all write to the same folder at once.
@@ -93,6 +100,21 @@ describe("resolveLaunch", () => {
     expect(groupBlock(pipeline("only", [step("note", "context")]))).toBe("tasks.launch.blocked.closing");
     expect(groupBlock(plain)).toBeNull();
     expect(groupBlock(undefined)).toBeNull();
+  });
+
+  // TASK-035: a race compares changes and a team merges them, and there would be none.
+  it("takes a race or a team off a pipeline that only reads, and says so", () => {
+    const report = pipeline("investigate", [step("report", "plan", "architect")]);
+    const reading: LaunchContext = { ...context, pipelines: [report, plain] };
+    expect(groupBlock(report)).toBe("tasks.launch.blocked.readOnly");
+    expect(groupBlock(pipeline("judged", [step("plan", "plan"), step("check", "review")]))).toBe("tasks.launch.blocked.readOnly");
+
+    const resolved = resolveLaunch(launch({ mode: "background", who: "race", pipeline: "investigate" }), reading);
+    expect(resolved.racing).toBe(false);
+    expect(resolved.launch).toMatchObject({ who: "one", contenders: [] });
+    expect(resolved.notes.map((note) => note.key)).toEqual(["tasks.launch.blocked.readOnly"]);
+    // One agent runs it as it is.
+    expect(resolveLaunch(launch({ mode: "background", pipeline: "investigate" }), reading).notes).toEqual([]);
   });
 
   // The closing is the group's to run, once: the contender kept, or the team on all it merged.
@@ -164,6 +186,15 @@ describe("describeLaunch", () => {
     expect(lines[2]?.params).toEqual({ folders: "AI.Harness" });
   });
 
+  // Seen in the running app: the pipelines of one step said "1 steps".
+  it("says a pipeline of one step as one step", () => {
+    const alone = pipeline("alone", [step("report", "plan", "architect")]);
+    const withAlone: LaunchContext = { ...context, pipelines: [...(context.pipelines ?? []), alone] };
+    const lines = describeLaunch(resolveLaunch(launch({ mode: "background", pipeline: "alone" }), withAlone), withAlone, (key) => key);
+    expect(lines[0]?.key).toBe("tasks.summary.pipelineOne");
+    expect(lines[0]?.params).toEqual({ steps: "report (Architect)" });
+  });
+
   it("says a race and a team, and what each of theirs runs", () => {
     expect(keys(launch({ mode: "background", who: "race", contenders: contendersFor(3, []) }))).toEqual(["tasks.summary.race", "tasks.summary.each.single"]);
     expect(keys(launch({ mode: "background", who: "team", pipeline: "plain", review_plan: true }))).toEqual([
@@ -174,22 +205,143 @@ describe("describeLaunch", () => {
   });
 });
 
+// TASK-034: a launch's model and effort — whose they are, and what the summary promises of them.
+describe("a launch's model and effort", () => {
+  const presets = [
+    { id: "claude", label: "Claude Code", command: "claude" },
+    { id: "codex", label: "Codex", command: "/opt/bin/codex --search" },
+    { id: "opencode", label: "OpenCode", command: "opencode" },
+  ];
+  const on = (routedEngine: string): LaunchContext => ({ ...context, presets, routedEngine });
+  const said = (stored: AgentTaskLaunch, where: LaunchContext) =>
+    describeLaunch(resolveLaunch(stored, where), where, (key) => key).filter((sentence) =>
+      ["tasks.summary.model", "tasks.summary.effort", "tasks.summary.modelEffort", "tasks.summary.shared"].includes(sentence.key),
+    );
+
+  it("are chosen from the console's program, a turn's agent, or where agents' work is routed", () => {
+    const engine = (stored: AgentTaskLaunch, where: LaunchContext) => launchEngine(resolveLaunch(stored, where), where);
+    expect(engine(launch({ preset: "codex" }), on("claude"))).toBe("codex");
+    expect(engine(launch({ preset: "opencode" }), on("claude"))).toBe("");
+    expect(engine(launch({ mode: "background" }), on("codex"))).toBe("codex");
+    expect(engine(launch({ mode: "background", agent: "a1" }), on("codex"))).toBe("claude");
+    // A pipeline casts its own steps: the agent left chosen is not theirs.
+    expect(engine(launch({ mode: "background", agent: "a1", pipeline: "plain" }), on("codex"))).toBe("codex");
+    expect(engine(launch({ mode: "background" }), context)).toBe("");
+  });
+
+  it("are a choice wherever something is started on them, and each contender's in a race", () => {
+    const chooses = (stored: AgentTaskLaunch, where: LaunchContext) => choosesEngine(resolveLaunch(stored, where), where);
+    expect(chooses(launch({ preset: "claude" }), on("claude"))).toBe(true);
+    expect(chooses(launch({ preset: "opencode" }), on("claude"))).toBe(false);
+    expect(chooses(launch({ mode: "background", pipeline: "plain" }), on("claude"))).toBe(true);
+    expect(chooses(launch({ mode: "background", who: "team" }), on("claude"))).toBe(true);
+    expect(chooses(launch({ mode: "background", who: "race", contenders: contendersFor(2, []) }), on("claude"))).toBe(false);
+  });
+
+  it("are one turn's, or what a pipeline's steps and a team's parts fall back to", () => {
+    const shares = (stored: AgentTaskLaunch) => sharesEngine(resolveLaunch(stored, context));
+    expect(shares(launch({ mode: "background" }))).toBe(false);
+    expect(shares(launch({}))).toBe(false);
+    expect(shares(launch({ mode: "background", pipeline: "plain" }))).toBe(true);
+    expect(shares(launch({ mode: "background", approve_plan: true }))).toBe(true);
+    expect(shares(launch({ mode: "background", who: "team" }))).toBe(true);
+  });
+
+  it("are said as they will be asked for", () => {
+    expect(said(launch({ mode: "background", model: "opus" }), on("claude"))).toEqual([{ key: "tasks.summary.model", params: { model: "opus" } }]);
+    expect(said(launch({ mode: "background", effort: "high" }), on("claude"))).toEqual([{ key: "tasks.summary.effort", params: { effort: "effort.high" } }]);
+    expect(said(launch({ mode: "background", model: "opus", effort: "max" }), on("claude"))).toEqual([
+      { key: "tasks.summary.modelEffort", params: { model: "opus", effort: "effort.max" } },
+    ]);
+    expect(said(launch({ preset: "codex", effort: "low" }), on("claude"))).toEqual([{ key: "tasks.summary.effort", params: { effort: "effort.low" } }]);
+    expect(said(launch({ mode: "background", pipeline: "plain", model: "opus", effort: "xhigh" }), on("claude"))).toEqual([
+      { key: "tasks.summary.shared", params: { what: "opus · effort.xhigh" } },
+    ]);
+    expect(said(launch({ mode: "background", who: "team", effort: "high" }), on("claude"))).toEqual([
+      { key: "tasks.summary.shared", params: { what: "effort.high" } },
+    ]);
+    expect(said(launch({ mode: "background" }), on("claude"))).toEqual([]);
+  });
+
+  it("promise no effort of an engine that takes none, nor anything of a program that is told nothing", () => {
+    expect(said(launch({ mode: "background", effort: "high" }), on("opencode"))).toEqual([]);
+    expect(said(launch({ mode: "background", model: "big", effort: "high" }), on("opencode"))).toEqual([{ key: "tasks.summary.model", params: { model: "big" } }]);
+    expect(said(launch({ preset: "opencode", model: "opus", effort: "high" }), on("claude"))).toEqual([]);
+    // A race names them per contender: what was left on the launch is not started on.
+    expect(said(launch({ mode: "background", who: "race", contenders: contendersFor(2, []), model: "opus", effort: "high" }), on("claude"))).toEqual([]);
+  });
+
+  it("are not said of an agent that a plan to approve does not work as", () => {
+    const lines = describeLaunch(resolveLaunch(launch({ mode: "background", agent: "a1", approve_plan: true }), context), context, (key) => key);
+    expect(lines.map((sentence) => sentence.key)).toEqual(["tasks.summary.planFirst", "tasks.summary.worktree"]);
+  });
+
+  it("read a contender kept before it had an effort as having none", () => {
+    const stored = JSON.stringify({ template: "", launch: { ...launch({ mode: "background", who: "race" }), contenders: [{ provider: "codex", model: "o" }] } });
+    expect(parseLastLaunch(stored)?.launch.contenders).toEqual([{ provider: "codex", model: "o", effort: "" }]);
+  });
+});
+
 describe("launchErrorKey", () => {
   it("has words for what the engine refuses a start with, and none for anything else", () => {
     expect(launchErrorKey("Error: a pipeline that updates a context folder before its last steps runs one task at a time: it cannot be used for a race or a team")).toBe(
       "tasks.launch.blocked.closing",
     );
     expect(launchErrorKey("this task has no project to work in")).toBe("tasks.needsProject");
+    expect(launchErrorKey("Error: a pipeline that only reads leaves nothing to compare or merge: it cannot be used for a race or a team")).toBe(
+      "tasks.launch.blocked.readOnly",
+    );
+    expect(launchErrorKey("Error: a built-in launch template cannot be changed: keep it under another name and change the copy")).toBe(
+      "tasks.template.builtinError",
+    );
     expect(launchErrorKey("git: not a repository")).toBeNull();
+  });
+});
+
+// TASK-036: the templates that come with the application.
+describe("a launch template", () => {
+  const builtin: AgentLaunchTemplate = {
+    id: "builtin:quick-change",
+    name: "Quick change",
+    builtin: true,
+    // As Go sends it: no console preset, no engine, no model.
+    launch: { ...defaultLaunch(""), mode: "background", pipeline: "plain", effort: "medium" },
+  };
+  const mine: AgentLaunchTemplate = { id: "tpl-1", name: "Mío", builtin: false, launch: launch({ mode: "background", pipeline: "full" }) };
+  const t = (key: string) => `«${key}»`;
+
+  it("is called in the person's language when it is built in, and by its own name otherwise", () => {
+    expect(templateLabel(builtin, t)).toBe("«tasks.template.builtin.quickChange»");
+    expect(templateLabel(mine, t)).toBe("Mío");
+    expect(templateLabel({ id: "builtin:from-a-newer-version", name: "Something new" }, t)).toBe("Something new");
+  });
+
+  it("is recognised by what choosing it does, not by what it stores", () => {
+    const chosen = resolveLaunch(builtin.launch, context).launch;
+    expect(chosen.preset).toBe("claude"); // the dialog has a preset; the template names none
+    expect(templateOf([builtin, mine], "", chosen, context)).toBe(builtin);
+    expect(templateOf([builtin, mine], "", { ...chosen, effort: "high" }, context)).toBeUndefined();
+    expect(templateOf([builtin, mine], "", resolveLaunch(mine.launch, context).launch, context)).toBe(mine);
+  });
+
+  it("is the one picked while what it set still stands, among several that choose the same", () => {
+    const twin: AgentLaunchTemplate = { ...builtin, id: "tpl-2", name: "The same, kept", builtin: false };
+    const chosen = resolveLaunch(builtin.launch, context).launch;
+    expect(templateOf([builtin, twin], "tpl-2", chosen, context)).toBe(twin);
+    expect(templateOf([builtin, twin], "gone", chosen, context)).toBe(builtin);
   });
 });
 
 describe("sameLaunch", () => {
   it("tells a template's choices from ones changed since", () => {
-    const kept = launch({ mode: "background", who: "race", contenders: [{ provider: "claude", model: "" }, { provider: "codex", model: "" }] });
+    const none = { provider: "", model: "", effort: "" };
+    const kept = launch({ mode: "background", who: "race", contenders: [{ ...none, provider: "claude" }, { ...none, provider: "codex" }] });
     expect(sameLaunch(kept, { ...kept, contenders: [...kept.contenders] })).toBe(true);
     expect(sameLaunch(kept, { ...kept, approve_plan: true })).toBe(false);
-    expect(sameLaunch(kept, { ...kept, contenders: [kept.contenders[0] ?? { provider: "", model: "" }, { provider: "codex", model: "o" }] })).toBe(false);
+    expect(sameLaunch(kept, { ...kept, contenders: [kept.contenders[0] ?? none, { ...none, provider: "codex", model: "o" }] })).toBe(false);
+    // The same model at another effort is another race (TASK-034).
+    expect(sameLaunch(kept, { ...kept, contenders: [kept.contenders[0] ?? none, { ...none, provider: "codex", effort: "max" }] })).toBe(false);
+    expect(sameLaunch(kept, { ...kept, effort: "high" })).toBe(false);
     expect(sameLaunch(kept, { ...kept, contenders: [] })).toBe(false);
   });
 });

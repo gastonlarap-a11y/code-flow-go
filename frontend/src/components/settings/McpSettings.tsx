@@ -14,6 +14,12 @@ import { isAgenticProvider } from "../../lib/aiProviders";
 /** How long typing must pause before a row is saved. */
 const MCP_SAVE_DELAY_MS = 500;
 
+/**
+ * The names a background turn can be handed (TASK-037): the name goes into the engine's allow
+ * list. Mirrors `turnServerName` in `backend/app/agenttasks.go`.
+ */
+const TURN_SERVER_NAME = /^[A-Za-z0-9_-]+$/;
+
 export function McpSettings() {
   const t = useT();
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
@@ -113,7 +119,9 @@ export function McpSettings() {
           {t("settings.addMcp")}
         </Button>
       </div>
-      <p className="mb-3 text-relaxed text-[var(--cf-text-muted)]">{t("settings.mcpsHint")}</p>
+      <p className="mb-1.5 text-relaxed text-[var(--cf-text-muted)]">{t("settings.mcpsHint")}</p>
+      {/* What switching one on means for a turn nobody watches (TASK-037): said here, where it is decided. */}
+      <p className="mb-3 text-relaxed text-[var(--cf-text-muted)]">{t("settings.mcpsUnattended")}</p>
 
       {!agentic && (
         <p className="mb-3 rounded-md border border-[var(--cf-border)] bg-[color-mix(in_oklab,var(--cf-warning)_10%,transparent)] px-2.5 py-1.5 text-body text-[var(--cf-text-muted)]">
@@ -172,6 +180,9 @@ export function McpSettings() {
                     placeholder={t("settings.newMcpName")}
                     className="mb-1.5 w-full rounded-md border border-[var(--cf-border)] bg-transparent px-2 py-1 text-body font-medium outline-none focus:border-[var(--cf-accent)]"
                   />
+                  {mcp.enabled && !TURN_SERVER_NAME.test(mcp.name) && (
+                    <p className="mb-1.5 text-body text-[var(--cf-text-muted)]">{t("settings.mcpNameUnattended")}</p>
+                  )}
                   <div className="mb-1.5 flex gap-1.5">
                     <input
                       value={mcp.command}

@@ -49,6 +49,9 @@ export interface LaunchRequest {
   agentId?: string | null | undefined;
   /** Its name, shown on the console (AGT-033). */
   agentName?: string | undefined;
+  /** The model and the effort a `claude`/`codex` console is started on; "" or absent for its own (AGT-036). */
+  model?: string | undefined;
+  effort?: string | undefined;
   title?: string | undefined;
   /** An opening task for Claude or Codex, sent on this first launch only (AGT-020). */
   initialTask?: string | undefined;
@@ -314,7 +317,22 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       }));
     },
 
-    launch: async ({ preset, cwd, projectId, worktree, title, repoContext, workspaceId, agentId, agentName, initialTask, existingWorktree, openingCommand }) => {
+    launch: async ({
+      preset,
+      cwd,
+      projectId,
+      worktree,
+      title,
+      repoContext,
+      workspaceId,
+      agentId,
+      agentName,
+      model,
+      effort,
+      initialTask,
+      existingWorktree,
+      openingCommand,
+    }) => {
       let runIn = existingWorktree?.path ?? cwd;
       let worktreeRef: AgentSession["worktree"] = existingWorktree ?? null;
       if (worktree) {
@@ -328,6 +346,9 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         workspaceId: workspaceId ?? null,
         agentId: agentId || null,
       };
+      // Kept with the session, so every start of it is on them (AGT-036); Go leaves a command that
+      // is neither CLI as it was written.
+      const engine = { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
       // The task rides on this launch only; the session below stores the preset's own command.
       // An opening command resumes a conversation: it is whole as it is, and takes no task.
       const task = openingCommand ? "" : initialTaskFor(preset.command, initialTask ?? "");
@@ -338,6 +359,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         ...(task ? { task } : {}),
         shellIntegration: true,
         ...context,
+        ...engine,
       });
       opened(sessionId);
       const key = newKey();
@@ -352,6 +374,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         worktree: worktreeRef,
         ...context,
         ...(context.agentId && agentName ? { agentName } : {}),
+        ...engine,
       };
       // A console maximized when another is launched gives the screen to the new one: focused but
       // hidden behind the old one would read as nothing having opened.
@@ -371,6 +394,8 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         repoContext: session.repoContext,
         workspaceId: session.workspaceId,
         agentId: session.agentId,
+        ...(session.model ? { model: session.model } : {}),
+        ...(session.effort ? { effort: session.effort } : {}),
       });
       opened(sessionId);
       update(key, { sessionId });

@@ -1211,6 +1211,36 @@ agent's, so neither can skip it:
 file the change never touched. A user who has set `{provider}_allowed_tools` keeps their own list —
 this is a default, not a policy.
 
+**The level says what it has at hand** (3.37.0). The standard asks a reviewer to keep reading until
+it can cite, and `basico` and `completo` are handed nothing to read with. Their directives
+(`REVIEW_LEVEL_BASICO.txt`, `REVIEW_LEVEL_COMPLETO.txt`) now end by saying so: the diff and, when it
+is there, `CODE AROUND THE CHANGES`; a finding that depends on code not shown is left out at
+`basico`, and at `completo` is said with its confidence lowered rather than asserted. Both are
+written "unless this run gave you tools", so the sentence stays true of a run that is handed some.
+
+**`completo` with reading tools: measured, not adopted** (2026-12-06, Claude Code 2.1.337, the whole
+pipeline over a local clone left at two merged pull requests of this repository; `ReviewTools`
+changed for the measurement only). The question was put with its answer agreed beforehand: hand
+`completo` what `ultra` has **if** the findings the verifier refutes or the grounding discards go
+down **and** the review takes no more than twice as long.
+
+| pull request | tools | runs | time | findings | refuted or discarded |
+|---|---|---|---|---|---|
+| 5 files, one review | none | 2 | 1 min 12 s · 1 min 53 s | 1 · 1 | 0 · 0 |
+| 5 files, one review | `Read`, `Grep`, `Glob` | 2 | 2 min 7 s · 3 min 33 s | 0 · 1 | 0 · 0 |
+| 24 files, in 4 parts | none | 2 | 1 min 54 s · 2 min 10 s | 1 · 2 | 0 · 0 |
+| 24 files, in 4 parts | `Read`, `Grep`, `Glob` | 2 | 3 min 51 s · 3 min 54 s | 4 · 6 | 0 · 0 |
+
+The first condition was not met — nothing was refuted or discarded with or without tools, so there
+was nothing to bring down — and the time came to 1.8× and 1.9×, under the limit by little. So the
+table above stands. **What the tools did change is another thing, and it was not the question**:
+on the small change the reviewer opened the dependency it had only been able to wonder about and
+dropped the note (and, in one run, its only finding, saying why it did not apply); on the large one
+it reported two to five findings more, two of them in both runs, one of those resting on a file
+the diff does not show. Whether those hold was not established: nobody ran them. On the one-review
+change a run billed 136 k–163 k tokens against 6 k–34 k. Eight runs are an indication. A person who
+wants that trade today has it at `ultra`.
+
 **Files a re-review does not read again.** From the second iteration on, files byte-identical to
 what the previous review saw are dropped from both the diff and the extract, and named in the
 `NOTE:` block. Their findings travel forward on their own: `REVIEW-028` keeps a finding open when its

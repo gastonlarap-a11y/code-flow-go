@@ -124,11 +124,15 @@ func (s *Store) SavePipeline(ctx context.Context, workspaceID string, pipeline P
 		pipeline.Steps[i].Role = strings.TrimSpace(pipeline.Steps[i].Role)
 		pipeline.Steps[i].OnFail = strings.TrimSpace(pipeline.Steps[i].OnFail)
 		pipeline.Steps[i].ObjectTo = strings.TrimSpace(pipeline.Steps[i].ObjectTo)
-		// A folder and what to do in it belong to a context step alone (TASK-020).
+		// A folder belongs to a context step alone (TASK-020); an instruction of its own to every
+		// kind but a review, whose verdict is always the same thing (TASK-035).
 		pipeline.Steps[i].Folder = strings.TrimSpace(pipeline.Steps[i].Folder)
 		pipeline.Steps[i].Prompt = strings.TrimSpace(pipeline.Steps[i].Prompt)
 		if pipeline.Steps[i].Kind != StepContext {
-			pipeline.Steps[i].Folder, pipeline.Steps[i].Prompt = "", ""
+			pipeline.Steps[i].Folder = ""
+		}
+		if pipeline.Steps[i].Kind == StepReview {
+			pipeline.Steps[i].Prompt = ""
 		}
 	}
 	creating := pipeline.ID == ""

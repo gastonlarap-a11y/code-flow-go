@@ -1,9 +1,12 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -56,6 +59,128 @@ func TestAnAgentConsoleGetsTheMapThenTheWorkspacesEnabledServers(t *testing.T) {
 		assert.NotEqual(t, a, b)
 		assert.Equal(t, a, source.ConfigPath("/w/one"))
 		assert.True(t, strings.HasPrefix(a, filepath.Join(source.paths.Base(), "agents")))
+	})
+}
+
+// TASK-037: an unattended turn is started on a file of its own naming the map and — when it
+// writes — the workspace's enabled servers, and the file is gone when the turn is over.
+func TestAnUnattendedTurnIsHandedTheMapAndWhenItWritesTheWorkspacesServers(t *testing.T) {
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	store := workspaces.NewStore(db, storage.SystemClock{})
+	ws, err := store.CreateWorkspace(t.Context(), "Flow", "folder", "teal", nil)
+	require.NoError(t, err)
+	for _, m := range []workspaces.MCP{
+		{WorkspaceID: ws.ID, Name: "jira", Command: "jira-mcp", Args: "--site x", Env: "JIRA_TOKEN=s3cret", Enabled: true},
+		{WorkspaceID: ws.ID, Name: "off", Command: "off-mcp", Enabled: false},
+		{WorkspaceID: ws.ID, Name: "my server, v2", Command: "odd-mcp", Enabled: true},
+	} {
+		_, err := store.UpsertMCP(t.Context(), nil, m)
+		require.NoError(t, err)
+	}
+	repo, worktree := t.TempDir(), t.TempDir()
+	_, err = store.CreateProject(t.Context(), workspaces.NewProject{WorkspaceID: ws.ID, Name: "repo", LocalPath: repo})
+	require.NoError(t, err)
+	source := agentContext{executable: "/Apps/CodeFlow", store: store, paths: platform.NewPaths(t.TempDir())}
+	place := taskWorkplace{projects: store, servers: source.Servers}
+
+	// written is the configuration a turn was started on, as the engine reads it.
+	type written struct {
+		MCPServers map[string]struct {
+			Command string            `json:"command"`
+			Args    []string          `json:"args"`
+			Env     map[string]string `json:"env"`
+		} `json:"mcpServers"`
+	}
+	read := func(t *testing.T, path string) written {
+		t.Helper()
+		raw, err := os.ReadFile(path) //nolint:gosec // the file this test just had written
+		require.NoError(t, err)
+		var config written
+		require.NoError(t, json.Unmarshal(raw, &config))
+		return config
+	}
+
+	t.Run("a turn that writes: the map of its checkout, then the enabled servers", func(t *testing.T) {
+		box, done := place.Tools(t.Context(), repo, worktree, false)
+		require.NotEmpty(t, box.Config)
+		assert.Equal(t, []string{"codemap", "jira"}, box.Servers,
+			"not the one switched off, nor the one whose name cannot go in an allow list")
+		assert.True(t, box.Map)
+
+		config := read(t, box.Config)
+		require.Len(t, config.MCPServers, 2)
+		assert.Equal(t, "/Apps/CodeFlow", config.MCPServers["codemap"].Command)
+		assert.Equal(t, []string{"codemap-mcp", "--root", worktree}, config.MCPServers["codemap"].Args,
+			"the map of where the turn works, not of the project's own folder")
+		assert.Equal(t, []string{"--site", "x"}, config.MCPServers["jira"].Args)
+		assert.Equal(t, map[string]string{"JIRA_TOKEN": "s3cret"}, config.MCPServers["jira"].Env)
+
+		if runtime.GOOS != "windows" {
+			info, err := os.Stat(box.Config)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "a server's env can hold its credentials")
+		}
+
+		done()
+		_, err := os.Stat(box.Config)
+		require.ErrorIs(t, err, os.ErrNotExist, "nothing of the turn's is left behind")
+		done() // twice is once
+	})
+
+	t.Run("a turn that only reads: the map alone", func(t *testing.T) {
+		box, done := place.Tools(t.Context(), repo, worktree, true)
+		t.Cleanup(done)
+		assert.Equal(t, []string{"codemap"}, box.Servers)
+		assert.True(t, box.Map)
+		assert.Len(t, read(t, box.Config).MCPServers, 1)
+	})
+
+	t.Run("each turn has a file of its own", func(t *testing.T) {
+		first, doneFirst := place.Tools(t.Context(), repo, worktree, false)
+		t.Cleanup(doneFirst)
+		second, doneSecond := place.Tools(t.Context(), repo, worktree, false)
+		t.Cleanup(doneSecond)
+		assert.NotEqual(t, first.Config, second.Config, "two turns at once do not share, or remove, each other's")
+	})
+
+	t.Run("a repository that is no project still has its map", func(t *testing.T) {
+		stray := t.TempDir()
+		box, done := place.Tools(t.Context(), stray, stray, false)
+		t.Cleanup(done)
+		assert.Equal(t, []string{"codemap"}, box.Servers)
+	})
+
+	t.Run("without this binary's path there is no map, only the servers", func(t *testing.T) {
+		blind := taskWorkplace{projects: store, servers: agentContext{store: store}.Servers}
+		box, done := blind.Tools(t.Context(), repo, worktree, false)
+		t.Cleanup(done)
+		assert.Equal(t, []string{"jira"}, box.Servers)
+		assert.False(t, box.Map)
+
+		box, done = blind.Tools(t.Context(), repo, worktree, true)
+		assert.NotNil(t, done)
+		assert.Equal(t, agenttasks.Toolbox{}, box, "a reading turn with no map is handed nothing, and no file is written")
+	})
+
+	t.Run("a workplace built without servers hands nothing", func(t *testing.T) {
+		box, done := taskWorkplace{projects: store}.Tools(t.Context(), repo, worktree, false)
+		require.NotNil(t, done)
+		done()
+		assert.Equal(t, agenttasks.Toolbox{}, box)
+	})
+
+	t.Run("servers that cannot be listed do not cost the turn its map", func(t *testing.T) {
+		failing := taskWorkplace{projects: store, servers: func(ctx context.Context, root, workspaceID string) ([]terminal.MCPServer, error) {
+			if workspaceID != "" {
+				return nil, assert.AnError
+			}
+			return source.Servers(ctx, root, "")
+		}}
+		box, done := failing.Tools(t.Context(), repo, worktree, false)
+		t.Cleanup(done)
+		assert.Equal(t, []string{"codemap"}, box.Servers)
 	})
 }
 
@@ -181,6 +306,21 @@ func TestTheContextFoldersAnAgentIsHanded(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, grant.Protected)
 		assert.Empty(t, grant.Protected)
+	})
+
+	// TASK-040: what the workspace allows its agents without asking reaches its unattended turns —
+	// as rules, and only the lines that are one.
+	t.Run("what the workspace allows without asking reaches its turns", func(t *testing.T) {
+		place := taskWorkplace{projects: store}
+		assert.Empty(t, place.Allowed(t.Context(), repo), "a workspace that allowed nothing")
+
+		require.NoError(t, store.SetWorkspacePrompt(t.Context(), ws.ID, workspaces.AgentAllowedKind,
+			"# checks\ngo test *\nEdit\nWebFetch(domain:go.dev)\n"))
+		assert.Equal(t, []string{"Bash(go test *)", "WebFetch(domain:go.dev)"}, place.Allowed(t.Context(), repo))
+		assert.Empty(t, place.Allowed(t.Context(), t.TempDir()), "a repository that is no project has no workspace to ask")
+
+		require.NoError(t, store.SetWorkspacePrompt(t.Context(), ws.ID, workspaces.AgentAllowedKind, ""))
+		assert.Empty(t, place.Allowed(t.Context(), repo))
 	})
 
 	t.Run("a pipeline's step may update only a writable context folder that is a git repository", func(t *testing.T) {

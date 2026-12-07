@@ -485,7 +485,10 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 	if terminals == nil {
 		terminals = terminal.NewRegistry(deps.Emitter)
 	}
-	terminal.Register(registry, terminals, agentContext{executable: currentExecutable(), store: workspaceStore, paths: deps.Paths})
+	// What an agent is handed to ask about its repository: a console's (AGT-018), and an unattended
+	// turn's from the same list (TASK-037).
+	agentTools := agentContext{executable: currentExecutable(), store: workspaceStore, paths: deps.Paths}
+	terminal.Register(registry, terminals, agentTools)
 	// What the checkout looked like as each turn of an agent began, to go back to (AGT-027).
 	terminals.OnAgentTurn(snapshotTurn)
 
@@ -629,7 +632,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 	// worse message than "storage is down", so the alternative — registering handlers that all
 	// return the start-up error — is the better shape once there is a second phase to justify it.
 	if deps.DB != nil {
-		workspaces.Register(registry, workspaces.Deps{Store: workspaceStore, Paths: deps.Paths})
+		workspaces.Register(registry, workspaces.Deps{Store: workspaceStore, Paths: deps.Paths, AgentSeeds: agentSeeds()})
 		workspaces.RegisterSkills(registry, workspaces.SkillDeps{
 			Store:   workspaceStore,
 			Paths:   deps.Paths,
@@ -654,7 +657,10 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		taskStore := agenttasks.NewStore(deps.DB, clock)
 		taskRunner := agenttasks.NewRunner(taskStore,
 			taskEngine{ai: ai.NewOperations(aiRouter, runs, httpClient, credentials)},
-			taskWorkplace{projects: workspaceStore, root: deps.Paths.Worktrees(), verifyCommand: aiRouter.FixVerifyCommand},
+			taskWorkplace{
+				projects: workspaceStore, root: deps.Paths.Worktrees(), verifyCommand: aiRouter.FixVerifyCommand,
+				servers: agentTools.Servers,
+			},
 			deps.Emitter)
 		// A pipeline out of quota waits for it instead of halting (TASK-016): the AI layer knows
 		// what an engine out of quota says, and the setting whether waiting is wanted.

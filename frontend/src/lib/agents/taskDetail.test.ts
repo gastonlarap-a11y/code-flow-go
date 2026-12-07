@@ -22,6 +22,7 @@ const run = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
   step: "",
   provider: "claude",
   model: "opus",
+  effort: "",
   session_id: "",
   repo_path: "/repo",
   work_path: "/repo",
@@ -154,7 +155,7 @@ describe("a plan to approve (TASK-028)", () => {
   });
 
   it("waits only while the pipeline is halted for it", () => {
-    const progress = { step: "plan", step_index: 1, steps: 2, attempt: 1, dispatches: 1, note: "", resume_at: null, updated: [], asks: 0, review: null, approve_plan: true };
+    const progress = { step: "plan", step_index: 1, steps: 2, attempt: 1, dispatches: 1, note: "", resume_at: null, updated: [], asks: 0, review: null, approve_plan: true, provider: "", model: "", effort: "" };
     expect(awaitsPlan(task({ progress: { ...progress, state: "halted", awaiting: "plan" } }))).toBe(true);
     expect(awaitsPlan(task({ progress: { ...progress, state: "halted", awaiting: "" } }))).toBe(false);
     expect(awaitsPlan(task({ progress: { ...progress, state: "running", awaiting: "plan" } }))).toBe(false);
@@ -178,6 +179,9 @@ describe("cardAction", () => {
     review: null,
     awaiting: "",
     approve_plan: false,
+    provider: "",
+    model: "",
+    effort: "",
   });
 
   it("offers the work to read once it is under review", () => {
@@ -242,6 +246,7 @@ describe("castOf", () => {
     role: "architect",
     provider: "claude",
     model: "opus",
+    effort: "",
     prompt: "Plan.",
     enabled: true,
     sort_order: 0,
@@ -257,7 +262,7 @@ describe("castOf", () => {
       agent({ id: "a2", name: "Second" }),
     ];
     expect(castOf({ steps: [step("plan", "architect"), step("write", "developer"), step("close", "")] }, agents)).toEqual([
-      { step: "plan", role: "architect", agent: { name: "Architect", model: "opus" } },
+      { step: "plan", role: "architect", agent: { name: "Architect", provider: "claude", model: "opus", effort: "" } },
       { step: "write", role: "developer", agent: null },
     ]);
   });

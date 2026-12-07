@@ -2,7 +2,6 @@ package agenttasks
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -34,23 +33,48 @@ var (
 	ErrNotInARace  = errors.New("this task is not in a race")
 )
 
-// Contender is who runs one copy of the task: an engine and a model, blank for as routed.
+// Contender is who runs one copy of the task: an engine, a model and the effort it is asked for
+// (TASK-034), each blank for as routed. The same model at two efforts is a race like any other.
 type Contender struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
+	Effort   string `json:"effort"`
 }
 
+// label is what tells the contender from the others: what it was given, or its place when it was
+// given nothing.
 func (c Contender) label(position int) string {
-	switch {
-	case c.Provider != "" && c.Model != "":
-		return c.Provider + " " + c.Model
-	case c.Provider != "":
-		return c.Provider
-	case c.Model != "":
-		return c.Model
-	default:
+	given := make([]string, 0, 3)
+	for _, part := range []string{c.Provider, c.Model, c.Effort} {
+		if part != "" {
+			given = append(given, part)
+		}
+	}
+	if len(given) == 0 {
 		return fmt.Sprintf("#%d", position+1)
 	}
+	return strings.Join(given, " ")
+}
+
+// labels names each contender for its card. Two attempts by the same engine and model are a race
+// too, and would read the same on the board and in the comparison: those are numbered, in order
+// — "claude opus #1", "claude opus #2" — and a name nobody shares is left as it is.
+func labels(contenders []Contender) []string {
+	shared := make(map[string]int, len(contenders))
+	for i, contender := range contenders {
+		shared[contender.label(i)]++
+	}
+	names := make([]string, 0, len(contenders))
+	seen := make(map[string]int, len(contenders))
+	for i, contender := range contenders {
+		name := contender.label(i)
+		if shared[name] > 1 {
+			seen[name]++
+			name = fmt.Sprintf("%s #%d", name, seen[name])
+		}
+		names = append(names, name)
+	}
+	return names
 }
 
 // RaceRequest starts a race from a task.
@@ -114,8 +138,8 @@ func (r *Runner) StartRace(ctx context.Context, request RaceRequest) ([]Task, er
 		if err != nil {
 			return nil, err
 		}
-		if !pipeline.groupable() {
-			return nil, ErrContextStepInGroup
+		if err := pipeline.inGroup(); err != nil {
+			return nil, err
 		}
 	}
 	switch {
@@ -130,11 +154,12 @@ func (r *Runner) StartRace(ctx context.Context, request RaceRequest) ([]Task, er
 		return nil, err
 	}
 	title := task.Title
+	names := labels(request.Contenders)
 	ids := make([]string, 0, len(request.Contenders))
-	for i, contender := range request.Contenders {
+	for i := range request.Contenders {
 		entry := Task{
 			WorkspaceID: task.WorkspaceID, ProjectID: task.ProjectID, Goal: task.Goal, GroupID: groupID,
-			Title: contenderTitle(title, contender.label(i)),
+			Title: contenderTitle(title, names[i]),
 		}
 		if i == 0 {
 			// The task the race was started from is its first contender, not a card left behind.
@@ -156,10 +181,11 @@ func (r *Runner) StartRace(ctx context.Context, request RaceRequest) ([]Task, er
 	for i, id := range ids {
 		contender := request.Contenders[i]
 		_, err := r.Start(ctx, StartRequest{
-			TaskID: id, Worktree: true, Provider: contender.Provider, Model: contender.Model, Pipeline: request.Pipeline,
+			TaskID: id, Worktree: true, Provider: contender.Provider, Model: contender.Model, Effort: contender.Effort,
+			Pipeline: request.Pipeline,
 		})
 		if err != nil && failed == nil {
-			failed = fmt.Errorf("contender %s could not start: %w", contender.label(i), err)
+			failed = fmt.Errorf("contender %s could not start: %w", names[i], err)
 		}
 	}
 	tasks, err := r.store.GroupTasks(ctx, groupID)
@@ -311,7 +337,12 @@ type judged struct {
 // that reads like an instruction never stands where an id does.
 const JudgeSchema = `{"type":"object","additionalProperties":false,"required":["ranking","summary"],"properties":{"ranking":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","rank","reason"],"properties":{"id":{"type":"string"},"rank":{"type":"integer"},"reason":{"type":"string"}}}},"summary":{"type":"string"}}}`
 
-const judgeRole = `You are judging several attempts at the same task, made independently. Rank them by which one you would merge: first whether it does the task and is correct, then whether the project's check passes, then how little it changes to get there and how well it follows the repository's own rules. A smaller change that does the task beats a larger one that also does. Give each attempt a rank (1 is best, no ties) and one or two sentences of reason that name what decided it. The summary is one or two plain sentences on a single line.`
+// JudgeShape is the ranking as a judge is shown it: an engine that cannot be held to the schema
+// only knows the shape if it is told (AI-061).
+const JudgeShape = `{"ranking": [{"id": "A", "rank": 1, "reason": "what decided it"}], "summary": "one or two sentences"}`
+
+// judgeRole is what a race's judge is told it is there for (TASK-013, TASK-038).
+var judgeRole = brief("judge")
 
 type judgeAnswer struct {
 	Ranking []struct {
@@ -346,15 +377,23 @@ func (r *Runner) rank(ctx context.Context, comparison *Comparison, entries []jud
 			letter(i), check, standing.Size.Files, standing.Size.Added, standing.Size.Removed, entry.task.Result, changes)
 	}
 
-	outcome, err := r.ask(ctx, Turn{
-		Prompt: prompt.String(), SystemPrompt: ReadOnlySystemPrompt + "\n\n" + judgeRole,
+	turn := Turn{
+		Prompt: prompt.String() + answerShape(JudgeShape), SystemPrompt: ReadOnlySystemPrompt + "\n\n" + judgeRole,
 		WorkDir: entries[0].task.Run.RepoPath, ReadOnly: true, Schema: JudgeSchema,
-	})
+	}
+	outcome, err := r.ask(ctx, turn)
 	if err != nil {
 		comparison.JudgeNote = "the judge could not be asked: " + err.Error()
 		return
 	}
 	answer, ok := parseJudge(outcome.Text)
+	if !ok && outcome.SessionID != "" {
+		// Once more, in the conversation that has read every attempt: only the answer is missing.
+		turn.Prompt, turn.SessionID = repair("it could not be read as a ranking", JudgeShape), outcome.SessionID
+		if outcome, err = r.ask(ctx, turn); err == nil {
+			answer, ok = parseJudge(outcome.Text)
+		}
+	}
 	if !ok {
 		comparison.JudgeNote = "the judge's answer could not be read as a ranking"
 		return
@@ -383,28 +422,26 @@ func (r *Runner) rank(ctx context.Context, comparison *Comparison, entries []jud
 func letter(i int) string { return "ABCD"[i : i+1] }
 
 func parseJudge(text string) (judgeAnswer, bool) {
-	start, end := strings.Index(text, "{"), strings.LastIndex(text, "}")
-	if start < 0 || end <= start {
-		return judgeAnswer{}, false
-	}
-	var answer judgeAnswer
-	if json.Unmarshal([]byte(text[start:end+1]), &answer) != nil {
-		return judgeAnswer{}, false
-	}
-	return answer, true
+	// A ranking of nobody is still the judge's answer, and is said to be that (rank).
+	return readAnswer(text, func(answer judgeAnswer) bool { return answer.Ranking != nil })
 }
 
 // ask runs one turn that belongs to no task — a judge, a lead — and waits for it. It takes a slot
 // like any other turn (TASK-007), and ends when ctx does.
 func (r *Runner) ask(ctx context.Context, turn Turn) (Outcome, error) {
-	ctx, cancel := context.WithTimeout(ctx, turnTimeout)
-	defer cancel()
-
 	model := turn.Provider + "/" + turn.Model
 	if err := r.slots.acquire(ctx, model); err != nil {
 		return Outcome{}, err
 	}
 	defer r.slots.release(model)
+
+	// Bounded from the slot on, as any turn is (Runner.turn).
+	ctx, cancel := context.WithTimeout(ctx, r.turnLimit)
+	defer cancel()
+
+	// It reads the repository it is started in, and is handed that repository's map (TASK-037).
+	done := r.equip(ctx, turn.WorkDir, turn.WorkDir, &turn)
+	defer done()
 
 	runID := uuid.NewString()
 	unhook := context.AfterFunc(ctx, func() { r.engine.Stop(runID) })

@@ -1,0 +1,3 @@
+Fix the cause the diagnosis above names, not its symptom.
+
+Start with the proof: write the test that fails because of the bug and run it to see it fail for that reason. Then make the smallest change that turns it green, and run the project's tests to confirm nothing else broke. Fix the other places the diagnosis lists as affected only when they are the same defect; anything else you notice is a note in your answer, not part of this change.

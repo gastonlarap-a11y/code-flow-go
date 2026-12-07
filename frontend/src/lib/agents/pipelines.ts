@@ -82,9 +82,11 @@ export function changeStep(pipeline: AgentPipeline, index: number, change: Parti
     if (before.kind !== "context") after.role = DEFAULT_ROLE.context;
   } else {
     after.folder = "";
-    after.prompt = "";
     if (before.kind === "context" && !after.role) after.role = DEFAULT_ROLE[after.kind];
   }
+  // What a step is told is its own while it stays the same sort of step (TASK-035): a context
+  // step's is about its folder, a plan's or a work step's about the task, and a review takes none.
+  if (after.kind === "review" || (after.kind === "context") !== (before.kind === "context")) after.prompt = "";
   const renamed = change.id !== undefined && change.id !== before.id;
   return {
     ...pipeline,
@@ -101,6 +103,9 @@ export function changeStep(pipeline: AgentPipeline, index: number, change: Parti
     ),
   };
 }
+
+/** The most a plan or a work step may be told of its own, in bytes (TASK-035): `maxStepPrompt` in Go. */
+export const STEP_PROMPT_LIMIT = 4000;
 
 /** Whether a step of this kind may ask the person or object to an earlier step (TASK-022, TASK-023). */
 export const maySignal = (kind: AgentPipelineStep["kind"]) => kind === "plan" || kind === "work";

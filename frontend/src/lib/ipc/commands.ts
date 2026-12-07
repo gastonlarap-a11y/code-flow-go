@@ -370,6 +370,9 @@ export interface OpenAgentTerminalOptions {
   workspaceId?: string | null;
   /** The workspace's agent the console works as; its prompt joins the instructions (AGT-031). */
   agentId?: string | null;
+  /** The model and the effort a `claude`/`codex` command is started on; "" for its own (AGT-036). */
+  model?: string;
+  effort?: string;
 }
 
 /** A session that runs a command, with the shell integration on request (AGT-006). */
@@ -384,11 +387,29 @@ export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
     repo_context: opts.repoContext ?? false,
     workspace_id: opts.workspaceId ?? "",
     agent_id: opts.agentId ?? "",
+    model: opts.model ?? "",
+    effort: opts.effort ?? "",
   });
 
-/** What launching `command` in `cwd` with the workspace's context would type and hand it (AGT-020). */
-export const planAgentCommand = (cwd: string, command: string, workspaceId: string | null) =>
-  invoke<AgentCommandPreview>("plan_agent_command", { cwd, command, workspace_id: workspaceId ?? "" });
+/**
+ * What launching `command` in `cwd` with the workspace's context would type and hand it (AGT-020),
+ * on the model and effort chosen for it (AGT-036).
+ */
+export const planAgentCommand = (
+  cwd: string,
+  command: string,
+  workspaceId: string | null,
+  /** `repoContext: false` previews the command on its model and effort alone, with nothing of the workspace's. */
+  { model = "", effort = "", repoContext = true }: { model?: string; effort?: string; repoContext?: boolean } = {},
+) =>
+  invoke<AgentCommandPreview>("plan_agent_command", {
+    cwd,
+    command,
+    workspace_id: workspaceId ?? "",
+    model,
+    effort,
+    repo_context: repoContext,
+  });
 
 /**
  * Runs the project's verification command in the worktree of `branch` and reads its changes
@@ -428,6 +449,8 @@ export interface AgentTaskRunRequest {
   /** "" for the engine fixes are routed to. */
   provider: string;
   model: string;
+  /** The reasoning effort asked for; "" for the engine's own default (TASK-034). */
+  effort: string;
   /**
    * A pipeline's id runs the task through its steps, always in a worktree (TASK-009). "" is one
    * turn — or, on a task whose pipeline halted, going on with it where it stopped.
@@ -481,7 +504,15 @@ export const keepAgentRaceContender = (taskId: string) => invoke<AgentTask>("kee
  * Makes a task a team's: a lead plans it and its parts are worked on as a graph (TASK-014). On a
  * team that halted it goes on with the parts that did not get in. Stopped with `stopAgentTaskRun`.
  */
-export const startAgentTeam = (request: { task_id: string; pipeline: string; review_plan: boolean }) =>
+export const startAgentTeam = (request: {
+  task_id: string;
+  pipeline: string;
+  review_plan: boolean;
+  /** What its lead and parts work on where their own agent names none (TASK-034); `provider` is whose `model` is. */
+  provider: string;
+  model: string;
+  effort: string;
+}) =>
   invoke<AgentTask>("start_agent_team", { request });
 
 /** Replaces the plan of a team that waits for it to be reviewed; answers the team (TASK-018). */
@@ -605,6 +636,8 @@ export const upsertWorkspaceAgent = (
   model: string,
   prompt: string,
   enabled: boolean,
+  /** The reasoning effort its turns ask for; "" for the engine's own default (TASK-034). */
+  effort = "",
 ) =>
   invoke<WorkspaceAgent>("upsert_workspace_agent", {
     id: id ?? null,
@@ -613,11 +646,19 @@ export const upsertWorkspaceAgent = (
     role,
     provider,
     model,
+    effort,
     prompt,
     enabled,
   });
 
 export const deleteWorkspaceAgent = (id: string) => invoke<void>("delete_workspace_agent", { id });
+
+/**
+ * Gives the workspace an agent for each built-in role it has nobody for (TASK-036), and answers its
+ * agents as they then are. Asked again it adds nothing.
+ */
+export const seedWorkspaceAgents = (workspaceId: string) =>
+  invoke<WorkspaceAgent[]>("seed_workspace_agents", { workspaceId });
 
 // ---------- review memory (review_runs) ----------
 

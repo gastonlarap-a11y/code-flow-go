@@ -30,6 +30,9 @@ export interface StartRequest {
   agentId?: string | undefined;
   /** Its name, for the console's header (AGT-033). */
   agentName?: string | undefined;
+  /** The model and the effort the console is started on; "" or absent for its program's own (AGT-036). */
+  model?: string | undefined;
+  effort?: string | undefined;
 }
 
 interface AgentTasksState {
@@ -53,8 +56,15 @@ interface AgentTasksState {
       message?: string;
       pipeline?: string;
       agent?: string;
-      /** The model of a single turn, over the agent's own; "" or absent for the agent's (TASK-030). */
+      /**
+       * The model of a single turn, over the agent's own; "" or absent for the agent's (TASK-030).
+       * For a pipeline, what its steps work on where their own agent names none (TASK-034).
+       */
       model?: string;
+      /** The engine `model` is a model of, for a pipeline; "" or absent for as routed. */
+      provider?: string;
+      /** The reasoning effort that goes with it, on the same terms; "" or absent for the engine's own. */
+      effort?: string;
       /** Stop after each plan for it to be approved (TASK-028). */
       approvePlan?: boolean;
       /** The plan the run waits on stands: go on (TASK-028). */
@@ -64,8 +74,16 @@ interface AgentTasksState {
   /** Gives the task to several agents at once, each in a worktree of its own (TASK-012). */
   startRace: (id: string, contenders: AgentContender[], pipeline: string) => Promise<void>;
   /** Has a lead plan the task and its parts worked on, or goes on with a team that halted (TASK-014). */
-  /** With `reviewPlan`, the lead's plan waits to be read before its parts start (TASK-018). */
-  startTeam: (id: string, pipeline: string, reviewPlan?: boolean) => Promise<void>;
+  /**
+   * With `reviewPlan`, the lead's plan waits to be read before its parts start (TASK-018). `model`
+   * and `effort` are what its lead and parts work on where their own agent names none (TASK-034);
+   * a team gone on with keeps the ones it was started with.
+   */
+  startTeam: (
+    id: string,
+    pipeline: string,
+    options?: { reviewPlan?: boolean; provider?: string; model?: string; effort?: string },
+  ) => Promise<void>;
   /** Ends a race in favour of one contender; the others are discarded (TASK-013). */
   keepContender: (taskId: string) => Promise<void>;
   /** The pipelines a task can be run through; empty until loaded (TASK-009). */
@@ -164,7 +182,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) }));
     },
 
-    start: async (id, { preset, cwd, worktree, agentId, agentName }) => {
+    start: async (id, { preset, cwd, worktree, agentId, agentName, model, effort }) => {
       const task = get().tasks.find((t) => t.id === id);
       if (!task) return;
       const key = await useAgentsStore.getState().launch({
@@ -177,6 +195,8 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
         workspaceId: task.workspace_id,
         agentId,
         agentName,
+        model,
+        effort,
         title: task.title,
         initialTask: openingPrompt(task),
       });
@@ -184,13 +204,14 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       await get().save({ ...task, status: "active", console_key: key, result: "" });
     },
 
-    startUnattended: async (id, { worktree, message, pipeline, agent, model, approvePlan, approve }) => {
+    startUnattended: async (id, { worktree, message, pipeline, agent, model, provider, effort, approvePlan, approve }) => {
       const answered = await startAgentTaskRun({
         task_id: id,
         worktree,
         message: message ?? "",
-        provider: "",
+        provider: provider ?? "",
         model: model ?? "",
+        effort: effort ?? "",
         pipeline: pipeline ?? "",
         agent: agent ?? "",
         approve_plan: approvePlan ?? false,
@@ -214,8 +235,8 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       }
     },
 
-    startTeam: async (id, pipeline, reviewPlan = false) => {
-      const answered = await startAgentTeam({ task_id: id, pipeline, review_plan: reviewPlan });
+    startTeam: async (id, pipeline, { reviewPlan = false, provider = "", model = "", effort = "" } = {}) => {
+      const answered = await startAgentTeam({ task_id: id, pipeline, review_plan: reviewPlan, provider, model, effort });
       // As for a turn: the team's own news may have arrived first. A team's card has no live run
       // while its parts work, so what tells the two apart is the progress it carries.
       const held = get().tasks.find((t) => t.id === id);

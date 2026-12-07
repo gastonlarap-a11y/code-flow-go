@@ -3,6 +3,7 @@ import { ContextFoldersSettings } from "./ContextFoldersSettings";
 import { PipelineAutoResumeSetting } from "./PipelineAutoResumeSetting";
 import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
 import { Checkbox } from "../common/Checkbox";
+import { AGENT_ALLOWED_KIND, linesLeftOut } from "../../lib/agents/allowed";
 import { useAgentsStore } from "../../state/agentsStore";
 import { useT } from "../../state/languageStore";
 import { pushErrorToast } from "../../state/toastStore";
@@ -12,6 +13,8 @@ import { pushErrorToast } from "../../state/toastStore";
  * (AGT-012, an app-wide setting that used to hide in the presets dialog), and what every console of
  * the workspace is started with (AGT-019) — standing instructions, handed to Claude as an appended
  * system prompt and to Codex as developer instructions, alongside the enabled skills and MCP servers.
+ * Then the two lists that bound what an agent runs on its own: the commands kept to the person
+ * (AGT-030) and what a background turn may do without asking (TASK-040).
  */
 export function AgentConsoleSettings() {
   const t = useT();
@@ -46,6 +49,15 @@ export function AgentConsoleSettings() {
         placeholderKey="settings.protectedCommandsPlaceholder"
         resetConfirmKey="settings.protectedCommandsResetConfirm"
         rows={6}
+      />
+      <h4 className="mt-6 mb-1 text-body font-semibold">{t("settings.agentAllowed")}</h4>
+      <WorkspacePromptEditor
+        kind={AGENT_ALLOWED_KIND}
+        hintKey="settings.agentAllowedHint"
+        placeholderKey="settings.agentAllowedPlaceholder"
+        resetConfirmKey="settings.agentAllowedResetConfirm"
+        rows={6}
+        leftOut={linesLeftOut}
       />
       <ContextFoldersSettings />
     </section>

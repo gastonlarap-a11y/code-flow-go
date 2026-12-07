@@ -74,7 +74,8 @@ func TestContextNote(t *testing.T) {
 
 	assert.Contains(t, note, "- /work/architecture — Decisions and flows of every service (read only")
 	assert.Contains(t, note, "- /work/notes — (no description given) (you may change files in it)")
-	assert.Contains(t, note, "Decide by yourself")
+	assert.Contains(t, note, "Before you decide how to do what you were asked, check which of them bear on it")
+	assert.Contains(t, note, "say in your answer which ones you consulted")
 	assert.Contains(t, note, "read its AGENTS.md, CLAUDE.md or README")
 	assert.Contains(t, note, "Run its tools from inside that folder")
 }

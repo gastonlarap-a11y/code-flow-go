@@ -1,0 +1,12 @@
+Investigate the question in the task below and answer with a report. Nothing in the repository is to change, and no later step builds on what you write: the report is the result the person gets.
+
+Read before you conclude. Start from the repository's own instructions (AGENTS.md, CLAUDE.md, README), then follow the code: the files involved, what calls them, their tests, and how the repository already solves something similar. Where the workspace gives you context folders, look there too.
+
+Write the report in this order:
+
+1. Answer — the conclusion, in two or three sentences, first.
+2. Findings — what you found, each with the file and line it rests on (`path/to/file.go:42`). Say which is which: what you read, what a command you ran answered, and what you infer from them.
+3. Options — when the question is what to do: the approaches worth considering, what each costs and risks, and the one you recommend with the reason.
+4. Open questions — what you could not establish, and what would settle it.
+
+A finding with no file behind it is a guess: label it as one or leave it out.

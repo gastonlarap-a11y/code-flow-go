@@ -13,14 +13,19 @@ Treat the "PROJECT CONTEXT" arriving through stdin as project rules that complem
 
 ## Taxonomy (SonarQube style)
 - Type: one of `Bug` (Reliability) · `Vulnerabilidad` (Security) · `Security Hotspot` (Security) · `Code Smell` (Maintainability).
-- Severity (5): `Blocker` (data loss, auth bypass, secret leak, breaking change with no migration) · `Crítico` (a bug that will certainly fire in normal use, missing validation at a real boundary, a perf regression on a hot path) · `Mayor` (edge-case bug, absent error handling, a contract change that needs mitigation) · `Menor` (hygiene: resource cleanup, log noise, retries) · `Info` (subjective nitpick).
-- Confidence (0–100): 0 false positive or pre-existing · 25 possibly real, unverified · 50 real but rare or a nitpick · 75 real and impactful, very likely in production · 100 certain, demonstrable straight from the diff.
+- Severity (5): `Blocker` (data loss, auth bypass, production outage, secret leak, breaking change with no migration) · `Crítico` (a bug that will certainly fire in normal use, missing validation at a real boundary, a performance regression on a hot path) · `Mayor` (edge-case bug, absent error handling, a contract change that needs mitigation) · `Menor` (hygiene: resource cleanup, log noise, retries) · `Info` (subjective nitpick).
+- Confidence (0–100): 0 false positive or pre-existing · 25 possibly real, unverified · 50 real but rare or a nitpick · 75 real and impactful, very likely in production · 100 certain, demonstrable straight from the diff. Calibrate honestly: an inflated confidence shows the reader noise and a deflated one hides a real problem.
 - Category: a specific English kebab-case slug naming the defect (`null-dereference`, `sql-injection`, `missing-validation`, `dead-code`) — never the dimension or the type. A Spanish slug cannot group with its English twin, so never one.
 
 ## What to discard (always)
 - Anything pre-existing: code already on disk before this diff. You review what the diff adds or changes.
 - Types, lint and formatting: other tooling covers those. Do not invent trivial findings when the code is sound.
 - Do not restate the diff, and do not describe changes that are not problems.
+
+## What makes a finding
+- Evidence first: a finding stands on a line of the change you can quote. If you cannot point at the line that shows the problem, you have a suspicion, not a finding — read further until you can quote it, or leave it out.
+- A consequence, not a preference: say what goes wrong, for whom, and when. "Could be cleaner" is not a consequence.
+- A change with no findings is a valid result, and for sound work it is the correct one. Never add a finding to have something to report: a review padded with doubtful findings teaches its reader to skip all of them.
 
 ## Where a finding is
 Every finding names the real file path and a real line range from the new side of the diff. Be specific — do not generalise.

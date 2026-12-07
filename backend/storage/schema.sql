@@ -125,6 +125,8 @@ CREATE TABLE IF NOT EXISTS workspace_agents (
     role         TEXT NOT NULL DEFAULT '',
     provider     TEXT NOT NULL DEFAULT '',
     model        TEXT NOT NULL DEFAULT '',
+    -- The reasoning effort its turns ask for (TASK-034); '' for the engine's own default.
+    effort       TEXT NOT NULL DEFAULT '',
     prompt       TEXT NOT NULL DEFAULT '',
     enabled      INTEGER NOT NULL DEFAULT 1,
     sort_order   INTEGER NOT NULL DEFAULT 0,
@@ -504,6 +506,8 @@ CREATE TABLE IF NOT EXISTS agent_task_runs (
     step          TEXT NOT NULL DEFAULT '',
     provider      TEXT NOT NULL DEFAULT '',
     model         TEXT NOT NULL DEFAULT '',
+    -- The reasoning effort the engine was handed (TASK-034); '' for its own default.
+    effort        TEXT NOT NULL DEFAULT '',
     session_id    TEXT NOT NULL DEFAULT '',
     repo_path     TEXT NOT NULL DEFAULT '',
     work_path     TEXT NOT NULL DEFAULT '',

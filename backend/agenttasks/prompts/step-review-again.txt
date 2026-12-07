@@ -1,0 +1,9 @@
+This is another round of your review: the change below is the work as it stands after your last one. That time you required:
+
+{{required}}
+
+What the author says it did about them:
+
+{{answer}}
+
+Start with what you required, against the code as it is now — the author's account says where to look, the code says whether it is so. One that was made is done: leave it out. One that was not made, or was answered with a reason you do not accept, goes in `must` again, saying what is still missing. Then review what else changed, as follows. What you accepted last time and the new work did not touch stays accepted, unless it is a defect you can show rather than a preference: a review that moves its line every round never ends.

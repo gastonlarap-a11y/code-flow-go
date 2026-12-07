@@ -170,7 +170,7 @@ export interface CastMember {
   step: string;
   role: string;
   /** null when no enabled agent of the workspace has the role with a prompt: the built-in one does. */
-  agent: Pick<WorkspaceAgent, "name" | "model"> | null;
+  agent: Pick<WorkspaceAgent, "name" | "provider" | "model" | "effort"> | null;
 }
 
 /**
@@ -184,7 +184,7 @@ export function castOf(pipeline: Pick<AgentPipeline, "steps">, agents: readonly 
     const role = step.role.trim();
     if (role === "") continue;
     const agent = agents.find((a) => a.enabled && a.role.trim().toLowerCase() === role.toLowerCase() && a.prompt.trim() !== "");
-    cast.push({ step: step.id, role, agent: agent ? { name: agent.name, model: agent.model } : null });
+    cast.push({ step: step.id, role, agent: agent ? { name: agent.name, provider: agent.provider, model: agent.model, effort: agent.effort } : null });
   }
   return cast;
 }

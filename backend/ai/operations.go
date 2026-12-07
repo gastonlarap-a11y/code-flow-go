@@ -99,7 +99,7 @@ func (o Operations) invokeWith(ctx context.Context, runID string, config Config,
 
 	result, err := o.runner.Execute(ctx, run, config.Binary, builder, interpreter, inv)
 	// Kept for a run that failed too: what it read before it stopped is still what it read.
-	result.Activity = run.Activity()
+	result.Activity = withRefused(run.Activity(), result.Refused)
 	return result, err
 }
 

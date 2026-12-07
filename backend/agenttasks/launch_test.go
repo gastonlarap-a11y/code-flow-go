@@ -103,14 +103,26 @@ func TestALaunchIsStoredBoundedAndNeverWithANullList(t *testing.T) {
 	}
 }
 
+// ownTemplates lists a workspace's own templates: what LaunchTemplates answers after the built-in ones.
+func ownTemplates(t *testing.T, store *agenttasks.Store, workspaceID string) []agenttasks.LaunchTemplate {
+	t.Helper()
+	all, err := store.LaunchTemplates(t.Context(), workspaceID)
+	require.NoError(t, err)
+	require.NoError(t, jsonwire.AssertNoNilSlices(all))
+	own := make([]agenttasks.LaunchTemplate, 0, len(all))
+	for _, template := range all {
+		if !template.Builtin {
+			own = append(own, template)
+		}
+	}
+	return own
+}
+
 func TestAWorkspaceKeepsLaunchTemplatesOfItsOwn(t *testing.T) {
 	store, _ := newStore(t)
 	ctx := t.Context()
 
-	none, err := store.LaunchTemplates(ctx, "w1")
-	require.NoError(t, err)
-	require.NoError(t, jsonwire.AssertNoNilSlices(none))
-	assert.Empty(t, none)
+	assert.Empty(t, ownTemplates(t, store, "w1"))
 
 	saved, err := store.SaveLaunchTemplate(ctx, "w1", agenttasks.LaunchTemplate{Name: "  Audit and fix  ", Launch: teamLaunch()})
 	require.NoError(t, err)
@@ -123,30 +135,22 @@ func TestAWorkspaceKeepsLaunchTemplatesOfItsOwn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, saved.ID, renamed.ID)
 
-	mine, err := store.LaunchTemplates(ctx, "w1")
-	require.NoError(t, err)
+	mine := ownTemplates(t, store, "w1")
 	require.Len(t, mine, 1)
 	assert.Equal(t, "Audit only", mine[0].Name)
 	assert.Equal(t, "one", mine[0].Launch.Who)
-	require.NoError(t, jsonwire.AssertNoNilSlices(mine))
 
-	theirs, err := store.LaunchTemplates(ctx, "w2")
-	require.NoError(t, err)
-	assert.Empty(t, theirs, "another workspace's are not this one's")
+	assert.Empty(t, ownTemplates(t, store, "w2"), "another workspace's are not this one's")
 
 	// Another workspace can neither replace it nor remove it.
 	_, err = store.SaveLaunchTemplate(ctx, "w2", renamed)
 	require.ErrorIs(t, err, agenttasks.ErrTemplateNotFound)
 	require.NoError(t, store.DeleteLaunchTemplate(ctx, "w2", renamed.ID))
-	mine, err = store.LaunchTemplates(ctx, "w1")
-	require.NoError(t, err)
-	require.Len(t, mine, 1)
+	require.Len(t, ownTemplates(t, store, "w1"), 1)
 
 	require.NoError(t, store.DeleteLaunchTemplate(ctx, "w1", renamed.ID))
 	require.NoError(t, store.DeleteLaunchTemplate(ctx, "w1", renamed.ID), "removing one already gone is not an error")
-	mine, err = store.LaunchTemplates(ctx, "w1")
-	require.NoError(t, err)
-	assert.Empty(t, mine)
+	assert.Empty(t, ownTemplates(t, store, "w1"))
 }
 
 func TestALaunchTemplateIsRefused(t *testing.T) {

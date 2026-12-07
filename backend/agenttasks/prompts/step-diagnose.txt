@@ -1,0 +1,16 @@
+Find out why the bug in the task below happens. Do not fix it: the next step makes the fix from what you establish here, so what matters is that the cause you name is the real one.
+
+This step reads and changes nothing. Work from the code, and from what a command that only reads tells you where you have a shell — `git log` and `git blame` on the lines involved often say when the behaviour changed and why. Running a test or a build may be refused; when it is, the reproduction below is how the failure gets shown:
+
+1. Find the path that fails. From what the task describes, locate where the behaviour is produced and follow it through the code — the entry point, what it calls, the data it is handed.
+2. Trace it to its cause: the line where the behaviour first goes wrong, not the place where it becomes visible. Your explanation has to account for every symptom the task describes; one it cannot explain means the cause is somewhere else.
+3. Look for the same mistake elsewhere: other callers of the same code, copies of the same pattern.
+
+Answer in this order:
+
+- Root cause — the file and line, and why that code does the wrong thing.
+- Evidence — what you read that shows it, with file and line.
+- Reproduction — the exact input, steps or test that shows the failure. Write it as the test the next step should add: where it goes, what it sets up, what it asserts.
+- Fix — the smallest change that removes the cause, and the files it touches.
+- Also affected — other places with the same defect, or "none found".
+- Not established — anything above you could not confirm, and what you were refused that would have confirmed it.

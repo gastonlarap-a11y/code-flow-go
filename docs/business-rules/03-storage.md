@@ -207,6 +207,10 @@ CREATE TABLE IF NOT EXISTS workspace_agents (
     role         TEXT NOT NULL DEFAULT '',
     provider     TEXT NOT NULL DEFAULT '',
     model        TEXT NOT NULL DEFAULT '',
+    -- New since the port (`23-agent-tasks.md` TASK-034): the reasoning effort the agent's turns
+    -- ask for, '' for the engine's own. Added to an existing database by a guarded ADD COLUMN
+    -- (`addAgentEffortColumns`, which adds `agent_task_runs.effort` with it).
+    effort       TEXT NOT NULL DEFAULT '',
     prompt       TEXT NOT NULL DEFAULT '',
     enabled      INTEGER NOT NULL DEFAULT 1,
     sort_order   INTEGER NOT NULL DEFAULT 0,
@@ -696,7 +700,7 @@ an explicit `null`.
 | `ReviewContext` | `id`, `workspace_id`, `name`, `content: string`, `enabled: bool`, `created_at: string` | `review_contexts` row |
 | `ReviewRunSummary` | `id`, `project_id`, `project_name: string`, `pr_id: long`, `pr_title: string`, `iter: long`, `level: string`, `findings_count: long`, `created_at: string` | Projection: `review_runs` LEFT JOIN `projects`, plus `json_extract`/`json_array_length` — not a stored shape |
 | `ReviewRunDetail` | `id`, `project_id`, `pr_id: long`, `iter: long`, `level: string`, `meta: string`, `review_md: string`, `diff: string`, `findings: string`, `created_at: string` | Projection: `review_runs` row minus `workspace_id` |
-| `WorkspaceAgent` | `id`, `workspace_id`, `name`, `role`, `provider`, `model`, `prompt: string`, `enabled: bool`, `sort_order: long`, `created_at: string` | `workspace_agents` row |
+| `WorkspaceAgent` | `id`, `workspace_id`, `name`, `role`, `provider`, `model`, `effort` (not from 2.x), `prompt: string`, `enabled: bool`, `sort_order: long`, `created_at: string` | `workspace_agents` row |
 | `WorkspaceSkill` | `id`, `workspace_id`, `skill_name`, `source_repo: string`, `enabled: bool`, `installed_at: string` | `workspace_skills` row |
 | `ActivityLogEntry` | `id`, `project_id`, `session_id: string?`, `engine_session_id: string?`, `question`, `answer: string`, `trace: string?`, `created_at: string`, `response_time_ms: long?`, `provider/model/engine_version: string?`, `is_error: bool` | `activity_log` row |
 | `JobHistoryEntry` | `id`, `project_id`, `kind`, `label: string`, `custom_label: string?`, `status: string`, `result/error: string?`, `meta: string`, `created_at: string` | `job_history` row |

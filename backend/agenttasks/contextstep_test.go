@@ -197,11 +197,11 @@ func TestAContextStepIsHeldToWhatItCanDo(t *testing.T) {
 
 	t.Run("as stored: trimmed, and only a context step keeps a folder", func(t *testing.T) {
 		pipeline := writeThenRecord("Write and record")
-		pipeline.Steps[0].Folder, pipeline.Steps[0].Prompt = docsFolder, "ignored"
+		pipeline.Steps[0].Folder, pipeline.Steps[0].Prompt = docsFolder, "  Keep the public API as it is.  "
 		saved, err := store.SavePipeline(t.Context(), "w1", pipeline)
 		require.NoError(t, err)
 		assert.Empty(t, saved.Steps[0].Folder)
-		assert.Empty(t, saved.Steps[0].Prompt)
+		assert.Equal(t, "Keep the public API as it is.", saved.Steps[0].Prompt, "a work step keeps what it is told (TASK-035)")
 		assert.Equal(t, "Record the decision this change makes.", saved.Steps[1].Prompt)
 
 		read, err := store.Pipeline(t.Context(), "w1", saved.ID)

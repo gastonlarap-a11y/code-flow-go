@@ -49,7 +49,7 @@ const api = vi.mocked(await import("../lib/ipc/commands"));
 const { useAgentsStore, attentionCount } = await import("./agentsStore");
 const { useUiStore } = await import("./uiStore");
 const { BUILTIN_PRESETS } = await import("../lib/agents/presets");
-const { serializeAgents } = await import("../lib/agents/persist");
+const { parseAgents, serializeAgents } = await import("../lib/agents/persist");
 
 const claude = BUILTIN_PRESETS.find((p) => p.id === "claude")!;
 const status = (id: string, state: TerminalStatus["state"]): TerminalStatus => ({
@@ -238,6 +238,32 @@ describe("agentsStore", () => {
     );
     const stored = useAgentsStore.getState().sessions.find((s) => s.key === key);
     expect(stored?.command).toBe(claude.command);
+  });
+
+  // AGT-036: unlike the task, the model and the effort are the console's for good.
+  it("starts a console on the model and effort chosen for it, on every start", async () => {
+    const key = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null, model: "opus", effort: "xhigh" });
+
+    expect(api.openAgentTerminal).toHaveBeenLastCalledWith(expect.objectContaining({ command: claude.command, model: "opus", effort: "xhigh" }));
+    const session = useAgentsStore.getState().sessions.find((s) => s.key === key);
+    expect(session).toMatchObject({ command: claude.command, model: "opus", effort: "xhigh" });
+    // Kept across a relaunch of the app: the saved layout carries them, and reads them back.
+    const restored = parseAgents(serializeAgents({ layout: "grid", sessions: session ? [session] : [] }));
+    expect(restored.sessions[0]).toMatchObject({ model: "opus", effort: "xhigh" });
+
+    await useAgentsStore.getState().stop(key);
+    await useAgentsStore.getState().start(key);
+    expect(api.openAgentTerminal).toHaveBeenLastCalledWith(expect.objectContaining({ command: "claude --continue", model: "opus", effort: "xhigh" }));
+  });
+
+  it("names neither for a console that none was chosen for", async () => {
+    const key = await useAgentsStore.getState().launch({ preset: claude, cwd: "/w", projectId: null, model: "", effort: "" });
+
+    const sent = api.openAgentTerminal.mock.lastCall?.[0];
+    expect(sent && "model" in sent).toBe(false);
+    expect(sent && "effort" in sent).toBe(false);
+    const stored = useAgentsStore.getState().sessions.find((s) => s.key === key);
+    expect(stored && "model" in stored).toBe(false);
   });
 
   it("sends no task with a command that resumes a conversation", async () => {

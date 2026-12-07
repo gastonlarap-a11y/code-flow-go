@@ -196,6 +196,9 @@ var newSincePort = []string{
 	"list_agent_launch_templates",
 	"save_agent_launch_template",
 	"delete_agent_launch_template",
+	// The suggested roster: an agent for each built-in role the workspace has nobody for
+	// (23-agent-tasks.md TASK-036).
+	"seed_workspace_agents",
 	// A race: one goal to several agents, compared and ended in favour of one
 	// (23-agent-tasks.md TASK-012, TASK-013).
 	"start_agent_race",

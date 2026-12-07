@@ -25,7 +25,20 @@ type Invocation struct {
 	SystemPrompt string
 	StdinContent string
 	Model        string
+	// Effort is the reasoning effort the model is asked for (AI-064), "" for the engine's own
+	// default. Already one the engine takes: EffortFor decides that, not the engine's builder.
+	Effort       string
 	AllowedTools []string
+	// Tools are built-in tools that exist for the run without being approved (AI-066): a call to
+	// one is refused unless a rule in AllowRules lets it through, and the refusal is kept in the
+	// run's Activity. Claude Code alone tells "exists" from "approved"; elsewhere they are ignored.
+	Tools []string
+	// AllowRules are permission rules approved for the run beyond AllowedTools — one command, one
+	// site (AI-066). They are the person's own, written in the workspace's settings.
+	AllowRules []string
+	// DenyUnapproved holds the run to AllowedTools, AllowRules and what the engine itself counts as
+	// reading, whatever the person's own configuration of that engine would let through (AI-066).
+	DenyUnapproved bool
 	// WorkingDir is the repository the run happens inside.
 	WorkingDir string
 	// AutoApproveEdits is only meaningful for an agentic engine that can write.
@@ -70,6 +83,9 @@ type Result struct {
 	// Activity is the tools the run called and the files it read (TASK-029). Nil when the engine
 	// named none.
 	Activity *Activity
+	// Refused are the calls the engine would not make (AI-066), as its last event listed them. The
+	// run's Activity carries them from there on.
+	Refused []Refusal
 }
 
 // Usage is an engine's own account of one run.

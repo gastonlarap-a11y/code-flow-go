@@ -92,6 +92,9 @@ func Migrate(ctx context.Context, db *DB) error {
 		{"review_contexts project scope", addProjectScopeToReviewContexts},
 		// New since the port: a context folder only a pipeline's closing step may change (WS-013).
 		{"context folders closing only", addClosingOnlyToContextFolders},
+		// New since the port: the reasoning effort an agent's turns ask for, and the one each
+		// turn was handed (TASK-034).
+		{"agent effort columns", addAgentEffortColumns},
 	}
 
 	for _, step := range steps {
@@ -552,6 +555,18 @@ func addProjectScopeToReviewContexts(ctx context.Context, tx *sql.Tx) error {
 // writable by every agent, as it was.
 func addClosingOnlyToContextFolders(ctx context.Context, tx *sql.Tx) error {
 	return addColumn(ctx, tx, "workspace_context_folders", "closing_only", "INTEGER NOT NULL DEFAULT 0")
+}
+
+// addAgentEffortColumns adds the reasoning effort a workspace's agent asks for and the one a turn
+// was handed (TASK-034). Blank on every existing row, which is the engine's own default — what
+// every turn before this ran at.
+func addAgentEffortColumns(ctx context.Context, tx *sql.Tx) error {
+	for _, table := range []string{"workspace_agents", "agent_task_runs"} {
+		if err := addColumn(ctx, tx, table, "effort", "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // addFetchOnOpenToProjects adds a project's own answer to "fetch when I am opened?" (GIT-056).

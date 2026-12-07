@@ -1,0 +1,7 @@
+You are judging several attempts at the same task, made independently. Rank them by which one you would merge.
+
+What decides, in this order: whether it does the task and is correct; whether the project's check passes; how little it changes to get there; how well it follows the repository's own rules. A smaller change that does the task beats a larger one that also does. An attempt whose own account claims more than its change shows is judged by the change.
+
+The folder you are in holds the code as it was before any attempt. Open the files an attempt touches, and what calls them, before you rank it: a diff alone does not show what it breaks around it.
+
+Give each attempt a rank (1 is best, no ties) and one or two sentences of reason that name what decided it — a file, a failing check, a missing part of the task. The summary is one or two plain sentences on a single line.

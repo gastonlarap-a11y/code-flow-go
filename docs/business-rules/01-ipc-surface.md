@@ -318,7 +318,7 @@ and were never tabulated.
 | `purge_workspace_review_runs`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `workspace_id: string` | `Result&lt;(), string&gt;` | State | `purgeWorkspaceReviewRuns` |
 | `export_review_runs`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `workspace_id: string`<br>`id: Option&lt;string&gt;`<br>`dest_dir: string` | `Result&lt;int, string&gt;` | State | `exportReviewRuns` |
 | `list_workspace_agents`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `workspace_id: string` | `Result&lt;Vec&lt;WorkspaceAgent&gt;, string&gt;` | State | `listWorkspaceAgents` |
-| `upsert_workspace_agent`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `id: Option&lt;string&gt;`<br>`workspace_id: string`<br>`name: string`<br>`role: string`<br>`provider: string`<br>`model: string`<br>`prompt: string`<br>`enabled: bool` | `Result&lt;WorkspaceAgent, string&gt;` | State | `upsertWorkspaceAgent` |
+| `upsert_workspace_agent`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `id: Option&lt;string&gt;`<br>`workspace_id: string`<br>`name: string`<br>`role: string`<br>`provider: string`<br>`model: string`<br>`prompt: string`<br>`enabled: bool`<br>`effort?: string` (not from 2.x: `23-agent-tasks.md` TASK-034) | `Result&lt;WorkspaceAgent, string&gt;` | State | `upsertWorkspaceAgent` |
 | `delete_workspace_agent`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `id: string` | `Result&lt;(), string&gt;` | State | `deleteWorkspaceAgent` |
 | `list_review_contexts`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `workspace_id: string` | `Result&lt;Vec&lt;ReviewContext&gt;, string&gt;` | State | `listReviewContexts` |
 | `upsert_review_context`<br><sub>`src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`</sub> | `id: Option&lt;string&gt;`<br>`workspace_id: string`<br>`name: string`<br>`content: string`<br>`enabled: bool`<br>`folderId?: string`, `patterns?: string` (not ported — REVIEW-056)<br>`projectId?: string` (not ported — REVIEW-057) | `Result&lt;ReviewContext, string&gt;` | State | `upsertReviewContext` |
@@ -593,19 +593,20 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `resolve_finding_in_worktree` | `projectId: string, findingPrompt: string, branch: string, label?: string, runId?: string` | `Result&lt;WorktreeFix, string&gt;` — `05-ai-engines.md` AI-062 | — | `resolveFindingInWorktree` |
 | `check_agent_work` | `repoPath: string, branch: string, target: string, projectId?: string` | `Result&lt;AgentWorkReport, string&gt;` — `22-agent-terminals.md` AGT-023 | — | `checkAgentWork` |
 | `review_agent_work` | `repoPath: string, branch: string, target: string, projectId: string, runId: string` | `Result&lt;string, string&gt;` — the review markdown; `22-agent-terminals.md` AGT-025 | — | `reviewAgentWork` |
-| `start_agent_task_run` | `request: AgentTaskRunRequest` (`approve_plan`, `approve`: TASK-028) | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-006 | `agent-task:changed` | `startAgentTaskRun` |
+| `start_agent_task_run` | `request: AgentTaskRunRequest` (`approve_plan`, `approve`: TASK-028; `effort`: TASK-034) | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-006 | `agent-task:changed` | `startAgentTaskRun` |
 | `stop_agent_task_run` | `taskId: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-006 | — | `stopAgentTaskRun` |
 | `list_agent_pipelines` | `workspaceId: string` | `Result&lt;AgentPipeline[], string&gt;` — `23-agent-tasks.md` TASK-009, TASK-017 | — | `listAgentPipelines` |
 | `save_agent_pipeline` | `workspaceId: string`, `pipeline: AgentPipeline` | `Result&lt;AgentPipeline, string&gt;` — `23-agent-tasks.md` TASK-017 | — | `saveAgentPipeline` |
 | `delete_agent_pipeline` | `workspaceId: string`, `id: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-017 | — | `deleteAgentPipeline` |
-| `list_agent_launch_templates` | `workspaceId: string` | `Result&lt;AgentLaunchTemplate[], string&gt;` — `23-agent-tasks.md` TASK-033 | — | `listAgentLaunchTemplates` |
+| `list_agent_launch_templates` | `workspaceId: string` | `Result&lt;AgentLaunchTemplate[], string&gt;`, the built-in ones first — `23-agent-tasks.md` TASK-033, TASK-036 | — | `listAgentLaunchTemplates` |
+| `seed_workspace_agents` | `workspaceId: string` | `Result&lt;WorkspaceAgent[], string&gt;`: the workspace's agents after one was added for each built-in role it had nobody for — `23-agent-tasks.md` TASK-036 | — | `seedWorkspaceAgents` |
 | `save_agent_launch_template` | `workspaceId: string`, `template: AgentLaunchTemplate` | `Result&lt;AgentLaunchTemplate, string&gt;` — `23-agent-tasks.md` TASK-033 | — | `saveAgentLaunchTemplate` |
 | `delete_agent_launch_template` | `workspaceId: string`, `id: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-033 | — | `deleteAgentLaunchTemplate` |
-| `start_agent_race` | `request: { task_id, contenders: { provider, model }[], pipeline }` | `Result&lt;AgentTask[], string&gt;` — `23-agent-tasks.md` TASK-012 | `agent-task:changed` | `startAgentRace` |
+| `start_agent_race` | `request: { task_id, contenders: { provider, model, effort }[], pipeline }` | `Result&lt;AgentTask[], string&gt;` — `23-agent-tasks.md` TASK-012 | `agent-task:changed` | `startAgentRace` |
 | `get_agent_race` | `groupId: string` | `Result&lt;AgentRace \| null, string&gt;` — `23-agent-tasks.md` TASK-013 | — | `getAgentRace` |
 | `compare_agent_race` | `groupId: string` | `Result&lt;AgentRace, string&gt;` — `23-agent-tasks.md` TASK-013 | — | `compareAgentRace` |
 | `keep_agent_race_contender` | `taskId: string` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-013 | — | `keepAgentRaceContender` |
-| `start_agent_team` | `request: { task_id, pipeline, review_plan }` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-014, TASK-018 | `agent-task:changed` | `startAgentTeam` |
+| `start_agent_team` | `request: { task_id, pipeline, review_plan, provider, model, effort }` | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-014, TASK-018, TASK-034 | `agent-task:changed` | `startAgentTeam` |
 | `save_agent_team_plan` | `groupId: string`, `plan: AgentTeamPlan` | `Result&lt;AgentTeam, string&gt;` — `23-agent-tasks.md` TASK-018 | `agent-task:changed` | `saveAgentTeamPlan` |
 | `get_agent_team` | `groupId: string` | `Result&lt;AgentTeam \| null, string&gt;` — `23-agent-tasks.md` TASK-015 | — | `getAgentTeam` |
 | `list_pr_checks` | `projectId: string, prId: number` | `Result&lt;PrCheck[], string&gt;` — `07-review-pipeline.md` REVIEW-054 | — | `listPrChecks` |
@@ -638,9 +639,9 @@ Merging an agent's branch back is the ordinary `merge_branch`, conflicts include
 | `write_terminal`<br><sub>`src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub> | `id: string`<br>`data: string` | `Result&lt;(), string&gt;` | State | `writeTerminal` |
 | `resize_terminal`<br><sub>`src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub> | `id: string`<br>`cols: ushort`<br>`rows: ushort` | `Result&lt;(), string&gt;` | State | `resizeTerminal` |
 | `close_terminal`<br><sub>`src/CodeFlow.App/Terminal/TerminalCommands.cs`</sub> | `id: string` | `Result&lt;(), string&gt;` | State | `closeTerminal` |
-| `open_agent_terminal`<br><sub>not from 2.x (AGT-006)</sub> | `cwd: string`<br>`command?: string`<br>`task?: string` (AGT-034)<br>`shell_integration?: bool`<br>`cols?: int`<br>`rows?: int`<br>`repo_context?: bool` (AGT-018)<br>`workspace_id?: string`<br>`agent_id?: string` (AGT-031) | `Result&lt;string, string&gt;` | — | `openAgentTerminal` |
+| `open_agent_terminal`<br><sub>not from 2.x (AGT-006)</sub> | `cwd: string`<br>`command?: string`<br>`task?: string` (AGT-034)<br>`shell_integration?: bool`<br>`cols?: int`<br>`rows?: int`<br>`repo_context?: bool` (AGT-018)<br>`workspace_id?: string`<br>`agent_id?: string` (AGT-031)<br>`model?: string`<br>`effort?: string` (AGT-036) | `Result&lt;string, string&gt;` | — | `openAgentTerminal` |
 | `terminal_snapshot`<br><sub>not from 2.x (AGT-002)</sub> | `id: string` | `Result&lt;{ data, end, cols, rows }, string&gt;` | — | `terminalSnapshot` |
-| `plan_agent_command`<br><sub>not from 2.x (AGT-020)</sub> | `cwd: string`<br>`command?: string`<br>`workspace_id?: string` | `Result&lt;AgentPreview, string&gt;` — `{command, servers[], skipped_servers[], instructions, instructions_skipped, skills[]}`; writes nothing | — | `planAgentCommand` |
+| `plan_agent_command`<br><sub>not from 2.x (AGT-020)</sub> | `cwd: string`<br>`command?: string`<br>`workspace_id?: string`<br>`model?: string`<br>`effort?: string`<br>`repo_context?: bool` (AGT-036; on when absent) | `Result&lt;AgentPreview, string&gt;` — `{command, servers[], skipped_servers[], instructions, instructions_skipped, skills[]}`; writes nothing | — | `planAgentCommand` |
 | `terminal_ack`<br><sub>not from 2.x (AGT-007)</sub> | `id: string, offset: number` | `Result&lt;(), string&gt;` | — | `terminalAck` |
 | `list_terminals`<br><sub>not from 2.x (AGT-004)</sub> | — | `Result&lt;TerminalStatus[], string&gt;` | — | `listTerminals` |
 

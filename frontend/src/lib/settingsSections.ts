@@ -205,7 +205,7 @@ export const SETTINGS_SECTIONS = [
     labelKey: "settings.sdd",
     icon: Workflow,
     group: "workspace",
-    keywords: ["settings.sddTabGuide", "settings.sddTabAgents", "settings.sddTabStages", "settings.sddNewAgent", "settings.sddAgentRole"],
+    keywords: ["settings.sddTabGuide", "settings.sddTabAgents", "settings.sddTabStages", "settings.sddNewAgent", "settings.sddAgentRole", "settings.sddAgentEffort", "settings.sddSeed"],
   },
   {
     id: "skills",
@@ -219,14 +219,21 @@ export const SETTINGS_SECTIONS = [
     labelKey: "settings.mcps",
     icon: Plug,
     group: "workspace",
-    keywords: ["settings.mcpsTitle", "settings.addMcp", "settings.mcpCommand", "settings.mcpArgs", "settings.mcpEnv"],
+    keywords: [
+      "settings.mcpsTitle",
+      "settings.addMcp",
+      "settings.mcpCommand",
+      "settings.mcpArgs",
+      "settings.mcpEnv",
+      "settings.mcpsUnattended",
+    ],
   },
   {
     id: "agentConsoles",
     labelKey: "settings.agentConsoles",
     icon: SquareTerminal,
     group: "workspace",
-    keywords: ["settings.agentInstructions", "settings.agentInstructionsHint", "settings.protectedCommands", "agents.notifySetting", "settings.agentTransport", "settings.agentTransportHint", "settings.pipelineAutoResume", "settings.pipelineAutoResumeHint", "settings.contextFolders", "settings.contextFoldersHint", "settings.contextFolderAdd", "settings.contextFolderWritable"],
+    keywords: ["settings.agentInstructions", "settings.agentInstructionsHint", "settings.protectedCommands", "settings.agentAllowed", "settings.agentAllowedHint","agents.notifySetting", "settings.agentTransport", "settings.agentTransportHint", "settings.pipelineAutoResume", "settings.pipelineAutoResumeHint", "settings.contextFolders", "settings.contextFoldersHint", "settings.contextFolderAdd", "settings.contextFolderWritable"],
   },
 ] as const satisfies readonly SettingsSection[];
 
