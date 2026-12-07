@@ -1,8 +1,10 @@
 package git_test
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
 	"github.com/gastonlarap-a11y/code-flow/backend/git"
@@ -27,6 +29,37 @@ func originsOf(hunk git.DiffHunk) string {
 		b.WriteString(line.Origin)
 	}
 	return b.String()
+}
+
+// A generated page keeps its whole payload on one line. Selecting a repository with such a file
+// changed left the panel loading for ever: the diff's reader stopped at that line and git stayed
+// blocked writing the rest. The deadline is what turns the old behaviour into a failure here
+// instead of a test that never returns.
+func TestWorkingDiffSurvivesALineLongerThanTheReadersCap(t *testing.T) {
+	const overTheCap = 1<<20 + 103_297
+
+	repo := newTestRepo(t)
+	repo.write("a-page.html", "<html>\n"+strings.Repeat("x", overTheCap)+"\n</html>\n")
+	repo.write("z-notes.txt", "one\ntwo\n")
+	repo.commit("initial")
+
+	repo.write("a-page.html", "<html>\n"+strings.Repeat("y", overTheCap)+"\n</html>\n")
+	repo.write("z-notes.txt", "one\nCHANGED\n")
+
+	deadline, cancel := context.WithTimeout(ctx(t), 30*time.Second)
+	defer cancel()
+
+	diffs, err := git.WorkingDiff(deadline, repo.Path)
+	require.NoError(t, err)
+	require.NoError(t, deadline.Err(), "the diff must end by itself, not by being killed")
+
+	page := findDiff(t, diffs, "a-page.html")
+	require.Len(t, page.Hunks, 1)
+	assert.Equal(t, " -+ ", originsOf(page.Hunks[0]), "the long line is still one removal and one addition")
+
+	notes := findDiff(t, diffs, "z-notes.txt")
+	require.Len(t, notes.Hunks, 1, "the file after the long line is read too")
+	assert.Equal(t, " -+", originsOf(notes.Hunks[0]))
 }
 
 func TestWorkingDiffShowsModifications(t *testing.T) {

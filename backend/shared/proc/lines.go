@@ -13,6 +13,11 @@ import (
 // a minified bundle echoed by a build tool, a base64 blob — into "the installer stopped reporting
 // progress" with no error anywhere. 1 MiB with an explicit truncation is the honest version: the
 // line is cut, everything after it still arrives.
+//
+// Raising the scanner's limit alone is not that: past its limit a Scanner stops for good, the pipe
+// is no longer read, and the child blocks on its own output. A `git diff` over a generated page
+// with 1.1 MB on one line did exactly so, and the panel that asked for it loaded for ever. The cut
+// is made by cutLongLines, before the scanner can run out of room.
 const maxLineBytes = 1 << 20
 
 // Lines reads a child process's output line by line.
@@ -49,8 +54,10 @@ func ProgressLines(reader io.Reader) iter.Seq[string] {
 func scan(reader io.Reader, split bufio.SplitFunc) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		scanner := bufio.NewScanner(reader)
-		scanner.Buffer(make([]byte, 0, 64*1024), maxLineBytes)
-		scanner.Split(split)
+		// One byte more than a line may hold, so a line of exactly the cap is seen with its
+		// terminator and kept whole rather than cut and found to have had nothing left.
+		scanner.Buffer(make([]byte, 0, 64*1024), maxLineBytes+1)
+		scanner.Split(cutLongLines(split))
 
 		for scanner.Scan() {
 			line := strings.TrimSuffix(DecodeLossyUTF8(scanner.Bytes()), "\r")
@@ -58,6 +65,51 @@ func scan(reader io.Reader, split bufio.SplitFunc) iter.Seq[string] {
 				return
 			}
 		}
+	}
+}
+
+// cutLongLines makes a splitter that never asks for more than maxLineBytes of one line.
+//
+// A line that long is yielded as its first maxLineBytes; the rest of it, up to and including its
+// terminator, is read and dropped, so the line after it arrives as the next one. The line count is
+// unchanged, which is what a diff's hunk arithmetic needs.
+func cutLongLines(split bufio.SplitFunc) bufio.SplitFunc {
+	// True between the cut of a long line and the terminator that ends it.
+	dropping := false
+
+	return func(data []byte, atEOF bool) (int, []byte, error) {
+		advance, token, err := split(data, atEOF)
+		if err != nil {
+			return advance, token, err
+		}
+
+		if advance == 0 && token == nil {
+			if len(data) < maxLineBytes {
+				return 0, nil, nil // an ordinary request for more
+			}
+
+			keep := maxLineBytes
+			// A carriage return at the cut may be this line's terminator, which only the next
+			// byte decides. Left in place, the splitter decides it; taken, the line that follows
+			// would be read as the tail of this one and dropped.
+			if data[keep-1] == '\r' {
+				keep--
+			}
+			if dropping {
+				return keep, nil, nil
+			}
+			dropping = true
+			return keep, data[:keep], nil
+		}
+
+		if dropping {
+			dropping = false
+			return advance, nil, nil // the tail of a line already yielded
+		}
+		if len(token) > maxLineBytes {
+			token = token[:maxLineBytes]
+		}
+		return advance, token, nil
 	}
 }
 
