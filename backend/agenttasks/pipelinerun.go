@@ -79,8 +79,10 @@ type job struct {
 	updated []FolderUpdate
 	// review is how the last review step read (TASK-024); nil until one has answered.
 	review *ReviewTally
-	// asks counts how many times each step stopped to ask the person (TASK-022).
-	asks map[string]int
+	// asks counts how many times each step stopped to ask the person (TASK-022); questions is what
+	// the step this run halted on asked, kept for the person to answer by choosing (TASK-041).
+	asks      map[string]int
+	questions []Question
 	// objections are the ones raised in this run, in order (TASK-023); answering is the index of
 	// the one whose objected step has not answered yet, -1 when there is none.
 	objections []Objection
@@ -239,13 +241,14 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 func (j *job) heed(step Step, index int, signal Signal) (heeding, bool) {
 	switch signal.Signal {
 	case SignalAsk:
-		if !step.Ask {
+		if !j.mayAsk(step) {
 			return heeding{}, false
 		}
 		if j.asks[step.ID] >= maxAsks {
 			return heeding{halt: fmt.Sprintf("step %q asked again after its %d rounds of questions: answer it, or resume telling it to decide", step.ID, maxAsks)}, true
 		}
 		j.asks[step.ID]++
+		j.questions = signal.Questions
 		return heeding{halt: asked(step, signal.Questions)}, true
 
 	case SignalObject:
@@ -327,7 +330,7 @@ func (r *Runner) beginStep(ctx context.Context, j *job, step Step, feedback stri
 		return Run{}, halt
 	}
 	if step.Kind.heeds() {
-		prompt += signalsNote(step, j.asks[step.ID])
+		prompt += signalsNote(step, j.mayAsk(step), j.asks[step.ID])
 	}
 	saveCtx, cancel := after(ctx, 10*time.Second)
 	defer cancel()
@@ -630,8 +633,25 @@ func (r *Runner) progressUntil(ctx context.Context, j *job, step Step, index int
 		Review:  j.review,
 		// Only a halt waits for anything.
 		Awaiting: awaitingIn(state, j.awaiting), ApprovePlan: j.approvePlan,
-		Provider: j.request.Provider, Model: j.request.Model, Effort: j.request.Effort,
+		Questions: questionsIn(state, j.questions),
+		Provider:  j.request.Provider, Model: j.request.Model, Effort: j.request.Effort,
 	})
+}
+
+// questionsIn is what a run in this state waits to be answered: the questions its step asked,
+// while it is halted on them, and none otherwise. Never nil — the renderer maps over it.
+func questionsIn(state string, questions []Question) []Question {
+	if state != ProgressHalted {
+		return []Question{}
+	}
+	return append(make([]Question, 0, len(questions)), questions...)
+}
+
+// mayAsk reports whether a step may stop to ask the person (TASK-022): when its pipeline says so,
+// and — whatever the pipeline says — when it is a plan the person asked to approve (TASK-028),
+// since someone who waits for the plan is there to answer what it cannot decide.
+func (j *job) mayAsk(step Step) bool {
+	return step.Ask || (step.Kind == StepPlan && j.approvePlan)
 }
 
 func awaitingIn(state, awaiting string) string {

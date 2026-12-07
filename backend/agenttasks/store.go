@@ -131,6 +131,10 @@ func scanTask(row scanner) (Task, error) {
 			if progress.Updated == nil {
 				progress.Updated = []FolderUpdate{}
 			}
+			// Likewise one stored before a step's questions were kept (TASK-041).
+			if progress.Questions == nil {
+				progress.Questions = []Question{}
+			}
 			task.Progress = &progress
 		}
 	}

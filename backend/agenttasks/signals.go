@@ -73,6 +73,11 @@ func parseSignal(text string) (Signal, bool) {
 		asked := signal.Questions[:0]
 		for _, question := range signal.Questions {
 			if strings.TrimSpace(question.Question) != "" {
+				// A question with no choices is answered in words; its list is still a list
+				// (TASK-041: the renderer maps over it).
+				if question.Options == nil {
+					question.Options = []string{}
+				}
 				asked = append(asked, question)
 			}
 		}
@@ -98,10 +103,11 @@ func parseSignal(text string) (Signal, bool) {
 func (k StepKind) heeds() bool { return k == StepPlan || k == StepWork }
 
 // signalsNote is the last paragraphs of a step's prompt that say which signals it may answer with.
-// asks is how many times the step has asked already.
-func signalsNote(step Step, asks int) string {
+// ask is whether the step may ask the person in this run (job.mayAsk); asks is how many times it
+// has asked already.
+func signalsNote(step Step, ask bool, asks int) string {
 	var note strings.Builder
-	if step.Ask && asks < maxAsks {
+	if ask && asks < maxAsks {
 		note.WriteString("\n\nFor this step a person can answer, which is an exception to working unattended. " +
 			"If — and only if — you cannot do this properly without a decision that is theirs to make (the task is ambiguous " +
 			"in a way the repository does not settle, or it needs something only they can allow), do not guess and do not go on: " +

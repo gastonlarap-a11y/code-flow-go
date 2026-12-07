@@ -915,7 +915,12 @@ survives the halt each question is; past it the step is no longer offered the qu
 asks anyway halts with `asked again after its 3 rounds of questions`.
 **Edge cases**:
 - `ask` is off unless the pipeline says so; the built-in pipelines never ask. A signal from a step
-  that was not offered it is that step's ordinary answer.
+  that was not offered it is that step's ordinary answer. **One exception since 3.38.0**: a `plan`
+  step of a run started with `approve_plan` is offered the question whatever its pipeline says
+  (`job.mayAsk`) — somebody is there to read the plan, so somebody is there to answer (TASK-041).
+- Since 3.38.0 the questions are kept as they were asked, beside the note: `progress.questions`,
+  each `{question, options, recommended}`, empty in every state but a halt for an answer and never
+  `null` (TASK-041). The note is unchanged.
 - The answer's object is read as a verdict's is (TASK-010), so a fence, a word before it or a
   brace in the prose does not hide it. Questions with no text are dropped; with none left it is
   no signal.
@@ -923,7 +928,8 @@ asks anyway halts with `asked again after its 3 rounds of questions`.
 - Nothing was written by a step that asked, as far as CodeFlow knows; what a work step left in the
   checkout before asking stays there for its next turn.
 **Frontend dependency**: `PipelinesDialog` — "May stop to ask me" on a plan or work step;
-`TaskDialog` shows the halted pipeline's whole note above the box the answer is written in.
+`TaskDialog` shows the halted pipeline's whole note above the box the answer is written in. Since
+3.38.0 the detail offers each question with its choices instead (`TaskQuestions`, TASK-041).
 
 ### TASK-023 A step that may object to an earlier one
 **Implementation**: `backend/agenttasks/signals.go` (`Objection`, `objectionFor`, `ObjectShape`) ·
@@ -985,8 +991,15 @@ else under "More actions":
 | Under review | Review changes | the detail, on Changes |
 | Needs you, with a console | Go to the console | the console |
 | Needs you, a step asked (TASK-022) | Answer | the detail |
+| Needs you, a plan waits (TASK-028) | Approve the plan | the detail |
 | Needs you, anything else that ran | See why | the detail |
 | Needs you, with neither a console nor a turn | Start again | the task's dialog, the task back in Pending |
+
+**What it waits for** (3.38.0, `waitsFor`). A pipeline halted to ask is not one that is stuck, and
+its card says which, in the person's language: "The plan is ready: read it and decide" or "It has
+questions for you (N)". The step's note — English, written for the step — is then left to the
+detail; a pipeline halted for any other reason still shows "The pipeline stopped and waits for
+your decision" with its note under it.
 
 **Start again** (3.34.2). A task started in a console keeps nothing of its own: remove the console
 and the task is active with no console to go to and no turn to read. Its card had no button, and
@@ -1093,7 +1106,10 @@ waiting for its plan means nothing: the run resumes where it stopped.
 **Edge cases**:
 - A plan with nothing after it is not held back: there is nothing to build on it.
 - A `plan` step that asks (TASK-022) or is objected to (TASK-023) is not a plan answered; the halt
-  for approval comes when its plan does.
+  for approval comes when its plan does. Since 3.38.0 such a step may ask even when its pipeline
+  does not say so (TASK-041), within the same 3 rounds.
+- Since 3.38.0 approving and asking for changes leave the detail open on the turn that follows;
+  only Reject closes it (TASK-041).
 - A race and a team are not offered it: a team's plan has its own review (TASK-018).
 - The plan's worktree stays after a rejection, as after any halt; removing it is the agents view's.
 **Frontend dependency**: `TaskDialog` ("Approve the plan before implementing", kept with the
@@ -1887,6 +1903,79 @@ Journey listed `Bash · go env GOARCH` under "Refused in this turn"; **Allow in 
 offered `go env *`, saving it stored that line under `agent_allowed`, and the same task started
 again was run with `"allow":["Bash(go env *)"]` beside the two denials, ran `go env GOARCH`
 (`arm64`) and listed no refusal.
+
+### TASK-041 A background task followed as a session
+**Implementation**: `backend/agenttasks/pipeline.go` (`Progress.Questions`) ·
+`backend/agenttasks/pipelinerun.go` (`job.questions`, `job.mayAsk`, `questionsIn`) ·
+`backend/agenttasks/signals.go` (`signalsNote`, `parseSignal`) · `backend/agenttasks/store.go` ·
+`frontend/src/lib/agents/taskQuestions.ts` · `frontend/src/components/agents/TaskQuestions.tsx` ·
+`TaskDetailDialog.tsx` · `TaskDialog.tsx` (`onFollow`) · `TaskBoard.tsx` · `lib/agents/tasks.ts`
+(`waitsFor`)
+**Behaviour**: new in 3.38.0, written here. Everything a background task needed from the person
+existed — the turn read as it happens (TASK-029), the step's questions (TASK-022), the plan to
+approve (TASK-028) — but in three places, each reached by hand, and each answer closed the detail.
+A task is now followed in one place, from its start to the work it hands over:
+
+1. **It opens by itself.** Starting **one agent in the background** from the task's dialog opens
+   the task's detail on Journey, where the live turn is (`TaskDialog.onFollow` → `TaskBoard`). A
+   console start opens its console as before; a race and a team have their own dialogs.
+2. **It stays open.** Answering a question, asking for changes and approving a plan start the next
+   turn and leave the detail open on Journey, the live turn scrolled into view; when that turn
+   ends in questions or a plan, the box that answers it is scrolled into view in its turn.
+   **Reject** closes it: nothing is left to follow. A start that is refused leaves the box as it was, with the error.
+3. **Questions are answered by choosing.** A step halted to ask leaves its questions in
+   `progress.questions` (`{question, options, recommended}`; empty in every other state, never
+   `null`; an option list is never `null` either). The detail shows each with its choices as
+   radio buttons, the one the step's recommendation begins with marked **Recommended**, the
+   recommendation's own line under them, and a box for an answer in the person's words — writing
+   in it replaces the choice, emptying it leaves the question unanswered. **Answer and continue**
+   is enabled once every question has an answer. An optional note goes with them.
+4. **What the step receives** is the message it would have been written by hand, through the
+   command that already existed (`start_agent_task_run` with `message`; **no command added**):
+
+   ```
+   My answers to your questions:
+   1. <the question as asked>
+      Answer: <the choice, or the person's words>
+
+   <the note, when there is one>
+   ```
+
+   It is English, as everything a step is told is; the answers are the person's own.
+5. **A plan to approve may ask.** A `plan` step of a run started with `approve_plan` is offered the
+   question even when its pipeline does not set `ask` — the built-in `plan-implement` does not —
+   because the person asked to be there. `ask` on a `work` step is still the pipeline's alone.
+   The 3 rounds of TASK-022 hold; past them the step decides, and the person corrects the plan with
+   **Ask for changes**.
+6. **The card says what it waits for** (TASK-024, `waitsFor`), in the person's language.
+7. **The plan is said once.** On Journey the plan is its turn's answer; the approval box no longer
+   repeats it there. On Changes the box still carries it.
+8. **A turn that asked is read as its questions.** On Journey its answer is listed under "It
+   stopped to ask:" — each question, its choices on a line — and not as the JSON it was written
+   in (`parseAsk`). This is for reading only: what is answered is `progress.questions`, which Go
+   read. An answer Go understood and the renderer does not (inside a fence, after a word) is shown
+   as it came.
+
+**What this is not.** A question still ends the turn that asks it, and the answer starts another in
+the same conversation: the engine's own mid-turn question (`AskUserQuestion`) needs somebody at a
+terminal, and an unattended turn has nobody there (TASK-028's reason). A message arrives whole, not
+letter by letter. The agent's thinking is shown when the engine hands its text over and as a mark
+when it does not — measured 2026-12-06 on Claude Code 2.1.337: a plan turn's 34 thinking blocks
+all came empty.
+**Edge cases**:
+- A task whose console is alive is answered there: the detail offers neither the questions nor the
+  plan's buttons (TASK-008, `hasConsole`).
+- A task halted before 3.38.0 has a note and no `questions`: it reads back as an empty list and is
+  answered in the plain box, as before.
+- A question with no options is a box alone; a recommendation that names none of the options marks
+  none and is still shown.
+- The questions are dropped from `progress` as soon as the step goes on, and a halt for any other
+  reason carries none.
+- A plan that waits takes precedence over questions: it is the plan's box that is shown.
+**Frontend dependency**: `TaskQuestions.tsx`, `lib/agents/taskQuestions.ts` (`questionsOf`,
+`answersMessage`, `recommendedIndex`, `unanswered`), `TaskDetailDialog`, `TaskDialog`, `TaskBoard`.
+**Markers**: none. **Not measured**: a real engine asking through a built-in pipeline (driven with
+a fake engine in `approveplan_test.go` and a stand-in `claude` in the running app).
 
 ### What an unattended turn may run is the person's own configuration
 

@@ -70,6 +70,39 @@ func TestAnApprovedPlanIsBuiltAsItStands(t *testing.T) {
 	assert.Equal(t, agenttasks.StatusReview, task.Status)
 }
 
+// TASK-022, TASK-028: whoever waits for the plan is there to answer what it cannot decide, so a
+// plan to approve may ask though its pipeline — a built-in one here — never says a step may.
+func TestAPlanToApproveMayAskThoughItsPipelineDoesNotSaySo(t *testing.T) {
+	b := newBench(t)
+	b.place.diff = "diff"
+	b.engine.script = said(askTwo)
+
+	task := b.startApproving(t, planReview)
+
+	require.Len(t, b.engine.asked(), 1)
+	assert.Contains(t, b.engine.asked()[0].Prompt, agenttasks.AskShape)
+	assert.Equal(t, agenttasks.ProgressHalted, task.Progress.State)
+	assert.Empty(t, task.Progress.Awaiting, "a question is not a plan: there is nothing to approve yet")
+	assert.Equal(t, 1, task.Progress.Asks)
+	require.Len(t, task.Progress.Questions, 2)
+
+	// Answered, it writes the plan — which is then the person's to approve, with nothing left to answer.
+	b.engine.script = said("1. write export.go as CSV")
+	task = b.resumed(t, agenttasks.StartRequest{Message: "CSV. Admins only."}, 2)
+
+	assert.Equal(t, agenttasks.AwaitingPlan, task.Progress.Awaiting)
+	assert.Empty(t, task.Progress.Questions)
+	assert.Empty(t, b.place.committed)
+
+	// The same pipeline with nobody waiting for its plan decides by itself, as it always did.
+	alone := newBench(t)
+	alone.place.diff = "diff"
+	alone.engine.script = said("1. touch export.go", "Added the export.", verdictOK)
+	alone.startPipeline(t, planReview)
+	alone.finished(t)
+	assert.NotContains(t, alone.engine.asked()[0].Prompt, agenttasks.AskShape)
+}
+
 func TestAPlanAskedToChangeIsWrittenAgainAndWaitsAgain(t *testing.T) {
 	b := newBench(t)
 	b.place.diff = "diff"

@@ -1338,6 +1338,15 @@ export interface AgentLaunchTemplate {
   builtin: boolean;
 }
 
+/** One thing a step needs the person to decide (TASK-022). */
+export interface AgentTaskQuestion {
+  question: string;
+  /** The choices the step sees; empty when it is answered in words. */
+  options: string[];
+  /** The choice the step would take, and why in a line; "" when it has none. */
+  recommended: string;
+}
+
 /** Where a task's pipeline stands (TASK-009). */
 export interface AgentTaskProgress {
   /** The step it is on, or stopped at. */
@@ -1361,6 +1370,8 @@ export interface AgentTaskProgress {
   updated: AgentFolderUpdate[];
   /** How many times the step has stopped to ask the person in this run (TASK-022). */
   asks: number;
+  /** What the step asked when the run halted for an answer (TASK-041); empty in any other state. */
+  questions: AgentTaskQuestion[];
   /** How the run's last review read, by its counts (TASK-024); null until a review step answered. */
   review: AgentReviewTally | null;
   /** What a halted run waits for besides an answer: `plan` is its plan, to be approved (TASK-028). */

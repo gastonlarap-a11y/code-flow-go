@@ -68,7 +68,16 @@ function LaunchGroup({ title, children }: { title: string; children: ReactNode }
  * chosen under "Start with" is kept with the task either way, so the dialog opens again on what
  * was left in it, and a task already started says what it was started with.
  */
-export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => void }) {
+export function TaskDialog({
+  task,
+  onClose,
+  onFollow,
+}: {
+  task: AgentTask;
+  onClose: () => void;
+  /** A turn of the task's own was started in the background: where it is read as it happens (TASK-041). */
+  onFollow?: ((task: AgentTask) => void) | undefined;
+}) {
   const t = useT();
   const projects = useWorkspaceStore((s) => s.projectsByWorkspace[task.workspace_id] ?? []);
   const userPresets = useAgentsStore((s) => s.userPresets);
@@ -257,6 +266,8 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
           effort: launch.effort,
           approvePlan: resolved.approving,
         });
+        // One agent, with no console to watch: its turn is followed in the task's detail.
+        onFollow?.(useAgentTasksStore.getState().tasks.find((candidate) => candidate.id === saved.id) ?? saved);
       } else if (kind === "start" && preset && project) {
         await tasks.start(saved.id, {
           preset,

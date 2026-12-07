@@ -344,6 +344,10 @@ type Progress struct {
 	// Asks is how many times Step has stopped to ask the person in this run (TASK-022), kept so the
 	// count survives the halt each question is.
 	Asks int `json:"asks"`
+	// Questions is what Step asked when the run halted for an answer (TASK-041): each question with
+	// its choices and the one recommended, for the person to answer by choosing. Note says the same
+	// in a sentence, for the card. Empty in any other state, and never nil on the wire.
+	Questions []Question `json:"questions"`
 	// Review is how the run's last review read, for the card to say at a glance (TASK-024); null
 	// until a review step has answered.
 	Review *ReviewTally `json:"review"`

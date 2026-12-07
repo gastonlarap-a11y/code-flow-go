@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
 )
 
 const (
@@ -89,6 +90,13 @@ func TestAStepThatMayAskStopsForThePersonAndGoesOnWithTheAnswer(t *testing.T) {
 	for _, said := range []string{"1. CSV or XLSX?", "- CSV", "- XLSX", "Recommended: CSV: nothing else reads XLSX", "2. Who may export?"} {
 		assert.Contains(t, task.Progress.Note, said)
 	}
+	// TASK-041: and as they were asked, for the person to answer by choosing — a question with no
+	// choices keeps a list, which the renderer maps over.
+	assert.Equal(t, []agenttasks.Question{
+		{Question: "CSV or XLSX?", Options: []string{"CSV", "XLSX"}, Recommended: "CSV: nothing else reads XLSX"},
+		{Question: "Who may export?", Options: []string{}, Recommended: ""},
+	}, task.Progress.Questions)
+	require.NoError(t, jsonwire.AssertNoNilSlices(task))
 	first := b.engine.asked()[0]
 	assert.True(t, strings.HasSuffix(first.Prompt, "Otherwise answer as usual."))
 	assert.Contains(t, first.Prompt, agenttasks.AskShape)
@@ -105,6 +113,8 @@ func TestAStepThatMayAskStopsForThePersonAndGoesOnWithTheAnswer(t *testing.T) {
 	assert.Contains(t, turns[2].Prompt, agenttasks.ObjectShape)
 	assert.NotContains(t, turns[2].Prompt, agenttasks.AskShape)
 	assert.Equal(t, agenttasks.ProgressDone, task.Progress.State)
+	assert.Empty(t, task.Progress.Questions, "answered: nothing is left to choose")
+	require.NoError(t, jsonwire.AssertNoNilSlices(task))
 	assert.Len(t, b.place.committed, 1, "a question commits nothing; the work does")
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, CircleCheck, CornerDownLeft, FileDiff, GitCommitHorizontal, GitMerge, ListChecks, ListTodo, Play, Route, Sparkles, SquareTerminal, X } from "lucide-react";
 import { RefusedList } from "./RefusedList";
 import { StateDot } from "./StateDot";
@@ -31,6 +31,8 @@ import { branchChoices, cleanupAfterMerge, mergeChoices, type BranchChoices } fr
 import { diffToText } from "../../lib/diffText";
 import { outcomeOf } from "../../lib/agents/workCheck";
 import { awaitsPlan, hasConsole, isHalted, isLive } from "../../lib/agents/tasks";
+import { parseAsk, questionsOf } from "../../lib/agents/taskQuestions";
+import { TaskQuestions } from "./TaskQuestions";
 import { renderMarkdown } from "../../lib/markdown";
 import { useAiRunStore, type AiRunLine } from "../../state/aiRunStore";
 import { AiRunLog } from "../ai/AiRunLog";
@@ -51,7 +53,7 @@ import {
   type ReviewVerdict,
 } from "../../lib/agents/taskDetail";
 import type { TranslationKey } from "../../lib/i18n/translations";
-import type { AgentTask, AgentTaskActivity, AgentTaskRun, AgentWorkReport, FileDiffInfo, RepoStatusInfo } from "../../types/domain";
+import type { AgentTask, AgentTaskActivity, AgentTaskQuestion, AgentTaskRun, AgentWorkReport, FileDiffInfo, RepoStatusInfo } from "../../types/domain";
 
 /** One array for "no line yet", so the log does not see a new one on every render. */
 const NO_LINES: AiRunLine[] = [];
@@ -158,7 +160,16 @@ export function TaskDetailDialog({
   // A plan that waits to be approved (TASK-028): the same box, with three answers instead of one.
   const planWaits = replying && awaitsPlan(task);
   const plan = planWaits ? planToApprove(runs ?? [], task.progress?.step ?? "") : "";
-  const answer = async (kind: "send" | "approve" | "reject") => {
+  // What its step asked, to be answered by choosing (TASK-041); none when it waits for something else.
+  const questions = replying && !planWaits ? questionsOf(task) : [];
+  // What the task waits for is answered under its turns. It is brought into view when it appears,
+  // and again once the turn above it has its answer to show, so nobody goes looking for it (TASK-041).
+  const awaited = useRef<HTMLDivElement>(null);
+  const waitingFor = planWaits ? "plan" : questions.length > 0 ? "questions" : "";
+  useEffect(() => {
+    if (waitingFor !== "" && tab === "journey") awaited.current?.scrollIntoView({ block: "nearest" });
+  }, [waitingFor, runs, tab]);
+  const answer = async (kind: "send" | "approve" | "reject", said = message) => {
     setSending(kind);
     setError(null);
     try {
@@ -166,12 +177,16 @@ export function TaskDetailDialog({
       if (kind === "reject") {
         // Back among the pending ones, as written down and not started: nothing was built.
         await tasks.save({ ...task, status: "pending" });
-      } else {
-        // What is written is only sent when the plan is to change: an approval is the plan as it stands.
-        await tasks.startUnattended(task.id, { worktree: false, message: kind === "approve" ? "" : message, approve: kind === "approve" });
+        setMessage("");
+        onClose();
+        return;
       }
+      // What is written is only sent when the plan is to change: an approval is the plan as it stands.
+      await tasks.startUnattended(task.id, { worktree: false, message: kind === "approve" ? "" : said, approve: kind === "approve" });
+      // The task is followed from here, like a session (TASK-041): the turn this started is read
+      // below as it happens, and what it asks or plans next is answered in the same place.
       setMessage("");
-      onClose();
+      setTab("journey");
     } catch (e) {
       setError(String(e));
     } finally {
@@ -221,7 +236,8 @@ export function TaskDetailDialog({
           <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-accent)] p-3">
             <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.plan.title")}</legend>
             <p className="text-badge text-[var(--cf-text-muted)]">{t("tasks.plan.hint")}</p>
-            {plan && <Answer text={plan} />}
+            {/* Under the journey the plan is the turn right above: said once (TASK-041). */}
+            {plan && tab !== "journey" && <Answer text={plan} />}
             <textarea
               value={message}
               onChange={(e) => setMessage(e.target.value)}
@@ -250,7 +266,14 @@ export function TaskDetailDialog({
           </fieldset>
         )}
 
-        {replying && !planWaits && (
+        {questions.length > 0 && (
+          // Keyed by the turn that asked: another round of questions starts from nothing chosen.
+          <TaskQuestions key={task.run?.id ?? ""} questions={questions} pending={sending === "send"} onAnswer={(said) => void answer("send", said)} />
+        )}
+        {/* The end of what waits for an answer: what is scrolled to. It takes no room of its own. */}
+        <div ref={awaited} aria-hidden className="-mt-3" />
+
+        {replying && !planWaits && questions.length === 0 && (
           <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-3">
             <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t(halted ? "tasks.pipeline.resume" : "tasks.continue")}</legend>
             {/* Whole: it may be a step's questions, to be answered below (TASK-022). */}
@@ -329,6 +352,14 @@ function Journey({
   onAsk: ((remark: ReviewRemark) => void) | undefined;
 }) {
   const t = useT();
+  // A turn that has just begun is the one being followed (TASK-041): it is brought into view, once
+  // per turn — after that the person scrolls where they like.
+  const latest = runs?.[runs.length - 1];
+  const following = latest && isLive(latest) ? latest.id : "";
+  const followed = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (following) followed.current?.scrollIntoView({ block: "nearest" });
+  }, [following]);
   if (!runs) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.loading")}</p>;
   if (runs.length === 0) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.noRuns")}</p>;
   return (
@@ -336,9 +367,10 @@ function Journey({
       {runs.map((run, index) => {
         const state = RUN_STATE[run.state];
         const verdict = parseVerdict(run.text);
+        const asked = verdict ? null : parseAsk(run.text);
         const tokens = run.billed_tokens ?? 0;
         return (
-          <li key={run.id} className="rounded-md border border-[var(--cf-border)] p-3">
+          <li key={run.id} ref={run.id === following ? followed : undefined} className="rounded-md border border-[var(--cf-border)] p-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-badge text-[var(--cf-text-muted)]">
               <span className="text-ui font-semibold text-[var(--cf-text)]">
                 {index + 1}. {run.step || t("tasks.detail.singleTurn")}
@@ -358,7 +390,7 @@ function Journey({
             {isLive(run) && <LiveActivity runId={run.id} />}
             {run.activity && <ActivityLine activity={run.activity} workspaceId={workspaceId} />}
             {run.error && <p className="mt-2 text-ui break-words whitespace-pre-line text-[var(--cf-danger)]">{run.error}</p>}
-            {verdict ? <VerdictView verdict={verdict} onAsk={onAsk} /> : run.text && <Answer text={run.text} />}
+            {verdict ? <VerdictView verdict={verdict} onAsk={onAsk} /> : asked ? <AskedView questions={asked} /> : run.text && <Answer text={run.text} />}
           </li>
         );
       })}
@@ -366,7 +398,30 @@ function Journey({
   );
 }
 
-/** A reviewer's verdict as it is read: approved or not, then what it asks for, by weight. */
+/**
+ * A turn that stopped to ask (TASK-041), read as its questions and not as the JSON it wrote them
+ * in. They are answered below the turns while the task waits; here they are what was asked.
+ */
+function AskedView({ questions }: { questions: readonly AgentTaskQuestion[] }) {
+  const t = useT();
+  return (
+    <div className="mt-2 flex flex-col gap-1.5 text-ui">
+      <p className="text-badge text-[var(--cf-text-muted)]">{t("tasks.questions.asked")}</p>
+      <ol className="flex flex-col gap-1.5">
+        {questions.map((question, at) => (
+          // The step's own list: a question has no id but its place in it.
+          <li key={`${at}:${question.question}`} className="break-words">
+            <span className="font-medium">
+              {at + 1}. {question.question}
+            </span>
+            {question.options.length > 0 && <span className="block text-[var(--cf-text-muted)]">{question.options.join(" · ")}</span>}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 /**
  * What a turn answered, read as the markdown it is written in — a table is a table — with the
  * button that copies it as the agent wrote it (TASK-029).
@@ -430,6 +485,7 @@ function ActivityLine({ activity, workspaceId }: { activity: AgentTaskActivity; 
   );
 }
 
+/** A reviewer's verdict as it is read: approved or not, then what it asks for, by weight. */
 function VerdictView({ verdict, onAsk }: { verdict: ReviewVerdict; onAsk: ((remark: ReviewRemark) => void) | undefined }) {
   const t = useT();
   const ok = verdict.verdict === "ok";

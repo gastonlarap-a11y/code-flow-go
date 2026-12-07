@@ -120,6 +120,49 @@ describe("a card whose task works in a console", () => {
   });
 });
 
+// TASK-041: a pipeline halted to ask is not one that is stuck, and its card says which.
+describe("a card whose pipeline waits for the person", () => {
+  const turn: NonNullable<AgentTask["run"]> = {
+    id: "r1", task_id: "t3", state: "done", step: "plan", provider: "claude", model: "opus", effort: "", session_id: "", repo_path: "/repo",
+    work_path: "/repo", branch: "", base: "", prompt: "", text: "", error: "", billed_tokens: null, cached_tokens: null, cost_usd: null,
+    activity: null, started_at: "", ended_at: "",
+  };
+  const halted = (fields: Partial<NonNullable<AgentTask["progress"]>>): AgentTask => ({
+    ...draftTask("w1", null), id: "t3", title: "Export the list", status: "active", pipeline: "plan-implement", run: turn,
+    progress: {
+      step: "plan", step_index: 1, steps: 2, attempt: 1, dispatches: 1, state: "halted", note: "A note written for the step.", resume_at: null,
+      updated: [], asks: 0, questions: [], review: null, awaiting: "", approve_plan: true, provider: "", model: "", effort: "", ...fields,
+    },
+  });
+  const show = (task: AgentTask) => {
+    useAgentsStore.setState({ sessions: [], statuses: {}, openedAt: {} });
+    useAgentTasksStore.setState({ tasks: [task] });
+    render(<TaskBoard onOpenConsole={() => undefined} onReviewWork={() => undefined} />);
+    return column("Needs you");
+  };
+
+  it("says its plan is ready, and leaves the step's note to the detail", () => {
+    const waiting = show(halted({ awaiting: "plan" }));
+    expect(waiting.getByText("The plan is ready: read it and decide")).toBeTruthy();
+    expect(waiting.getByRole("button", { name: "Approve the plan" })).toBeTruthy();
+    expect(waiting.queryByText("A note written for the step.")).toBeNull();
+  });
+
+  it("says how many questions it has", () => {
+    const question = { question: "CSV or XLSX?", options: ["CSV", "XLSX"], recommended: "" };
+    const waiting = show(halted({ asks: 1, questions: [question, question] }));
+    expect(waiting.getByText("It has questions for you (2)")).toBeTruthy();
+    expect(waiting.getByRole("button", { name: "Answer" })).toBeTruthy();
+    expect(waiting.queryByText("A note written for the step.")).toBeNull();
+  });
+
+  it("still says why a pipeline that is stuck stopped", () => {
+    const waiting = show(halted({ note: "step \"write\" did not pass after 3 attempts" }));
+    expect(waiting.getByText("The pipeline stopped and waits for your decision")).toBeTruthy();
+    expect(waiting.getByText("step \"write\" did not pass after 3 attempts")).toBeTruthy();
+  });
+});
+
 describe("a card under review", () => {
   const reporting: AgentPipeline = {
     id: "investigate", name: "Investigate", max_minutes: 0, max_usd: 0, builtin: true,
