@@ -11,6 +11,7 @@ import {
   addStep,
   boundedInt,
   changeStep,
+  checksPlan,
   draftPipeline,
   duplicatePipeline,
   failTargets,
@@ -239,7 +240,11 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
                             onChange={(on_fail) => change(changeStep(draft, index, { on_fail }))}
                             options={[
                               ...(step.kind === "work" ? [{ value: "", label: t("tasks.pipelines.onFailSelf") }] : []),
-                              ...targets.map((target) => ({ value: target.id, label: target.id })),
+                              ...targets.map((target) => ({
+                                value: target.id,
+                                // A plan among them is not work sent back: choosing it makes this step the plan's check.
+                                label: target.kind === "plan" ? t("tasks.pipelines.onFailPlan", { id: target.id }) : target.id,
+                              })),
                             ]}
                           />
                         </label>
@@ -259,6 +264,7 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
                         </label>
                       )}
                     </div>
+                    {checksPlan(draft, step) && <p className="text-badge text-[var(--cf-text-muted)]">{t("tasks.pipelines.checksPlanHint")}</p>}
                     {step.kind === "work" && (
                       <label className="flex items-center gap-2">
                         <Checkbox checked={step.check} onChange={(check) => change(changeStep(draft, index, { check }))} />

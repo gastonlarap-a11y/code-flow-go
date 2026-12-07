@@ -322,6 +322,7 @@ func (r *Runner) begin(ctx context.Context, request StartRequest, attached bool)
 				TaskID: task.ID, State: RunQueued, Provider: request.Provider, Model: request.Model, Effort: request.Effort,
 				RepoPath: where.repo, WorkPath: where.path, Branch: where.branch, Base: where.base,
 				SessionID: where.session, Prompt: singlePrompt(task, request.Message, where.session != ""),
+				Message: strings.TrimSpace(request.Message),
 			})
 			if err != nil {
 				return nil, err
@@ -394,10 +395,11 @@ func (r *Runner) beginPipeline(
 			index = at
 			// How often the step has asked already outlives the halt each question is (TASK-022).
 			j.asks[task.Progress.Step] = task.Progress.Asks
-			// The plan stands (TASK-028): the run goes on at the step after it, which is handed
-			// the plan as on any run. Anything else said to a plan that waits is a change to it.
-			if request.Approve && task.Progress.Awaiting == AwaitingPlan && at+1 < len(pipeline.Steps) {
-				index, approved = at+1, true
+			// The plan stands (TASK-028): the run goes on at the step after it and after the checks
+			// of it (TASK-042), which is handed the plan as on any run. Anything else said to a
+			// plan that waits is a change to it.
+			if next := pipeline.afterPlan(at); request.Approve && task.Progress.Awaiting == AwaitingPlan && next < len(pipeline.Steps) {
+				index, approved = next, true
 			}
 		}
 		// How the run was started outlives its halts: a plan changed on request waits again.
@@ -439,7 +441,13 @@ func (r *Runner) beginPipeline(
 		// said is told to go on.
 		// A step begun on an approved plan was never started: it is told what any first turn is.
 		if !approved {
-			if feedback = strings.TrimSpace(request.Message); feedback == "" && pipeline.Steps[index].Kind == StepWork {
+			feedback = strings.TrimSpace(request.Message)
+			// A review is told the change or the plan and nothing else: what was written on going
+			// on at one never reaches it, so it is not kept as said to it (TASK-041).
+			if pipeline.Steps[index].Kind != StepReview {
+				j.said = feedback
+			}
+			if feedback == "" && pipeline.Steps[index].Kind == StepWork {
 				feedback = "Continue with the task: " + goalOf(task)
 			}
 		}

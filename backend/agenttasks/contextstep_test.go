@@ -183,7 +183,7 @@ func TestAContextStepIsHeldToWhatItCanDo(t *testing.T) {
 			func(p *agenttasks.Pipeline) {
 				p.Steps = append(p.Steps, agenttasks.Step{ID: "audit", Kind: agenttasks.StepReview, Role: "reviewer", OnFail: "record"})
 			},
-			"which does not write",
+			"which neither writes nor plans",
 		},
 	}
 	for name, test := range cases {

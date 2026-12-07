@@ -124,7 +124,7 @@ describe("a card whose task works in a console", () => {
 describe("a card whose pipeline waits for the person", () => {
   const turn: NonNullable<AgentTask["run"]> = {
     id: "r1", task_id: "t3", state: "done", step: "plan", provider: "claude", model: "opus", effort: "", session_id: "", repo_path: "/repo",
-    work_path: "/repo", branch: "", base: "", prompt: "", text: "", error: "", billed_tokens: null, cached_tokens: null, cost_usd: null,
+    work_path: "/repo", branch: "", base: "", prompt: "", message: "", text: "", error: "", billed_tokens: null, cached_tokens: null, cost_usd: null,
     activity: null, started_at: "", ended_at: "",
   };
   const halted = (fields: Partial<NonNullable<AgentTask["progress"]>>): AgentTask => ({

@@ -30,6 +30,7 @@ const run = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
   branch: "",
   base: "",
   prompt: "",
+  message: "",
   text: "",
   error: "",
   billed_tokens: null,

@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { addStep, boundedInt, changeStep, draftPipeline, duplicatePipeline, failTargets, maySignal, moveStep, objectTargets, removeStep } from "./pipelines";
+import {
+  addStep,
+  boundedInt,
+  changeStep,
+  checkablePlan,
+  checksPlan,
+  draftPipeline,
+  duplicatePipeline,
+  failTargets,
+  maySignal,
+  moveStep,
+  objectTargets,
+  removeStep,
+} from "./pipelines";
 import type { AgentPipeline } from "../../types/domain";
 
 // TASK-017: editing a pipeline.
@@ -144,6 +157,42 @@ describe("a pipeline being edited", () => {
   it("offers only the other steps that write to send work back to", () => {
     expect(failTargets(builtin, 2).map((s) => s.id)).toEqual(["implement"]);
     expect(failTargets(builtin, 1)).toEqual([]);
+  });
+
+  describe("a review that checks a plan (TASK-042)", () => {
+    const planOnly: AgentPipeline = { ...builtin, id: "", builtin: false, steps: builtin.steps.slice(0, 1) };
+
+    it("is what a review added right after a plan becomes", () => {
+      const checked = addStep(planOnly, "review");
+      expect(checked.steps[1]).toMatchObject({ id: "review", kind: "review", on_fail: "plan" });
+      expect(checksPlan(checked, checked.steps[1]!)).toBe(true);
+      // A second one checks the same plan; a review after the work reviews the change.
+      expect(addStep(checked, "review").steps[2]).toMatchObject({ on_fail: "plan" });
+      const built = addStep(addStep(checked, "work"), "review");
+      expect(built.steps[3]).toMatchObject({ kind: "review", on_fail: "work" });
+      expect(checksPlan(built, built.steps[3]!)).toBe(false);
+    });
+
+    it("is offered its plan only from right after it", () => {
+      const moved = moveStep(builtin, 2, -1); // plan, review, implement
+      expect(failTargets(moved, 1).map((s) => s.id)).toEqual(["plan", "implement"]);
+      expect(checkablePlan(moved.steps, 1)?.id).toBe("plan");
+      // With the work between them, the plan is no longer its to check.
+      expect(failTargets(builtin, 2).map((s) => s.id)).toEqual(["implement"]);
+      expect(checkablePlan(builtin.steps, 2)).toBeUndefined();
+      expect(checkablePlan(builtin.steps, 0)).toBeUndefined();
+    });
+
+    it("is not offered a plan another review between them does not check", () => {
+      const steps = [
+        builtin.steps[0]!,
+        { ...builtin.steps[2]!, id: "other", on_fail: "implement" },
+        { ...builtin.steps[2]!, id: "check" },
+        builtin.steps[1]!,
+      ];
+      expect(checkablePlan(steps, 2)).toBeUndefined();
+      expect(checkablePlan([steps[0]!, { ...steps[1]!, on_fail: "plan" }, steps[2]!, steps[3]!], 2)?.id).toBe("plan");
+    });
   });
 
   it("reads a typed number within its bounds", () => {

@@ -387,6 +387,7 @@ function Journey({
                 </span>
               )}
             </div>
+            {run.message !== "" && <Said text={run.message} />}
             {isLive(run) && <LiveActivity runId={run.id} />}
             {run.activity && <ActivityLine activity={run.activity} workspaceId={workspaceId} />}
             {run.error && <p className="mt-2 text-ui break-words whitespace-pre-line text-[var(--cf-danger)]">{run.error}</p>}
@@ -395,6 +396,21 @@ function Journey({
         );
       })}
     </ol>
+  );
+}
+
+/**
+ * What the person said that began a turn (TASK-041) — their answers, the changes they asked of a
+ * plan — shown where it was said: above what the turn answered to it. As they wrote it; a long one
+ * scrolls in its own box rather than pushing the answer out of sight.
+ */
+function Said({ text }: { text: string }) {
+  const t = useT();
+  return (
+    <section className="mt-2 rounded-md border-l-2 border-[var(--cf-accent)] bg-[var(--cf-surface-raised)] px-3 py-2" aria-label={t("tasks.detail.said")}>
+      <h3 className="text-badge text-[var(--cf-text-muted)]">{t("tasks.detail.said")}</h3>
+      <p className="mt-1 max-h-48 overflow-y-auto text-body break-words whitespace-pre-line select-text">{text}</p>
+    </section>
   );
 }
 

@@ -76,7 +76,7 @@ func TestAPipelineThatCouldNotRunIsNotStored(t *testing.T) {
 		"a step named twice":             {func(p *agenttasks.Pipeline) { p.Steps[1].ID = "write" }, "twice"},
 		"a kind there is not":            {func(p *agenttasks.Pipeline) { p.Steps[0].Kind = "deploy" }, "unknown kind"},
 		"work sent back to nothing":      {func(p *agenttasks.Pipeline) { p.Steps[1].OnFail = "gone" }, "which is not a step"},
-		"a review sent back to a review": {func(p *agenttasks.Pipeline) { p.Steps[1].OnFail = "audit" }, "which does not write"},
+		"a review sent back to a review": {func(p *agenttasks.Pipeline) { p.Steps[1].OnFail = "audit" }, "which neither writes nor plans"},
 		"too many retries":               {func(p *agenttasks.Pipeline) { p.Steps[0].Retries = 9 }, "between 0 and 8 times"},
 		"negative minutes":               {func(p *agenttasks.Pipeline) { p.MaxMinutes = -1 }, "minutes are between"},
 		"a negative budget":              {func(p *agenttasks.Pipeline) { p.MaxUSD = -2 }, "cannot be negative"},

@@ -95,6 +95,8 @@ func Migrate(ctx context.Context, db *DB) error {
 		// New since the port: the reasoning effort an agent's turns ask for, and the one each
 		// turn was handed (TASK-034).
 		{"agent effort columns", addAgentEffortColumns},
+		// New since the port: what the person said that began a turn, kept beside it (TASK-041).
+		{"agent run message", addMessageToAgentRuns},
 	}
 
 	for _, step := range steps {
@@ -567,6 +569,12 @@ func addAgentEffortColumns(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// addMessageToAgentRuns adds what the person said that began a turn (TASK-041). Blank on every
+// existing row: what they said then is inside the turn's prompt, and is not taken out of it.
+func addMessageToAgentRuns(ctx context.Context, tx *sql.Tx) error {
+	return addColumn(ctx, tx, "agent_task_runs", "message", "TEXT NOT NULL DEFAULT ''")
 }
 
 // addFetchOnOpenToProjects adds a project's own answer to "fetch when I am opened?" (GIT-056).

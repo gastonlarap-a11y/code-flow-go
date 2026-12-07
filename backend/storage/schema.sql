@@ -517,6 +517,8 @@ CREATE TABLE IF NOT EXISTS agent_task_runs (
     -- What the turn did, as JSON: its tool calls counted and where it read (TASK-029). '' for none.
     activity      TEXT NOT NULL DEFAULT '',
     prompt        TEXT NOT NULL DEFAULT '',
+    -- What the person said that began the turn (TASK-041); '' for one the run began by itself.
+    message       TEXT NOT NULL DEFAULT '',
     text          TEXT NOT NULL DEFAULT '',
     error         TEXT NOT NULL DEFAULT '',
     billed_tokens INTEGER,

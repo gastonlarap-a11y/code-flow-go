@@ -14,10 +14,15 @@ import {
 } from "../lib/ipc/commands";
 import { onAgentTaskChanged } from "../lib/ipc/events";
 import { isLive, isStaleAnswer, TEAM, openingPrompt, reconcile, resumeInConsole } from "../lib/agents/tasks";
+import { CALL_TEXT, callOf, type TaskCall } from "../lib/agents/taskCalls";
 import { resumeCommandOf, type AgentPreset } from "../lib/agents/presets";
+import { host } from "../lib/bridge/host";
 import type { AgentContender, AgentPipeline, AgentTask } from "../types/domain";
 import { allPresets, useAgentsStore } from "./agentsStore";
 import { useAiRunStore } from "./aiRunStore";
+import { translate } from "./languageStore";
+import { useToastStore } from "./toastStore";
+import { useUiStore } from "./uiStore";
 
 /** What starting a task needs beyond the task itself: who works on it, and where. */
 export interface StartRequest {
@@ -104,6 +109,12 @@ interface AgentTasksState {
 }
 
 let watching = false;
+/** What each task was last announced for, until it stops calling: the same halt is said once. */
+const called = new Map<string, TaskCall>();
+/** The task the last system notification was about: where the window goes when it comes back. */
+let notifiedTask: string | null = null;
+/** Why notifications cannot be shown, said once in the console rather than on every task. */
+let notifyFailure: string | null = null;
 
 export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
   const put = (task: AgentTask) =>
@@ -129,9 +140,53 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
       .catch(() => put(task));
   };
 
+  /**
+   * Says that a task working with no console has come to need the person (TASK-043), once per
+   * time it does: a system notification when the window is not in front — where nothing in the app
+   * can be seen — and a toast when it is but the board is not on screen. On the board itself the
+   * card moving to "Needs you" is the announcement.
+   */
+  const announce = (task: AgentTask) => {
+    const mine = task.workspace_id === get().workspaceId;
+    const peers = mine ? get().tasks.filter((other) => other.group_id !== "" && other.group_id === task.group_id && other.id !== task.id) : null;
+    const call = callOf(task, peers);
+    if (!call) {
+      called.delete(task.id);
+      return;
+    }
+    if (called.get(task.id) === call) return;
+    called.set(task.id, call);
+
+    const title = translate(call === "review" ? "tasks.notify.titleReview" : "tasks.notify.title", { title: task.title });
+    const body = translate(CALL_TEXT[call], { n: task.progress?.questions.length ?? 0 });
+    if (document.hasFocus()) {
+      const onBoard = useUiStore.getState().activeView === "agents" && useAgentsStore.getState().mode === "board";
+      if (!onBoard) useToastStore.getState().pushToast(`${title} — ${body}`, "info");
+      return;
+    }
+    if (!useAgentsStore.getState().notify) return;
+    // The board shows one workspace's tasks: coming back leads there only for one of them.
+    if (mine) notifiedTask = task.id;
+    host.notify(title, body).catch((error: unknown) => {
+      // No bundle (server mode, `go run`) or turned off in System Settings: the board still says
+      // it. Reported once, not on every task.
+      const reason = String(error);
+      if (reason !== notifyFailure) console.warn(`[tasks] system notification not shown: ${reason}`);
+      notifyFailure = reason;
+    });
+  };
+
   const watch = () => {
     if (watching) return;
     watching = true;
+    // Back from a task's notification: the board, where the card that called is.
+    window.addEventListener("focus", () => {
+      const id = notifiedTask;
+      notifiedTask = null;
+      if (!id || !get().tasks.some((task) => task.id === id)) return;
+      useAgentsStore.getState().setMode("board");
+      useUiStore.getState().setActiveView("agents");
+    });
     useAgentsStore.subscribe((agents, before) => {
       if (agents.statuses === before.statuses) return;
       for (const task of get().tasks) settle(task);
@@ -140,6 +195,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     // lifetime, so the unsubscribe handle is not kept.
     void onAgentTaskChanged((task) => {
       if (task.workspace_id === get().workspaceId) put(task);
+      announce(task);
       // A turn that ended is read from what it stored; its live lines are not kept beside it.
       if (task.run && !isLive(task.run)) useAiRunStore.getState().clear(task.run.id);
     });
