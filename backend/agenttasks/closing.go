@@ -119,7 +119,7 @@ func (r *Runner) closeTeam(ctx context.Context, team *Team, lead Task) error {
 		if ctx.Err() != nil {
 			return errors.New("stopped")
 		}
-		prompt, halt := r.contextPrompt(ctx, step, where, goalOf(lead), summary, "")
+		prompt, halt := r.contextPrompt(ctx, step, where, goalOf(lead), summary, "", false)
 		if halt != "" {
 			return errors.New(halt)
 		}

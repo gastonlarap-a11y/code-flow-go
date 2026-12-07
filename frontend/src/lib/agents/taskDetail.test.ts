@@ -211,6 +211,12 @@ describe("cardAction", () => {
     expect(cardAction("needs_you", waiting, idle)).toBe("console");
   });
 
+  it("asks for a decision when the step was refused something (TASK-044)", () => {
+    const waiting = task({ pipeline: "p", progress: { ...halted(0)!, awaiting: "refused" }, run: run({ state: "done" }) });
+    expect(cardAction("needs_you", waiting, undefined)).toBe("decide");
+    expect(cardAction("needs_you", waiting, idle)).toBe("console");
+  });
+
   it("tells a step's question from a pipeline that stopped", () => {
     const asked = task({ pipeline: "p", progress: halted(1), run: run({ state: "done" }) });
     expect(cardAction("needs_you", asked, undefined)).toBe("reply");

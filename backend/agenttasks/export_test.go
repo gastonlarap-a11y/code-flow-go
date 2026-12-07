@@ -14,6 +14,9 @@ var ParseVerdict = parseVerdict
 // DecodeActivity exposes decodeActivity to the package's tests.
 var DecodeActivity = decodeActivity
 
+// Decidable exposes decidable to the package's tests.
+var Decidable = decidable
+
 // SetTurnLimit shortens how long a turn may run once it has its slot. Call it before anything is
 // started: the runner reads it without a lock.
 func (r *Runner) SetTurnLimit(limit time.Duration) { r.turnLimit = limit }

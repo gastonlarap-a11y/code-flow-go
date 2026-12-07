@@ -97,6 +97,20 @@ type job struct {
 	// holdClosing ends the run before the pipeline's closing — the context steps it ends with —
 	// because the task is one of a race or a team, which runs them once (TASK-020).
 	holdClosing bool
+	// redo is the step being repeated because it was refused something the person has since
+	// allowed (TASK-044), until its turn is begun: what its folder holds uncommitted is its own.
+	redo string
+}
+
+// refusedTo is what a step that has just passed was refused and the person is to decide on
+// (TASK-044); none for a step that only reads — it is judged by its answer, and a reviewer that
+// could not run something says so there — and for a task of a race or a team, whose card stands
+// for the group and has no turn of its own to repeat.
+func (j *job) refusedTo(step Step, run Run) []Refused {
+	if j.holdClosing || (step.Kind != StepWork && step.Kind != StepContext) {
+		return nil
+	}
+	return decidable(run.Activity)
 }
 
 // end is the index the run stops before: the pipeline's closing while it is held, its end otherwise.
@@ -227,6 +241,14 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 			if plan, waits := j.planToApprove(step, index); waits {
 				j.awaiting = AwaitingPlan
 				r.halt(ctx, j, j.pipeline.Steps[plan], plan, planAwaits)
+				return
+			}
+			// A step that wrote and was refused something stops here (TASK-044), before anything
+			// is built on or judged from work the agent may not have been able to verify: the
+			// person allows what it needed and has it repeated, or goes on without it.
+			if refused := j.refusedTo(step, run); len(refused) > 0 {
+				j.awaiting = AwaitingRefused
+				r.halt(ctx, j, step, index, refusedAwaits(step, refused))
 				return
 			}
 			if index++; index >= j.end() {
@@ -439,7 +461,9 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 		return j.reviewBrief(step) + "\n\nTask:\n" + goal + "\n\nChange:\n" + changes + answerShape(VerdictShape), ""
 
 	case StepContext:
-		return r.contextPrompt(ctx, step, j.site, goal, j.summary, feedback)
+		redoing := j.redo == step.ID
+		j.redo = ""
+		return r.contextPrompt(ctx, step, j.site, goal, j.summary, feedback, redoing)
 
 	default:
 		if feedback != "" {
@@ -543,14 +567,17 @@ func nothingToReview(summary string) string {
 // contextPrompt is what a context step's turn is told about the work in the checkout at where, or
 // why it may not take one: the folder is not the workspace's to update, or holds something
 // uncommitted already. It is a task's own step's and a team's closing's alike (TASK-020).
-func (r *Runner) contextPrompt(ctx context.Context, step Step, where site, goal, summary, feedback string) (prompt, halt string) {
+//
+// redoing is the step taking its turn again after being refused something (TASK-044): what the
+// folder holds uncommitted is then what its own first turn left, and it goes on from it.
+func (r *Runner) contextPrompt(ctx context.Context, step Step, where site, goal, summary, feedback string, redoing bool) (prompt, halt string) {
 	checkCtx, cancel := after(ctx, time.Minute)
 	defer cancel()
 	pending, err := r.place.ContextFolder(checkCtx, where.repo, step.Folder)
 	if err != nil {
 		return "", fmt.Sprintf("step %q cannot update %s: %s", step.ID, step.Folder, err.Error())
 	}
-	if len(pending) > 0 {
+	if len(pending) > 0 && !redoing {
 		// What the step leaves is told apart from what was there by there being nothing there.
 		return "", fmt.Sprintf("step %q found %d uncommitted file(s) in %s: commit or discard them there, then resume",
 			step.ID, len(pending), step.Folder)
@@ -570,6 +597,10 @@ func (r *Runner) contextPrompt(ctx context.Context, step Step, where site, goal,
 	if changes, err := r.place.Changes(checkCtx, where.path, where.base, 0); err == nil && strings.TrimSpace(changes) != "" {
 		text.WriteString("\n\nWhat it changed:\n")
 		text.WriteString(changes)
+	}
+	if redoing {
+		text.WriteString("\n\n")
+		text.WriteString(brief("step-redo"))
 	}
 	if feedback != "" {
 		text.WriteString("\n\nThe person adds:\n")
@@ -645,7 +676,13 @@ func (r *Runner) judge(ctx context.Context, j *job, step Step, run Run) stepOutc
 		if err != nil {
 			return stepOutcome{halt: fmt.Sprintf("what step %q changed in %s could not be read: %s", step.ID, step.Folder, err.Error())}
 		}
-		j.updated = append(j.updated, FolderUpdate{Step: step.ID, Folder: step.Folder, Files: files, Summary: run.Text})
+		update := FolderUpdate{Step: step.ID, Folder: step.Folder, Files: files, Summary: run.Text}
+		// A step that took its turn again (TASK-044) says once what it left, as it stands now.
+		if at := slices.IndexFunc(j.updated, func(past FolderUpdate) bool { return past.Step == step.ID }); at >= 0 {
+			j.updated[at] = update
+		} else {
+			j.updated = append(j.updated, update)
+		}
 		return stepOutcome{passed: true}
 
 	default:

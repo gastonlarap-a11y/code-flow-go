@@ -387,8 +387,9 @@ type Progress struct {
 	// until a review step has answered.
 	Review *ReviewTally `json:"review"`
 	// Awaiting is what a halted run waits for besides an answer: AwaitingPlan when its plan is the
-	// person's to approve (TASK-028), "" otherwise. ApprovePlan is the run having been started to
-	// stop there, kept so that a plan asked to be changed is waited on again.
+	// person's to approve (TASK-028), AwaitingRefused when its step was refused something that is
+	// theirs to decide on (TASK-044), "" otherwise. ApprovePlan is the run having been started to
+	// stop for its plan, kept so that a plan asked to be changed is waited on again.
 	Awaiting    string `json:"awaiting"`
 	ApprovePlan bool   `json:"approve_plan"`
 	// Provider, Model and Effort are what the run was started with (TASK-034): what its steps work
@@ -401,6 +402,29 @@ type Progress struct {
 
 // AwaitingPlan is Progress.Awaiting for a plan nobody has approved yet.
 const AwaitingPlan = "plan"
+
+// AwaitingRefused is Progress.Awaiting for a step that finished after being refused something
+// (TASK-044): the person allows it and has the step repeated, or goes on without it.
+const AwaitingRefused = "refused"
+
+// maxRefusedInNote bounds the refusals a halt's note names: the card's note, not the list — that
+// one is the turn's own, in full.
+const maxRefusedInNote = 5
+
+// refusedAwaits is the note of a run halted because its step was refused something.
+func refusedAwaits(step Step, refused []Refused) string {
+	var note strings.Builder
+	fmt.Fprintf(&note, "Step %q finished, but it was refused %d thing(s) nobody was there to approve:\n", step.ID, len(refused))
+	for at, refusal := range refused {
+		if at == maxRefusedInNote {
+			fmt.Fprintf(&note, "- … and %d more\n", len(refused)-at)
+			break
+		}
+		fmt.Fprintf(&note, "- %s: %s\n", refusal.Tool, firstOf(refusal.What, "(not said)"))
+	}
+	note.WriteString("\nAllow what it needs and have the step repeated, or go on without it.")
+	return note.String()
+}
 
 // planAwaits is the note of a run halted for its plan to be approved.
 const planAwaits = "The plan is ready and nothing has been changed yet: approve it to go on, ask for changes to it, or reject it."

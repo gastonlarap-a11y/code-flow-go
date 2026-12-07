@@ -1,3 +1,4 @@
+import { AgentPermissionsSetting } from "./AgentPermissionsSetting";
 import { AgentTransportSetting } from "./AgentTransportSetting";
 import { ContextFoldersSettings } from "./ContextFoldersSettings";
 import { PipelineAutoResumeSetting } from "./PipelineAutoResumeSetting";
@@ -13,8 +14,8 @@ import { pushErrorToast } from "../../state/toastStore";
  * (AGT-012, an app-wide setting that used to hide in the presets dialog), and what every console of
  * the workspace is started with (AGT-019) — standing instructions, handed to Claude as an appended
  * system prompt and to Codex as developer instructions, alongside the enabled skills and MCP servers.
- * Then the two lists that bound what an agent runs on its own: the commands kept to the person
- * (AGT-030) and what a background turn may do without asking (TASK-040).
+ * Then what bounds what an agent runs on its own: how a background turn is held (TASK-044), the
+ * commands kept to the person (AGT-030) and what a background turn may do without asking (TASK-040).
  */
 export function AgentConsoleSettings() {
   const t = useT();
@@ -42,6 +43,8 @@ export function AgentConsoleSettings() {
         resetConfirmKey="settings.agentInstructionsResetConfirm"
         rows={14}
       />
+      <h4 className="mt-6 mb-2 text-body font-semibold">{t("settings.agentPermissionsHeading")}</h4>
+      <AgentPermissionsSetting />
       <h4 className="mt-6 mb-1 text-body font-semibold">{t("settings.protectedCommands")}</h4>
       <WorkspacePromptEditor
         kind="protected_commands"

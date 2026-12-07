@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, CircleCheck, CornerDownLeft, FileDiff, GitCommitHorizontal, GitMerge, ListChecks, ListTodo, Play, Route, Sparkles, SquareTerminal, X } from "lucide-react";
+import { PendingStrip } from "./PendingStrip";
 import { RefusedList } from "./RefusedList";
+import { RefusedPanel } from "./RefusedPanel";
 import { StateDot } from "./StateDot";
 import { useAgentsStore } from "../../state/agentsStore";
 import { displayState, stateLabel } from "../../lib/agents/status";
@@ -30,7 +32,10 @@ import { useToastStore } from "../../state/toastStore";
 import { branchChoices, cleanupAfterMerge, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
 import { diffToText } from "../../lib/diffText";
 import { outcomeOf } from "../../lib/agents/workCheck";
-import { awaitsPlan, hasConsole, isHalted, isLive } from "../../lib/agents/tasks";
+import { awaitsPlan, awaitsRefused, hasConsole, isHalted, isLive } from "../../lib/agents/tasks";
+import { pendingOf, PENDING_TARGET, type PendingItem } from "../../lib/agents/pending";
+import { refusalRows } from "../../lib/agents/refusals";
+import { useWorkspaceRules, type WorkspaceRules } from "../../lib/agents/useWorkspaceRules";
 import { parseAsk, questionsOf } from "../../lib/agents/taskQuestions";
 import { TaskQuestions } from "./TaskQuestions";
 import { renderMarkdown } from "../../lib/markdown";
@@ -162,10 +167,21 @@ export function TaskDetailDialog({
   const plan = planWaits ? planToApprove(runs ?? [], task.progress?.step ?? "") : "";
   // What its step asked, to be answered by choosing (TASK-041); none when it waits for something else.
   const questions = replying && !planWaits ? questionsOf(task) : [];
+  // What its turns were refused, as one list read against the workspace's own (TASK-044); and
+  // whether the run stopped for the person to decide on it.
+  const lists = useWorkspaceRules(task.workspace_id);
+  const refused = useMemo(() => refusalRows(runs ?? [], lists.rules, lists.patterns), [runs, lists.rules, lists.patterns]);
+  const refusedWaits = replying && !planWaits && questions.length === 0 && awaitsRefused(task);
+  // Refusals nothing waits on — a single turn's, a finished run's — are allowed for the turns to
+  // come from a list of their own, closed until the person opens it or is led to it.
+  const [asideOpen, setAsideOpen] = useState(false);
+  const aside = useRef<HTMLDetailsElement>(null);
+  const unanswered = refused.filter((row) => row.standing === "open").length;
+  const pending = pendingOf(task, inConsole, work ? deliverablePaths(work.files, work.status).length : 0);
   // What the task waits for is answered under its turns. It is brought into view when it appears,
   // and again once the turn above it has its answer to show, so nobody goes looking for it (TASK-041).
   const awaited = useRef<HTMLDivElement>(null);
-  const waitingFor = planWaits ? "plan" : questions.length > 0 ? "questions" : "";
+  const waitingFor = planWaits ? "plan" : questions.length > 0 ? "questions" : refusedWaits ? "refused" : "";
   useEffect(() => {
     if (waitingFor !== "" && tab === "journey") awaited.current?.scrollIntoView({ block: "nearest" });
   }, [waitingFor, runs, tab]);
@@ -194,6 +210,29 @@ export function TaskDetailDialog({
     }
   };
   const ask = replying ? (remark: ReviewRemark) => setMessage((held) => withRequest(held, remark)) : undefined;
+  const go = (item: PendingItem) => {
+    switch (PENDING_TARGET[item.kind]) {
+      case "answer":
+        setTab("journey");
+        awaited.current?.scrollIntoView({ block: "nearest" });
+        return;
+      case "changes":
+        setTab("changes");
+        return;
+      case "refused":
+        // The list where they are allowed, when a rule could allow any; otherwise the turns, where
+        // each one says why none can.
+        setTab("journey");
+        setAsideOpen(true);
+        (aside.current ?? awaited.current)?.scrollIntoView({ block: "nearest" });
+        return;
+      case "folder":
+        // A console in that folder, where the person reads what was left and decides on it: the
+        // detail gives way to it, as the card's own button does.
+        if (item.kind === "folder") useAgentsStore.getState().openInFolder(item.folder, t("tasks.folderUpdate.reviewTask", { title: task.title }));
+        onClose();
+    }
+  };
 
   const tabs: TabOption<DetailTab>[] = [
     { id: "journey", labelKey: "tasks.detail.tab.journey", icon: Route, ...(runs ? { badge: runs.length } : {}) },
@@ -203,6 +242,7 @@ export function TaskDetailDialog({
   return (
     <Modal titleText={task.title} icon={ListTodo} size="3xl" scroll fill onClose={onClose} dismissible={sending === null}>
       <div className="flex flex-col gap-3">
+        <PendingStrip items={pending} onGo={go} />
         <Tabs options={tabs} activeId={tab} onSelect={setTab} layoutId="task-detail" label={t("tasks.detail.tabs")} />
 
         {error && (
@@ -216,7 +256,7 @@ export function TaskDetailDialog({
         {(inConsole || (task.console_key !== "" && !task.run)) && <ConsoleLine consoleKey={task.console_key} onOpen={onOpenConsole} />}
 
         <div {...tabPanelProps("task-detail", tab)} className="flex flex-col gap-3">
-          {tab === "journey" && <Journey runs={runs} workspaceId={task.workspace_id} onAsk={ask} />}
+          {tab === "journey" && <Journey runs={runs} lists={lists} onAsk={ask} />}
           {tab === "changes" && (
             <Changes
               task={task}
@@ -270,10 +310,44 @@ export function TaskDetailDialog({
           // Keyed by the turn that asked: another round of questions starts from nothing chosen.
           <TaskQuestions key={task.run?.id ?? ""} questions={questions} pending={sending === "send"} onAnswer={(said) => void answer("send", said)} />
         )}
+        {refusedWaits && (
+          <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-accent)] p-3">
+            <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t("tasks.refused.title")}</legend>
+            <RefusedPanel
+              // Keyed by the turn that was refused: a step refused again starts from nothing chosen.
+              key={task.run?.id ?? ""}
+              rows={refused}
+              busy={sending !== null}
+              onAllow={lists.allow}
+              waits={{
+                step: task.progress?.step ?? "",
+                // What was allowed is said to the step as the person's own words, and kept with the
+                // turn it begins (TASK-041): the journey then shows what was decided, and where.
+                onRepeat: (allowed, note) =>
+                  answer("send", [allowed.length > 0 ? t("tasks.refused.saidAllowed", { rules: allowed.join(", ") }) : "", note].filter(Boolean).join("\n\n")),
+                onGoOn: () => answer("approve"),
+              }}
+            />
+          </fieldset>
+        )}
         {/* The end of what waits for an answer: what is scrolled to. It takes no room of its own. */}
         <div ref={awaited} aria-hidden className="-mt-3" />
 
-        {replying && !planWaits && questions.length === 0 && (
+        {!refusedWaits && unanswered > 0 && (
+          <details
+            ref={aside}
+            open={asideOpen}
+            onToggle={(event) => setAsideOpen(event.currentTarget.open)}
+            className="rounded-md border border-[var(--cf-border)] p-3"
+          >
+            <summary className="cursor-pointer text-ui font-medium">{t("tasks.refused.aside", { n: unanswered })}</summary>
+            <div className="mt-2">
+              <RefusedPanel rows={refused.filter((row) => row.standing === "open")} busy={sending !== null} onAllow={lists.allow} />
+            </div>
+          </details>
+        )}
+
+        {replying && !planWaits && questions.length === 0 && !refusedWaits && (
           <fieldset className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-3">
             <legend className="px-1 text-badge text-[var(--cf-text-muted)]">{t(halted ? "tasks.pipeline.resume" : "tasks.continue")}</legend>
             {/* Whole: it may be a step's questions, to be answered below (TASK-022). */}
@@ -344,11 +418,12 @@ function ConsoleLine({ consoleKey, onOpen }: { consoleKey: string; onOpen: ((key
 /** Every turn, oldest first: who did what step, how it ended, what it spent and what it answered. */
 function Journey({
   runs,
-  workspaceId,
+  lists,
   onAsk,
 }: {
   runs: AgentTaskRun[] | null;
-  workspaceId: string;
+  /** The workspace's lists, for what a turn was refused to say where it stands now (TASK-044). */
+  lists: WorkspaceRules;
   onAsk: ((remark: ReviewRemark) => void) | undefined;
 }) {
   const t = useT();
@@ -389,7 +464,7 @@ function Journey({
             </div>
             {run.message !== "" && <Said text={run.message} />}
             {isLive(run) && <LiveActivity runId={run.id} />}
-            {run.activity && <ActivityLine activity={run.activity} workspaceId={workspaceId} />}
+            {run.activity && <ActivityLine activity={run.activity} lists={lists} />}
             {run.error && <p className="mt-2 text-ui break-words whitespace-pre-line text-[var(--cf-danger)]">{run.error}</p>}
             {verdict ? <VerdictView verdict={verdict} onAsk={onAsk} /> : asked ? <AskedView questions={asked} /> : run.text && <Answer text={run.text} />}
           </li>
@@ -477,7 +552,7 @@ function LiveActivity({ runId }: { runId: string }) {
  * Where a finished turn read and which tools it called — the answer to "did it look there?" — then
  * what it was refused (TASK-040) and what a reading turn left behind that was removed (TASK-039).
  */
-function ActivityLine({ activity, workspaceId }: { activity: AgentTaskActivity; workspaceId: string }) {
+function ActivityLine({ activity, lists }: { activity: AgentTaskActivity; lists: WorkspaceRules }) {
   const t = useT();
   return (
     <div className="mt-2 flex flex-col gap-1 text-badge text-[var(--cf-text-muted)]">
@@ -496,7 +571,7 @@ function ActivityLine({ activity, workspaceId }: { activity: AgentTaskActivity; 
       </ul>
       <span className="tabular-nums">{activity.tools.map((tool) => `${tool.name} ${tool.count}`).join(" · ")}</span>
       {activity.undone > 0 && <span className="text-[var(--cf-warning)]">{t("tasks.detail.undone", { count: activity.undone })}</span>}
-      <RefusedList refused={activity.refused} workspaceId={workspaceId} />
+      <RefusedList refused={activity.refused} rules={lists.rules} patterns={lists.patterns} />
     </div>
   );
 }

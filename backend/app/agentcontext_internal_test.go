@@ -323,6 +323,33 @@ func TestTheContextFoldersAnAgentIsHanded(t *testing.T) {
 		assert.Empty(t, place.Allowed(t.Context(), repo))
 	})
 
+	// TASK-044: how the workspace's agents are held is its own choice, and the default is not the
+	// stricter one.
+	t.Run("how the workspace holds its agents reaches its turns", func(t *testing.T) {
+		place := taskWorkplace{projects: store}
+		assert.True(t, place.Auto(t.Context(), repo), "a workspace that never chose")
+		assert.True(t, place.Auto(t.Context(), t.TempDir()), "a repository that is no project has nobody's choice to read")
+
+		for _, tc := range []struct {
+			stored string
+			auto   bool
+		}{
+			{"rules", false},
+			{"  Rules\n", false},
+			{"auto", true},
+			{"something a later version wrote", true},
+			{"", true},
+		} {
+			require.NoError(t, store.SetWorkspacePrompt(t.Context(), ws.ID, workspaces.AgentPermissionsKind, tc.stored))
+			assert.Equal(t, tc.auto, place.Auto(t.Context(), repo), "stored %q", tc.stored)
+
+			// Read back as it was written, never as the review methodology an unknown kind answers.
+			text, err := store.GetWorkspacePrompt(t.Context(), ws.ID, workspaces.AgentPermissionsKind)
+			require.NoError(t, err)
+			assert.Equal(t, tc.stored, text)
+		}
+	})
+
 	t.Run("a pipeline's step may update only a writable context folder that is a git repository", func(t *testing.T) {
 		place := taskWorkplace{projects: store}
 

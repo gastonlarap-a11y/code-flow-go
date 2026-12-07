@@ -1,11 +1,14 @@
 package ai
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
 )
 
 // AI-065: an unattended turn's MCP servers reach Claude Code — started on the turn's own file and
@@ -94,7 +97,7 @@ func TestAnAgentTurnIsHeldToWhatWasApproved(t *testing.T) {
 		assert.True(t, inv.DenyUnapproved)
 		assert.False(t, inv.AutoApproveEdits)
 		assert.True(t, inv.ReadOnly)
-		assert.Equal(t, []string{"terraform apply *", "git * --output*", "git branch *"}, inv.DenyCommands)
+		assert.Equal(t, []string{"terraform apply *", "git * --output*", "git branch *", "git commit *", "git push *"}, inv.DenyCommands)
 		assert.Equal(t, allowed, inv.AllowRules)
 		assert.Equal(t, []string{"terraform apply *"}, protectedCommands, "the workspace's own list is not grown by one turn")
 
@@ -104,7 +107,7 @@ func TestAnAgentTurnIsHeldToWhatWasApproved(t *testing.T) {
 		assert.NotContains(t, joined, "--allowedTools", "reading in its own folders needs no approval, and nothing else it has is approved ahead")
 		settings := argAfter(t, args, "--settings")
 		assert.JSONEq(t, `{"permissions":{
-			"deny":["Bash(terraform apply *)","Bash(git * --output*)","Bash(git branch *)"],
+			"deny":["Bash(terraform apply *)","Bash(git * --output*)","Bash(git branch *)","Bash(git commit *)","Bash(git push *)"],
 			"allow":["Bash(go test *)","WebFetch(domain:go.dev)"]}}`, settings)
 	})
 
@@ -133,7 +136,10 @@ func TestAnAgentTurnIsHeldToWhatWasApproved(t *testing.T) {
 		args := ClaudeCommands{}.BuildCommand(inv)
 		joined := strings.Join(args, " ")
 		assert.Contains(t, joined, "--tools Read,Edit,Write,Bash,Grep,Glob,WebFetch,WebSearch --allowedTools Edit,Write,Bash --strict-mcp-config --permission-mode acceptEdits")
-		assert.JSONEq(t, `{"permissions":{"allow":["Bash(go test *)","WebFetch(domain:go.dev)"]}}`, argAfter(t, args, "--settings"))
+		// AI-067: what a turn changes is recorded for it, and what leaves the machine is the person's.
+		assert.JSONEq(t, `{"permissions":{
+			"deny":["Bash(git commit *)","Bash(git push *)"],
+			"allow":["Bash(go test *)","WebFetch(domain:go.dev)"]}}`, argAfter(t, args, "--settings"))
 	})
 
 	for _, provider := range []string{"codex", "opencode", "gemini"} {
@@ -141,15 +147,76 @@ func TestAnAgentTurnIsHeldToWhatWasApproved(t *testing.T) {
 			for _, turn := range []AgentTurn{
 				{ReadOnly: true, Shell: true, Allowed: allowed, DenyCommands: protectedCommands},
 				{Allowed: allowed, DenyCommands: protectedCommands},
+				{Allowed: allowed, DenyCommands: protectedCommands, Auto: true},
 			} {
 				inv := agentInvocation(provider, turn, "")
 				assert.Empty(t, inv.Tools)
 				assert.Empty(t, inv.AllowRules)
 				assert.False(t, inv.DenyUnapproved)
+				assert.False(t, inv.Classify)
+				assert.NotContains(t, inv.SystemPrompt, "HOW YOUR COMMANDS ARE DECIDED", "it has no classifier to be told of")
 				assert.Equal(t, protectedCommands, inv.DenyCommands)
 			}
 		})
 	}
+}
+
+// AI-067: a workspace may hand what nobody approved ahead to Claude Code's classifier instead of
+// having it refused. What is denied stays denied, and a turn with no shell is not concerned.
+func TestAnAgentTurnMayBeLeftToTheClassifier(t *testing.T) {
+	protectedCommands := []string{"terraform apply *"}
+
+	t.Run("a turn that writes runs what the classifier lets through", func(t *testing.T) {
+		inv := agentInvocation("claude", AgentTurn{Prompt: "do it", Auto: true, DenyCommands: protectedCommands}, "")
+
+		assert.True(t, inv.Classify)
+		assert.Contains(t, inv.SystemPrompt, "HOW YOUR COMMANDS ARE DECIDED", "told by the engine that can do it")
+		args := ClaudeCommands{}.BuildCommand(inv)
+		joined := strings.Join(args, " ")
+		assert.Contains(t, joined, "--permission-mode auto")
+		assert.NotContains(t, joined, "acceptEdits")
+		assert.JSONEq(t, classified(t, `{"deny":["Bash(terraform apply *)","Bash(git commit *)","Bash(git push *)"]}`),
+			argAfter(t, args, "--settings"))
+		assert.Equal(t, []string{"terraform apply *"}, protectedCommands, "the workspace's own list is not grown by one turn")
+	})
+
+	t.Run("a turn that only reads keeps nothing to edit with, and its shell is the classifier's", func(t *testing.T) {
+		inv := agentInvocation("claude", AgentTurn{Prompt: "review", ReadOnly: true, Shell: true, Auto: true}, "")
+
+		assert.True(t, inv.Classify)
+		assert.False(t, inv.DenyUnapproved)
+		assert.True(t, inv.ReadOnly)
+		args := ClaudeCommands{}.BuildCommand(inv)
+		joined := strings.Join(args, " ")
+		assert.Contains(t, joined, "--tools Read,Grep,Glob,Bash,WebFetch,WebSearch --strict-mcp-config --permission-mode auto")
+		assert.NotContains(t, joined, "Edit")
+		assert.JSONEq(t, classified(t, `{"deny":["Bash(git * --output*)","Bash(git branch *)","Bash(git commit *)","Bash(git push *)"]}`),
+			argAfter(t, args, "--settings"))
+	})
+
+	t.Run("a turn held to its rules is handed none of the classifier's", func(t *testing.T) {
+		args := ClaudeCommands{}.BuildCommand(agentInvocation("claude", AgentTurn{Prompt: "do it"}, ""))
+
+		assert.NotContains(t, argAfter(t, args, "--settings"), "autoMode")
+	})
+
+	t.Run("one with no shell is held to its folders as before", func(t *testing.T) {
+		inv := agentInvocation("claude", AgentTurn{Prompt: "judge", ReadOnly: true, Auto: true}, "")
+
+		assert.False(t, inv.Classify)
+		joined := strings.Join(ClaudeCommands{}.BuildCommand(inv), " ")
+		assert.Contains(t, joined, "--permission-mode dontAsk")
+		assert.NotContains(t, joined, "--settings")
+	})
+}
+
+// classified is the settings of a turn left to the classifier: its permissions, and the one rule
+// added to the classifier's own — beside its defaults, which a list without them would replace.
+func classified(t *testing.T, permissions string) string {
+	t.Helper()
+	rules, err := json.Marshal([]string{"$defaults", protected.SandboxRetryRule})
+	require.NoError(t, err)
+	return `{"permissions":` + permissions + `,"autoMode":{"allow":` + string(rules) + `}}`
 }
 
 // argAfter is the value of a flag in args.
@@ -192,6 +259,21 @@ func TestWhatARunWasRefusedIsKept(t *testing.T) {
 		assert.Equal(t, map[string]int{"Bash": 3}, activity.Tools)
 		assert.Len(t, activity.Refused, 4)
 		assert.Equal(t, Refusal{Tool: "Bash", What: "go test ./..."}, activity.Refused[0])
+	})
+
+	// AI-067: a command refused inside the sandbox and then asked for outside it is one refusal,
+	// and it is the one that asked to leave.
+	t.Run("a command that asked to leave the sandbox says so", func(t *testing.T) {
+		outside := `{"type":"result","is_error":false,"result":"done","session_id":"s1","permission_denials":[` +
+			`{"tool_name":"Bash","tool_use_id":"t1","tool_input":{"command":"docker ps | head -3"}},` +
+			`{"tool_name":"Bash","tool_use_id":"t2","tool_input":{"command":"docker ps | head -3","dangerouslyDisableSandbox":true}}]}`
+		read, err := ClaudeInterpreter{Binary: "claude"}.Interpret(outside, "", 0)
+		require.NoError(t, err)
+		assert.Equal(t, []Refusal{
+			{Tool: "Bash", What: "docker ps | head -3"},
+			{Tool: "Bash", What: "docker ps | head -3", Outside: true},
+		}, read.Refused)
+		assert.Equal(t, []Refusal{{Tool: "Bash", What: "docker ps | head -3", Outside: true}}, withRefused(nil, read.Refused).Refused)
 	})
 
 	t.Run("a run that called nothing it was allowed still shows what it was refused", func(t *testing.T) {

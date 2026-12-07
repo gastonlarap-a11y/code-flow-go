@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentTask, AgentTaskProgress, AgentTaskRun } from "../../types/domain";
-import { callOf } from "./taskCalls";
+import { callCount, callOf } from "./taskCalls";
 import { draftTask, TEAM } from "./tasks";
 
 const progress = (change: Partial<AgentTaskProgress>): AgentTaskProgress => ({
@@ -57,6 +57,7 @@ describe("what a background task calls the person for (TASK-043)", () => {
   it.each([
     ["a plan that waits to be approved", piped({ awaiting: "plan", approve_plan: true }), "plan"],
     ["a step that stopped to ask", piped({ questions: [{ question: "CSV or JSON?", options: [], recommended: "" }] }), "questions"],
+    ["a step that was refused something, to be decided on (TASK-044)", piped({ awaiting: "refused", note: 'Step "write" finished, but…' }), "refused"],
     ["a pipeline that stopped short", piped({ note: 'step "review" did not pass after 3 attempts' }), "halted"],
     ["a team's plan to be read before its parts start", task({ pipeline: TEAM, group_id: "g1", progress: progress({ state: "planned" }) }), "plan"],
     ["a single turn that failed", task({ run: run("failed") }), "failed"],
@@ -76,6 +77,26 @@ describe("what a background task calls the person for (TASK-043)", () => {
     ["one that is done", task({ status: "done" })],
   ] as const)("is nothing for %s", (_, standing) => {
     expect(callOf(standing, [])).toBeNull();
+  });
+
+  it("names how many questions were asked, and how many things were refused", () => {
+    const question = { question: "CSV or JSON?", options: [], recommended: "" };
+    expect(callCount(piped({ questions: [question, question] }), "questions")).toBe(2);
+    const refused = {
+      ...run("done"),
+      activity: {
+        tools: [],
+        reads: [],
+        refused: [
+          { tool: "Bash", what: "docker ps | head", outside: true },
+          { tool: "Bash", what: "git commit -m x", outside: false },
+          { tool: "WebFetch", what: "https://go.dev", outside: false },
+        ],
+        undone: 0,
+      },
+    };
+    // A commit is refused to every turn: it is not among what the person decides on.
+    expect(callCount(piped({ awaiting: "refused" }, { run: refused }), "refused")).toBe(2);
   });
 
   describe("one of a group", () => {

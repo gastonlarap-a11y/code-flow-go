@@ -64,10 +64,20 @@ func (ClaudeCommands) BuildCommand(inv Invocation) []string {
 	if len(inv.AllowRules) > 0 {
 		permissions["allow"] = inv.AllowRules
 	}
+	settings := make(map[string]any, 2)
 	if len(permissions) > 0 {
-		// Marshalling a map of string slices cannot fail.
-		settings, _ := json.Marshal(map[string]any{"permissions": permissions})
-		args = append(args, "--settings", string(settings))
+		settings["permissions"] = permissions
+	}
+	// A run left to the classifier (AI-067) carries the one rule of the workspace's choice the
+	// classifier would not otherwise know: a command the sandbox stopped may be retried outside
+	// it. Beside the classifier's own rules, never instead of them.
+	if inv.Classify {
+		settings["autoMode"] = map[string]any{"allow": []string{protected.ClassifierDefaults, protected.SandboxRetryRule}}
+	}
+	if len(settings) > 0 {
+		// Marshalling maps of string slices cannot fail.
+		encoded, _ := json.Marshal(settings)
+		args = append(args, "--settings", string(encoded))
 	}
 
 	args = append(args, "--output-format", "stream-json", "--verbose")
@@ -114,6 +124,14 @@ func (ClaudeCommands) BuildCommand(inv Invocation) []string {
 		}
 	}
 	switch {
+	case inv.Classify:
+		// Claude Code's own classifier decides what no rule approved (AI-067), a command that
+		// asks to leave the sandbox included — which `acceptEdits` and `dontAsk` both refuse a run
+		// nobody attends. Measured 2026-12-07 (Claude Code 2.1.337): `docker ps | head`, refused
+		// inside the sandbox and again outside it under `acceptEdits`, ran outside it under `auto`;
+		// a compound command that only reads, refused under `dontAsk`, ran. A deny rule still
+		// wins: `git commit` and `cd . && git commit` were both refused and listed.
+		args = append(args, "--permission-mode", "auto")
 	case inv.AutoApproveEdits:
 		args = append(args, "--permission-mode", "acceptEdits")
 	case inv.DenyUnapproved, onlyReads(inv):
@@ -170,6 +188,9 @@ type claudeResult struct {
 			URL      string `json:"url"`
 			Query    string `json:"query"`
 			FilePath string `json:"file_path"`
+			// Set on a command the model asked to run outside the sandbox (AI-067; measured
+			// 2026-12-07, Claude Code 2.1.337).
+			Outside bool `json:"dangerouslyDisableSandbox"`
 		} `json:"tool_input"`
 	} `json:"permission_denials"`
 }
@@ -183,8 +204,9 @@ func (r claudeResult) refused() []Refusal {
 	for _, denial := range r.PermissionDenials {
 		input := denial.ToolInput
 		out = append(out, Refusal{
-			Tool: denial.ToolName,
-			What: firstNonBlank(input.Command, input.URL, input.Query, input.FilePath),
+			Tool:    denial.ToolName,
+			What:    firstNonBlank(input.Command, input.URL, input.Query, input.FilePath),
+			Outside: input.Outside,
 		})
 	}
 	return out

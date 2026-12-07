@@ -351,9 +351,10 @@ actual cascade, verified against `src/CodeFlow.App/Activity/ActivityLogStore.cs`
    (`src/CodeFlow.App/Activity/ActivityLogStore.cs`): `"pr_description"` → ai.DEFAULT_PR_DESCRIPTION_TEMPLATE;
    `"ticket_review_standard"` → `Prompts.DefaultTicketReviewStandard`;
    `"sdd_stages"` → `""` (no builtin text exists for this kind — see the edge case below);
-   the three kinds written in this repository, `"agent_instructions"` (AGT-019),
-   `"protected_commands"` (AGT-030) and `"agent_allowed"` (`23-agent-tasks.md` TASK-040), → `""`
-   as well: a text the person writes, with nothing to fall back to;
+   the four kinds written in this repository, `"agent_instructions"` (AGT-019),
+   `"protected_commands"` (AGT-030), `"agent_allowed"` (`23-agent-tasks.md` TASK-040) and
+   `"agent_permissions"` (TASK-044 — one word, `auto` or `rules`), → `""` as well: a text the
+   person writes, with nothing to fall back to;
    anything else, including `"review_standard"`, → ai.DEFAULT_PR_REVIEW_STANDARD.
 
 **`ticket_review_standard` needs its own arm because the catch-all is not an error case.** A kind

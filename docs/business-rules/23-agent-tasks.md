@@ -999,12 +999,14 @@ else under "More actions":
 | Needs you, with a console | Go to the console | the console |
 | Needs you, a step asked (TASK-022) | Answer | the detail |
 | Needs you, a plan waits (TASK-028) | Approve the plan | the detail |
+| Needs you, its step was refused something (TASK-044) | Decide | the detail |
 | Needs you, anything else that ran | See why | the detail |
 | Needs you, with neither a console nor a turn | Start again | the task's dialog, the task back in Pending |
 
 **What it waits for** (3.38.0, `waitsFor`). A pipeline halted to ask is not one that is stuck, and
-its card says which, in the person's language: "The plan is ready: read it and decide" or "It has
-questions for you (N)". The step's note — English, written for the step — is then left to the
+its card says which, in the person's language: "The plan is ready: read it and decide", "It has
+questions for you (N)" or, since 3.40.0, "It was refused something: decide (N)" (TASK-044). The
+step's note — English, written for the step — is then left to the
 detail; a pipeline halted for any other reason still shows "The pipeline stopped and waits for
 your decision" with its note under it.
 
@@ -1149,12 +1151,13 @@ halt is the pipeline's, so it holds for every engine a step can run on.
   "reads": [{ "root": "/…/worktree", "kind": "work", "files": 14 },
             { "root": "/…/context-folder", "kind": "context", "files": 20 },
             { "root": "", "kind": "elsewhere", "files": 2 }],
-  "refused": [{ "tool": "Bash", "what": "go test ./..." }],
+  "refused": [{ "tool": "Bash", "what": "go test ./...", "outside": false }],
   "undone": 0 }
 ```
 
   `refused` (TASK-040) and `undone` (TASK-039) joined it in 3.37.0; a summary stored before reads
-  back with `refused: []` and `undone: 0`.
+  back with `refused: []` and `undone: 0`. A refusal's `outside` — the command asked to run
+  outside the engine's sandbox (TASK-044) — joined in 3.40.0 and reads back `false` from before.
 
   `tools` is most called first, then by name. `reads` counts the **distinct files** the turn read
   (the engine's `Read` tool, `read` for opencode) under where it worked, then under **every context
@@ -1679,6 +1682,7 @@ schema changes: `VerdictSchema`, `PlanSchema` and `JudgeSchema` are as they were
 | A `review` step | `step-review.txt` | A procedure — the task, the change, the whole of each function it touches and its callers — four questions in order (does the task, correct, proven, follows the rules), and that each `must` carries **what is wrong, the evidence and the fix expected** |
 | A `review` step, from its second round | `step-review-again.txt`, before the above | **What it required the round before** and **what the work answered** (the account of the step it sends the work back to, clipped at 1 500 characters): check those first; one made is left out, one not made goes in `must` again; what it accepted and the new work did not touch stays accepted unless it is a defect it can show |
 | The work sent back by a review | (in `judge`) | To open the code each requirement names, answer under its five headings saying what it did about each, and that the reviewer reads that answer |
+| A step repeated after being refused something (TASK-044, 3.40.0) | `step-redo.txt` | That some of its calls were refused for want of anyone to approve them, that what the person chose to allow is allowed from here on and the rest stays refused; to do what it could not, go on from what is there, and answer in full again |
 | Each built-in role | `role-<id>.txt` | Three to five sentences where there was one: what it cares about, what it hands over, what it leaves alone |
 | A team's lead | `lead.txt` | To read the code before splitting, and to write each part's `goal` **to stand alone**: what and where by path, the names and shapes shared with other parts spelled the same in each, what not to touch, how to know it is done; a file two parts need goes to one of them |
 | A team's part | (`partGoal`) | After its own goal: the team's approach (the plan's `summary`), and **what each part it depends on said it delivered** — that task's result on one line, clipped at 700 characters, under the part's title — with the instruction to read that code before building on it |
@@ -1776,6 +1780,11 @@ with a shell that exists without being approved:
 | Denied through `--settings` | the protected commands | those, then `Bash(git * --output*)` and `Bash(git branch *)` |
 | Allowed through `--settings` | — | the workspace's list (TASK-040) |
 
+Since 3.40.0 the mode in that table is the one of a workspace that chose "Only what is allowed".
+By default the same turn — the same tools, the same denials and two more, the same guard — is
+started with `auto`, and a command nothing allowed is the engine's classifier's to decide instead
+of refused (TASK-044). What follows describes `dontAsk`.
+
 Under `dontAsk` Claude Code still runs, on its own, the commands it classifies as reading. That
 classification is the engine's, is not configurable and is **not exact**. Measured 2026-12-06 with
 Claude Code 2.1.337 in a disposable repository, the shell existing and not approved:
@@ -1860,11 +1869,13 @@ approved ahead of time is refused. Until now a refusal was visible only if the a
    the address, the search or the file — once each, at most 20, each clipped at 300 characters.
    It is part of the `activity` JSON already stored (`agent_task_runs.activity`): no migration;
    a turn kept before 3.37.0 reads back with an empty list. On the wire `refused` is never `null`.
-2. **Shown.** The turn's Journey lists them under "Refused in this turn". A command, a site and a
-   search each carry **Allow in this workspace**, which shows the rule that would allow it —
+2. **Shown.** The turn's Journey lists them under "Refused in this turn". Until 3.40.0 each
+   command, site and search carried its own **Allow in this workspace** button there; since then
+   the turn's list only says where each line stands, and what is allowed is allowed from **one
+   list for the whole task** (TASK-044), which offers the rules that would allow it —
    `go test *` for `go test ./...`, `WebFetch(domain:pkg.go.dev)` for an address there — in a field
-   the person can narrow or widen, and saves it only on their word. Anything else (a file the turn
-   may not edit, an MCP tool) says it cannot be allowed from there.
+   the person can narrow or widen, and saves them only on their word. Anything else (a file the
+   turn may not edit, an MCP tool) says no rule can allow it.
 3. **Allowed.** The rule joins the workspace's list — `workspace_prompts` kind `agent_allowed`,
    beside `protected_commands`, edited in Settings → Agents under "Allowed without asking", read and
    written with the existing `get_workspace_prompt` / `set_workspace_prompt`. It holds from the
@@ -1908,9 +1919,10 @@ started on and `parseAllowed` (TypeScript) what Settings says, both held to
   been allowed — which shows — rather than allowed something on a guess.
 - A lead and a judge have no shell (TASK-039), so a command rule does nothing for them; they are
   handed no rules.
-- The same refusal in two turns is listed in each; allowing it from either writes the rule once.
-**Frontend dependency**: `RefusedList.tsx`, `lib/agents/allowed.ts`, `AgentConsoleSettings.tsx`,
-`WorkspacePromptEditor.tsx` (`leftOut`). No command added.
+- The same refusal in two turns is listed in each turn and once in the task's list (TASK-044);
+  allowing it writes the rule once.
+**Frontend dependency**: `RefusedList.tsx`, `RefusedPanel.tsx`, `lib/agents/allowed.ts`,
+`AgentConsoleSettings.tsx`, `WorkspacePromptEditor.tsx` (`leftOut`). No command added.
 **Markers**: none. **From the running app** (2026-12-06, the run of TASK-039's note): the turn's
 Journey listed `Bash · go env GOARCH` under "Refused in this turn"; **Allow in this workspace**
 offered `go env *`, saving it stored that line under `agent_allowed`, and the same task started
@@ -2080,6 +2092,7 @@ nothing else, so a plan could wait a day for someone who was in another window. 
 |---|---|
 | Halted with `awaiting: plan`, or a team's plan to be read (TASK-018) | its plan is ready |
 | Halted with questions (TASK-022) | it has questions |
+| Halted with `awaiting: refused` (TASK-044, 3.40.0) | it was refused N things and waits for a decision |
 | Halted for anything else, except stopped by the person | it stopped before finishing |
 | A single turn that failed | its turn failed |
 | In `review` | the work is ready to be read |
@@ -2105,6 +2118,109 @@ announced too, but coming back does not change what is on screen: the board show
 **Markers**: none. **Not measured**: the system notification in the packaged application — the
 server build has no bundle to notify from; the path is the consoles' own (AGT-012).
 
+### TASK-044 A background turn runs by itself, and what it was still refused is decided once
+**Implementation**: `backend/shared/protected/mode.go` (`Mode`, `AutoNote`) ·
+`backend/workspaces/commands.go` (`AgentPermissionsKind`) · `backend/app/agenttasks.go`
+(`taskWorkplace.Auto`) · `backend/agenttasks/runner.go` (`Workplace.Auto`, `Turn.Auto`,
+`beginPipeline`) · `backend/agenttasks/pipelinerun.go` (`job.refusedTo`, `job.redo`,
+`contextPrompt`) · `backend/agenttasks/pipeline.go` (`AwaitingRefused`, `refusedAwaits`) ·
+`backend/agenttasks/activity.go` (`Refused.Outside`, `decidable`) ·
+`backend/agenttasks/prompts/step-redo.txt` · `frontend/src/lib/agents/allowed.ts` (`rulesFor`,
+`covers`, `isKept`, `standingOf`, `withAllowedLines`, `parsePermissions`) · `refusals.ts` ·
+`pending.ts` · `useWorkspaceRules.ts` · `frontend/src/components/agents/RefusedPanel.tsx` ·
+`RefusedList.tsx` · `PendingStrip.tsx` · `TaskDetailDialog.tsx` ·
+`frontend/src/components/settings/AgentPermissionsSetting.tsx`
+**Behaviour**: new in 3.40.0, written here. A task run in the background on 2026-12-07 could not
+start what it needed — Docker, an install — was refused the same commands turn after turn, ended
+under "Review" with "Reviewer: approved" over a step that said it had run no test, and what it
+had been refused was spread over eight turns, each offering to allow the same line again. Four
+things changed.
+
+**1. How a workspace's agents are held** — Settings → Agents, "Background permissions", per
+workspace: `workspace_prompts` kind `agent_permissions`, read and written with the existing
+`get_workspace_prompt` / `set_workspace_prompt`.
+
+| Choice | Stored | A turn with a shell on Claude Code |
+|---|---|---|
+| **Automatic** (default) | `auto`, or nothing | started with `--permission-mode auto`: a command runs unless the engine's classifier stops it or a rule denies it; one the sandbox stopped may be retried outside it, which the classifier is told with one rule of the turn's own settings (AI-067) |
+| **Only what is allowed** | `rules` | as before 3.40.0: what no rule allows is refused (AI-066, TASK-039, TASK-040) |
+
+Either way the protected commands (AGT-030) are denied, and so are **`git commit` and
+`git push`**: a rule since 3.40.0, where before the agent was only told. The checkpoints CodeFlow
+records on the task's branch are CodeFlow's, not the turn's, and are unchanged (TASK-025).
+
+**2. A step that wrote and was refused something stops the run.** When a `work` or `context`
+step passes and its turn was refused anything but a commit or a push, the pipeline halts there
+with `progress.awaiting: "refused"`, before anything is built on or judged from work the agent may
+not have been able to verify. The note names the step and up to five refusals. The person then:
+
+| Does | Sent | What happens |
+|---|---|---|
+| **Go on without it** | `approve: true` | the run goes on at the next step; past the last one it ends as that step left it |
+| **Allow N and repeat "step"** | the ticked rules saved to `agent_allowed`, then a message "Allowed: …" and whatever the person adds | the step takes its turn again **in its own conversation**, told why (`step-redo.txt`): do what it could not, go on from what is there, answer in full again |
+| **Repeat "step"** (nothing ticked) | the person's words, or none | the same, with nothing allowed: for what the person fixed themselves |
+
+Not stopped: a step that only reads (it is judged by its answer, and a reviewer that could not
+run something says so there); a step whose check or review failed (it goes round as it always
+did); a task of a race or a team (its card stands for the group, with no turn of its own to
+repeat); a single turn outside a pipeline, which ends under "Review" and says it there (4).
+
+**3. One list for the task** (`RefusedPanel`). The detail reads every turn's refusals against the
+workspace's two lists as they are **now**, and each has one standing:
+
+| Standing | When | Said as |
+|---|---|---|
+| `kept` | a protected pattern matches a command of the line, or the line commits or pushes | "protected: yours to run" / "never left to an agent" |
+| `allowed` | the workspace's rules cover every command of the line | "already allowed in this workspace" |
+| `open` | a rule could allow it and none does | "not allowed" |
+| `fixed` | no rule can: a file, an MCP tool, a substitution | "no rule here can allow it" |
+
+- The list holds what the **latest** turn was refused, whatever its standing, and of earlier
+  turns only what is still `open`; each thing once, however many turns asked for it. A commit and
+  a push are left out — there is nothing to decide. Where the run waits (2) the list is in its
+  place in the Journey; otherwise it is folded under "Refused and not allowed yet (N)" and absent
+  when nothing is open.
+- **A rule for each command of a line.** `docker ps … | head -3` offers `docker ps *` and
+  `head *`: measured, the first alone left the line refused. Assignments, substitutions and
+  repeated commands offer none; the field is the person's to narrow or widen, and a line that is
+  no rule saves nothing.
+- The latest turn's open lines are ticked, earlier ones are not. A line that asked to run outside
+  the sandbox says so.
+- Under each turn "Refused in this turn" is **read-only**: the line and its standing. Opening the
+  task again after allowing something reads "already allowed", and nothing is asked twice.
+
+**4. What waits on the person is at the top** (`PendingStrip`, "Waiting on you"), each with one
+button to where it is done: the plan to approve, the questions, the refusals to decide on, a
+pipeline that stopped, a turn that failed (→ the answer box); work that is ready with its files
+(→ Changes); a context folder a step left files in (→ a console in that folder); and, for a run
+that did not stop for it, "Its last turn was refused N thing(s): what it says may not be verified"
+(→ the list). Nothing waits: no strip. A task a console has shows none — what it needs is there.
+
+The card says the halt in the person's language — "It was refused something: decide (N)", button
+**Decide** (TASK-024) — and it is announced outside the board (TASK-043). A card under "Review"
+whose last turn was refused something says so in a line.
+**Inputs / outputs**: no command added. `AgentTaskRefusal.outside: boolean`;
+`AgentTaskProgress.awaiting` gains `"refused"`.
+**Edge cases**:
+- A repository that is a project of no workspace has no setting: `auto`. A workspace that cannot
+  be looked up, or whose choice cannot be read, is held to `rules` for that turn — the stricter
+  one, never the looser on a guess. A stored word this version does not know reads as `auto`.
+- Only Claude Code. Another engine's turn is started as before, is not told of a classifier, and
+  reports no refusals — so its pipeline never halts for one.
+- A **protected** command that was refused stops the step too: it is the person's to run, and the
+  step is then repeated with nothing allowed, or gone on without. No rule is offered for it.
+- A `context` step repeated finds its own first turn's files uncommitted in the folder; that is
+  not the halt "the folder holds uncommitted work" it would be for a first turn, and the folder is
+  reported once, as it stands after.
+- On any resume of a halted pipeline the folders its steps updated and its last review's counts
+  are restored from the stored progress; until 3.40.0 a run resumed past its review lost them from
+  the card.
+- A list that cannot be read in the detail is an empty one: every refusal reads as `open`.
+- Refusals are kept at most 20 a turn (TASK-040): a turn refused more shows the first 20.
+**Frontend dependency**: the files above; `TaskBoard.tsx`, `lib/agents/tasks.ts` (`waitsFor`,
+`awaitsRefused`), `taskDetail.ts` (`cardAction`), `taskCalls.ts` (`callOf`, `callCount`).
+**Markers**: none. What was measured against the real CLI is AI-067's note.
+
 ### What an unattended turn may run is the person's own configuration
 
 A turn is started with `--setting-sources user` (AI-028), so the person's own Claude Code settings
@@ -2112,7 +2228,10 @@ apply to it — their sandbox included. Measured 2026-12-05 with Claude Code 2.1
 that does not allow binding local ports, `dotnet test` inside a turn fails with
 `SocketException (13): Permission denied`, because its test host listens on one; the same turn with
 `sandbox.network.allowLocalBinding: true` passes. `node --test` needs no port and ran either way.
-CodeFlow does not loosen that sandbox: it is the person's to configure. The project's own
+CodeFlow does not loosen that sandbox: it is the person's to configure. Since 3.40.0 a turn in a
+workspace left on "Automatic" may run a command the sandbox stopped once more outside it, where
+Claude Code's classifier lets it (TASK-044); under "Only what is allowed" that retry is refused,
+as it was. The project's own
 verification command (`check_agent_work`, a work step's `check`) is run by CodeFlow, outside it.
 
 ## Not here yet

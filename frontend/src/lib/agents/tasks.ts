@@ -1,5 +1,6 @@
 import type { TranslationKey } from "../i18n/translations";
 import type { AgentPipeline, AgentRaceStanding, AgentTask, AgentTaskRun, AgentTeamItem, TerminalStatus } from "../../types/domain";
+import { refusedCount } from "./refusals";
 
 /**
  * Where a task sits on the board (TASK-003). Five columns over four stored statuses: `running`
@@ -212,13 +213,21 @@ export const awaitsPlan = (task: Pick<AgentTask, "progress">): boolean =>
   task.progress?.state === "halted" && task.progress.awaiting === "plan";
 
 /**
+ * Whether a halted task waits for the person to decide on what its step was refused (TASK-044):
+ * allow it and have the step repeated, or go on without it.
+ */
+export const awaitsRefused = (task: Pick<AgentTask, "progress">): boolean =>
+  task.progress?.state === "halted" && task.progress.awaiting === "refused";
+
+/**
  * What a halted pipeline waits for when it is not stuck but asking (TASK-041): its plan to be
- * approved, or its step's questions to be answered. The card says that, in the person's language —
+ * approved, its step's questions to be answered, or what its step was refused decided on (TASK-044). The card says that, in the person's language —
  * not that "the pipeline stopped", under a note written for the step. null for any other halt.
  */
-export function waitsFor(task: Pick<AgentTask, "pipeline" | "progress">): { key: TranslationKey; params: Record<string, number> } | null {
+export function waitsFor(task: Pick<AgentTask, "pipeline" | "progress" | "run">): { key: TranslationKey; params: Record<string, number> } | null {
   if (!isHalted(task)) return null;
   if (awaitsPlan(task)) return { key: "tasks.reason.planAwaits", params: {} };
+  if (awaitsRefused(task)) return { key: "tasks.reason.refused", params: { n: refusedCount(task) } };
   const asked = task.progress?.questions.length ?? 0;
   return asked > 0 ? { key: "tasks.reason.asked", params: { n: asked } } : null;
 }

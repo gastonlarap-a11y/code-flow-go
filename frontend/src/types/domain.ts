@@ -1374,8 +1374,12 @@ export interface AgentTaskProgress {
   questions: AgentTaskQuestion[];
   /** How the run's last review read, by its counts (TASK-024); null until a review step answered. */
   review: AgentReviewTally | null;
-  /** What a halted run waits for besides an answer: `plan` is its plan, to be approved (TASK-028). */
-  awaiting: "" | "plan";
+  /**
+   * What a halted run waits for besides an answer: `plan` is its plan, to be approved (TASK-028);
+   * `refused` is a step that was refused something, to be allowed and repeated or gone on without
+   * (TASK-044).
+   */
+  awaiting: "" | "plan" | "refused";
   /** The run was started to stop after each plan. */
   approve_plan: boolean;
   /**
@@ -1577,6 +1581,8 @@ export interface AgentTaskActivity {
 export interface AgentTaskRefusal {
   tool: string;
   what: string;
+  /** The command asked to run outside the engine's sandbox (TASK-044); false on a turn kept before 3.40. */
+  outside: boolean;
 }
 
 export interface AgentTaskReadGroup {

@@ -137,9 +137,11 @@ describe("what a turn was refused (TASK-040) and what it left behind (TASK-039)"
       tools: [{ name: "Bash", count: 3 }],
       reads: [],
       refused: [
-        { tool: "Bash", what: "go test ./..." },
-        { tool: "WebFetch", what: "https://pkg.go.dev/net/http" },
-        { tool: "Edit", what: "/etc/hosts" },
+        { tool: "Bash", what: "go test ./... | tail -5", outside: false },
+        { tool: "WebFetch", what: "https://pkg.go.dev/net/http", outside: false },
+        { tool: "Edit", what: "/etc/hosts", outside: false },
+        { tool: "Bash", what: "terraform apply -auto-approve", outside: false },
+        { tool: "Bash", what: 'git commit -m "wip"', outside: false },
       ],
       undone: 2,
     },
@@ -148,12 +150,14 @@ describe("what a turn was refused (TASK-040) and what it left behind (TASK-039)"
   /** The dialog on a workspace whose list of allowed rules is `stored`; answers what was saved. */
   function openOn(stored: string, failing = false) {
     const saved: { workspaceId: unknown; kind: unknown; content: unknown }[] = [];
+    let held = stored;
     vi.mocked(invoke).mockImplementation((command: string, params?: Record<string, unknown>) => {
       if (command === "list_agent_task_runs") return Promise.resolve([refusedRun]);
-      if (command === "get_workspace_prompt") return Promise.resolve(stored);
+      if (command === "get_workspace_prompt") return Promise.resolve(params?.kind === "protected_commands" ? "terraform apply *" : held);
       if (command === "set_workspace_prompt") {
         if (failing) return Promise.reject(new Error("the store is closed"));
         saved.push({ workspaceId: params?.workspaceId, kind: params?.kind, content: params?.content });
+        held = String(params?.content);
         return Promise.resolve(null);
       }
       return Promise.resolve([]);
@@ -162,97 +166,208 @@ describe("what a turn was refused (TASK-040) and what it left behind (TASK-039)"
     return saved;
   }
 
-  it("lists each refusal, and says the files a reading turn left were removed", async () => {
+  /** The one list of the task, opened: nothing waits on it, so it is closed until asked for. */
+  async function openList() {
+    fireEvent.click(await screen.findByText("Refused and not allowed yet (2)"));
+    return screen.getAllByRole("textbox", { name: "Rules to add" });
+  }
+
+  it("says in the turn what it was refused and where each stands now, with nothing to decide there", async () => {
     openOn("");
 
-    expect(await screen.findByText("Refused in this turn")).toBeTruthy();
-    expect(screen.getByText("go test ./...")).toBeTruthy();
-    expect(screen.getByText("https://pkg.go.dev/net/http")).toBeTruthy();
+    const inTurn = await screen.findByRole("region", { name: "Refused in this turn" });
+    await waitFor(() => expect(inTurn.textContent).toContain("protected: yours to run"));
+    expect(inTurn.textContent).toContain("go test ./... | tail -5");
+    expect(inTurn.textContent).toContain("not allowed");
+    expect(inTurn.textContent).toContain("no rule here can allow it");
+    expect(inTurn.textContent).toContain("never left to an agent");
+    expect(inTurn.querySelector("button")).toBeNull();
     expect(screen.getByText("Files this turn left in its worktree, removed because it was only to read: 2")).toBeTruthy();
-    // A command and a site can be allowed; a file it may not edit cannot, and says so.
-    expect(screen.getAllByRole("button", { name: "Allow in this workspace" })).toHaveLength(2);
-    expect(screen.getByText("Cannot be allowed from here")).toBeTruthy();
   });
 
-  it("shows the rule before saving it, and adds it to the workspace's list", async () => {
+  it("offers a rule for each command of a line that chains several, and adds what is ticked to the workspace's list", async () => {
     const saved = openOn("# checks\ngo vet *");
 
-    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
-    if (!allowCommand) throw new Error("no refusal to allow");
-    fireEvent.click(allowCommand);
-    const rule = screen.getByRole("textbox", { name: "Rule" });
+    const [command, site] = await openList();
     // The DOM's own type for a text field.
-    expect((rule as HTMLInputElement).value).toBe("go test *");
+    expect((command as HTMLTextAreaElement).value).toBe("go test *\ntail *");
+    expect((site as HTMLTextAreaElement).value).toBe("WebFetch(domain:pkg.go.dev)");
     expect(saved).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-
-    expect(await screen.findByText("Allowed from the next turn: go test *")).toBeTruthy();
-    expect(saved).toEqual([{ workspaceId: "w1", kind: "agent_allowed", content: "# checks\ngo vet *\ngo test *" }]);
-  });
-
-  it("saves the rule as the person changed it", async () => {
-    const saved = openOn("");
-
-    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
-    if (!allowCommand) throw new Error("no refusal to allow");
-    fireEvent.click(allowCommand);
-    fireEvent.change(screen.getByRole("textbox", { name: "Rule" }), { target: { value: "go test ./backend/..." } });
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow 2" }));
 
     await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]?.content).toBe("go test ./backend/...");
+    expect(saved).toEqual([{ workspaceId: "w1", kind: "agent_allowed", content: "# checks\ngo vet *\ngo test *\ntail *\nWebFetch(domain:pkg.go.dev)" }]);
+    // Allowed, it is no longer something to decide: the list goes, and the turn says so.
+    await waitFor(() => expect(screen.queryByText(/Refused and not allowed yet/)).toBeNull());
+    expect(screen.getByRole("region", { name: "Refused in this turn" }).textContent).toContain("already allowed in this workspace");
+  });
+
+  it("does not ask again for what the workspace already allows", async () => {
+    openOn("go test *\ntail *\nWebFetch(domain:pkg.go.dev)");
+
+    const inTurn = await screen.findByRole("region", { name: "Refused in this turn" });
+    await waitFor(() => expect(inTurn.textContent).toContain("already allowed in this workspace"));
+    expect(screen.queryByText(/Refused and not allowed yet/)).toBeNull();
+  });
+
+  it("saves the rules as the person changed them, and only what is ticked", async () => {
+    const saved = openOn("");
+
+    const [command] = await openList();
+    if (!command) throw new Error("no refusal to allow");
+    fireEvent.change(command, { target: { value: "go test ./backend/...\ntail *" } });
+    const boxes = screen.getAllByRole("checkbox");
+    const site = boxes[1];
+    if (!site) throw new Error("no second refusal");
+    fireEvent.click(site);
+    fireEvent.click(screen.getByRole("button", { name: "Allow 1" }));
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]?.content).toBe("go test ./backend/...\ntail *");
   });
 
   it("refuses a line that is no rule, and saves nothing", async () => {
     const saved = openOn("");
 
-    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
-    if (!allowCommand) throw new Error("no refusal to allow");
-    fireEvent.click(allowCommand);
-    fireEvent.change(screen.getByRole("textbox", { name: "Rule" }), { target: { value: "Bash" } });
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    const [command] = await openList();
+    if (!command) throw new Error("no refusal to allow");
+    fireEvent.change(command, { target: { value: "Bash" } });
+    fireEvent.click(screen.getByRole("button", { name: "Allow 2" }));
 
     expect((await screen.findByRole("alert")).textContent).toContain("Not a rule this list takes");
     expect(saved).toHaveLength(0);
   });
 
-  it("writes nothing when the list already holds the rule", async () => {
-    const saved = openOn("Bash(go test *)");
-
-    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
-    if (!allowCommand) throw new Error("no refusal to allow");
-    fireEvent.click(allowCommand);
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-
-    expect(await screen.findByText("Allowed from the next turn: go test *")).toBeTruthy();
-    expect(saved).toHaveLength(0);
-  });
-
-  it("says why a rule could not be saved, and keeps it to try again", async () => {
+  it("says why the rules could not be saved, and keeps them to try again", async () => {
     openOn("", true);
 
-    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
-    if (!allowCommand) throw new Error("no refusal to allow");
-    fireEvent.click(allowCommand);
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await openList();
+    fireEvent.click(screen.getByRole("button", { name: "Allow 2" }));
 
     expect((await screen.findByRole("alert")).textContent).toContain("the store is closed");
     // The DOM's own type for a text field.
-    expect((screen.getByRole("textbox", { name: "Rule" }) as HTMLInputElement).value).toBe("go test *");
+    expect((screen.getAllByRole("textbox", { name: "Rules to add" })[0] as HTMLTextAreaElement).value).toBe("go test *\ntail *");
   });
 
-  it("can be left without allowing anything", async () => {
-    const saved = openOn("");
+  it("says at the top that the work rests on a turn that was refused something", async () => {
+    openOn("");
 
-    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
-    if (!allowCommand) throw new Error("no refusal to allow");
-    fireEvent.click(allowCommand);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const pending = await screen.findByRole("region", { name: "Waiting on you" });
+    expect(pending.textContent).toContain("Its last turn was refused 4 thing(s): what it says may not be verified.");
+  });
+});
 
-    expect(screen.queryByRole("textbox", { name: "Rule" })).toBeNull();
-    expect(screen.getAllByRole("button", { name: "Allow in this workspace" })).toHaveLength(2);
+// TASK-044: a step that was refused something stops the run, and the person decides in one place.
+describe("a run stopped because its step was refused something", () => {
+  const refusedRun = run({
+    id: "r2",
+    step: "write",
+    text: "Added the export; could not run Docker.",
+    activity: {
+      tools: [{ name: "Bash", count: 4 }],
+      reads: [],
+      refused: [
+        { tool: "Bash", what: "docker ps --format '{{.Names}}' | head -3", outside: true },
+        { tool: "Bash", what: "az account show", outside: false },
+      ],
+      undone: 0,
+    },
+  });
+  const earlier = run({
+    id: "r1",
+    step: "write",
+    text: "First pass.",
+    activity: { tools: [], reads: [], refused: [{ tool: "Bash", what: "pnpm install --frozen-lockfile", outside: true }], undone: 0 },
+  });
+  const halted: AgentTask = {
+    ...draftTask("w1", null),
+    id: "t1",
+    title: "Export CSV",
+    status: "active",
+    pipeline: "implement-verify-repair",
+    run: refusedRun,
+    progress: {
+      step: "write", step_index: 1, steps: 2, attempt: 1, dispatches: 2, state: "halted", note: 'Step "write" finished, but it was refused 2 thing(s)',
+      resume_at: null, updated: [], asks: 0, questions: [], review: null, awaiting: "refused", approve_plan: false, provider: "", model: "", effort: "",
+    },
+  };
+
+  /** The dialog on the halted run; answers what was saved to the list and what the run was started again with. */
+  function show() {
+    const saved: unknown[] = [];
+    const started: Record<string, unknown>[] = [];
+    vi.mocked(invoke).mockImplementation((command: string, params?: Record<string, unknown>) => {
+      if (command === "list_agent_task_runs") return Promise.resolve([earlier, refusedRun]);
+      if (command === "get_workspace_prompt") return Promise.resolve(params?.kind === "protected_commands" ? "az *" : "");
+      if (command === "set_workspace_prompt") {
+        saved.push(params?.content);
+        return Promise.resolve(null);
+      }
+      if (command === "start_agent_task_run") {
+        // The command's one argument, an object of the request's fields: read here by name only.
+        started.push(params?.request as Record<string, unknown>);
+        return Promise.resolve(halted);
+      }
+      return Promise.resolve([]);
+    });
+    useAgentsStore.setState({ sessions: [], statuses: {} });
+    useAgentTasksStore.setState({ tasks: [halted], workspaceId: "w1" });
+    render(<TaskDetailDialog task={halted} onClose={() => undefined} />);
+    return { saved, started };
+  }
+
+  it("lists what stopped it once, ticked, with what an earlier turn was refused left for the person to add", async () => {
+    show();
+
+    const list = await screen.findByRole("region", { name: "What it was refused" });
+    await waitFor(() => expect(list.textContent).toContain("protected: yours to run"));
+    expect(list.textContent).toContain("It asked to run outside the sandbox");
+    const fields = screen.getAllByRole("textbox", { name: "Rules to add" });
+    // The DOM's own type for a text field.
+    expect(fields.map((field) => (field as HTMLTextAreaElement).value)).toEqual(["docker ps *\nhead *", "pnpm install *"]);
+    // The checkbox's own type.
+    expect(screen.getAllByRole("checkbox").map((box) => (box as HTMLInputElement).checked)).toEqual([true, false]);
+    // What it waits for is said at the top, and the box to "resume" with no decision is not offered.
+    expect(screen.getByRole("region", { name: "Waiting on you" }).textContent).toContain("It was refused 2 thing(s): allow them or go on without.");
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+  });
+
+  it("allows what is ticked and has the step repeated, saying what was allowed", async () => {
+    const { saved, started } = show();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Allow 1 and repeat “write”" }));
+
+    await waitFor(() => expect(started).toHaveLength(1));
+    expect(saved).toEqual(["docker ps *\nhead *"]);
+    expect(started[0]?.message).toBe("Allowed: docker ps *, head *");
+    expect(started[0]?.approve).toBe(false);
+  });
+
+  it("repeats the step with nothing allowed when the person fixed it themselves, with what they add", async () => {
+    const { saved, started } = show();
+
+    await screen.findByRole("button", { name: "Allow 1 and repeat “write”" });
+    const box = screen.getAllByRole("checkbox")[0];
+    if (!box) throw new Error("nothing to untick");
+    fireEvent.click(box);
+    fireEvent.change(screen.getByRole("textbox", { name: "Anything else to tell it" }), { target: { value: "Docker is running now." } });
+    fireEvent.click(screen.getByRole("button", { name: "Repeat “write”" }));
+
+    await waitFor(() => expect(started).toHaveLength(1));
     expect(saved).toHaveLength(0);
+    expect(started[0]?.message).toBe("Docker is running now.");
+  });
+
+  it("goes on without it", async () => {
+    const { saved, started } = show();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Go on without it" }));
+
+    await waitFor(() => expect(started).toHaveLength(1));
+    expect(saved).toHaveLength(0);
+    expect(started[0]?.approve).toBe(true);
+    expect(started[0]?.message).toBe("");
   });
 });
 

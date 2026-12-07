@@ -1,5 +1,5 @@
 import type { TranslationKey } from "../i18n/translations";
-import { awaitsPlan, isHalted, isTeam, isWorking, type TaskColumn, type TaskConsole } from "./tasks";
+import { awaitsPlan, awaitsRefused, isHalted, isTeam, isWorking, type TaskColumn, type TaskConsole } from "./tasks";
 import type {
   AgentPipeline,
   AgentReviewTally,
@@ -124,11 +124,12 @@ export function planToApprove(runs: readonly Pick<AgentTaskRun, "step" | "state"
   return "";
 }
 
-export type CardAction = "reply" | "console" | "why" | "review" | "report" | "plan" | "restart";
+export type CardAction = "reply" | "console" | "why" | "review" | "report" | "plan" | "decide" | "restart";
 
 export const CARD_ACTION_LABEL: Record<CardAction, TranslationKey> = {
   restart: "tasks.action.restart",
   plan: "tasks.action.plan",
+  decide: "tasks.action.decide",
   reply: "tasks.action.reply",
   console: "tasks.action.console",
   why: "tasks.action.why",
@@ -159,6 +160,7 @@ export function cardAction(
   if (column !== "needs_you" || isTeam(task)) return null;
   if (console) return "console";
   if (awaitsPlan(task)) return "plan";
+  if (awaitsRefused(task)) return "decide";
   if (isHalted(task)) return (task.progress?.asks ?? 0) > 0 && task.run?.state === "done" ? "reply" : "why";
   return task.run ? "why" : "restart";
 }

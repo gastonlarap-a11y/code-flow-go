@@ -198,6 +198,12 @@ describe("a task run through a pipeline", () => {
     const question = { question: "CSV or XLSX?", options: [], recommended: "" };
     expect(waitsFor(piped({ progress: progress({ awaiting: "plan" }) }))).toEqual({ key: "tasks.reason.planAwaits", params: {} });
     expect(waitsFor(piped({ progress: progress({ questions: [question, question] }) }))).toEqual({ key: "tasks.reason.asked", params: { n: 2 } });
+    // TASK-044: refused something, with how many things are the person's to decide on.
+    const refused = turn({
+      state: "done",
+      activity: { tools: [], reads: [], refused: [{ tool: "Bash", what: "docker ps | head", outside: true }], undone: 0 },
+    });
+    expect(waitsFor(piped({ run: refused, progress: progress({ awaiting: "refused" }) }))).toEqual({ key: "tasks.reason.refused", params: { n: 1 } });
     expect(waitsFor(piped({ progress: progress({}) }))).toBeNull();
     expect(waitsFor(piped({ progress: progress({ state: "running", awaiting: "plan", questions: [question] }) }))).toBeNull();
     expect(waitsFor(piped({ progress: null }))).toBeNull();

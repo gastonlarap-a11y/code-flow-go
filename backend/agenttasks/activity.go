@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -32,7 +33,42 @@ type Refused struct {
 	Tool string `json:"tool"`
 	// What is what it was called with — the command, the address; "" when the engine did not say.
 	What string `json:"what"`
+	// Outside reports a command that asked to run outside the engine's sandbox (TASK-044). False
+	// on every refusal kept before 3.40.
+	Outside bool `json:"outside"`
 }
+
+// decidable are the refusals of a turn that are the person's to decide on (TASK-044): everything
+// but a commit and a push, which every turn is refused and told it is — an agent that tried one
+// anyway was stopped by the rule doing its work, and there is nothing to allow.
+func decidable(activity *Activity) []Refused {
+	if activity == nil {
+		return nil
+	}
+	out := make([]Refused, 0, len(activity.Refused))
+	for _, refusal := range activity.Refused {
+		if refusal.Tool != "Bash" || !recordsOrSends(refusal.What) {
+			out = append(out, refusal)
+		}
+	}
+	return out
+}
+
+// recordsOrSends reports whether any command of a shell line is `git commit` or `git push`, as
+// the fixed denials match them: by the words a command starts with, in any part of a line that
+// chains several.
+func recordsOrSends(line string) bool {
+	for _, command := range commandBreaks.Split(line, -1) {
+		words := strings.Fields(command)
+		if len(words) >= 2 && words[0] == "git" && (words[1] == "commit" || words[1] == "push") {
+			return true
+		}
+	}
+	return false
+}
+
+// commandBreaks are what separates the commands of one shell line.
+var commandBreaks = regexp.MustCompile(`&&|\|\||[;|\n]`)
 
 // ToolCount is how often a turn called one tool.
 type ToolCount struct {

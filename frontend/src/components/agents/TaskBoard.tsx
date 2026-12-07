@@ -11,6 +11,7 @@ import { TaskDialog } from "./TaskDialog";
 import { TaskDetailDialog } from "./TaskDetailDialog";
 import { CARD_ACTION_LABEL, cardAction, reviewLine } from "../../lib/agents/taskDetail";
 import { onlyReads } from "../../lib/agents/taskLaunch";
+import { refusedCount } from "../../lib/agents/refusals";
 import { useAgentsStore } from "../../state/agentsStore";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -215,6 +216,7 @@ export function TaskBoard({
                   // Halted to ask, not stuck (TASK-041): the card says what it waits for, and the
                   // note written for the step is left to the detail.
                   const waits = linked || teamCard ? null : waitsFor(task);
+                  const lastRefused = refusedCount(task);
                   const more: RowAction[] = [];
                   if (task.run && !teamCard) {
                     more.push({ id: "detail", labelKey: "tasks.detail.open", icon: ListTodo, onSelect: () => setDetail({ task, tab: "journey" }) });
@@ -327,6 +329,11 @@ export function TaskBoard({
                         <p className="mt-1 text-badge" style={{ color: review.verdict === "ok" ? "var(--cf-success)" : "var(--cf-danger)" }}>
                           {t(reviewLine(review).key, reviewLine(review).params)}
                         </p>
+                      )}
+                      {/* Work that reads as done, from a turn that could not run everything it asked
+                          to (TASK-044): said on the card, so "approved" is not all it says. */}
+                      {column === "review" && !linked && !teamCard && lastRefused > 0 && (
+                        <p className="mt-1 text-badge text-[var(--cf-warning)]">{t("tasks.reason.lastRefused", { n: lastRefused })}</p>
                       )}
                       {said && column !== "pending" && <p className="mt-1 line-clamp-3 text-badge break-words">{said}</p>}
                       {column !== "pending" && !teamCard && <FolderUpdates task={task} />}
