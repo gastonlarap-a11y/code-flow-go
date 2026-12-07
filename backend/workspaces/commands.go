@@ -463,6 +463,11 @@ const ProtectedCommandsKind = "protected_commands"
 // without asking in an unattended turn, one rule a line (TASK-040).
 const AgentAllowedKind = "agent_allowed"
 
+// AgentPermissionsKind is the `workspace_prompts.kind` holding how the workspace's agents are held
+// in an unattended turn (TASK-044): `auto` or `rules`, as `protected.Mode` reads it. Blank is a
+// workspace that never chose.
+const AgentPermissionsKind = "agent_permissions"
+
 // defaultPrompt resolves a prompt kind to its built-in text.
 //
 // An unrecognised kind is **not an error**: 2.x answers the review methodology for anything it
@@ -472,10 +477,10 @@ const AgentAllowedKind = "agent_allowed"
 // expects an editor.
 func defaultPrompt(kind string) string {
 	// Text stores with no built-in default: the SDD stages, the standing instructions an agent
-	// console is started with (AGT-019) and the two lists of what agents may and may not run
-	// (AGT-030, TASK-040) — empty means "none".
+	// console is started with (AGT-019), the two lists of what agents may and may not run
+	// (AGT-030, TASK-040) and how they are held to them (TASK-044) — empty means "none".
 	switch kind {
-	case "sdd_stages", AgentInstructionsKind, ProtectedCommandsKind, AgentAllowedKind:
+	case "sdd_stages", AgentInstructionsKind, ProtectedCommandsKind, AgentAllowedKind, AgentPermissionsKind:
 		return ""
 	}
 	if prompt, known := ai.WorkspacePromptKinds[kind]; known {

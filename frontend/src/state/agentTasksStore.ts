@@ -14,7 +14,7 @@ import {
 } from "../lib/ipc/commands";
 import { onAgentTaskChanged } from "../lib/ipc/events";
 import { isLive, isStaleAnswer, TEAM, openingPrompt, reconcile, resumeInConsole } from "../lib/agents/tasks";
-import { CALL_TEXT, callOf, type TaskCall } from "../lib/agents/taskCalls";
+import { CALL_TEXT, callCount, callOf, type TaskCall } from "../lib/agents/taskCalls";
 import { resumeCommandOf, type AgentPreset } from "../lib/agents/presets";
 import { host } from "../lib/bridge/host";
 import type { AgentContender, AgentPipeline, AgentTask } from "../types/domain";
@@ -158,7 +158,7 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
     called.set(task.id, call);
 
     const title = translate(call === "review" ? "tasks.notify.titleReview" : "tasks.notify.title", { title: task.title });
-    const body = translate(CALL_TEXT[call], { n: task.progress?.questions.length ?? 0 });
+    const body = translate(CALL_TEXT[call], { n: callCount(task, call) });
     if (document.hasFocus()) {
       const onBoard = useUiStore.getState().activeView === "agents" && useAgentsStore.getState().mode === "board";
       if (!onBoard) useToastStore.getState().pushToast(`${title} — ${body}`, "info");

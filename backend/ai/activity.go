@@ -35,6 +35,9 @@ type Refusal struct {
 	// What is what it was called with — the command, the address, the path; "" when the engine
 	// did not say.
 	What string
+	// Outside reports a command that asked to run outside the engine's sandbox (AI-067): it was
+	// refused for that, whatever the command is.
+	Outside bool
 }
 
 // The bounds of what is remembered of a run's refusals: a turn that is refused the same command in
@@ -54,17 +57,25 @@ func withRefused(activity *Activity, refused []Refusal) *Activity {
 	if activity == nil {
 		activity = &Activity{Tools: map[string]int{}}
 	}
-	seen := make(map[Refusal]struct{}, len(refused))
+	// By what was asked, not by where it was to run: the same command refused inside the sandbox
+	// and then outside it is one refusal, which asked to leave it.
+	type asked struct{ tool, what string }
+	seen := make(map[asked]int, len(refused))
 	for _, refusal := range refused {
 		refusal.Tool = strings.TrimSpace(refusal.Tool)
 		refusal.What = truncate(strings.TrimSpace(refusal.What), maxRefusalText)
 		if refusal.Tool == "" {
 			continue
 		}
-		if _, dup := seen[refusal]; dup || len(activity.Refused) >= maxRefusals {
+		key := asked{refusal.Tool, refusal.What}
+		if at, dup := seen[key]; dup {
+			activity.Refused[at].Outside = activity.Refused[at].Outside || refusal.Outside
 			continue
 		}
-		seen[refusal] = struct{}{}
+		if len(activity.Refused) >= maxRefusals {
+			continue
+		}
+		seen[key] = len(activity.Refused)
 		activity.Refused = append(activity.Refused, refusal)
 	}
 	return activity

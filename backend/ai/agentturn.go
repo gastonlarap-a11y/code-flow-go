@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
 )
 
 // One unattended turn of an agent on a task (TASK-005).
@@ -52,6 +53,10 @@ type AgentTurn struct {
 	// Allowed are the rules the workspace allows its agents without asking (AI-066): a command,
 	// a site. Claude Code alone can be handed them.
 	Allowed []string
+	// Auto lets what nobody approved ahead run unless the engine's classifier stops it (AI-067),
+	// instead of being refused. It is the workspace's to choose, and Claude Code's alone to do; a
+	// protected command, a commit and a push stay refused.
+	Auto bool
 }
 
 // mcpEngine is the engine an unattended turn's MCP servers reach (AI-065) — and, for the same
@@ -73,6 +78,17 @@ var (
 // was let through to create the branch. Denied to a turn that only reads; `git for-each-ref` lists
 // branches without the second.
 var readingLeaks = []string{"git * --output*", "git branch *"}
+
+// unattendedDenials are refused to every turn that has a shell (AI-067): what a turn changes is
+// recorded for it when it ends, and what leaves the machine is the person's to send. A turn is
+// told so (`system.txt`); this is what holds one that tries anyway, whichever its permission mode
+// — measured 2026-12-07 (Claude Code 2.1.337) under `auto`, alone and after `cd . &&`.
+var unattendedDenials = []string{"git commit *", "git push *"}
+
+// withDenials is patterns and then more, in a slice of its own.
+func withDenials(patterns []string, more ...string) []string {
+	return append(slices.Clone(patterns), more...)
+}
 
 // withServers is tools and, after them, every tool of each server: `mcp__<server>` allows them
 // all, which is how Claude Code names a server's tools in an allow list.
@@ -120,8 +136,11 @@ func agentInvocation(provider string, turn AgentTurn, effort string) Invocation 
 		inv.ReadOnly = true
 		if turn.Shell && ruled {
 			inv.Tools = readingShellTools
-			inv.DenyUnapproved = true
-			inv.DenyCommands = append(slices.Clone(turn.DenyCommands), readingLeaks...)
+			// Refused unless a rule allows it, or — when the workspace says so — unless the
+			// classifier stops it (AI-067). Either way the turn has nothing to edit with, and what
+			// its commands leave in the checkout is removed when it ends (TASK-039).
+			inv.DenyUnapproved, inv.Classify = !turn.Auto, turn.Auto
+			inv.DenyCommands = withDenials(withDenials(turn.DenyCommands, readingLeaks...), unattendedDenials...)
 			inv.AllowRules = turn.Allowed
 		}
 	default:
@@ -132,7 +151,14 @@ func agentInvocation(provider string, turn AgentTurn, effort string) Invocation 
 		if ruled {
 			inv.Tools = askableTools
 			inv.AllowRules = turn.Allowed
+			inv.Classify = turn.Auto
+			inv.DenyCommands = withDenials(turn.DenyCommands, unattendedDenials...)
 		}
+	}
+	// Said here and not by the caller, which does not know which engine the turn is routed to: a
+	// turn on another engine would be told of a classifier and a sandbox it does not have.
+	if inv.Classify {
+		inv.SystemPrompt = strings.TrimSpace(inv.SystemPrompt + "\n\n" + protected.AutoNote)
 	}
 	// The servers written for the turn (AI-065). A read-only turn stays one (AI-057): a server's
 	// tools are named `mcp__…`, which that check lets through, and its caller hands it only the map.

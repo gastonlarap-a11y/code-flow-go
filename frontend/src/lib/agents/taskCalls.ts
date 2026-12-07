@@ -1,13 +1,15 @@
 import type { TranslationKey } from "../i18n/translations";
 import type { AgentTask } from "../../types/domain";
-import { awaitsPlan, isHalted, isPlanned, isTeam, isWorking } from "./tasks";
+import { refusedCount } from "./refusals";
+import { awaitsPlan, awaitsRefused, isHalted, isPlanned, isTeam, isWorking } from "./tasks";
 
 /**
  * What a task that works with no console has come to need the person for (TASK-043): its plan to
- * be approved, its questions answered, a pipeline that stopped short gone on with, a turn that
- * failed looked at — or its work, which is ready to be read.
+ * be approved, its questions answered, what its step was refused decided on (TASK-044), a pipeline
+ * that stopped short gone on with, a turn that failed looked at — or its work, which is ready to
+ * be read.
  */
-export type TaskCall = "plan" | "questions" | "halted" | "failed" | "review";
+export type TaskCall = "plan" | "questions" | "refused" | "halted" | "failed" | "review";
 
 /**
  * What the task, as Go has just said it stands, calls the person for; null while it works, when it
@@ -32,15 +34,21 @@ export function callOf(task: AgentTask, peers: readonly AgentTask[] | null): Tas
   if (isPlanned(task) || awaitsPlan(task)) return "plan";
   if (isHalted(task)) {
     if ((task.progress?.questions.length ?? 0) > 0) return "questions";
+    if (awaitsRefused(task)) return "refused";
     return task.progress?.note === "stopped" ? null : "halted";
   }
   return task.run?.state === "failed" ? "failed" : null;
 }
 
+/** The number a call's text names: how many questions were asked, how many things were refused. */
+export const callCount = (task: AgentTask, call: TaskCall): number =>
+  call === "refused" ? refusedCount(task) : (task.progress?.questions.length ?? 0);
+
 /** What each call says, under the task's title: the body of the notification and of the toast. */
 export const CALL_TEXT: Record<TaskCall, TranslationKey> = {
   plan: "tasks.notify.plan",
   questions: "tasks.notify.questions",
+  refused: "tasks.notify.refused",
   halted: "tasks.notify.halted",
   failed: "tasks.notify.failed",
   review: "tasks.notify.review",

@@ -41,6 +41,7 @@ func (e taskEngine) Turn(ctx context.Context, runID string, turn agenttasks.Turn
 		MCPServers:   turn.MCPServers,
 		Shell:        turn.ReadShell,
 		Allowed:      turn.Allowed,
+		Auto:         turn.Auto,
 	})
 	answer := agenttasks.Outcome{
 		Text: outcome.Text, SessionID: outcome.SessionID, Provider: outcome.Provider, Model: outcome.Model,
@@ -49,7 +50,7 @@ func (e taskEngine) Turn(ctx context.Context, runID string, turn agenttasks.Turn
 	if did := outcome.Activity; did != nil {
 		answer.Seen = &agenttasks.Seen{Tools: did.Tools, Read: did.Read, Refused: make([]agenttasks.Refused, 0, len(did.Refused))}
 		for _, refusal := range did.Refused {
-			answer.Seen.Refused = append(answer.Seen.Refused, agenttasks.Refused{Tool: refusal.Tool, What: refusal.What})
+			answer.Seen.Refused = append(answer.Seen.Refused, agenttasks.Refused{Tool: refusal.Tool, What: refusal.What, Outside: refusal.Outside})
 		}
 	}
 	if usage := outcome.Usage; usage != nil {
@@ -353,6 +354,25 @@ func (w taskWorkplace) Allowed(ctx context.Context, repo string) []string {
 	// The lines left out are Settings' to say, where the person writes them; a turn runs on the rest.
 	rules, _ := protected.Allowed(text)
 	return rules
+}
+
+// Auto reports whether the workspace that repo is a project of leaves what it neither allowed nor
+// protected to the engine's classifier (TASK-044) — which it does unless the person chose
+// otherwise. A choice that cannot be read is read as the stricter one: a turn refused what it
+// would have run is seen and repeated, and one that ran what the person had held it from is not.
+func (w taskWorkplace) Auto(ctx context.Context, repo string) bool {
+	workspaceID, err := w.workspaceOf(ctx, repo)
+	if err != nil {
+		return false
+	}
+	if workspaceID == "" {
+		return true // a repository of no workspace has nobody's choice to read
+	}
+	text, err := w.projects.GetWorkspacePrompt(ctx, workspaceID, workspaces.AgentPermissionsKind)
+	if err != nil {
+		return false
+	}
+	return protected.Mode(text) == protected.ModeAuto
 }
 
 // Restore puts the worktree at path back to its last commit (TASK-039).

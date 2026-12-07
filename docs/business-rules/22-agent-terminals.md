@@ -843,7 +843,10 @@ instructions still gets the file) and into the system prompt of every unattended
 to run one or reach the same effect another way, and — on meeting a refusal — to stop and say which
 command, against what and why. A pipeline step that may ask (TASK-022) is how that reaches the
 person; the person then runs the command themselves, or from a console where it asks for approval.
-**There is no approving a protected command for a background turn.** The list's opposite — what a
+**There is no approving a protected command for a background turn** — not under the workspace's
+"Automatic" permissions either (`23-agent-tasks.md` TASK-044), where a deny rule still wins over
+the engine's classifier; since 3.40.0 every such turn is denied `git commit` and `git push` the
+same way, whatever the list holds. The list's opposite — what a
 background turn may do without asking, kind `agent_allowed` — is `23-agent-tasks.md` TASK-040; a
 protected command stays refused even when a line there matches it, deny being evaluated first.
 

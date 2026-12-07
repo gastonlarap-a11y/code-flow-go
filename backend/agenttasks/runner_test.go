@@ -87,6 +87,8 @@ type fakePlace struct {
 	protected []string
 	// allowed are the rules the workspace allows its agents without asking (TASK-040).
 	allowed []string
+	// auto is the workspace leaving the rest to the engine's classifier (TASK-044).
+	auto bool
 	// strays, when set, is how many uncommitted files each asking finds, the last one repeating:
 	// what a turn that was only to read left behind (TASK-039). restored records what was put back,
 	// and restoreErr is what putting it back answers.
@@ -328,6 +330,12 @@ func (p *fakePlace) Allowed(context.Context, string) []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.allowed
+}
+
+func (p *fakePlace) Auto(context.Context, string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.auto
 }
 
 func (p *fakePlace) Restore(_ context.Context, path string) error {

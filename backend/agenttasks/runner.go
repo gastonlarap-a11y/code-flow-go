@@ -91,6 +91,10 @@ type Turn struct {
 	// Allowed are the rules the workspace allows its agents without asking (TASK-040). Set by the
 	// runner, for every turn alike; an engine that cannot be handed them leaves them out.
 	Allowed []string
+	// Auto leaves what nothing allowed ahead to the engine's own classifier instead of having it
+	// refused (TASK-044). Set by the runner from the workspace's choice, for a turn with a shell;
+	// an engine with no classifier leaves it out.
+	Auto bool
 }
 
 // Toolbox is what a turn is handed to ask besides reading files (TASK-037): the code map of its
@@ -183,6 +187,9 @@ type Workplace interface {
 	// Allowed are the rules the workspace repo belongs to allows its agents without asking
 	// (TASK-040), as the engine reads them; none is nil.
 	Allowed(ctx context.Context, repo string) []string
+	// Auto reports whether the workspace repo belongs to leaves what it neither allowed nor
+	// protected to the engine's classifier (TASK-044), rather than having it refused.
+	Auto(ctx context.Context, repo string) bool
 	// Restore puts the worktree at path back to its last commit, files git does not know
 	// removed (TASK-039): what undoes a turn that was only to read.
 	Restore(ctx context.Context, path string) error
@@ -268,11 +275,26 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Task, error) 
 	if err != nil {
 		return Task{}, err
 	}
+	// Work that queued no turn — a run gone on with past its last step (TASK-044) — ends at once,
+	// and the call waits for it: with no new turn to tell the two apart, an answer read before it
+	// ended would put the card back to waiting after the event that said it had finished.
+	if !r.turnQueued(ctx, task.ID) {
+		work()
+		r.release(task.ID)
+		return r.store.Get(ctx, task.ID)
+	}
 	safego.Go("agent-task-run", func() {
 		defer r.release(task.ID)
 		work()
 	})
 	return r.store.Get(ctx, task.ID)
+}
+
+// turnQueued reports whether a task that has just been begun has a turn waiting to be taken. One
+// that cannot be read is taken to have one: its work is then run as any other is.
+func (r *Runner) turnQueued(ctx context.Context, taskID string) bool {
+	task, err := r.store.Get(ctx, taskID)
+	return err != nil || (task.Run != nil && task.Run.State.live())
 }
 
 // begin makes the task this caller's and records its first turn as queued. It answers the work
@@ -401,9 +423,23 @@ func (r *Runner) beginPipeline(
 			if next := pipeline.afterPlan(at); request.Approve && task.Progress.Awaiting == AwaitingPlan && next < len(pipeline.Steps) {
 				index, approved = next, true
 			}
+			// A step that was refused something (TASK-044): the person goes on without it, at the
+			// step after — past the last one there is none, and the run ends as that step left
+			// it — or has allowed what it needed, and the step takes its turn again.
+			if task.Progress.Awaiting == AwaitingRefused {
+				if request.Approve {
+					index, approved = at+1, true
+				} else {
+					j.redo = task.Progress.Step
+				}
+			}
 		}
 		// How the run was started outlives its halts: a plan changed on request waits again.
 		j.approvePlan = task.Progress.ApprovePlan
+		// So does what the card said of it so far — the folders its steps updated and how its last
+		// review read — which a run that goes on, or ends without another turn, still has to say.
+		j.updated = append(j.updated, task.Progress.Updated...)
+		j.review = task.Progress.Review
 		// What its steps already know is in their conversations; they belong to the folder they
 		// were held in, so only the turns taken where the task works now count.
 		runs, err := r.store.Runs(ctx, task.ID)
@@ -428,10 +464,18 @@ func (r *Runner) beginPipeline(
 				case StepReview:
 					// What that reviewer still stands on, for its next round to be reminded of (TASK-038).
 					delete(j.demanded, past.Step)
-					if verdict, read := parseVerdict(past.Text); read && verdict.Verdict != "ok" {
+					verdict, read := parseVerdict(past.Text)
+					if !read {
+						continue
+					}
+					if verdict.Verdict != "ok" {
 						if required := remarks(verdict.Must); required != "" {
 							j.demanded[past.Step] = required
 						}
+					}
+					// What the last review of the change noted without requiring, for the result.
+					if _, ofPlan := pipeline.checkedPlan(pipeline.Steps[at]); !ofPlan {
+						j.notes = remarks(append(verdict.Should, verdict.Nit...))
 					}
 				default:
 				}
@@ -447,10 +491,25 @@ func (r *Runner) beginPipeline(
 			if pipeline.Steps[index].Kind != StepReview {
 				j.said = feedback
 			}
-			if feedback == "" && pipeline.Steps[index].Kind == StepWork {
+			switch {
+			case j.redo != "" && pipeline.Steps[index].Kind == StepWork:
+				// Told why it is asked again, then what the person added (TASK-044). A context
+				// step is told the same with the rest of what it is handed (contextPrompt).
+				said := feedback
+				if feedback = brief("step-redo"); said != "" {
+					feedback += "\n\nThe person adds:\n" + said
+				}
+			case feedback == "" && pipeline.Steps[index].Kind == StepWork:
 				feedback = "Continue with the task: " + goalOf(task)
 			}
 		}
+	}
+
+	// Gone on with past its last step: there is no turn to take, and the run ends as it stood.
+	// Start waits for work that queued no turn, so what it answers is the task as it ended.
+	if index >= j.end() {
+		last := index - 1
+		return func() { r.finish(jobCtx, j, pipeline.Steps[last], last) }, nil
 	}
 
 	first, halt := r.beginStep(ctx, j, pipeline.Steps[index], feedback)
@@ -640,6 +699,9 @@ func (r *Runner) turn(ctx context.Context, run Run, turn Turn) Run {
 			turn.Allowed = rules
 			turn.SystemPrompt = strings.TrimSpace(turn.SystemPrompt + "\n\n" + protected.AllowedNote(rules))
 		}
+		// And what becomes of everything neither list names (TASK-044). The engine that can do
+		// it is the one that tells the turn, since only it knows it is that engine.
+		turn.Auto = r.place.Auto(ctx, run.RepoPath)
 	}
 
 	// The workspace's context folders, as a console gets them (AGT-028): reached and told about.

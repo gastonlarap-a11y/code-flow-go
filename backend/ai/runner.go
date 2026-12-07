@@ -39,6 +39,10 @@ type Invocation struct {
 	// DenyUnapproved holds the run to AllowedTools, AllowRules and what the engine itself counts as
 	// reading, whatever the person's own configuration of that engine would let through (AI-066).
 	DenyUnapproved bool
+	// Classify hands what nothing approved ahead to the engine's own classifier instead of
+	// refusing it (AI-067): a command runs unless the classifier — or a rule in DenyCommands —
+	// stops it. It wins over DenyUnapproved and AutoApproveEdits. Claude Code alone has one.
+	Classify bool
 	// WorkingDir is the repository the run happens inside.
 	WorkingDir string
 	// AutoApproveEdits is only meaningful for an agentic engine that can write.

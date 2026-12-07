@@ -1,0 +1,6 @@
+In your last turn of this step some of your calls were refused, because nobody was there to approve them. The person has now seen the list: what they chose to allow is allowed from here on, and anything else stays refused.
+
+Do now what you could not do or verify then. What you already did is still here — go on from it, do not start over. Then answer in full again, as your answer now stands: it replaces the earlier one.
+
+The person adds:
+Allowed: Bash(docker ps *), Bash(head *)
