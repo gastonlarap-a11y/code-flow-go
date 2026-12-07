@@ -1,5 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, CircleCheck, CornerDownLeft, FileDiff, GitCommitHorizontal, GitMerge, ListChecks, ListTodo, Play, Route, Sparkles, SquareTerminal, X } from "lucide-react";
+import {
+  ArrowDownToLine,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  CircleAlert,
+  CircleCheck,
+  CornerDownLeft,
+  FileDiff,
+  GitCommitHorizontal,
+  GitMerge,
+  ListChecks,
+  ListTodo,
+  Play,
+  Route,
+  Sparkles,
+  SquareTerminal,
+  X,
+} from "lucide-react";
 import { PendingStrip } from "./PendingStrip";
 import { RefusedList } from "./RefusedList";
 import { RefusedPanel } from "./RefusedPanel";
@@ -11,7 +30,7 @@ import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
 import { Tabs, type TabOption } from "../common/Tabs";
 import { tabPanelProps } from "../common/tabIds";
-import { DiffView } from "../git/DiffView";
+import { ChangedFilesBrowser } from "../git/ChangedFilesBrowser";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useT } from "../../state/languageStore";
 import {
@@ -22,6 +41,7 @@ import {
   listAgentTaskRuns,
   listBranches,
   worktreeChangesSince,
+  worktreeLand,
   worktreeList,
   worktreeMerge,
   worktreeRemove,
@@ -29,7 +49,8 @@ import {
 import { Select } from "../common/Select";
 import { confirmAction } from "../../state/confirmStore";
 import { useToastStore } from "../../state/toastStore";
-import { branchChoices, cleanupAfterMerge, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
+import { branchChoices, checkoutOf, cleanupAfterMerge, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
+import { reportLanding } from "../../lib/agents/worktreeEnd";
 import { diffToText } from "../../lib/diffText";
 import { outcomeOf } from "../../lib/agents/workCheck";
 import { awaitsPlan, awaitsRefused, hasConsole, isHalted, isLive } from "../../lib/agents/tasks";
@@ -48,10 +69,12 @@ import {
   uncommittedCount,
   deliverablePaths,
   diffPath,
+  openTurns,
   parseVerdict,
   planToApprove,
   readPlace,
   remarkRequest,
+  turnGist,
   withRequest,
   worktreeOf,
   type ReviewRemark,
@@ -256,7 +279,7 @@ export function TaskDetailDialog({
         {(inConsole || (task.console_key !== "" && !task.run)) && <ConsoleLine consoleKey={task.console_key} onOpen={onOpenConsole} />}
 
         <div {...tabPanelProps("task-detail", tab)} className="flex flex-col gap-3">
-          {tab === "journey" && <Journey runs={runs} lists={lists} onAsk={ask} />}
+          {tab === "journey" && <Journey runs={runs} waits={replying} lists={lists} onAsk={ask} />}
           {tab === "changes" && (
             <Changes
               task={task}
@@ -418,15 +441,24 @@ function ConsoleLine({ consoleKey, onOpen }: { consoleKey: string; onOpen: ((key
 /** Every turn, oldest first: who did what step, how it ended, what it spent and what it answered. */
 function Journey({
   runs,
+  waits,
   lists,
   onAsk,
 }: {
   runs: AgentTaskRun[] | null;
+  /** Whether the task stopped for the person: its last turn is then what they came to read. */
+  waits: boolean;
   /** The workspace's lists, for what a turn was refused to say where it stands now (TASK-044). */
   lists: WorkspaceRules;
   onAsk: ((remark: ReviewRemark) => void) | undefined;
 }) {
   const t = useT();
+  // Folded to one line each, but for the turn in course and the one that waits (TASK-045). What the
+  // person opened or folded themselves wins over that, for as long as the dialog is open.
+  const [chosen, setChosen] = useState<Readonly<Record<string, boolean>>>({});
+  const openByDefault = useMemo(() => openTurns(runs ?? [], waits), [runs, waits]);
+  const isOpen = (id: string) => chosen[id] ?? openByDefault.includes(id);
+  const setAll = (open: boolean) => setChosen(Object.fromEntries((runs ?? []).map((run) => [run.id, open])));
   // A turn that has just begun is the one being followed (TASK-041): it is brought into view, once
   // per turn — after that the person scrolls where they like.
   const latest = runs?.[runs.length - 1];
@@ -438,39 +470,77 @@ function Journey({
   if (!runs) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.loading")}</p>;
   if (runs.length === 0) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.noRuns")}</p>;
   return (
-    <ol className="flex flex-col gap-2">
-      {runs.map((run, index) => {
-        const state = RUN_STATE[run.state];
-        const verdict = parseVerdict(run.text);
-        const asked = verdict ? null : parseAsk(run.text);
-        const tokens = run.billed_tokens ?? 0;
-        return (
-          <li key={run.id} ref={run.id === following ? followed : undefined} className="rounded-md border border-[var(--cf-border)] p-3">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-badge text-[var(--cf-text-muted)]">
-              <span className="text-ui font-semibold text-[var(--cf-text)]">
-                {index + 1}. {run.step || t("tasks.detail.singleTurn")}
-              </span>
-              <span className="flex items-center gap-1">
-                <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: state.color }} />
-                {t(state.label)}
-              </span>
-              {/* What the turn thought with: its engine, its model, and the effort it was handed (TASK-034). */}
-              {(run.provider || run.model || run.effort) && <span>{[run.provider, run.model, run.effort].filter(Boolean).join(" · ")}</span>}
-              {tokens > 0 && (
-                <span className="tabular-nums">
-                  {t("tasks.detail.spent", { tokens: new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(tokens) })}
+    <div className="flex flex-col gap-2">
+      {runs.length > 1 && (
+        <div className="flex items-center justify-end gap-2">
+          <Button size="sm" icon={ChevronsUpDown} onClick={() => setAll(true)}>
+            {t("tasks.detail.openAll")}
+          </Button>
+          <Button size="sm" icon={ChevronsDownUp} onClick={() => setAll(false)}>
+            {t("tasks.detail.foldAll")}
+          </Button>
+        </div>
+      )}
+      <ol className="flex flex-col gap-2">
+        {runs.map((run, index) => {
+          const state = RUN_STATE[run.state];
+          const verdict = parseVerdict(run.text);
+          const asked = verdict ? null : parseAsk(run.text);
+          const tokens = run.billed_tokens ?? 0;
+          const open = isOpen(run.id);
+          // What a folded turn says of how it ended, in its one line.
+          const gist = verdict
+            ? t(verdict.verdict === "ok" ? "tasks.detail.verdictOk" : "tasks.detail.verdictFix")
+            : asked
+              ? t("tasks.detail.gistAsks", { n: asked.length })
+              : run.error
+                ? turnGist(run.error)
+                : turnGist(run.text);
+          const Chevron = open ? ChevronDown : ChevronRight;
+          return (
+            <li key={run.id} ref={run.id === following ? followed : undefined} className="rounded-md border border-[var(--cf-border)]">
+              {/* The whole line opens and folds the turn; nothing in it is a control of its own. */}
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setChosen((held) => ({ ...held, [run.id]: !open }))}
+                className="flex w-full cursor-pointer flex-col gap-1 rounded-md p-3 text-left hover:bg-overlay-hover"
+              >
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-badge text-[var(--cf-text-muted)]">
+                  <span className="flex items-center gap-1 text-ui font-semibold text-[var(--cf-text)]">
+                    <Chevron size={14} aria-hidden className="shrink-0 text-[var(--cf-text-muted)]" />
+                    {index + 1}. {run.step || t("tasks.detail.singleTurn")}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: state.color }} />
+                    {t(state.label)}
+                  </span>
+                  {/* What the turn thought with: its engine, its model, and the effort it was handed (TASK-034). */}
+                  {(run.provider || run.model || run.effort) && <span>{[run.provider, run.model, run.effort].filter(Boolean).join(" · ")}</span>}
+                  {tokens > 0 && (
+                    <span className="tabular-nums">
+                      {t("tasks.detail.spent", { tokens: new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(tokens) })}
+                    </span>
+                  )}
                 </span>
+                {!open && gist !== "" && (
+                  <span className={`truncate pl-5 text-ui ${run.error && !verdict && !asked ? "text-[var(--cf-danger)]" : "text-[var(--cf-text-muted)]"}`}>{gist}</span>
+                )}
+              </button>
+              {open && (
+                <div className="px-3 pb-3">
+                  {run.message !== "" && <Said text={run.message} />}
+                  {isLive(run) && <LiveActivity runId={run.id} />}
+                  {run.activity && <ActivityLine activity={run.activity} lists={lists} />}
+                  {run.error && <p className="mt-2 text-ui break-words whitespace-pre-line text-[var(--cf-danger)]">{run.error}</p>}
+                  {verdict ? <VerdictView verdict={verdict} onAsk={onAsk} /> : asked ? <AskedView questions={asked} /> : run.text && <Answer text={run.text} />}
+                </div>
               )}
-            </div>
-            {run.message !== "" && <Said text={run.message} />}
-            {isLive(run) && <LiveActivity runId={run.id} />}
-            {run.activity && <ActivityLine activity={run.activity} lists={lists} />}
-            {run.error && <p className="mt-2 text-ui break-words whitespace-pre-line text-[var(--cf-danger)]">{run.error}</p>}
-            {verdict ? <VerdictView verdict={verdict} onAsk={onAsk} /> : asked ? <AskedView questions={asked} /> : run.text && <Answer text={run.text} />}
-          </li>
-        );
-      })}
-    </ol>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -791,14 +861,20 @@ function Changes({
         <MergeWork task={task} site={site} uncommitted={uncommittedCount(work.status)} onError={onError} onMerged={onMerged} />
       )}
 
-      {work.files.length > 0 && <DiffView files={work.files} />}
+      {/* A height of its own: the tree and the diff each scroll inside it, the dialog around it. */}
+      {work.files.length > 0 && (
+        <div className="h-[60vh] min-h-72 shrink-0 overflow-hidden rounded-md border border-[var(--cf-border)]">
+          <ChangedFilesBrowser files={work.files} />
+        </div>
+      )}
     </>
   );
 }
 
 /**
  * Taking a task's work into a branch of the person's, from the detail (TASK-027): no console is
- * needed to merge what a background turn did.
+ * needed for what a background turn did. Brought in as uncommitted changes first (GIT-057); a merge
+ * commit stays beside it, and is the only way into a branch nothing has checked out.
  */
 function MergeWork({
   task,
@@ -816,10 +892,12 @@ function MergeWork({
   const t = useT();
   const [choices, setChoices] = useState<BranchChoices | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  // How many commits the task's branch has that the target does not; null until read.
+  // How many commits the task's branch has that the target does not, and where the target is
+  // checked out — where bringing the work in leaves it; null until read, and when nowhere.
   const [ahead, setAhead] = useState<number | null>(null);
+  const [checkout, setCheckout] = useState<string | null>(null);
   const [cleanup, setCleanup] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"land" | "merge" | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const target = picked ?? choices?.current ?? choices?.local[0] ?? null;
   const { repo_path: repoPath, branch } = site;
@@ -838,8 +916,16 @@ function MergeWork({
     if (!target) return;
     let current = true;
     worktreeList(repoPath, target)
-      .then((all) => current && setAhead(all.find((w) => w.branch === branch)?.ahead ?? null))
-      .catch(() => current && setAhead(null));
+      .then((all) => {
+        if (!current) return;
+        setAhead(all.find((w) => w.branch === branch)?.ahead ?? null);
+        setCheckout(checkoutOf(all, target)?.path ?? null);
+      })
+      .catch(() => {
+        if (!current) return;
+        setAhead(null);
+        setCheckout(null);
+      });
     return () => {
       current = false;
     };
@@ -848,9 +934,26 @@ function MergeWork({
 
   if (!choices || !target) return null;
 
+  const land = async () => {
+    if (!(await confirmAction(t("agents.landConfirm", { branch, target }), false, t("agents.land")))) return;
+    setBusy("land");
+    onError(null);
+    setNote(null);
+    try {
+      const outcome = await worktreeLand(repoPath, site.work_path, target);
+      reportLanding(outcome, branch);
+      await useAgentTasksStore.getState().save({ ...task, status: "done" });
+      onMerged();
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const merge = async () => {
     if (!(await confirmAction(t("agents.mergeConfirm", { branch, target }), false, t("agents.merge")))) return;
-    setBusy(true);
+    setBusy("merge");
     onError(null);
     setNote(null);
     try {
@@ -876,7 +979,7 @@ function MergeWork({
     } catch (e) {
       onError(String(e));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -889,11 +992,21 @@ function MergeWork({
           value={target}
           onChange={setPicked}
           ariaLabel={t("agents.mergeTarget")}
-          disabled={busy}
+          disabled={busy !== null}
           options={choices.local.map((b) => ({ value: b, label: b === choices.current ? t("agents.branchCurrent", { branch: b }) : b }))}
         />
+        {/* Where bringing it in leaves the work, or why it cannot. */}
+        {checkout ? (
+          <span className="text-badge">
+            {t("agents.landHint", { target })}
+            {target !== choices.current && ` ${t("agents.landElsewhere", { target, path: checkout })}`}
+          </span>
+        ) : (
+          <span className="text-badge text-[var(--cf-warning)]">{t("agents.landNoCheckout", { target })}</span>
+        )}
       </label>
-      {ahead !== null && ahead > 1 && <p className="text-badge text-[var(--cf-warning)]">{t("tasks.merge.manyCommits", { n: ahead })}</p>}
+      {/* Only a merge commit carries the branch's commits as they are; brought in, they are one set of changes. */}
+      {!checkout && ahead !== null && ahead > 1 && <p className="text-badge text-[var(--cf-warning)]">{t("tasks.merge.manyCommits", { n: ahead })}</p>}
       {ahead === 0 && <p className="text-badge text-[var(--cf-text-muted)]">{t("agents.nothingToMerge", { target })}</p>}
       {note && (
         <p role="alert" className="text-ui text-[var(--cf-warning)]">
@@ -902,11 +1015,22 @@ function MergeWork({
       )}
       <div className="flex items-center gap-2">
         <label className="flex min-w-0 flex-1 items-center gap-2 text-ui">
-          <Checkbox checked={cleanup} onChange={setCleanup} disabled={busy} />
+          <Checkbox checked={cleanup} onChange={setCleanup} disabled={busy !== null} />
           {t("agents.mergeCleanup")}
         </label>
-        <Button size="sm" variant="primary" icon={GitMerge} pending={busy} disabled={ahead === 0} onClick={() => void merge()}>
-          {t("agents.merge")}
+        <Button size="sm" icon={GitMerge} pending={busy === "merge"} disabled={busy !== null || ahead === 0} onClick={() => void merge()}>
+          {t("agents.mergeCommit")}
+        </Button>
+        <Button
+          size="sm"
+          variant="primary"
+          icon={ArrowDownToLine}
+          pending={busy === "land"}
+          // Nothing to bring when the target has every commit and nothing is left uncommitted.
+          disabled={busy !== null || !checkout || (ahead === 0 && uncommitted === 0)}
+          onClick={() => void land()}
+        >
+          {t("agents.land")}
         </Button>
       </div>
     </fieldset>

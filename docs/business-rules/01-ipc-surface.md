@@ -588,6 +588,8 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `worktree_remove` | `repoPath: string, path: string, force?: bool, deleteBranch?: bool` | `Result&lt;(), string&gt;` | — | `worktreeRemove` |
 | `worktree_merge` | `repoPath: string, branch: string, target: string` | `Result&lt;MergeOutcome, string&gt;` | — | `worktreeMerge` |
 | `worktree_diff` | `repoPath: string, branch: string, target: string` | `Result&lt;FileDiff[], string&gt;` | — | `worktreeDiff` |
+| `worktree_land` | `repoPath: string, path: string, target: string` | `Result&lt;LandOutcome, string&gt;` — `04-git.md` GIT-057 | — | `worktreeLand` |
+| `landed_conflicts` | `repoPath: string` | `Result&lt;Landing, string&gt;` — `04-git.md` GIT-057 | — | `landedConflicts` |
 | `get_review_run_diff` | `id: string` | `Result&lt;FileDiff[] \| null, string&gt;` — `07-review-pipeline.md` REVIEW-049 | — | `getReviewRunDiff` |
 | `preview_pr_review` | `projectId: string, prId: number, level: string` | `Result&lt;ReviewPreview, string&gt;` — `07-review-pipeline.md` REVIEW-052 | — | `previewPrReview` |
 | `resolve_finding_in_worktree` | `projectId: string, findingPrompt: string, branch: string, label?: string, runId?: string` | `Result&lt;WorktreeFix, string&gt;` — `05-ai-engines.md` AI-062 | — | `resolveFindingInWorktree` |

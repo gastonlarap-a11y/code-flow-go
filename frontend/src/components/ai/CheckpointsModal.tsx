@@ -22,6 +22,8 @@ const KIND_LABELS: Record<string, TranslationKey> = {
   chat: "checkpoints.kindChat",
   "fix-finding": "checkpoints.kindFix",
   "replace-all": "checkpoints.kindReplace",
+  // Taken of the branch an agent's work was brought into, just before (GIT-057).
+  land: "checkpoints.kindLand",
 };
 
 /** The undo list: every snapshot taken before something was allowed to rewrite the working tree

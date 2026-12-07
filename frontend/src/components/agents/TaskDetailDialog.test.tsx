@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { AgentTask, AgentTaskRun } from "../../types/domain";
+import type { AgentTask, AgentTaskRun, FileDiffInfo, Worktree } from "../../types/domain";
 
 // Only the module that reaches Go is mocked.
 vi.mock("../../lib/bridge/host", () => ({
@@ -14,6 +14,7 @@ import { invoke } from "../../lib/bridge/host";
 import { useAiRunStore } from "../../state/aiRunStore";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
+import { useConfirmStore } from "../../state/confirmStore";
 import { draftTask } from "../../lib/agents/tasks";
 import { TaskDetailDialog } from "./TaskDetailDialog";
 
@@ -557,5 +558,128 @@ describe("a task followed as a session", () => {
 
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
     expect(started()).toBeUndefined();
+  });
+});
+
+describe("the journey folded (TASK-045)", () => {
+  const answers = () => document.querySelectorAll(".cf-markdown-preview").length;
+
+  it("shows a turn as one line until it is opened, and the one the task waits on open", async () => {
+    open([run({ id: "r1", step: "plan", text: "## The plan\n\n1. first" }), run({ id: "r2", step: "work", text: "All of it is done." })]);
+
+    // The task is under review: its last turn is what there is to read, and it is open.
+    await waitFor(() => expect(answers()).toBe(1));
+    const first = screen.getByRole("button", { name: /1\. plan/ });
+    expect(first.getAttribute("aria-expanded")).toBe("false");
+    // Folded, it says the first thing its answer said.
+    expect(first.textContent).toContain("The plan");
+    expect(screen.getByRole("button", { name: /2\. work/ }).getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(first);
+    await waitFor(() => expect(answers()).toBe(2));
+    expect(first.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("opens and folds every turn at once", async () => {
+    open([run({ id: "r1", step: "plan", text: "The plan." }), run({ id: "r2", step: "work", text: "Done." })]);
+    await waitFor(() => expect(answers()).toBe(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Fold all" }));
+    await waitFor(() => expect(answers()).toBe(0));
+    fireEvent.click(screen.getByRole("button", { name: "Open all" }));
+    await waitFor(() => expect(answers()).toBe(2));
+  });
+
+  it("says in a folded turn's line what a reviewer decided", async () => {
+    open([run({ id: "r1", step: "review", text: '{"verdict":"fix","must":[{"file":"a.ts","line":3,"text":"wrong"}],"should":[],"nit":[]}' }), run({ id: "r2", step: "work", text: "Fixed." })]);
+
+    const review = await screen.findByRole("button", { name: /1\. review/ });
+    expect(review.textContent).toContain("The reviewer asks for changes");
+    // Its remarks are inside, not in the line.
+    expect(screen.queryByText("wrong")).toBeNull();
+  });
+});
+
+describe("a task's work, read and brought in (TASK-027)", () => {
+  const diffOf = (path: string, added: string): FileDiffInfo => ({
+    old_path: path,
+    new_path: path,
+    status: "modified",
+    hunks: [{ header: "@@ -1 +1 @@", lines: [{ origin: "+", content: added, old_lineno: null, new_lineno: 1 }] }],
+  });
+  const listed = (path: string, branch: string, fields: Partial<Worktree> = {}): Worktree => ({
+    path,
+    branch,
+    head: "abc",
+    main: false,
+    managed: true,
+    ahead: 0,
+    behind: 0,
+    changed: 0,
+    prunable: false,
+    ...fields,
+  });
+  const site = run({ branch: "agent/task-1", base: "abc", work_path: "/wt/task-1", text: "Done." });
+  const closed = vi.fn();
+  const called = (command: string) => vi.mocked(invoke).mock.calls.filter(([name]) => name === command);
+
+  // `checkedOut`: whether the branch the work would go into is checked out anywhere.
+  function changes(checkedOut = true) {
+    const held = task(site);
+    useAgentTasksStore.setState({ tasks: [held], workspaceId: "w1" });
+    const answers: Record<string, unknown> = {
+      list_agent_task_runs: [site],
+      worktree_changes_since: [diffOf("src/app/a.ts", "const a = 1;"), diffOf("docs/b.md", "# Notes")],
+      get_status: { staged: [], unstaged: [], untracked: [], conflicted: [] },
+      list_branches: [
+        { name: "main", is_head: checkedOut, is_remote: false, upstream: null, ahead: 0, behind: 0, target: null },
+        { name: "agent/task-1", is_head: false, is_remote: false, upstream: null, ahead: 0, behind: 0, target: null },
+      ],
+      worktree_list: [listed("/repo", checkedOut ? "main" : "", { main: true, managed: false }), listed("/wt/task-1", "agent/task-1", { ahead: 2 })],
+      worktree_land: { status: "landed", target: "main", checkout: "/repo", files: ["src/app/a.ts", "docs/b.md"], conflicts: [], removed: true, remove_error: null },
+      save_agent_task: { ...held, status: "done" },
+    };
+    vi.mocked(invoke).mockImplementation((command: string) => Promise.resolve(answers[command] ?? []));
+    return render(<TaskDetailDialog task={held} initialTab="changes" onClose={closed} />);
+  }
+
+  it("reads the changes as folders and files, one file's diff at a time", async () => {
+    changes();
+
+    const tree = await screen.findByRole("navigation", { name: "Changed files" });
+    expect(tree.textContent).toContain("2 file(s)");
+    // Folders first, each opening into the next; the first file drawn is the one shown.
+    expect(screen.getByRole("button", { name: "docs" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "app" })).toBeTruthy();
+    // A diff line is its sign and its text: matched by the text.
+    await screen.findByText(/# Notes/);
+    expect(screen.queryByText(/const a = 1;/)).toBeNull();
+
+    fireEvent.click(screen.getByText("a.ts"));
+    await screen.findByText(/const a = 1;/);
+    expect(screen.queryByText(/# Notes/)).toBeNull();
+  });
+
+  it("brings the work into the branch as uncommitted changes and finishes the task", async () => {
+    changes();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Bring in" }));
+    await waitFor(() => expect(useConfirmStore.getState().request).not.toBeNull());
+    useConfirmStore.getState().respond("confirm");
+
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    expect(called("worktree_land")[0]?.[1]).toEqual({ repoPath: "/repo", path: "/wt/task-1", target: "main" });
+    expect(called("save_agent_task")[0]?.[1]).toMatchObject({ task: { id: "t1", status: "done" } });
+    // Nothing was committed for the person.
+    expect(called("worktree_merge")).toHaveLength(0);
+  });
+
+  it("offers only a merge commit into a branch nothing has checked out, and says why", async () => {
+    changes(false);
+
+    const bring = await screen.findByRole("button", { name: "Bring in" });
+    await screen.findByText(/main is not checked out anywhere/);
+    expect(bring).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Merge with a commit" })).toHaveProperty("disabled", false);
   });
 });

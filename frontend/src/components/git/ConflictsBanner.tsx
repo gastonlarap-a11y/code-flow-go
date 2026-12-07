@@ -17,6 +17,7 @@ import type { ResolveOutcome } from "./ConflictResolveModal";
 export function ConflictsBanner() {
   const conflicts = useRepoStore((s) => s.conflicts);
   const merging = useRepoStore((s) => s.merging);
+  const landedFrom = useRepoStore((s) => s.landedFrom);
   const resolveConflict = useRepoStore((s) => s.resolveConflict);
   const markConflictResolved = useRepoStore((s) => s.markConflictResolved);
   const completeMerge = useRepoStore((s) => s.completeMerge);
@@ -45,10 +46,16 @@ export function ConflictsBanner() {
     <div className="border-b border-[var(--cf-border)] bg-[color-mix(in_oklab,var(--cf-warning)_10%,transparent)] p-3">
       <div className="mb-2 flex items-center gap-2 text-body font-semibold text-[var(--cf-text)]">
         <AlertTriangle size={14} className="text-[var(--cf-warning)]" />
-        {/* The same conflicts arrive by two roads — a merge, or a stash that would not apply —
-            and telling the user which one they are in is the difference between the footer
-            below making sense and not. */}
-        <span className="flex-1">{merging ? t("conflicts.title") : t("conflicts.titleFromStash")}</span>
+        {/* The same conflicts arrive by three roads — a merge, a stash that would not apply, an
+            agent's work brought in (GIT-057) — and telling the user which one they are in is the
+            difference between the footer below making sense and not. */}
+        <span className="flex-1">
+          {merging
+            ? t("conflicts.title")
+            : landedFrom !== null
+              ? t("conflicts.titleFromLanding", { branch: landedFrom })
+              : t("conflicts.titleFromStash")}
+        </span>
         {conflicts.length > 1 && (
           <Button
             variant="ghost"
@@ -135,6 +142,11 @@ export function ConflictsBanner() {
             {t("conflicts.abortMerge")}
           </Button>
         </div>
+      ) : landedFrom !== null ? (
+        // Nothing to discard with: the discard below is a `reset --hard`, safe only because a
+        // stash still holds what it throws away. A landing has no stash — the agent's worktree and
+        // branch are gone — so the way back is said, and it is the checkpoint taken before it.
+        <p className="text-ui text-[var(--cf-text-muted)]">{t("conflicts.landingWayBack")}</p>
       ) : (
         // No merge to complete, and deliberately no "abort merge": `Merge.Abort` never checks
         // whether a merge is in progress — it is a `reset --hard HEAD` that would take every

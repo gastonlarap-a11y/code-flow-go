@@ -52,6 +52,8 @@ progress (see GIT-034).
 | `worktree_remove` | Removes a worktree, refusing uncommitted work without `force`; deletes only an `agent/` branch (GIT-052). New since the port. |
 | `worktree_merge` | Merges an agent's branch into any local branch, without touching the user's checkout unless it is that branch (GIT-053). New since the port. |
 | `worktree_diff` | What merging an agent's branch into a local branch would bring in (GIT-054). New since the port. |
+| `worktree_land` | Brings a worktree's work, committed or not, into its target's checkout as uncommitted changes, and removes the worktree and its agent branch (GIT-057). New since the port. |
+| `landed_conflicts` | Whether the conflicts a checkout holds were left by such a landing, and from which branch (GIT-057). New since the port. |
 | `commit` | Writes the index as a tree and commits it onto HEAD, signed per the GIT-028 precedence (explicit author → workspace identity → configured signature). |
 | `reset_to_commit` | Moves HEAD (and the current branch) to a commit with soft/mixed/hard semantics (GIT-002). |
 | `list_remotes` | Lists configured remotes and their URLs. |
@@ -679,6 +681,70 @@ The author is whoever git's configuration names there, and the repository's hook
 worktree. The repository's own checkout is never touched.
 **Test coverage**: `worktree_test.go` — nothing to record; tracked and untracked changes recorded on
 the worktree's branch with the given subject; the main checkout's status and HEAD unchanged.
+**Markers**: none
+
+### GIT-057 An agent's work arrives as uncommitted changes
+**Implementation**: `backend/git/land.go` (`LandWorktree`) · `worktree_land`
+**Behaviour**: New since the port. `worktree_land { repoPath, path, target }` brings everything the
+worktree at `path` holds — its commits since it forked **and** what it has not committed, untracked
+files included, ignored ones left out — into the working tree where the local branch `target` is
+checked out, and leaves it there **uncommitted**. Nothing is committed and no branch moves: what the
+agent did shows up in the target's Changes, next to whatever the person already had there.
+
+1. Both working trees are photographed into commits no branch names, each through a temporary index
+   (`read-tree HEAD`, `add -A`, `write-tree`, `commit-tree -p HEAD`). The target's photograph is a
+   checkpoint of kind `land` (GIT-022): the way back, in the checkpoints the person already has.
+2. `git merge-tree --write-tree --no-messages -z <target photo> <worktree photo>` merges the two in
+   the object store; the commit both branches forked from is the base.
+3. Only the paths that differ between the target's photograph and the merged tree are touched in the
+   target's working tree: a removed path is deleted (and the directories it leaves empty), the others
+   are written with `checkout-index` from a temporary index holding the merged tree, so modes,
+   symlinks and line endings are git's.
+4. The target's `HEAD` and index are left as they were: what was staged stays staged, and the
+   arrivals are unstaged changes and untracked files.
+5. The worktree is removed with `--force` and its `agent/` branch deleted (GIT-052).
+
+The answer is `{ status, target, checkout, files, conflicts, removed, remove_error }`: `landed`,
+`nothing` (the worktree held no work; it is removed all the same) or `conflicts`.
+
+**Two agents on one branch.** The second landing merges against the target as the first left it, so
+changes to different parts of a file combine, and changes to the same lines are a conflict.
+
+**Conflicts.** A conflicted path is written with its markers — named after `target` and the
+worktree's branch, not after the photographs — and its three stages are recorded in the target's
+index (`update-index -z --index-info`), which is what a `git merge` leaves: `git status` shows it
+unmerged and the conflict panel resolves it (GIT-017, GIT-018). No merge is in progress, so there is
+nothing to conclude afterwards: a resolved path is a staged change. The worktree is removed all the
+same, since both sides are in the target by then.
+
+**The panel is told which road the conflicts came by.** Conflicts with no merge in progress used to
+mean one thing — a stash that would not apply (GIT-019) — and the panel offers to discard them on
+the strength of it: a `reset --hard`, safe because the stash is still in the list. After a landing
+no stash holds anything, and the same discard would take the agent's work and everything else
+uncommitted with it. A conflicted landing therefore leaves a note — the file `CODEFLOW_LANDED`,
+holding the worktree's branch, in the checkout's **own** git directory (`rev-parse
+--absolute-git-dir`, so a linked worktree has its own) — and `landed_conflicts { repoPath }` answers
+`{ pending, branch }`: `pending` while the note is there **and** a path is still unmerged. Asked with
+nothing unmerged, it removes the note, so the note never outlives its conflicts; a folder that is no
+repository answers `pending: false`. The renderer asks on every read of the merge state with no
+merge in progress — conflicts or not, since that asking is what removes the note
+(`repoStore.landedFrom`) — and the panel then names the
+branch, says that the way back is the restore point taken before the landing, and offers **no
+discard**; each file is resolved as in any other conflict. Writing the note is best effort: without
+it the conflicts are still there to resolve, read as a stash's.
+**Edge cases**: refused, touching nothing, when `target` is checked out nowhere (there is no working
+tree to leave changes in — the merge of GIT-053 is the alternative), when `path` is the repository's
+own checkout, a worktree CodeFlow did not create, one whose directory is gone, or the target's own
+checkout, and while the target still has an unresolved conflict. Landings are serialised. When the
+removal fails after the work arrived, the answer says so (`removed: false`, `remove_error`) rather
+than failing: the work is already in the target. Needs git 2.38 or later, as GIT-053.
+**Test coverage**: `land_test.go` — committed, uncommitted, new and removed files arriving with
+`HEAD` and the staged change untouched; a second agent on another part of a file and on the same
+line (three stages, named markers, resolved through the panel's own command); executable bit and
+CRLF kept; a worktree with no work; a target checked out in another worktree; the five refusals; the
+checkpoint that restores the target; the note a conflicted landing leaves, gone once resolved, and a
+stash's conflicts not read as a landing's. `ConflictsBanner.test.tsx` — the three roads and what each
+offers; `repoStore.test.ts` — when the landing is asked about.
 **Markers**: none
 
 ### GIT-056 How old the picture of the remote is

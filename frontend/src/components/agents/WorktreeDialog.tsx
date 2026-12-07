@@ -1,18 +1,20 @@
 import { useEffect, useState } from "react";
-import { FolderOpen, GitMerge, GitPullRequest, Trash2 } from "lucide-react";
+import { ArrowDownToLine, FolderOpen, GitMerge, GitPullRequest, Trash2 } from "lucide-react";
 import { CreatePrModal } from "../layout/CreatePrModal";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
 import { Select } from "../common/Select";
-import { DiffView, type DiffNotes } from "../git/DiffView";
+import { ChangedFilesBrowser } from "../git/ChangedFilesBrowser";
+import type { DiffNotes } from "../git/DiffView";
 import { WorkCheckPanel } from "./WorkCheckPanel";
 import { WorkReviewPanel } from "./WorkReviewPanel";
 import { TurnsPanel } from "./TurnsPanel";
 import { LineCommentNote } from "./LineCommentNote";
 import { Checkbox } from "../common/Checkbox";
 import { commentAt, FLAG_LABEL, flagsAt, withComment, type LineComment } from "../../lib/agents/workCheck";
-import { getStatus, gitPush, listBranches, openInVsCode, worktreeDiff, worktreeList, worktreeMerge, worktreeRemove } from "../../lib/ipc/commands";
-import { branchChoices, cleanupAfterMerge, defaultMergeTarget, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
+import { getStatus, gitPush, listBranches, openInVsCode, worktreeDiff, worktreeLand, worktreeList, worktreeMerge, worktreeRemove } from "../../lib/ipc/commands";
+import { branchChoices, checkoutOf, cleanupAfterMerge, defaultMergeTarget, holdsWork, mergeChoices, type BranchChoices } from "../../lib/agents/branches";
+import { reportLanding } from "../../lib/agents/worktreeEnd";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { confirmAction } from "../../state/confirmStore";
@@ -34,16 +36,28 @@ type Load =
       worktree: Worktree | null;
       status: RepoStatusInfo | null;
       choices: BranchChoices;
+      /** Where the chosen target is checked out — where bringing the work in leaves it (GIT-057); null when nowhere. */
+      checkout: string | null;
       /** What merging into the chosen target would bring in (GIT-054); the error when it failed. */
       diff: FileDiffInfo[] | string;
     };
 
 /**
- * An agent's worktree: what it did, and the two ways out — merge its branch into a branch the user
- * picks (GIT-053: the checked-out one through the ordinary merge, any other without touching the
- * working copy), or throw it away.
+ * An agent's worktree: what it did, and the ways out. The first is to bring its work into a branch
+ * the user picks, as uncommitted changes there (GIT-057) — nothing is committed for them, and the
+ * worktree and its branch go. A merge commit (GIT-053) and a draft pull request stay beside it, and
+ * so does throwing it away.
  */
-export function WorktreeDialog({ session, onClose }: { session: AgentSession; onClose: () => void }) {
+export function WorktreeDialog({
+  session,
+  closing = false,
+  onClose,
+}: {
+  session: AgentSession;
+  /** Opened by closing the console, whose worktree holds work to decide on first (AGT-038). */
+  closing?: boolean;
+  onClose: () => void;
+}) {
   const t = useT();
   const worktree = session.worktree;
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -87,7 +101,14 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
           against ? worktreeDiff(worktree.repoPath, worktree.branch, against).catch((e: unknown) => String(e)) : [],
         ]);
         if (alive) {
-          setLoad({ kind: "ready", worktree: all.find((w) => w.branch === worktree.branch) ?? null, status, choices: branches, diff });
+          setLoad({
+            kind: "ready",
+            worktree: all.find((w) => w.branch === worktree.branch) ?? null,
+            status,
+            choices: branches,
+            checkout: checkoutOf(all, against ?? null)?.path ?? null,
+            diff,
+          });
         }
       } catch (e) {
         if (alive) setLoad({ kind: "error", message: String(e) });
@@ -144,6 +165,7 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
       : undefined;
   const choices = load.kind === "ready" ? load.choices : null;
   const intoCheckedOut = !!target && target === choices?.current;
+  const checkout = load.kind === "ready" ? load.checkout : null;
   const changedFiles =
     load.kind === "ready" && load.status
       ? [...load.status.staged, ...load.status.unstaged, ...load.status.untracked].map((f) => f.path)
@@ -187,6 +209,31 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
         const task = tasks.tasks.find((held) => held.console_key === session.key);
         if (task) await tasks.save({ ...task, status: "done", console_key: "" });
       }
+      onClose();
+    } catch (e) {
+      useToastStore.getState().pushToast(String(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // The way out offered first (GIT-057): the work arrives where the target is checked out as
+  // uncommitted changes, and the worktree, its branch and this console go.
+  const land = async () => {
+    if (!target) return;
+    if (!(await confirmAction(t("agents.landConfirm", { branch: worktree.branch, target }), false, t("agents.land")))) return;
+    setBusy(true);
+    try {
+      // Stopped first: what is brought in is the worktree as it stands, not as an agent is still writing it.
+      await useAgentsStore.getState().stop(session.key);
+      const outcome = await worktreeLand(worktree.repoPath, worktree.path, target);
+      reportLanding(outcome, worktree.branch);
+      // A worktree git would not remove keeps its console, which is where it is discarded from.
+      if (outcome.removed) await useAgentsStore.getState().remove(session.key);
+      // A task whose console this was is finished: its work is in the person's branch.
+      const tasks = useAgentTasksStore.getState();
+      const task = tasks.tasks.find((held) => held.console_key === session.key);
+      if (task) await tasks.save({ ...task, status: "done", console_key: outcome.removed ? "" : task.console_key });
       onClose();
     } catch (e) {
       useToastStore.getState().pushToast(String(e), "error");
@@ -260,8 +307,17 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
               {t("agents.draftPr")}
             </Button>
           )}
-          <Button icon={GitMerge} variant="primary" pending={busy} disabled={!info || !target || info.ahead === 0} onClick={() => void merge()}>
-            {t("agents.merge")}
+          <Button icon={GitMerge} disabled={busy || !info || !target || info.ahead === 0} onClick={() => void merge()}>
+            {t("agents.mergeCommit")}
+          </Button>
+          <Button
+            icon={ArrowDownToLine}
+            variant="primary"
+            pending={busy}
+            disabled={!info || !target || !checkout || !holdsWork(info)}
+            onClick={() => void land()}
+          >
+            {t("agents.land")}
           </Button>
         </>
       }
@@ -275,6 +331,11 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
       {load.kind === "ready" && !info && <p className="text-ui text-[var(--cf-text-muted)]">{t("agents.worktreeGone")}</p>}
       {info && choices && target && (
         <div className="flex flex-col gap-3 text-ui">
+          {closing && (
+            <p role="status" className="rounded-md border border-[var(--cf-warning)] p-2 text-[var(--cf-text)]">
+              {t("agents.closeHoldsWork")}
+            </p>
+          )}
           <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
             {t("agents.mergeTarget")}
             <Select
@@ -284,8 +345,17 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
               disabled={busy}
               options={choices.local.map((b) => ({ value: b, label: b === choices.current ? t("agents.branchCurrent", { branch: b }) : b }))}
             />
-            {!intoCheckedOut && <span className="text-badge">{t("agents.mergeOtherBranch", { target })}</span>}
+            {/* Where bringing it in leaves the work, or why it cannot. */}
+            {checkout ? (
+              <span className="text-badge">
+                {t("agents.landHint", { target })}
+                {!intoCheckedOut && ` ${t("agents.landElsewhere", { target, path: checkout })}`}
+              </span>
+            ) : (
+              <span className="text-badge text-[var(--cf-warning)]">{t("agents.landNoCheckout", { target })}</span>
+            )}
           </label>
+          {/* Only what a merge commit does afterwards: bringing the work in always removes them. */}
           <label className="flex items-center gap-2 text-[var(--cf-text)]">
             <Checkbox checked={cleanup} onChange={setCleanup} disabled={busy} />
             {t("agents.mergeCleanup")}
@@ -337,8 +407,8 @@ export function WorktreeDialog({ session, onClose }: { session: AgentSession; on
               ) : load.diff.length === 0 ? (
                 <p className="text-[var(--cf-text-muted)]">{t("agents.diffEmpty", { target })}</p>
               ) : (
-                <div className="h-96 overflow-hidden rounded-md border border-[var(--cf-border)]">
-                  <DiffView files={load.diff} notes={diffNotes} />
+                <div className="h-[28rem] overflow-hidden rounded-md border border-[var(--cf-border)]">
+                  <ChangedFilesBrowser files={load.diff} notes={diffNotes} />
                 </div>
               )}
             </section>

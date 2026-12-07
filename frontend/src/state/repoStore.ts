@@ -69,6 +69,11 @@ interface RepoState {
   refreshLastFetch: () => Promise<void>;
   merging: boolean;
   conflicts: ConflictFile[];
+  /**
+   * The branch whose work, brought in, left the conflicts here (GIT-057); null when they came by
+   * another road — a merge, or a stash that would not apply — or there are none.
+   */
+  landedFrom: string | null;
   commitsLoading: boolean;
   /**
    * Bumped whenever what the repo *is* changes under the same path — today, a checkout.
@@ -447,6 +452,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   fetchOnOpenError: null,
   merging: false,
   conflicts: [],
+  landedFrom: null,
   commitsLoading: false,
   projectLoading: false,
   refreshSeq: 0,
@@ -473,6 +479,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       stagedDiff: [],
       merging: false,
       conflicts: [],
+      landedFrom: null,
       lastFetchAt: null,
       fetchOnOpenError: null,
     });
@@ -573,7 +580,10 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       "refresh.mergeState",
       async (path) => {
         const [merging, conflicts] = await Promise.all([api.isMerging(path), api.listConflicts(path)]);
-        return { merging, conflicts };
+        // Asked with no conflicts too (GIT-057): that asking is what removes the note of a landing
+        // whose conflicts are resolved, so it is never read as the road of ones that come later.
+        const landing = merging ? null : await api.landedConflicts(path);
+        return { merging, conflicts, landedFrom: landing?.pending ? landing.branch : null };
       },
       (state) => state,
     ),

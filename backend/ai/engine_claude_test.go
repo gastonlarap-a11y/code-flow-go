@@ -143,6 +143,47 @@ func TestClaudeIsGrantedItsContextFolders(t *testing.T) {
 	assert.NotContains(t, claudeArgs(ai.Invocation{Prompt: "ask"}), "--settings")
 }
 
+// AI-068: a workspace's skills reach a run as a plugin folder of that run alone, and a run that
+// names its tools gets the one that opens a skill — listed and never used without it.
+func TestClaudeLoadsTheWorkspacesSkillsAsAPlugin(t *testing.T) {
+	argsOf := func(inv ai.Invocation) []string { return ai.ClaudeCommands{}.BuildCommand(inv) }
+	after := func(t *testing.T, args []string, flag string) string {
+		t.Helper()
+		i := slices.Index(args, flag)
+		require.GreaterOrEqual(t, i, 0, flag)
+		return args[i+1]
+	}
+
+	t.Run("a run that writes", func(t *testing.T) {
+		args := argsOf(ai.Invocation{
+			Prompt: "do it", SkillsPlugin: "/data/agents/skills-plugin-ab12",
+			AllowedTools: []string{"Read", "Edit", "Bash"}, Tools: []string{"WebFetch"},
+		})
+		assert.Equal(t, "/data/agents/skills-plugin-ab12", after(t, args, "--plugin-dir"))
+		assert.Equal(t, "Read,Edit,Bash,WebFetch,Skill", after(t, args, "--tools"))
+		assert.Equal(t, "Edit,Bash,Skill", after(t, args, "--allowedTools"))
+	})
+
+	t.Run("a run that only reads stays one", func(t *testing.T) {
+		args := argsOf(ai.Invocation{Prompt: "judge", SkillsPlugin: "/p", AllowedTools: []string{"Read", "Grep", "Glob"}})
+		assert.Equal(t, "Read,Grep,Glob,Skill", after(t, args, "--tools"))
+		assert.Equal(t, "Skill", after(t, args, "--allowedTools"), "the three that read are never named bare")
+		assert.Equal(t, "dontAsk", after(t, args, "--permission-mode"), "opening a skill does not make it a run that writes")
+	})
+
+	t.Run("a run with every default tool already has it", func(t *testing.T) {
+		args := argsOf(ai.Invocation{Prompt: "ask", SkillsPlugin: "/p"})
+		assert.Equal(t, "/p", after(t, args, "--plugin-dir"))
+		assert.NotContains(t, args, "--tools")
+	})
+
+	t.Run("no skills, no flag and no tool", func(t *testing.T) {
+		args := argsOf(ai.Invocation{Prompt: "do it", AllowedTools: []string{"Read", "Edit"}})
+		assert.NotContains(t, args, "--plugin-dir")
+		assert.Equal(t, "Read,Edit", after(t, args, "--tools"))
+	})
+}
+
 // AGT-030: the workspace's protected commands are denied to the run, with or without folders, in
 // the one `--settings` it carries.
 func TestClaudeIsRefusedTheProtectedCommands(t *testing.T) {

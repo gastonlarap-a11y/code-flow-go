@@ -361,7 +361,8 @@ export const useAgentTasksStore = create<AgentTasksState>((set, get) => {
         projectId: task.project_id,
         // Shown as the console's own worktree, so its changes, the check and the merge are where
         // they are for any other agent (AGT-023).
-        existingWorktree: run.branch ? { path: run.work_path, branch: run.branch, repoPath: run.repo_path, base: null } : undefined,
+        // The task's, not the console's: closing the console leaves it (AGT-038).
+        existingWorktree: run.branch ? { path: run.work_path, branch: run.branch, repoPath: run.repo_path, base: null, ofTask: true } : undefined,
         repoContext: true,
         workspaceId: task.workspace_id,
         title: task.title,

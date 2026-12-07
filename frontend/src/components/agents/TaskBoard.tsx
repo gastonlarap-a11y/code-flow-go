@@ -15,7 +15,10 @@ import { refusedCount } from "../../lib/agents/refusals";
 import { useAgentsStore } from "../../state/agentsStore";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
-import { confirmAction } from "../../state/confirmStore";
+import { chooseAction, confirmAction } from "../../state/confirmStore";
+import { fateOnClose } from "../../lib/agents/branches";
+import { taskWorktree } from "../../lib/agents/worktreeEnd";
+import { worktreeRemove } from "../../lib/ipc/commands";
 import { pushErrorToast } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import {
@@ -158,9 +161,34 @@ export function TaskBoard({
       await save(pending);
       setEditing(pending);
     });
+  // A task's own worktree goes with it (AGT-038): without asking when it holds no work, and only
+  // after the person chose to discard it when it does. One a console still has is that console's.
   const removeTask = async (task: AgentTask) => {
-    if (!(await confirmAction(t("tasks.confirmDelete", { title: task.title })))) return;
-    await act(() => remove(task.id));
+    const held = consoleOf(task) ? null : await taskWorktree(task.id).catch(() => null);
+    const fate = fateOnClose(held?.worktree ?? null);
+    if (held && fate === "ask") {
+      const { branch, ahead, changed } = held.worktree;
+      const choice = await chooseAction(
+        t("tasks.deleteHoldsWork", { title: task.title, branch, ahead, changed }),
+        [
+          { id: "changes", label: t("tasks.deleteSeeChanges"), variant: "primary" },
+          { id: "discard", label: t("tasks.deleteDiscard"), variant: "danger" },
+        ],
+        true,
+      );
+      // Its changes are where the work is brought in from (TASK-027).
+      if (choice === "changes") setDetail({ task, tab: "changes" });
+      if (choice !== "discard") return;
+    } else if (!(await confirmAction(t("tasks.confirmDelete", { title: task.title })))) {
+      return;
+    }
+    await act(async () => {
+      // The task first: deleting it stops a turn that would still be writing in the worktree.
+      await remove(task.id);
+      if (held && fate !== "leave") {
+        await worktreeRemove(held.repoPath, held.worktree.path, { force: fate === "ask", deleteBranch: true });
+      }
+    });
   };
 
   if (!workspaceId) {

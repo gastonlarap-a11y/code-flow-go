@@ -278,6 +278,9 @@ it never touches the working copy, and a conflict writes nothing and tells the u
 branch out and merge from there.
 Before merging, the dialog shows what the merge would bring in (`worktree_diff`, GIT-054) with
 the app's diff viewer, recomputed when the target changes.
+Since 3.41.0 the dialog's main button is **Bring in** (AGT-037), which leaves the work in the
+target as uncommitted changes; the merge described here is "Merge with a commit", beside it. The
+target, its preselection and the ahead/behind count are the same for both.
 **Why**: with only "the current branch" at both ends, switching branch between launching and
 merging silently put the agent's work on another branch.
 
@@ -846,7 +849,8 @@ person; the person then runs the command themselves, or from a console where it 
 **There is no approving a protected command for a background turn** — not under the workspace's
 "Automatic" permissions either (`23-agent-tasks.md` TASK-044), where a deny rule still wins over
 the engine's classifier; since 3.40.0 every such turn is denied `git commit` and `git push` the
-same way, whatever the list holds. The list's opposite — what a
+same way, whatever the list holds, and since 3.41.0 every console is held to the two as if they
+headed its workspace's list (AGT-039). The list's opposite — what a
 background turn may do without asking, kind `agent_allowed` — is `23-agent-tasks.md` TASK-040; a
 protected command stays refused even when a line there matches it, deny being evaluated first.
 
@@ -863,10 +867,15 @@ around the program"). What keeps an agent out of a system is its having no crede
 - Windows: the rules are written as on any platform (unlike the folders' path rules, AGT-028).
 **Measured** (Claude Code 2.1.337, 2026-12-05): with `Bash(printf beta-protected*)` denied through
 `--settings` and `--dangerously-skip-permissions` on, `printf beta-protected` and
-`true && printf beta-protected` were refused while `printf alpha-ok` ran. **Not measured**: the
-`ask` prompt of an interactive console (it is the documentation's word:
-code.claude.com/docs/en/permission-modes lists "tools matched by an explicit ask rule" among what no
-mode approves by itself); an ACP turn of another engine.
+`true && printf beta-protected` were refused while `printf alpha-ok` ran. The `ask` rule was
+measured where nobody can answer it (same version, 2026-12-07): in print mode under
+`--permission-mode auto`, with `Bash` approved in `--allowedTools` and `Bash(git commit *)` asked
+through `--settings`, `git commit --allow-empty -m measured` did not run — "Claude requested
+permissions to use Bash, but you haven't granted it yet" — so the rule is read before the allow
+and before the mode. **Not measured**: the prompt itself in an interactive console, which has
+nobody to answer it in a test (the documentation's word: code.claude.com/docs/en/permission-modes
+lists "tools matched by an explicit ask rule" among what no mode approves by itself); the same
+rule under `--dangerously-skip-permissions`; an ACP turn of another engine.
 **Frontend dependency**: Settings → Agent consoles → "Protected commands" (`WorkspacePromptEditor`
 on the kind); `CommandPreview`.
 **Markers**: none
@@ -903,8 +912,9 @@ tested; the model's behaviour is not).
 ### AGT-032 A merge that removes what it merged
 **Implementation**: `frontend/src/lib/agents/branches.ts` (`cleanupAfterMerge`) ·
 `WorktreeDialog`, `TaskDetailDialog`
-**Behaviour**: New. The worktree dialog (AGT-017) has "Delete the worktree and its branch after
-merging", ticked by default. After a merge that settles — merged, fast-forwarded or already up to
+**Behaviour**: New. Since 3.41.0 this is the rule of **"Merge with a commit"** only: bringing the
+work in (AGT-037) always removes what it brought. The worktree dialog (AGT-017) has "Delete the
+worktree and its branch after merging", ticked by default. After a merge that settles — merged, fast-forwarded or already up to
 date — the console is stopped, the worktree and its `agent/` branch are removed (`worktree_remove`,
 never forced) and the console leaves the grid; a task whose console it was becomes **done**.
 **Edge cases**:
@@ -1043,3 +1053,123 @@ task and could only be set by writing another preset or by typing `/model` once 
   its conversation and names neither: the conversation carries its own.
 **Frontend dependency**: `ModelEffortFields`; `contextCliOf`.
 **Markers**: none
+
+### AGT-037 An agent's work is brought in, and read as a tree
+**Implementation**: `frontend/src/components/agents/WorktreeDialog.tsx` (`land`) ·
+`TaskDetailDialog.tsx` (`MergeWork`) · `frontend/src/lib/agents/worktreeEnd.ts` (`landingNotices`,
+`reportLanding`) · `frontend/src/lib/agents/branches.ts` (`checkoutOf`, `holdsWork`) ·
+`frontend/src/components/git/ChangedFilesBrowser.tsx` · `frontend/src/lib/changedFiles.ts` ·
+`worktree_land` (`04-git.md` GIT-057)
+**Behaviour**: New in 3.41.0. Merging an agent's branch (AGT-017) put commits on the person's
+branch that the person had not read, written and named by the agent. The main button of the
+worktree dialog, and of a task's Changes (`23-agent-tasks.md` TASK-027), is now **Bring in**: the
+worktree's commits and whatever it holds uncommitted arrive in the checkout of the target branch
+**as uncommitted changes** — in Changes, beside what the person already had there — and the
+worktree and its `agent/` branch are removed. Nothing is committed and no branch moves.
+
+1. The person confirms: the question names the branch and the target and says that the worktree
+   and the branch go.
+2. From a console's dialog the console is stopped first — what is brought in is the worktree as it
+   stands, not as an agent is still writing it.
+3. `worktree_land`. What it answers is said in a toast: how many files arrived; that the worktree
+   held nothing the target lacks; or how many files arrived **in conflict**. When the removal
+   failed after the work arrived, a second toast says so with git's reason.
+4. The repository on screen is refreshed, and with conflicts — when the target's checkout is the
+   repository on screen — Changes opens, where the conflict panel resolves them (GIT-017). The
+   panel says they are an agent's work brought in, names its branch, and does not offer the
+   discard it offers for a stash (GIT-057, `landed_conflicts`).
+5. The console leaves the grid once its worktree is gone, and a task whose console or worktree it
+   was becomes **done**.
+
+**Where it lands.** The hint under the buttons says where: in the repository's own folder, or —
+when the target is checked out in another worktree — in that folder, named. A target checked out
+nowhere has no folder to leave changes in: Bring in is disabled, the hint says why, and "Merge with
+a commit" (AGT-017, AGT-032) and the draft PR are what is offered. Bring in is also disabled for a
+worktree with no work.
+
+**Two agents on one branch.** Each landing merges against the target as the one before left it:
+changes to different parts of a file combine, changes to the same lines are a conflict to resolve
+in Changes (GIT-057).
+
+**The way back** is the checkpoint of kind `land` taken of the target before anything is written
+(GIT-022), listed with the others as "Before bringing in an agent's work".
+
+**Read as a tree.** What a worktree would bring — in this dialog and in a task's Changes — is no
+longer every file's diff one under another. `ChangedFilesBrowser` shows the files as the Changes
+view does, folders and their files, with how many there are and the lines added and removed; the
+chosen file's diff is beside it, the first file chosen to begin with. A file that leaves the list
+gives its place to the first one. The notes written on a line of a diff (AGT-024) work as before.
+**Edge cases**:
+- A refusal of `worktree_land` (GIT-057: an unresolved conflict already in the target, a worktree
+  CodeFlow did not create) is shown as an error in the dialog and nothing is stopped or removed
+  beyond the console already stopped.
+- Landing refreshes what is on screen only when the repository on screen is the target's checkout;
+  work left in another worktree's folder is said in the toast and seen when that folder is opened.
+- An empty list of files shows the tree's empty state, not a blank diff.
+**Frontend dependency**: the files above; `ChangesFileTree`, `DiffView`, `CheckpointsModal`
+(`checkpoints.kindLand`).
+**Markers**: none. **Not measured**: Windows.
+
+### AGT-038 No worktree is left behind by a console or a card
+**Implementation**: `frontend/src/lib/agents/worktreeEnd.ts` (`closeConsole`, `readWorktree`,
+`taskWorktree`) · `frontend/src/lib/agents/branches.ts` (`fateOnClose`, `holdsWork`) ·
+`frontend/src/lib/agents/persist.ts` (`AgentWorktreeRef.ofTask`) · `AgentPane.tsx`, `AgentsView.tsx`,
+`WorktreeDialog.tsx` (`closing`), `TaskBoard.tsx` (`removeTask`)
+**Behaviour**: New in 3.41.0. Closing a console used to leave its worktree and its `agent/` branch
+in the repository for good, and so did deleting a card whose turns had worked in one. What becomes
+of a worktree is now decided when the last thing that used it goes (`fateOnClose`), by what it
+holds — commits its target lacks, or files that are not committed (`holdsWork`, counted against the
+branch it would be merged into, AGT-017):
+
+| The worktree | Closing its console | Deleting its card |
+|---|---|---|
+| holds no work | removed with its branch, never forced; a toast says so | removed with its branch after the usual confirmation |
+| holds work | the console is **not** closed: its worktree dialog opens, saying so — Bring in (AGT-037), Discard, or close the dialog to keep both | a question with the counts: **See its changes** (the detail, on Changes), **Delete and discard the work** (forced), or cancel |
+| cannot be read, or is already gone | the console is closed and nothing is removed | the card is deleted and nothing is removed |
+
+- **A console opened on a task's worktree does not own it** (`ofTask` on the session's worktree,
+  set by "Open in a console", TASK-008): closing it closes the console only. The worktree is the
+  task's, and goes with the card or with its work being brought in. A console whose task has a
+  background turn is treated the same, for a session saved before the mark existed.
+- **A console with no worktree** closes as it always did.
+- A card whose task has a live console is deleted as before; the console still holds the
+  worktree, and closing it follows the first column.
+- Deleting a card stops its running turn first (TASK-002); the worktree is read before that.
+**Edge cases**:
+- A removal that git refuses — a file appeared since it was counted — is shown as an error; the
+  console or the card is gone and the worktree stays, listed in the repository's worktrees.
+- A console that is running is still asked "close it?" first; the rule above follows the answer.
+**Frontend dependency**: the files above; `confirmStore` (`confirmAction`, `chooseAction`).
+**Markers**: none
+
+### AGT-039 A commit and a push are the person's, in every console
+**Implementation**: `backend/shared/protected/protected.go` (`RecordAndSend`, `Held`) ·
+`backend/terminal/registry.go` (`Open`) · `backend/terminal/context.go` (`prepareExtras`) ·
+`backend/terminal/preview.go` · `backend/ai/agentturn.go` (`unattendedDenials`)
+**Behaviour**: New in 3.41.0. What the work is recorded as, and whether it leaves the machine, are
+the person's to decide. A background turn has been denied `git commit` and `git push` since 3.40.0
+(`05-ai-engines.md` AI-067); a console was only as careful as its workspace's list made it. Every
+console is now held to `git commit *` and `git push *` **as if they headed its workspace's
+protected commands** (AGT-030), whatever that list holds and with no setting to turn it off:
+
+| Where | What happens |
+|---|---|
+| A Claude console that carries CodeFlow's settings (AGT-022) | both are `permissions.ask` rules in its settings file: the person is asked before each one, in every permission mode — the automatic one included — and an allow rule does not override it |
+| A console of a workspace, any engine | told: the two patterns head the `PROTECTED COMMANDS` note of its instructions file, which is written even for a workspace with no instructions and no list |
+| Codex, Gemini, OpenCode or any other program | told and no more: nothing CodeFlow writes can refuse it there |
+| A console launched without the workspace's context, on another program | neither |
+
+`plan_agent_command` lists the two first in `protected_commands`, so the command preview shows
+them. Answering the prompt with "yes" is the person asking for that commit; a console told to
+commit by the person asks once and goes on.
+**Why**: with the sandbox off and the automatic mode on, nothing stood between an agent and a
+commit the person had not read.
+**Edge cases**:
+- A workspace that lists `git commit *` itself has it once.
+- The same first-line caveat as AGT-030: a rule compares the command's text, so `git -C x commit`
+  or a script that commits gets past it. The note tells the agent not to reach the effect another
+  way; nothing enforces that.
+- Outside CodeFlow — a `claude` started from the person's own terminal — nothing here applies:
+  that is the person's `~/.claude/settings.json`.
+**Frontend dependency**: `CommandPreview`.
+**Markers**: none. What was measured of the `ask` rule is AGT-030's note.

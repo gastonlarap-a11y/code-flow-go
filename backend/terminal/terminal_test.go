@@ -477,8 +477,17 @@ sleep 60
 	}))
 
 	sessionDir := filepath.Join(hooksRoot, id)
-	_, err = os.Stat(filepath.Join(sessionDir, "settings.json"))
+	raw, err := os.ReadFile(filepath.Join(sessionDir, "settings.json"))
 	require.NoError(t, err)
+	// AGT-039: opened with no workspace and nothing protected, the console still asks the person
+	// before it records or sends anything.
+	var settings struct {
+		Permissions struct {
+			Ask []string `json:"ask"`
+		} `json:"permissions"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &settings))
+	assert.Equal(t, []string{"Bash(git commit *)", "Bash(git push *)"}, settings.Permissions.Ask)
 	registry.Close(id)
 	_, err = os.Stat(sessionDir)
 	assert.True(t, os.IsNotExist(err), "a session's folder goes with it")

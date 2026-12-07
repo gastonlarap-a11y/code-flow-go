@@ -58,7 +58,8 @@ export function AgentsView() {
   const { setLayout, focus, startAll } = useAgentsStore.getState();
 
   const [dialog, setDialog] = useState<
-    { kind: "none" } | { kind: "new" } | { kind: "presets" } | { kind: "worktree"; key: string }
+    // `closing`: opened by closing the console, whose worktree holds work to decide on first (AGT-038).
+    { kind: "none" } | { kind: "new" } | { kind: "presets" } | { kind: "worktree"; key: string; closing?: boolean }
   >({ kind: "none" });
   // Consoles or the task board (23-agent-tasks.md); a console's pane is rebuilt from its snapshot
   // when it comes back on screen (AGT-002), so switching away costs it nothing.
@@ -224,6 +225,7 @@ export function AgentsView() {
                   session={session}
                   webgl={usesWebgl(index)}
                   onReviewWorktree={(k) => setDialog({ kind: "worktree", key: k })}
+                  onCloseHoldsWork={(k) => setDialog({ kind: "worktree", key: k, closing: true })}
                 />
               ) : null;
             })}
@@ -244,7 +246,13 @@ export function AgentsView() {
         />
       )}
       {dialog.kind === "presets" && <PresetsDialog onClose={() => setDialog({ kind: "none" })} />}
-      {reviewing && <WorktreeDialog session={reviewing} onClose={() => setDialog({ kind: "none" })} />}
+      {reviewing && (
+        <WorktreeDialog
+          session={reviewing}
+          closing={dialog.kind === "worktree" && dialog.closing === true}
+          onClose={() => setDialog({ kind: "none" })}
+        />
+      )}
     </div>
   );
 }

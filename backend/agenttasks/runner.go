@@ -95,6 +95,10 @@ type Turn struct {
 	// refused (TASK-044). Set by the runner from the workspace's choice, for a turn with a shell;
 	// an engine with no classifier leaves it out.
 	Auto bool
+	// SkillsPlugin is the folder holding the workspace's enabled skills as the engine loads them
+	// (TASK-046); "" when the workspace has none. Set by the runner, for every turn alike; an
+	// engine that cannot load it leaves it out.
+	SkillsPlugin string
 }
 
 // Toolbox is what a turn is handed to ask besides reading files (TASK-037): the code map of its
@@ -190,6 +194,9 @@ type Workplace interface {
 	// Auto reports whether the workspace repo belongs to leaves what it neither allowed nor
 	// protected to the engine's classifier (TASK-044), rather than having it refused.
 	Auto(ctx context.Context, repo string) bool
+	// Skills stages the enabled skills of the workspace repo belongs to for a turn and answers
+	// the folder that holds them (TASK-046); "" when it has none, or they could not be staged.
+	Skills(ctx context.Context, repo string) string
 	// Restore puts the worktree at path back to its last commit, files git does not know
 	// removed (TASK-039): what undoes a turn that was only to read.
 	Restore(ctx context.Context, path string) error
@@ -680,6 +687,13 @@ func (r *Runner) turn(ctx context.Context, run Run, turn Turn) Run {
 			turn.Protected = patterns
 			turn.SystemPrompt = strings.TrimSpace(turn.SystemPrompt + "\n\n" + protected.Note(patterns))
 		}
+	}
+
+	// The workspace's skills, as a console of it gets them (TASK-046): how this team builds,
+	// tests and names things is as true for a turn nobody attends. The engine lists them to the
+	// model itself, so the turn is told nothing more here.
+	if run.RepoPath != "" {
+		turn.SkillsPlugin = r.place.Skills(ctx, run.RepoPath)
 	}
 
 	// A turn that only reads may run commands that only read where a stray file can be undone:

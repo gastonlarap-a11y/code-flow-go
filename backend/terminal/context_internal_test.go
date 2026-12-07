@@ -14,7 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
 )
+
+// heldNote is what every console with a workspace is told after anything else (AGT-039): that
+// recording and sending the work are the person's, even when the workspace lists nothing.
+var heldNote = "\n\n" + protected.Note(protected.Held(nil))
 
 var (
 	codemapServer = MCPServer{Name: "codemap", Command: "/Apps/Code Flow/CodeFlow", Args: []string{"codemap-mcp", "--root", "/w/it's"}}
@@ -130,7 +135,7 @@ func TestAConsoleIsToldTheAgentItWorksAs(t *testing.T) {
 		assert.Equal(t, source.InstructionsPath("")+".md", extras.InstructionsFile)
 		raw, err := os.ReadFile(extras.InstructionsFile)
 		require.NoError(t, err)
-		assert.Equal(t, "Be brief.\n", string(raw))
+		assert.Equal(t, "Be brief."+heldNote+"\n", string(raw))
 	})
 }
 
@@ -241,7 +246,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 
 		raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
 		require.NoError(t, err)
-		assert.Equal(t, "Be brief.\n\nCONTEXT FOLDERS\n- /work/docs\n", string(raw))
+		assert.Equal(t, "Be brief.\n\nCONTEXT FOLDERS\n- /work/docs"+heldNote+"\n", string(raw))
 	})
 
 	t.Run("a workspace with folders and no instructions still says so", func(t *testing.T) {
@@ -252,7 +257,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 
 		raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
 		require.NoError(t, err)
-		assert.Equal(t, "CONTEXT FOLDERS\n- /work/docs\n", string(raw))
+		assert.Equal(t, "CONTEXT FOLDERS\n- /work/docs"+heldNote+"\n", string(raw))
 	})
 
 	t.Run("the preview lists them, granted and left out", func(t *testing.T) {
@@ -285,28 +290,43 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 
 		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
 		require.NoError(t, err)
-		assert.Equal(t, []string{"terraform apply *"}, extras.Protected)
+		// AGT-039: recording and sending the work come first, in every workspace.
+		held := []string{"git commit *", "git push *", "terraform apply *"}
+		assert.Equal(t, held, extras.Protected)
 		assert.Contains(t, command, "--append-system-prompt-file", "with no folders and no instructions, there is still this to say")
 		raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
 		require.NoError(t, err)
 		assert.Contains(t, string(raw), "PROTECTED COMMANDS\n")
-		assert.Contains(t, string(raw), "- terraform apply *\n")
+		assert.Contains(t, string(raw), "- git commit *\n- git push *\n- terraform apply *\n")
 
 		preview, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", true)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"terraform apply *"}, preview.ProtectedCommands)
+		assert.Equal(t, held, preview.ProtectedCommands)
 		assert.True(t, preview.ProtectedEnforced)
 
 		told, err := previewContext(t.Context(), source, "codex", "/w", "ws-1", false)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"terraform apply *"}, told.ProtectedCommands)
+		assert.Equal(t, held, told.ProtectedCommands)
 		assert.False(t, told.ProtectedEnforced, "Codex is only told")
+	})
 
-		none, err := previewContext(t.Context(), fakeSource{dir: t.TempDir()}, "claude", "/w", "ws-1", true)
+	// AGT-039: a workspace that protects nothing still holds its consoles to asking before a
+	// commit or a push, and says so to whichever engine it is.
+	t.Run("a workspace that lists none still keeps recording and sending to the person", func(t *testing.T) {
+		source := fakeSource{dir: t.TempDir()}
+		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
 		require.NoError(t, err)
-		assert.NotNil(t, none.ProtectedCommands)
-		assert.Empty(t, none.ProtectedCommands)
-		assert.False(t, none.ProtectedEnforced)
+		assert.Equal(t, []string{"git commit *", "git push *"}, extras.Protected)
+		assert.Contains(t, command, "--append-system-prompt-file")
+		raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
+		require.NoError(t, err)
+		assert.Equal(t, strings.TrimSpace(heldNote)+"\n", string(raw))
+
+		preview, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", true)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"git commit *", "git push *"}, preview.ProtectedCommands)
+		assert.True(t, preview.ProtectedEnforced)
+		assert.False(t, preview.Instructions, "the workspace wrote none of its own")
 	})
 }
 
@@ -349,7 +369,7 @@ func TestTheInstructionsNeverReachTheCommandLine(t *testing.T) {
 			if cli == "claude" {
 				raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
 				require.NoError(t, err)
-				assert.Equal(t, secretish+"\n", string(raw))
+				assert.Equal(t, secretish+heldNote+"\n", string(raw))
 				return
 			}
 			if !shellSubstitutes(t.Context()) {
@@ -359,7 +379,7 @@ func TestTheInstructionsNeverReachTheCommandLine(t *testing.T) {
 			require.NoError(t, err)
 			var decoded string
 			require.NoError(t, json.Unmarshal(raw, &decoded), "one TOML basic string, which JSON's is")
-			assert.Equal(t, secretish, decoded)
+			assert.Equal(t, secretish+heldNote, decoded)
 		})
 	}
 }

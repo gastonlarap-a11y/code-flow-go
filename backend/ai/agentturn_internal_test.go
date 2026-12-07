@@ -161,6 +161,19 @@ func TestAnAgentTurnIsHeldToWhatWasApproved(t *testing.T) {
 	}
 }
 
+// AI-068: the workspace's skills go to the engine that loads a plugin folder, for a turn that
+// writes and one that only reads alike; any other engine runs without them.
+func TestATurnsSkillsReachOnlyTheEngineThatLoadsThem(t *testing.T) {
+	const plugin = "/data/agents/skills-plugin-ab12"
+	for _, turn := range []AgentTurn{{Prompt: "do it", SkillsPlugin: plugin}, {Prompt: "judge", ReadOnly: true, SkillsPlugin: plugin}} {
+		assert.Equal(t, plugin, agentInvocation("claude", turn, "").SkillsPlugin)
+		for _, provider := range []string{"codex", "opencode", "gemini"} {
+			assert.Empty(t, agentInvocation(provider, turn, "").SkillsPlugin, provider)
+		}
+	}
+	assert.Empty(t, agentInvocation("claude", AgentTurn{Prompt: "do it"}, "").SkillsPlugin)
+}
+
 // AI-067: a workspace may hand what nobody approved ahead to Claude Code's classifier instead of
 // having it refused. What is denied stays denied, and a turn with no shell is not concerned.
 func TestAnAgentTurnMayBeLeftToTheClassifier(t *testing.T) {

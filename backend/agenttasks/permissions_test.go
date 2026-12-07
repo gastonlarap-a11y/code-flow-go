@@ -194,6 +194,46 @@ func TestATurnIsHandedWhatTheWorkspaceAllowsAndToldSo(t *testing.T) {
 	})
 }
 
+// TASK-046: the workspace's skills reach a turn nobody attends as they reach a console — the one
+// that writes and the one that only reads alike — and a workspace with none hands over nothing.
+func TestATurnIsHandedTheWorkspacesSkills(t *testing.T) {
+	t.Run("a turn that writes", func(t *testing.T) {
+		b := newBench(t)
+		b.place.skills = "/data/agents/skills-plugin-ab12"
+
+		_, err := b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: b.task.ID, Worktree: true})
+		require.NoError(t, err)
+		b.settled(t)
+
+		turn := b.engine.asked()[0]
+		assert.Equal(t, "/data/agents/skills-plugin-ab12", turn.SkillsPlugin)
+		// The engine lists the skills to the model itself: the turn is told nothing more.
+		assert.Equal(t, agenttasks.SystemPrompt, turn.SystemPrompt)
+	})
+
+	t.Run("a step that only reads", func(t *testing.T) {
+		b := newBench(t)
+		b.place.skills = "/data/agents/skills-plugin-ab12"
+		b.engine.outcome = agenttasks.Outcome{Text: "1. touch export.go"}
+
+		b.startApproving(t, planReview)
+
+		plan := b.engine.asked()[0]
+		require.True(t, plan.ReadOnly)
+		assert.Equal(t, "/data/agents/skills-plugin-ab12", plan.SkillsPlugin)
+	})
+
+	t.Run("a workspace with no skills", func(t *testing.T) {
+		b := newBench(t)
+
+		_, err := b.runner.Start(t.Context(), agenttasks.StartRequest{TaskID: b.task.ID, Worktree: true})
+		require.NoError(t, err)
+		b.settled(t)
+
+		assert.Empty(t, b.engine.asked()[0].SkillsPlugin)
+	})
+}
+
 // TASK-040: what a turn was refused is kept with what it did, and read back from the store.
 func TestWhatATurnWasRefusedIsKeptWithWhatItDid(t *testing.T) {
 	refused := []agenttasks.Refused{{Tool: "Bash", What: "go test ./..."}, {Tool: "WebFetch", What: "https://go.dev/doc"}}

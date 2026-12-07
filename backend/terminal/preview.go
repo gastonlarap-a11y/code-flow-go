@@ -25,8 +25,8 @@ type AgentPreview struct {
 	Skills []string `json:"skills"`
 	// ContextFolders are the workspace's context folders, granted or left out (AGT-028).
 	ContextFolders []PreviewFolder `json:"context_folders"`
-	// ProtectedCommands are the workspace's protected commands the console is held to (AGT-030),
-	// as patterns. ProtectedEnforced: its settings ask the person before one runs; false when it
+	// ProtectedCommands are what the console is held to, as patterns: a commit and a push first
+	// (AGT-039), then the workspace's protected commands (AGT-030). ProtectedEnforced: its settings ask the person before one runs; false when it
 	// is only told — Codex, or a Claude console that does not carry CodeFlow's settings.
 	ProtectedCommands []string `json:"protected_commands"`
 	ProtectedEnforced bool     `json:"protected_enforced"`
@@ -79,9 +79,9 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 		if err != nil {
 			return AgentPreview{}, err
 		}
-		extras.Folders, extras.Protected = grant.Dirs, grant.Protected
-		preview.ProtectedCommands = append(preview.ProtectedCommands, grant.Protected...)
-		preview.ProtectedEnforced = protects && len(grant.Protected) > 0
+		extras.Folders, extras.Protected = grant.Dirs, protected.Held(grant.Protected)
+		preview.ProtectedCommands = append(preview.ProtectedCommands, extras.Protected...)
+		preview.ProtectedEnforced = protects
 		for _, folder := range grant.Dirs {
 			preview.ContextFolders = append(preview.ContextFolders, PreviewFolder{
 				Path: folder.Path, Writable: folder.Writable, Protected: protects && !folder.Writable,
@@ -92,7 +92,7 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 		}
 
 		// The folders' note travels in the same file, so there is one to hand over with either.
-		if withFolderNote(instructions, withFolderNote(grant.Note, protected.Note(grant.Protected))) != "" {
+		if withFolderNote(instructions, withFolderNote(grant.Note, protected.Note(extras.Protected))) != "" {
 			stem := source.InstructionsPath(root)
 			switch {
 			case cli == "claude":

@@ -89,6 +89,8 @@ type fakePlace struct {
 	allowed []string
 	// auto is the workspace leaving the rest to the engine's classifier (TASK-044).
 	auto bool
+	// skills is the folder the workspace's skills were staged in for a turn (TASK-046).
+	skills string
 	// strays, when set, is how many uncommitted files each asking finds, the last one repeating:
 	// what a turn that was only to read left behind (TASK-039). restored records what was put back,
 	// and restoreErr is what putting it back answers.
@@ -336,6 +338,12 @@ func (p *fakePlace) Auto(context.Context, string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.auto
+}
+
+func (p *fakePlace) Skills(context.Context, string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.skills
 }
 
 func (p *fakePlace) Restore(_ context.Context, path string) error {

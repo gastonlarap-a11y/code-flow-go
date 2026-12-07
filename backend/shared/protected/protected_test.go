@@ -46,6 +46,30 @@ func TestParse(t *testing.T) {
 	})
 }
 
+// AGT-039: recording and sending the work are held in every workspace, before its own list.
+func TestHeld(t *testing.T) {
+	cases := []struct {
+		name     string
+		patterns []string
+		want     []string
+	}{
+		{"a workspace that lists nothing", nil, []string{"git commit *", "git push *"}},
+		{"before the workspace's own", []string{"terraform apply *", "az *"}, []string{"git commit *", "git push *", "terraform apply *", "az *"}},
+		{"one the workspace listed too is said once", []string{"az *", "git push *"}, []string{"git commit *", "git push *", "az *"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, protected.Held(tc.patterns))
+		})
+	}
+
+	t.Run("each caller gets a list of its own", func(t *testing.T) {
+		first := protected.RecordAndSend()
+		first[0] = "changed"
+		assert.Equal(t, []string{"git commit *", "git push *"}, protected.RecordAndSend())
+	})
+}
+
 func TestClaudeRules(t *testing.T) {
 	assert.Equal(t, []string{"Bash(terraform apply *)", "Bash(az *)"}, protected.ClaudeRules([]string{"terraform apply *", "az *"}))
 	assert.Empty(t, protected.ClaudeRules(nil))

@@ -5,6 +5,7 @@ import { ConsoleAgentDialog } from "./ConsoleAgentDialog";
 import { StopSquare } from "../../lib/ui/icons";
 import { lazyRetry } from "../../lib/lazyRetry";
 import { displayState, stateLabel, withNote } from "../../lib/agents/status";
+import { closeConsole } from "../../lib/agents/worktreeEnd";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
 import { useT } from "../../state/languageStore";
 import { confirmAction } from "../../state/confirmStore";
@@ -22,18 +23,21 @@ export function AgentPane({
   session,
   webgl,
   onReviewWorktree,
+  onCloseHoldsWork,
 }: {
   session: AgentSession;
   /** Whether its console draws with WebGL — decided by the view, under the context cap (AGT-015). */
   webgl: boolean;
   onReviewWorktree: (key: string) => void;
+  /** The console was asked to close and its worktree holds work: the view opens its dialog on that (AGT-038). */
+  onCloseHoldsWork: (key: string) => void;
 }) {
   const t = useT();
   const status = useAgentsStore((s) => (session.sessionId ? s.statuses[session.sessionId] : undefined));
   const focused = useAgentsStore((s) => s.focusedKey === session.key);
   const maximized = useAgentsStore((s) => s.maximizedKey === session.key);
   const synced = useAgentsStore((s) => s.syncKeys.includes(session.key));
-  const { focus, toggleMaximized, toggleSync, start, stop, remove, rename } = useAgentsStore.getState();
+  const { focus, toggleMaximized, toggleSync, start, stop, rename } = useAgentsStore.getState();
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(session.title);
   const [starting, setStarting] = useState(false);
@@ -53,9 +57,13 @@ export function AgentPane({
     }
   };
 
+  // No branch is left behind by closing (AGT-038): a worktree of its own with no work goes with the
+  // console, and one that holds work is decided on in its dialog — nothing is closed until then.
   const close = async () => {
     if (session.sessionId && !(await confirmAction(t("agents.confirmClose", { title: session.title })))) return;
-    await run(() => remove(session.key));
+    await run(async () => {
+      if ((await closeConsole(session)) === "holds_work") onCloseHoldsWork(session.key);
+    });
   };
 
   return (

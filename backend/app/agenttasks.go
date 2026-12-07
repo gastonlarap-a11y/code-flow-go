@@ -42,6 +42,7 @@ func (e taskEngine) Turn(ctx context.Context, runID string, turn agenttasks.Turn
 		Shell:        turn.ReadShell,
 		Allowed:      turn.Allowed,
 		Auto:         turn.Auto,
+		SkillsPlugin: turn.SkillsPlugin,
 	})
 	answer := agenttasks.Outcome{
 		Text: outcome.Text, SessionID: outcome.SessionID, Provider: outcome.Provider, Model: outcome.Model,
@@ -71,6 +72,9 @@ type taskWorkplace struct {
 	// servers are the MCP servers an agent working in root is handed (TASK-037): the code map, then
 	// the workspace's when one is named. Nil is a build without them.
 	servers func(ctx context.Context, root, workspaceID string) ([]terminal.MCPServer, error)
+	// skills stages a workspace's enabled skills as a plugin folder and answers it (TASK-046), ""
+	// when it has none. Nil is a build without them.
+	skills func(ctx context.Context, workspaceID string) (string, error)
 }
 
 func (w taskWorkplace) ProjectPath(ctx context.Context, projectID string) (string, error) {
@@ -373,6 +377,26 @@ func (w taskWorkplace) Auto(ctx context.Context, repo string) bool {
 		return false
 	}
 	return protected.Mode(text) == protected.ModeAuto
+}
+
+// Skills stages the enabled skills of the workspace that repo is a project of and answers their
+// folder (TASK-046).
+//
+// Nothing is an answer too, as for Reach: a turn is never held up for its skills, and one that
+// runs without them does the work the way it would have before there were any.
+func (w taskWorkplace) Skills(ctx context.Context, repo string) string {
+	if w.skills == nil {
+		return ""
+	}
+	workspaceID, err := w.workspaceOf(ctx, repo)
+	if err != nil || workspaceID == "" {
+		return ""
+	}
+	dir, err := w.skills(ctx, workspaceID)
+	if err != nil {
+		return ""
+	}
+	return dir
 }
 
 // Restore puts the worktree at path back to its last commit (TASK-039).

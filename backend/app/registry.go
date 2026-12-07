@@ -659,7 +659,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 			taskEngine{ai: ai.NewOperations(aiRouter, runs, httpClient, credentials)},
 			taskWorkplace{
 				projects: workspaceStore, root: deps.Paths.Worktrees(), verifyCommand: aiRouter.FixVerifyCommand,
-				servers: agentTools.Servers,
+				servers: agentTools.Servers, skills: agentTools.SkillsPlugin,
 			},
 			deps.Emitter)
 		// A pipeline out of quota waits for it instead of halting (TASK-016): the AI layer knows

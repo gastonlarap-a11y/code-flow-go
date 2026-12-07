@@ -9,6 +9,7 @@
 package protected
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -49,6 +50,25 @@ func Parse(text string) []string {
 	return patterns
 }
 
+// RecordAndSend are the two commands no agent runs unasked, in any workspace (AGT-039): what the
+// work is recorded as and whether it leaves the machine are the person's to decide. A fresh slice
+// each call, so no caller's append reaches another's list.
+func RecordAndSend() []string {
+	return []string{"git commit *", "git push *"}
+}
+
+// Held is what a console is held to: recording and sending first, then the workspace's own
+// patterns, each once. Never nil.
+func Held(patterns []string) []string {
+	held := RecordAndSend()
+	for _, pattern := range patterns {
+		if !slices.Contains(held, pattern) {
+			held = append(held, pattern)
+		}
+	}
+	return held
+}
+
 // ClaudeRules are the patterns as Claude Code permission rules, for `permissions.ask` in a console
 // — where the person is there to approve — and `permissions.deny` in an unattended turn.
 //
@@ -57,8 +77,11 @@ func Parse(text string) []string {
 // /permission-modes, 2026-12-05). The deny was measured with Claude Code 2.1.337 the same day:
 // under `--dangerously-skip-permissions`, with `Bash(printf beta-protected*)` denied through
 // `--settings`, `printf beta-protected` and `true && printf beta-protected` were both refused
-// while `printf alpha-ok` ran. The ask is the documentation's word alone: a console's prompt has
-// nobody to answer it in a test.
+// while `printf alpha-ok` ran. The ask was measured where nobody can answer it, 2026-12-07 with
+// the same version: in print mode under `--permission-mode auto`, with `Bash` approved in
+// `--allowedTools` and `Bash(git commit *)` asked through `--settings`, `git commit` did not run —
+// "Claude requested permissions to use Bash, but you haven't granted it yet". The rule is read
+// before the allow and before the mode; in a console that is the prompt the person answers.
 func ClaudeRules(patterns []string) []string {
 	rules := make([]string, 0, len(patterns))
 	for _, pattern := range patterns {

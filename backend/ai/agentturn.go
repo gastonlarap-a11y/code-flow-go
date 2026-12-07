@@ -57,6 +57,9 @@ type AgentTurn struct {
 	// instead of being refused. It is the workspace's to choose, and Claude Code's alone to do; a
 	// protected command, a commit and a push stay refused.
 	Auto bool
+	// SkillsPlugin is the workspace's enabled skills, staged as a plugin folder for the turn
+	// (AI-068); "" when it has none. Claude Code alone loads it.
+	SkillsPlugin string
 }
 
 // mcpEngine is the engine an unattended turn's MCP servers reach (AI-065) — and, for the same
@@ -83,7 +86,7 @@ var readingLeaks = []string{"git * --output*", "git branch *"}
 // recorded for it when it ends, and what leaves the machine is the person's to send. A turn is
 // told so (`system.txt`); this is what holds one that tries anyway, whichever its permission mode
 // — measured 2026-12-07 (Claude Code 2.1.337) under `auto`, alone and after `cd . &&`.
-var unattendedDenials = []string{"git commit *", "git push *"}
+var unattendedDenials = protected.RecordAndSend()
 
 // withDenials is patterns and then more, in a slice of its own.
 func withDenials(patterns []string, more ...string) []string {
@@ -159,6 +162,10 @@ func agentInvocation(provider string, turn AgentTurn, effort string) Invocation 
 	// turn on another engine would be told of a classifier and a sandbox it does not have.
 	if inv.Classify {
 		inv.SystemPrompt = strings.TrimSpace(inv.SystemPrompt + "\n\n" + protected.AutoNote)
+	}
+	// The workspace's skills (AI-068), for the engine that loads a plugin folder.
+	if provider == mcpEngine {
+		inv.SkillsPlugin = turn.SkillsPlugin
 	}
 	// The servers written for the turn (AI-065). A read-only turn stays one (AI-057): a server's
 	// tools are named `mcp__…`, which that check lets through, and its caller hands it only the map.
