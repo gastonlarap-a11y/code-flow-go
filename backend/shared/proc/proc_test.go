@@ -187,6 +187,62 @@ func TestLineSplitting(t *testing.T) {
 	})
 }
 
+// One line past the cap used to end the whole sequence: the scanner failed, nothing read the pipe
+// any more, and the child — a `git diff` over a generated page with a megabyte on one line — sat
+// blocked on its own output for as long as the application ran.
+func TestALineOverTheCapIsCutAndTheRestStillArrives(t *testing.T) {
+	const limit = 1 << 20
+
+	splitters := map[string]func(reader *strings.Reader) []string{
+		"Lines":         func(reader *strings.Reader) []string { return collect(proc.Lines(reader)) },
+		"ProgressLines": func(reader *strings.Reader) []string { return collect(proc.ProgressLines(reader)) },
+	}
+
+	cases := map[string]struct {
+		long int
+	}{
+		"just over the cap":       {limit + 1},
+		"a few bytes over":        {limit + 103_297},
+		"several times the cap":   {5*limit + 17},
+		"exactly twice the cap":   {2 * limit},
+		"exactly the cap is kept": {limit},
+	}
+
+	for splitter, lines := range splitters {
+		for name, tc := range cases {
+			t.Run(splitter+"/"+name, func(t *testing.T) {
+				input := "before\n" + strings.Repeat("x", tc.long) + "\nafter\nlast"
+
+				got := lines(strings.NewReader(input))
+
+				require.Len(t, got, 4, "the long line is one line, and what follows it is not lost")
+				assert.Equal(t, "before", got[0])
+				assert.Equal(t, strings.Repeat("x", limit), got[1], "cut at the cap, nothing invented")
+				assert.Equal(t, "after", got[2])
+				assert.Equal(t, "last", got[3])
+			})
+		}
+	}
+
+	t.Run("a carriage return at the cut does not swallow the next line", func(t *testing.T) {
+		input := strings.Repeat("x", limit-1) + "\rnext\rlast"
+
+		got := collect(proc.ProgressLines(strings.NewReader(input)))
+
+		assert.Equal(t, []string{strings.Repeat("x", limit-1), "next", "last"}, got)
+	})
+
+	t.Run("a multi-byte character split by the cut degrades, it does not fail", func(t *testing.T) {
+		input := strings.Repeat("x", limit-1) + "日本\nafter\n"
+
+		got := collect(proc.Lines(strings.NewReader(input)))
+
+		require.Len(t, got, 2)
+		assert.True(t, utf8.ValidString(got[0]))
+		assert.Equal(t, "after", got[1])
+	})
+}
+
 func shellCommand(script string) (string, []string) {
 	if runtime.GOOS == "windows" {
 		return "cmd", []string{"/C", script}
