@@ -104,6 +104,11 @@ func (c CodexCommands) BuildCommand(inv Invocation) []string {
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model)
 	}
+	// AI-064. A configuration key, as the approval policy below is: `exec` has no flag for it, and
+	// `-c` overrides what the person's `config.toml` says for this run alone.
+	if inv.Effort != "" {
+		args = append(args, "-c", `model_reasoning_effort="`+inv.Effort+`"`)
+	}
 
 	sandbox := "read-only"
 	if inv.AutoApproveEdits {

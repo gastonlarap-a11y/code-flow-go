@@ -133,10 +133,12 @@ func (r *Runner) closeTeam(ctx context.Context, team *Team, lead Task) error {
 			return fmt.Errorf("step %q could not be recorded: %w", step.ID, err)
 		}
 		role := r.roleOf(ctx, lead.WorkspaceID, step.Role)
-		run = r.turn(ctx, run, Turn{
+		turn := Turn{
 			Prompt: run.Prompt, WorkDir: step.Folder, SystemPrompt: withRole(ContextStepSystemPrompt, role),
-			Provider: role.Provider, Model: role.Model, Folders: []extradirs.Dir{{Path: path}},
-		})
+			Folders: []extradirs.Dir{{Path: path}},
+		}
+		turn.Provider, turn.Model, turn.Effort = castAs(role, team.startedWith())
+		run = r.turn(ctx, run, turn)
 		switch {
 		case run.State == RunStopped:
 			return errors.New("stopped")

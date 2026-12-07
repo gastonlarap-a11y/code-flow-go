@@ -130,7 +130,7 @@ worse tool than none.
 
 ### AGT-006 A session can be opened to run a command
 **Implementation**: `backend/terminal/registry.go` (`OpenWith`) · `open_agent_terminal`
-**Behaviour**: `open_agent_terminal { cwd, command?, task?, shell_integration?, cols?, rows?, repo_context?, workspace_id? }` (`task`: AGT-034; the last two: AGT-018) opens a
+**Behaviour**: `open_agent_terminal { cwd, command?, task?, shell_integration?, cols?, rows?, repo_context?, workspace_id? }` (`task`: AGT-034; the last two: AGT-018; `agent_id`, `model` and `effort` came later: AGT-031, AGT-036) opens a
 shell, sized from the start when `cols` and `rows` are given, and types `command` as its first
 line. With the shell integration it waits for the first prompt mark (OSC 133;A) and then for the
 output to stay quiet 100 ms — the mark comes from precmd, before the prompt is drawn and the line
@@ -303,6 +303,10 @@ lets the agent ask "who calls this, what breaks" when it needs to, instead of pa
 map in every conversation.
 **Not done**: OpenCode and Antigravity — neither takes a server on its command line; OpenCode's
 `OPENCODE_CONFIG_CONTENT` would mean adding to the environment.
+**An unattended turn** is handed the same servers, from the same function and in the same encoding
+(`ClaudeMCPConfig`), since `23-agent-tasks.md` TASK-037 — with three differences that follow from
+nobody watching it: a file of its own that is deleted with the turn, `--strict-mcp-config`, and the
+map alone for a turn that only reads.
 
 ### AGT-019 The workspace's instructions and skills for an agent
 **Implementation**: `backend/terminal/context.go` (`prepareExtras`, `planContext`, `shellSubstitutes`)
@@ -353,7 +357,8 @@ original purpose) are not handed yet: those run with `--setting-sources user`, u
   workspace_id}` for exactly what `open_agent_terminal` would type with the context on — the same
   `planContext`, the same paths — plus the servers handed over, those Codex skips for carrying an
   environment, whether the instructions go along (or why not) and the enabled skills. It writes no
-  file and copies no skill. With the context off it shows the preset's command. A task is shown
+  file and copies no skill. With the context off it shows the preset's command — on the model
+  and the effort chosen for the console, when there are any (AGT-036). A task is shown
   the way it is typed — `-- "$(cat task.md)"`, named by its file and never quoted (`shownWithTask`).
 **Edge cases**: the preview uses the project's folder; a console launched into a new worktree gets
 the same flags with that worktree's file paths (the hash of its folder). The `--settings` flag a
@@ -835,7 +840,9 @@ instructions still gets the file) and into the system prompt of every unattended
 to run one or reach the same effect another way, and — on meeting a refusal — to stop and say which
 command, against what and why. A pipeline step that may ask (TASK-022) is how that reaches the
 person; the person then runs the command themselves, or from a console where it asks for approval.
-**There is no approving a protected command for a background turn.**
+**There is no approving a protected command for a background turn.** The list's opposite — what a
+background turn may do without asking, kind `agent_allowed` — is `23-agent-tasks.md` TASK-040; a
+protected command stays refused even when a line there matches it, deny being evaluated first.
 
 `plan_agent_command` answers `protected_commands: string[]` and `protected_enforced: bool`, and the
 command preview says which of the two it is.
@@ -982,4 +989,51 @@ application.
 - A session forgotten after both graces emits none: its loop is the one that would have.
 - The database's write-ahead log is applied on the next start when a shutdown is cut short, so a
   forced quit loses nothing that was committed.
+**Markers**: none
+
+### AGT-036 A console is started on a model and an effort
+**Implementation**: `backend/terminal/engine.go` (`withEngine`) · `backend/terminal/commands.go`
+(`open_agent_terminal`, `plan_agent_command`) · `frontend/src/state/agentsStore.ts` (`launch`,
+`start`) · `frontend/src/lib/agents/persist.ts` · `frontend/src/components/agents/NewAgentDialog.tsx`,
+`TaskDialog.tsx`, `CommandPreview.tsx`
+**Behaviour**: New in 3.37.0. `open_agent_terminal` takes `model` and `effort`, both optional and
+`""` for the program's own. For a command that starts Claude Code or Codex — told by its first
+word, as the context is (AGT-018) — they are flags inserted **right after the program's name**, so
+they reach it whatever follows (`claude --continue`, `codex resume --last`):
+
+| Program | Model | Effort |
+|---|---|---|
+| `claude` | `--model '<model>'` | `--effort <level>` |
+| `codex` | `-c 'model="<model>"'` | `-c 'model_reasoning_effort="<level>"'` |
+
+Codex takes both as configuration overrides because `-c` is the one form every one of its
+subcommands reads. They are inserted **with or without** the workspace's context: they are the
+person's choice for this console, not part of what the workspace hands it. The context's own flags
+(AGT-018) follow them.
+
+- **What the command already says wins.** A preset written as `claude --model haiku` keeps its
+  model and is not handed a second one; the same for `--effort`, for `--flag=value`, and for
+  Codex's `-m`, `--model`, `-c model=…` and `-c model_reasoning_effort=…`.
+- **The model is one shell word**, single-quoted like every path the console types. **The effort
+  is typed only when it is one lower-case word** of at most 16 letters; anything else is not typed.
+- **A command that is neither program is left exactly as it was written**, and so is a plain shell.
+- **They are the console's for good.** The session keeps them (`model`, `effort` in the saved
+  layout, absent for none), and every start of it — Start, Start all, a restart to change its
+  agent (AGT-033), the next run of the app — is on them, with the preset's resume command. The
+  opening task (AGT-034) rides one launch; these do not.
+- **The preview is the line typed.** `plan_agent_command` takes the same `model` and `effort`, and
+  `repo_context` (on when absent): with it off the answer is the command on its model and effort
+  alone, with every list empty — what a console launched without the context types.
+
+The launch dialog and a task's dialog offer both, from the engine's own lists
+(`23-agent-tasks.md` TASK-034), for a preset whose command is one of the two programs.
+**Why**: a preset says which program runs. Which model it thinks with, and how hard, changed per
+task and could only be set by writing another preset or by typing `/model` once the console was up.
+**Edge cases**:
+- A workspace agent's own model and effort are **not** the console's: the agent gives a console
+  its prompt (AGT-031), and the tool and its model stay the ones chosen for the console.
+- A session saved before 3.37 has neither and starts as it always did.
+- A console that continues a background task (TASK-008) is opened with the command that resumes
+  its conversation and names neither: the conversation carries its own.
+**Frontend dependency**: `ModelEffortFields`; `contextCliOf`.
 **Markers**: none

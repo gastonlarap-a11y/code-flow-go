@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CircleAlert, CircleCheck, CornerDownLeft, FileDiff, GitCommitHorizontal, GitMerge, ListChecks, ListTodo, Play, Route, Sparkles, SquareTerminal, X } from "lucide-react";
+import { RefusedList } from "./RefusedList";
 import { StateDot } from "./StateDot";
 import { useAgentsStore } from "../../state/agentsStore";
 import { displayState, stateLabel } from "../../lib/agents/status";
@@ -195,7 +196,7 @@ export function TaskDetailDialog({
         {task.console_key && <ConsoleLine consoleKey={task.console_key} onOpen={onOpenConsole} />}
 
         <div {...tabPanelProps("task-detail", tab)} className="flex flex-col gap-3">
-          {tab === "journey" && <Journey runs={runs} onAsk={ask} />}
+          {tab === "journey" && <Journey runs={runs} workspaceId={task.workspace_id} onAsk={ask} />}
           {tab === "changes" && (
             <Changes task={task} site={site} loaded={runs !== null} work={work} unreadable={unreadable} onDelivered={loadWork} onError={setError} onMerged={onClose} />
           )}
@@ -303,7 +304,15 @@ function ConsoleLine({ consoleKey, onOpen }: { consoleKey: string; onOpen: ((key
 }
 
 /** Every turn, oldest first: who did what step, how it ended, what it spent and what it answered. */
-function Journey({ runs, onAsk }: { runs: AgentTaskRun[] | null; onAsk: ((remark: ReviewRemark) => void) | undefined }) {
+function Journey({
+  runs,
+  workspaceId,
+  onAsk,
+}: {
+  runs: AgentTaskRun[] | null;
+  workspaceId: string;
+  onAsk: ((remark: ReviewRemark) => void) | undefined;
+}) {
   const t = useT();
   if (!runs) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.loading")}</p>;
   if (runs.length === 0) return <p className="text-ui text-[var(--cf-text-muted)]">{t("tasks.detail.noRuns")}</p>;
@@ -323,7 +332,8 @@ function Journey({ runs, onAsk }: { runs: AgentTaskRun[] | null; onAsk: ((remark
                 <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: state.color }} />
                 {t(state.label)}
               </span>
-              {(run.provider || run.model) && <span>{[run.provider, run.model].filter(Boolean).join(" · ")}</span>}
+              {/* What the turn thought with: its engine, its model, and the effort it was handed (TASK-034). */}
+              {(run.provider || run.model || run.effort) && <span>{[run.provider, run.model, run.effort].filter(Boolean).join(" · ")}</span>}
               {tokens > 0 && (
                 <span className="tabular-nums">
                   {t("tasks.detail.spent", { tokens: new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(tokens) })}
@@ -331,7 +341,7 @@ function Journey({ runs, onAsk }: { runs: AgentTaskRun[] | null; onAsk: ((remark
               )}
             </div>
             {isLive(run) && <LiveActivity runId={run.id} />}
-            {run.activity && <ActivityLine activity={run.activity} />}
+            {run.activity && <ActivityLine activity={run.activity} workspaceId={workspaceId} />}
             {run.error && <p className="mt-2 text-ui break-words whitespace-pre-line text-[var(--cf-danger)]">{run.error}</p>}
             {verdict ? <VerdictView verdict={verdict} onAsk={onAsk} /> : run.text && <Answer text={run.text} />}
           </li>
@@ -377,8 +387,11 @@ function LiveActivity({ runId }: { runId: string }) {
   );
 }
 
-/** Where a finished turn read and which tools it called: the answer to "did it look there?". */
-function ActivityLine({ activity }: { activity: AgentTaskActivity }) {
+/**
+ * Where a finished turn read and which tools it called — the answer to "did it look there?" — then
+ * what it was refused (TASK-040) and what a reading turn left behind that was removed (TASK-039).
+ */
+function ActivityLine({ activity, workspaceId }: { activity: AgentTaskActivity; workspaceId: string }) {
   const t = useT();
   return (
     <div className="mt-2 flex flex-col gap-1 text-badge text-[var(--cf-text-muted)]">
@@ -396,6 +409,8 @@ function ActivityLine({ activity }: { activity: AgentTaskActivity }) {
         })}
       </ul>
       <span className="tabular-nums">{activity.tools.map((tool) => `${tool.name} ${tool.count}`).join(" · ")}</span>
+      {activity.undone > 0 && <span className="text-[var(--cf-warning)]">{t("tasks.detail.undone", { count: activity.undone })}</span>}
+      <RefusedList refused={activity.refused} workspaceId={workspaceId} />
     </div>
   );
 }

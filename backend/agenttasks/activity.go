@@ -21,6 +21,17 @@ import (
 type Seen struct {
 	Tools map[string]int
 	Read  []string
+	// Refused are the calls the engine would not make for want of an approval (TASK-040).
+	Refused []Refused
+}
+
+// Refused is one call a turn was refused: nobody was there to approve it, and no rule of the
+// workspace's allowed it (TASK-040).
+type Refused struct {
+	// Tool is the engine's name for the tool: `Bash`, `WebFetch`, `WebSearch`.
+	Tool string `json:"tool"`
+	// What is what it was called with — the command, the address; "" when the engine did not say.
+	What string `json:"what"`
 }
 
 // ToolCount is how often a turn called one tool.
@@ -53,16 +64,22 @@ type Activity struct {
 	// Reads is where the turn worked, then every context folder it could reach — one it read
 	// nothing in included, which is the answer the summary exists for — then elsewhere, when any.
 	Reads []ReadGroup `json:"reads"`
+	// Refused is what the turn was refused, in the order it was (TASK-040).
+	Refused []Refused `json:"refused"`
+	// Undone is how many files a turn that was only to read left in its checkout, which were
+	// removed when it ended (TASK-039); 0 for every other turn.
+	Undone int `json:"undone"`
 }
 
 // summarise turns what the engine said into the turn's summary; nil when it said nothing.
 func summarise(seen *Seen, workDir string, folders []extradirs.Dir) *Activity {
-	if seen == nil || len(seen.Tools) == 0 {
+	if seen == nil || (len(seen.Tools) == 0 && len(seen.Refused) == 0) {
 		return nil
 	}
 	activity := &Activity{
-		Tools: make([]ToolCount, 0, len(seen.Tools)),
-		Reads: make([]ReadGroup, 0, len(folders)+2),
+		Tools:   make([]ToolCount, 0, len(seen.Tools)),
+		Reads:   make([]ReadGroup, 0, len(folders)+2),
+		Refused: append(make([]Refused, 0, len(seen.Refused)), seen.Refused...),
 	}
 	for name, count := range seen.Tools {
 		activity.Tools = append(activity.Tools, ToolCount{Name: name, Count: count})
@@ -138,6 +155,9 @@ func decodeActivity(stored string) *Activity {
 	}
 	if activity.Reads == nil {
 		activity.Reads = []ReadGroup{}
+	}
+	if activity.Refused == nil {
+		activity.Refused = []Refused{} // every turn kept before 3.37
 	}
 	return &activity
 }

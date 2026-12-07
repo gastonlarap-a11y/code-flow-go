@@ -1,0 +1,11 @@
+Do the second.
+
+You are one member of a team working on a larger task: Add the export.
+The approach the team follows: One after the other.
+Your part is only what is described above. The parts yours depends on are already in the checkout you start from.
+
+What those parts say they delivered — read that code before you build on it, the code is what is there:
+- First: Summary — the export writes its header once. Changes — export.go: the header moved out of the loop. Verification — go test ./export passed. Decisions — none. Not done — Nothing.
+
+Other members are doing these — do not do them, and do not edit files that belong to them:
+- First

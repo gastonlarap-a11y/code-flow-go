@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { BookOpen, ChevronDown, Plus, Trash2, Users, Workflow, type LucideIcon } from "lucide-react";
-import { deleteWorkspaceAgent, listWorkspaceAgents, upsertWorkspaceAgent } from "../../lib/ipc/commands";
+import { BookOpen, ChevronDown, Plus, Trash2, Users, UsersRound, Workflow, type LucideIcon } from "lucide-react";
+import { deleteWorkspaceAgent, listWorkspaceAgents, seedWorkspaceAgents, upsertWorkspaceAgent } from "../../lib/ipc/commands";
 import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
-import { EngineModelField } from "./EngineModelField";
+import { ModelEffortFields } from "./ModelEffortFields";
+import { modelAndEffort } from "../../lib/agents/effort";
 import { useTaskProvider } from "../../state/aiProviderStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { confirmAction } from "../../state/confirmStore";
@@ -121,10 +122,30 @@ function AgentsTab({ workspaceId }: { workspaceId: string }) {
     setExpandedId(created.id);
   };
 
+  // The suggested roster (TASK-036): an agent for each role the workspace has nobody for. What it
+  // did is said, because adding nothing looks the same as the button not working.
+  const [seeding, setSeeding] = useState(false);
+  const [seeded, setSeeded] = useState<{ failed: boolean; text: string } | null>(null);
+  const seed = async () => {
+    setSeeding(true);
+    setSeeded(null);
+    try {
+      const before = agents?.length ?? 0;
+      const roster = await seedWorkspaceAgents(workspaceId);
+      setAgents(roster);
+      const added = roster.length - before;
+      setSeeded({ failed: false, text: added > 0 ? t("settings.sddSeedAdded", { count: added }) : t("settings.sddSeedNone") });
+    } catch (e) {
+      setSeeded({ failed: true, text: String(e) });
+    } finally {
+      setSeeding(false);
+    }
+  };
+
   const update = async (agent: WorkspaceAgent, patch: Partial<WorkspaceAgent>) => {
     const next = { ...agent, ...patch };
     setAgents((prev) => (prev ? prev.map((a) => (a.id === agent.id ? next : a)) : prev));
-    await upsertWorkspaceAgent(agent.id, workspaceId, next.name, next.role, next.provider, next.model, next.prompt, next.enabled);
+    await upsertWorkspaceAgent(agent.id, workspaceId, next.name, next.role, next.provider, next.model, next.prompt, next.enabled, next.effort);
   };
 
   const remove = async (agent: WorkspaceAgent) => {
@@ -139,10 +160,20 @@ function AgentsTab({ workspaceId }: { workspaceId: string }) {
     <div>
       <div className="mb-2 flex items-center justify-between">
         <p className="text-relaxed text-[var(--cf-text-muted)]">{t("settings.sddAgentsHint")}</p>
-        <Button variant="ghost" size="sm" icon={Plus} className="shrink-0" onClick={() => void add()}>
-          {t("settings.sddAddAgent")}
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button variant="ghost" size="sm" icon={UsersRound} pending={seeding} tooltip={t("settings.sddSeedHint")} onClick={() => void seed()}>
+            {t("settings.sddSeed")}
+          </Button>
+          <Button variant="ghost" size="sm" icon={Plus} onClick={() => void add()}>
+            {t("settings.sddAddAgent")}
+          </Button>
+        </div>
       </div>
+      {seeded && (
+        <p role={seeded.failed ? "alert" : "status"} className={`mb-2 text-badge ${seeded.failed ? "text-[var(--cf-danger)]" : "text-[var(--cf-text-muted)]"}`}>
+          {seeded.text}
+        </p>
+      )}
 
       <div className="space-y-2">
         {agents.map((agent) => {
@@ -155,7 +186,9 @@ function AgentsTab({ workspaceId }: { workspaceId: string }) {
                   <span className={`truncate text-body font-medium ${agent.enabled ? "" : "text-[var(--cf-text-muted)]"}`}>
                     {agent.name || t("settings.sddNewAgent")}
                   </span>
-                  {agent.model && !isOpen && <span className="truncate font-mono text-badge text-[var(--cf-text-muted)]">{agent.model}</span>}
+                  {(agent.model || agent.effort) && !isOpen && (
+                    <span className="truncate font-mono text-badge text-[var(--cf-text-muted)]">{modelAndEffort(agent.model, agent.effort)}</span>
+                  )}
                 </button>
                 <label className="flex shrink-0 items-center gap-1.5 text-body text-[var(--cf-text-muted)]">
                   <Checkbox checked={agent.enabled} onChange={(checked) => void update(agent, { enabled: checked })} />
@@ -195,14 +228,18 @@ function AgentsTab({ workspaceId }: { workspaceId: string }) {
                         ]}
                       />
                     </div>
-                    {/* Chosen from the engine's own list (TASK-033); with no engine named, the one tasks are routed to. */}
+                    {/* Chosen from the engine's own lists (TASK-033, TASK-034); with no engine named, the one tasks are routed to. */}
                     <div className="min-w-0 flex-1">
-                      <EngineModelField
+                      <ModelEffortFields
                         size="sm"
                         engine={agent.provider || routedEngine}
-                        value={agent.model}
-                        onChange={(model) => void update(agent, { model })}
-                        defaultLabel={t("settings.sddAgentModelDefault")}
+                        model={agent.model}
+                        effort={agent.effort}
+                        onModel={(model) => void update(agent, { model })}
+                        onEffort={(effort) => void update(agent, { effort })}
+                        modelDefault={t("settings.sddAgentModelDefault")}
+                        effortDefault={t("settings.sddAgentEffortDefault")}
+                        effortLabel={t("settings.sddAgentEffort")}
                       />
                     </div>
                   </div>

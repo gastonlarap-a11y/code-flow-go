@@ -150,7 +150,7 @@ hatch implies. When unset (or blank — a stored empty string counts as unset), 
 
 | Engine id | Binary (default) | argv shape | stdin | Output parsing | Error vs auth vs quota | Session resume | Model discovery | Agentic |
 |---|---|---|---|---|---|---|---|---|
-| `claude` | `claude` | `-p <prompt> [--append-system-prompt sp] [--model m] --output-format stream-json --verbose --setting-sources user [--tools t,… --allowedTools t,…] [--permission-mode acceptEdits] [--mcp-config path --strict-mcp-config] [--resume id]` | `inv.stdin_content` piped (CLI reads it) | Last `{"type":"result",…}` line of the stream (whole-buffer JSON fallback) | `is_error` field / stdout parsed even when exit≠0 (stderr is empty on this CLI's own failures) / `quota_signal` on the result text | Native `--resume <session_id>` | None (no listing subcommand, no cache) → frontend curated list | yes |
+| `claude` | `claude` | `-p <prompt> [--append-system-prompt sp] [--model m] --output-format stream-json --verbose --setting-sources user [--tools t,… [--allowedTools t,…] [--strict-mcp-config]] [--permission-mode acceptEdits\|dontAsk] [--mcp-config path --strict-mcp-config] [--resume id]` | `inv.stdin_content` piped (CLI reads it) | Last `{"type":"result",…}` line of the stream (whole-buffer JSON fallback) | `is_error` field / stdout parsed even when exit≠0 (stderr is empty on this CLI's own failures) / `quota_signal` on the result text | Native `--resume <session_id>` | None (no listing subcommand, no cache) → frontend curated list | yes |
 | `codex` | `codex` | `exec [resume id] "<POINTER>" --skip-git-repo-check [--model m] --sandbox {read-only\|workspace-write} -c approval_policy="never" [--cd dir]` | Full brief (system+ask+INPUT) via `stdin_payload` override | stdout = final agent message only | Non-zero exit / `quota_signal` on stderr then stdout | Rollout id scraped from stderr's `session id:` preamble line; `codex exec resume <id>` | `cached_models()` reads `$CODEX_HOME/models_cache.json` (no subcommand spawned) | yes |
 | `gemini` (drives `agy`, the Antigravity CLI) | `agy` | `-p "<inline brief>"` or `-p "<pointer to temp file>" --add-dir <dir>` `[--model m] [--dangerously-skip-permissions] [--continue]` | nothing: `-p` doesn't read stdin, so `stdin_payload` is empty and the input travels inside the brief (AI-054) | stdout only | Non-zero exit / `quota_signal` on stderr then stdout | No native per-conversation resume; `SESSION_SENTINEL` + `--continue` (resumes agy's globally-last conversation) | `list_models_args` = `agy models` | yes |
 | `opencode` | `opencode` | `run "<pointer>" --format json [--model m] [--auto] [--dir cwd] [--session id] --file <payload path>` | nothing: not read by the CLI, so `stdin_payload` is empty and the full brief goes to the attached `--file` (AI-054) | `--format json` event stream: `text` events joined, `error` event wins | `error` event beats exit status / non-zero exit / `quota_signal` | Real `ses_…` id read from every event's `sessionID`; `--session <id>` | `list_models_args` = `opencode models` | yes |
@@ -171,8 +171,10 @@ where `detail` is the first non-empty of stderr/stdout, or a fixed "no output" s
 --verbose` — the *only* combination the CLI accepts alongside `-p`, chosen specifically because
 it emits one JSON event per line as the run happens, which is what the app streams into the run
 log (`ai:output`); plain `json` would print nothing until the process exits.
-`--append-system-prompt` carries `system_prompt`; `--allowedTools` joins `allowed_tools` with
-commas; `auto_approve_edits` maps to `--permission-mode acceptEdits`.
+`--append-system-prompt` carries `system_prompt`; `--tools` joins `allowed_tools` with commas and
+`--allowedTools` those of them that do more than read (`AI-047`); `auto_approve_edits` maps to
+`--permission-mode acceptEdits`, and a run whose tools only read to `--permission-mode dontAsk`
+(`AI-066`).
 
 `interpret_output` (`src/CodeFlow.App/Ai/Engines/Claude.cs`) reads the **last** `{"type":"result",…}` line of stdout
 (`result_payload`, `src/CodeFlow.App/Ai/Engines/Claude.cs` — scans lines in reverse, falls back to parsing the whole
@@ -444,7 +446,9 @@ stored-but-blank per-task override counts as unset (clearing the row in the UI m
    attempt at this passed only the former and changed nothing measurable — `Bash` stayed available
    and went on being called seventeen times in a review that then took nine minutes. Verified against
    the real CLI: with `--tools Read,Grep,Glob` the agent answers that it does not have `Bash` in the
-   session. Both flags carry the same list, because a headless run has nobody to approve anything.
+   session. Both flags carried the same list until 3.37.0, because a headless run has nobody to
+   approve anything; since then `Read`, `Grep` and `Glob` are left out of the second, which is what
+   keeps them to the run's own folders (`AI-047`, `AI-066`).
 5. **Model** — per-task override → task-specific fallback:
    - setting `{provider}_{t.key()}_model`; if present and non-blank, wins outright.
    - else, **only for `AiTask.Commit`**: `engine.commit_message_model()` if it returns a
@@ -1364,7 +1368,7 @@ which is the defect this replaced.
 
 ### AI-028 Claude argv shape
 **Implementation**: `backend/ai/engine_claude.go`
-**Behaviour**: `claude -p <prompt> [--append-system-prompt sp] [--model m] --output-format stream-json --verbose --setting-sources user [--tools t,… --allowedTools t1,t2,…] [--permission-mode acceptEdits] [--mcp-config path --strict-mcp-config] [--resume id]`, with `current_dir` set from `inv.cwd`. `stream-json --verbose` is unconditional — the only flag combination the CLI accepts alongside `-p` that streams events at all.
+**Behaviour**: `claude -p <prompt> [--append-system-prompt sp] [--model m] --output-format stream-json --verbose --setting-sources user [--tools t,… [--allowedTools t1,t2,…] [--strict-mcp-config]] [--permission-mode acceptEdits|dontAsk] [--mcp-config path --strict-mcp-config] [--resume id]`, with `current_dir` set from `inv.cwd`. Which of the bracketed flags a list of tools brings is `AI-047`'s table; the mode is `AI-066`'s. `stream-json --verbose` is unconditional — the only flag combination the CLI accepts alongside `-p` that streams events at all.
 
 `--setting-sources user` is unconditional too, and is the second half of `--strict-mcp-config`'s
 reasoning. `inv.cwd` is the repository under review, so the CLI would otherwise load that
@@ -1409,7 +1413,7 @@ true of `--strict-mcp-config`.
 **Implementation**: `backend/ai/models.go`
 **Behaviour**: `codex_home()` = `$CODEX_HOME` if set, else `~/.codex`. `read_models_cache` parses `{codex_home}/models_cache.json`, keeps entries with `visibility == "list"`, sorts ascending by `priority`. An empty or unreadable/unparsable result is `None` (not `Some(vec![])`), so the frontend's curated fallback applies. No subcommand is spawned.
 **Inputs / outputs**: `&Path -> IReadOnlyList<string>?`.
-**Edge cases**: none beyond the above.
+**Edge cases**: a model's name is its **`slug`** — what `--model` takes — and, when an entry has none, its `id`; an entry with neither is skipped. Until 3.37.0 only `id` was read. Measured on 2026-12-06 against the catalogue codex-cli 0.153.2 writes: every entry has `slug`, `display_name`, `visibility`, `priority`, `default_reasoning_level` and `supported_reasoning_levels`, and **none has `id`** — so every model was skipped, the result was `None`, and the model list for Codex was always the renderer's curated one. Not a `BUG-*` row: this rule never named the key.
 **Frontend dependency**: `list_ai_models` for the `codex` provider.
 **Markers**: none
 
@@ -1552,11 +1556,14 @@ cannot recur silently. Found by CodeFlow reviewing its own pull request.
 |---|---|---|
 | no row | `null`, unless the task is judging (then `["Read","Grep","Glob"]`) | no tool flags — the CLI's own defaults |
 | empty string (every checkbox cleared) | `[]` | `--tools ""`, the CLI's spelling of "disable all tools", plus `--strict-mcp-config` when the run brings no MCP config of its own |
-| `"Read,Grep"` | `["Read","Grep"]` | `--tools Read,Grep --allowedTools Read,Grep` |
+| `"Read,Grep"` | `["Read","Grep"]` | `--tools Read,Grep --strict-mcp-config --permission-mode dontAsk` |
+| `"Read,Bash"` | `["Read","Bash"]` | `--tools Read,Bash --allowedTools Bash --strict-mcp-config` |
+| `"Read,mcp__notes"` | `["Read","mcp__notes"]` | `--tools Read,mcp__notes --allowedTools mcp__notes --permission-mode dontAsk` |
 
-The middle row is the one that changed: clearing the field was already *read* as "no tools" and had
-no way to be *sent* as one, so it silently became "unset". It is also what a review below `ultra`
-now asks for — see `REVIEW-039`.
+The second row is the one that changed first: clearing the field was already *read* as "no tools"
+and had no way to be *sent* as one, so it silently became "unset". It is also what a `basico` review
+and every link review ask for — see `REVIEW-039`. The rows with a list changed in 3.37.0 and are
+explained below.
 
 **Fixed after 3.8.1 — the Go engine had reopened the same gap.** `BuildCommand` tested only the
 list's length and `toolsFor` returned `[]` for an unset row, so "none" reached Claude Code as no
@@ -1571,9 +1578,36 @@ tools — every one a claude.ai connector (Gmail, Google Calendar, Google Drive,
 once `--strict-mcp-config` was added. The empty state now sends both; a run that carries its own
 `--mcp-config` (a review with workspace MCPs) keeps that config, which is already strict.
 
-`--tools` and `--allowedTools` answer different questions and both are sent when there is a list:
-`--tools` is what exists for the run, `--allowedTools` is what runs without asking. Sending only the
-second bounded nothing — seventeen `Bash` calls in one measured review, with zero denials.
+`--tools` and `--allowedTools` answer different questions: `--tools` is what exists for the run,
+`--allowedTools` is what runs without asking. Sending only the second bounded nothing — seventeen
+`Bash` calls in one measured review, with zero denials.
+
+**A list brings three things since 3.37.0**, each measured on 2026-12-06 against Claude Code 2.1.337
+in a disposable folder:
+
+1. **`Read`, `Grep` and `Glob` exist and are not approved ahead** (`approvedAhead`). Claude Code
+   lets a run read inside its working folder and the folders it was added (`--add-dir`) without any
+   approval, and asks for anything outside — which a `-p` run answers with a refusal. Naming `Read`
+   bare in `--allowedTools` approved it everywhere: a run handed `Read,Grep,Glob` both ways read
+   `/etc/hosts`. Left out, the same run read its own folder and its added one, searched them, and was
+   refused `/etc/hosts`, the refusal listed in `permission_denials`. Every other tool of the list is
+   still approved ahead: nothing else has a "where it runs" to fall back on.
+2. **`--strict-mcp-config` when the run brings no MCP config and names no `mcp__` tool**
+   (`namesServer`). The reasoning is the empty state's: a run that names its tools cannot call a
+   server it did not name, and loading the person's servers is cost with no use. A turn with the
+   agents' tools and no flag started with four claude.ai connectors (Docs, Drive, Calendar, Gmail);
+   with it, none. A stored list that names a server of the person's (`mcp__notes`) keeps their
+   servers, since that is where it lives.
+3. **`--permission-mode dontAsk` when every tool of the list reads or is a server's**
+   (`onlyReads`): a review, a judge, a question to the code map, a chat whose stored list is
+   `Read,Grep`. A run that names no mode follows the person's own default, and one whose default
+   approves by itself would let through the read outside the folder that (1) left unapproved.
+   `--json-schema` is unaffected: the structured answer arrived under `dontAsk` with the outside
+   read refused beside it.
+
+**What this does not close**: `--setting-sources user` (`AI-028`) keeps the person's own
+`permissions.allow`, and a person who allowed `Read` bare there has approved it for every run of
+theirs, CodeFlow's included. That is their configuration and the engine does not override it.
 
 ### AI-048 `shared_template`: new key with legacy fallback
 **Implementation**: `backend/ai/commands.go`
@@ -1621,7 +1655,7 @@ second bounded nothing — seventeen `Bash` calls in one measured review, with z
 **Inputs / outputs**: n/a (constants).
 **Edge cases**: none.
 **Frontend dependency**: the seven `default_*_template` commands; `DEFAULT_PR_REVIEW_STANDARD`'s output-format section additionally anchors two frontend parsers (see the "Prompt constants" section above).
-**Markers**: `VERBATIM` (all nine) in 2.x. **Superseded in 3.15**: the prompts were rewritten for this product (the user's decision), are no longer VERBATIM, and `backend/ai/prompts/*.txt` is authoritative. The three judging standards no longer carry an output format; see AI-060.
+**Markers**: `VERBATIM` (all nine) in 2.x. **Superseded in 3.15**: the prompts were rewritten for this product (the user's decision), are no longer VERBATIM, and `backend/ai/prompts/*.txt` is authoritative. The three judging standards no longer carry an output format; see AI-060. **3.37.0** went over the rest for what contradicted itself or the product: the two review levels that hand the engine no tools (`REVIEW_LEVEL_BASICO`, `REVIEW_LEVEL_COMPLETO`) now say what is at hand — the diff and `CODE AROUND THE CHANGES` — and what to do with a finding that depends on code not shown (left out at `basico`; said, with lower confidence, at `completo`), where the standard's "keep reading until you can cite" had nothing to read with; `DEFAULT_TICKET_REVIEW_STANDARD` no longer says both "follow a symbol into the repository" and "what depends on existing code is `no verificable`" — existing code is read to confirm where a changed line leads, is never evidence on its own and is never judged, and only a criterion nothing in the diff bears on is `no verificable` (its outgoing digest is in `formerDefaults`, so an untouched seeded copy is refreshed); `DEFAULT_ANALYZE_TEMPLATE` gained the PR standard's "what makes a finding", its `Blocker` and its calibration of confidence; `FIX_FINDING_SYSTEM_PROMPT` lets a fix change what the fix requires — a caller of a signature it changed, the test of the behaviour it changed — and answers in the finding's language; `DEFAULT_CHAT_SYSTEM_PROMPT` names the product as it is, asks for `file:line` and for what could not be checked, and changes files only when asked. The level header `## NIVEL DE REVISIÓN ACTIVO: {level}` is untouched. **Run once each, which measures nothing** (2026-12-06, Claude Code 2.1.337, a scratch repository with a planted defect): the analysis reported the defect as a `Blocker` at the changed line with its reason; the ticket review at `completo` judged a criterion met by the changed lines on those lines and answered `no verificable`, saying it could open nothing, for the one nothing in the diff bore on; the chat named each caller as `file:line`, said what it had not checked and changed no file; the fix changed the line the finding named and added the test of that behaviour, and nothing else.
 
 ### AI-060 Judging runs answer structured JSON; CodeFlow writes the markdown
 **Implementation**: `backend/ai/structured.go` (`judgingPrompt`, `runJudging`, `CarriesOwnOutputFormat`) · `backend/findings/` (`Decode`, `Validate`, `Salvage`, `Render`, `schema/*.json`) · `backend/ai/prompts/OUTPUT_CONTRACT_*.txt`, `OUTPUT_FORMAT_*_MARKDOWN.txt` · `frontend/src/components/settings/ReviewOutputModeSetting.tsx`, `OwnOutputFormatNotice.tsx`
@@ -1733,6 +1767,54 @@ After the turn the agent's stdin is closed; one that has not exited 3 s later is
 **Edge cases**: the process gets `proc.Environment` — no credential (`SEC-007`); OpenCode reads its own login. A line on stdout that is not JSON is shown in the log and ignored. An output schema (`AI-061`) is not enforced on this path — the protocol has no field for one — and the caller's validation and repair run as for any engine that ignored it.
 **Frontend dependency**: Settings → Agent consoles carries the switch (`AgentTransportSetting`).
 **Markers**: none. **Measured live** on `opencode acp` 1.19.6 with a free model, on a throwaway repository (2026-12-05): a turn that reads, edits and answers; a read-only turn that leaves the checkout unchanged; a conversation continued in a new process (`session/load`) without its history leaking into the answer; a stop, answered by the agent within a second, leaving no process. **Not measured**: a permission request (OpenCode's defaults never send one) and a non-zero cost (the free models report `0`).
+
+### AI-064 An agent turn can be asked for a reasoning effort
+**Implementation**: `backend/ai/effort.go` (`EffortLevels`, `EffortFor`) · `backend/ai/runner.go` (`Invocation.Effort`) · `backend/ai/engine_claude.go` · `backend/ai/engine_cli.go` (Codex) · `backend/ai/agentturn.go` (`AgentTurn.Effort`, `AgentOutcome.Effort`) · `frontend/src/lib/agents/effort.ts`
+**Behaviour**: written here, not ported. An unattended agent turn (`TASK-005`) carries an `effort`: how hard its model is asked to think. `""` is the engine's own default and adds nothing to the command line — which is every turn written before this.
+
+| Engine | Levels, lowest first | How it is handed over |
+|---|---|---|
+| Claude Code | `low`, `medium`, `high`, `xhigh`, `max` | `--effort <level>`, after `--model` |
+| Codex | `low`, `medium`, `high`, `xhigh`, `max` | `-c model_reasoning_effort="<level>"`, after `--model` |
+| agy, OpenCode (the run command and ACP) | none | nothing: the effort is dropped |
+
+`EffortFor(provider, level)` decides, at the one place a turn is handed to its engine: the level, trimmed and lower-cased, when that engine takes it; `""` otherwise. **An effort the engine does not take is dropped, never an error** — it travels with a task's template and a workspace's agents (`23-agent-tasks.md` TASK-034), and those outlive the engine they were written for. The outcome reports the effort the engine was really handed, which is what the turn's row keeps.
+
+The renderer's copy of the levels (`effort.ts`) decides what is offered; `TestTheEffortLevelsMatchTheRenderer` reads that file and fails when the two lists differ.
+**Inputs / outputs**: no command added. `effort` on the requests that start agent work (TASK-034) and on a console (`22-agent-terminals.md` AGT-036).
+**Edge cases**: only agent turns take it — a review, a chat, a commit message and a fix are asked as before. The levels are the engine's, not each model's: Codex's catalogue lists one more (`ultra`) for one of its models, and it is not offered. Claude Code reads `CLAUDE_CODE_EFFORT_LEVEL` from the environment over the flag; the turn's environment is `proc.Environment`, which neither adds nor removes it (`SEC-007`).
+**Frontend dependency**: `EffortField`, `ModelEffortFields`.
+**Markers**: none. **Measured** (2026-12-06): Claude Code 2.1.337 answers an unknown `--effort` with `Valid values: low, medium, high, xhigh, max`. codex-cli 0.153.2: every model in the catalogue it keeps (`~/.codex/models_cache.json`) declares those five in `supported_reasoning_levels`; a real `codex exec -m <model> -c 'model_reasoning_effort="low"'` printed `reasoning effort: low` in its header and answered. The override is not validated when it is read — `"bogus"` is printed back the same way — so what keeps an unknown level from the engine is `EffortFor`. **Not measured**: agy and OpenCode, which is why they are offered none.
+
+### AI-065 An agent turn can be started on MCP servers of its own
+**Implementation**: `backend/ai/agentturn.go` (`AgentTurn.MCPConfig`, `AgentTurn.MCPServers`, `agentInvocation`, `withServers`, `mcpEngine`) · `backend/ai/engine_claude.go` (`--mcp-config`, `--strict-mcp-config`)
+**Behaviour**: written here, not ported. An unattended agent turn (`TASK-005`) may name a file of MCP servers and the servers in it. On **Claude Code** the turn is started with `--mcp-config <file> --strict-mcp-config` — those servers and no other, whatever the person or the repository configures — and each server is appended to the turn's tools as `mcp__<name>`, in both `--tools` and `--allowedTools`, which allows every tool that server has. **On any other engine both fields are dropped, never an error**: Codex takes servers as configuration overrides and has no allow list to hold them to, agy and OpenCode take none; the turn runs as one with no servers.
+
+A read-only turn (AI-057) stays one: its tools are `Read`, `Grep`, `Glob` and the `mcp__…` names, which `checkReadOnly` lets through. That check cannot tell a server that reads from one that writes — **the caller answers for it**, and the one caller (`23-agent-tasks.md` TASK-037) hands a read-only turn the code map alone.
+**Inputs / outputs**: no command added. The file is the caller's to write and remove.
+**Edge cases**: a turn with no file brings no `--mcp-config`; since 3.37.0 it still carries `--strict-mcp-config` by itself, like any run that names its tools and no server (`AI-047`), so the person's own servers are not loaded into it. Servers named without a file are ignored. The tools every read-only turn shares (`defaultJudgingTools`) are copied, never appended to. A server's name is the caller's to keep free of commas — it is one entry of a comma-separated flag.
+**Frontend dependency**: none.
+**Markers**: none. The flags are the ones the code map's own questions (`backend/codemap/ask.go`) and the Archify diagrams have run on since they were written. **Measured** (2026-12-06, Claude Code 2.1.337, from the running app): a turn that writes, started with `--tools Read,Edit,Write,Bash,Grep,Glob,mcp__codemap,mcp__<server> --allowedTools <the same> --permission-mode acceptEdits --mcp-config <file> --strict-mcp-config`, called `mcp__codemap__codemap_impact` and finished its work — so a server's name is accepted in both lists and its tools need no prompt. **Not measured**: a call to a tool of a workspace's own server.
+
+### AI-066 What exists for an agent turn and what runs in it without asking are two lists
+**Implementation**: `backend/ai/runner.go` (`Invocation.Tools`, `AllowRules`, `DenyUnapproved`, `Result.Refused`) · `backend/ai/agentturn.go` (`AgentTurn.Shell`, `AgentTurn.Allowed`, `agentInvocation`, `askableTools`, `readingShellTools`, `readingLeaks`) · `backend/ai/engine_claude.go` (`BuildCommand`, `claudeResult.PermissionDenials`, `refused`) · `backend/ai/activity.go` (`Refusal`, `withRefused`)
+**Behaviour**: written here, not ported. Until 3.37.0 every Claude run passed one list to both `--tools` and `--allowedTools`: a tool either did not exist or ran unasked. An agent turn (`TASK-005`) now tells them apart, on **Claude Code only**:
+
+| Turn | `--tools` (exist) | `--allowedTools` (run unasked) | `--permission-mode` | `--settings` `permissions` |
+|---|---|---|---|---|
+| Writes | the fix tools + `WebFetch,WebSearch` (+ `mcp__…`) | `Edit,Write,Bash` (+ `mcp__…`) | `acceptEdits`, as before | `deny`: protected commands · `allow`: the caller's rules |
+| Only reads, `Shell` set | `Read,Grep,Glob` + `Bash,WebFetch,WebSearch` (+ `mcp__…`) | none (only `mcp__…`, when it has any) | `dontAsk` | `deny`: protected commands, `Bash(git * --output*)`, `Bash(git branch *)` · `allow`: the caller's rules |
+| Only reads, no `Shell` | `Read,Grep,Glob` (+ `mcp__…`) | none (only `mcp__…`, when it has any) | `dontAsk` | `deny`: protected commands, when there are any |
+
+A tool that exists and is not approved is **refused, never asked**: a `-p` run has nobody to answer. `dontAsk` makes that explicit for a reading turn, and still lets through what Claude Code itself classifies as a command that only reads; the two fixed denials close the two such commands measured to write (`23-agent-tasks.md` TASK-039, which also holds what ran and what did not). The caller's rules — `Bash(<pattern>)`, `WebSearch`, `WebFetch`, `WebFetch(domain:<host>)`, already validated by `protected.Allowed` — travel in `permissions.allow` of the same `--settings` object as the denials, because `--allowedTools` splits its value on spaces and commas and a rule holds both. Deny is evaluated before allow.
+
+What the engine refused comes back in its last event (`permission_denials`, each a `tool_name` and a `tool_input`) and is returned as `Result.Refused` — `{Tool, What}`, `What` being the first of `command`, `url`, `query`, `file_path` that is set — then folded into the run's `Activity`, each once, at most 20, each clipped at 300 characters. A run that called no tool it was allowed and was refused one still has an `Activity`.
+**Inputs / outputs**: no command added.
+**Edge cases**: every other engine is handed none of it — `Tools`, `AllowRules` and `DenyUnapproved` stay empty for Codex, agy and OpenCode, whose turns are started exactly as before; the ACP path (AI-063) reports no refusals. A read-only turn with `Shell` set still passes `checkReadOnly` (AI-057): what it *has* to read with is `Read`, `Grep`, `Glob`. Reviews, chats, commit messages and fixes are not agent turns: they get no `--settings` and no second list, and from the list they do name they get what every list brings (`AI-047`) — reading tools unapproved, `dontAsk` when the list only reads.
+
+**`Read`, `Grep` and `Glob` are in neither turn's `--allowedTools`** (3.37.0). They need no approval inside the turn's folder and its context folders, which travel as `--add-dir` (`AGT-028`), and get none outside: an agent that opens a file elsewhere is refused, the refusal shows in the Journey under what the turn was refused (`TASK-039`), and the way to give it that folder is to add it to the workspace's context folders. This is why the reading turn with no shell names `dontAsk` too: with no mode named it followed the person's default, and a default that approves by itself approved the outside read.
+**Frontend dependency**: none here; the Journey reads the refusals (`23-agent-tasks.md` TASK-040).
+**Markers**: none. **Measured** (2026-12-06, Claude Code 2.1.337, disposable repository): under `--permission-mode dontAsk` with `permissions.allow` `Bash(go version *)`, `Bash(go vet *)`, the commands `git log --oneline -3`, `go version` and `go vet ./...` ran and `go env GOARCH` was refused and listed in `permission_denials`. Under `acceptEdits` with `WebFetch,WebSearch` in `--tools` only: `WebFetch` of `https://example.com/` and `WebSearch` were refused and listed; with `WebFetch(domain:example.com)` allowed, and with bare `WebFetch` allowed, the fetch ran. `WebFetch` of `https://go.dev/doc/` ran with no rule: Claude Code approves a list of documentation sites of its own. A run started with **no** permission mode named followed the person's own Claude settings — nearly everything ran — which is why a turn that is handed a shell always names one. **Not measured**: `WebSearch` allowed by rule (it is the same mechanism as the three that were).
 
 ## Test coverage
 

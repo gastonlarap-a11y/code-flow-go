@@ -83,6 +83,26 @@ func Uncommitted(ctx context.Context, folder string) ([]UncommittedFile, error) 
 	return files, nil
 }
 
+// RestoreClean puts the worktree at folder back to its last commit and removes the files git does
+// not know and does not ignore (TASK-039): what undoes a turn that was only to read. Ignored files
+// stay — a build cache or installed dependencies are not the turn's writing.
+//
+// It destroys uncommitted work by design, so its one caller checks first that there was none
+// before the turn it is undoing.
+func RestoreClean(ctx context.Context, folder string) error {
+	runner := NewRunner(folder)
+	for _, args := range [][]string{{"reset", "--hard", "HEAD"}, {"clean", "-fd"}} {
+		result, err := runner.RunWrite(ctx, args...)
+		if err != nil {
+			return err
+		}
+		if result.Failed() {
+			return fmt.Errorf("git %s failed: %s", args[0], result.Detail())
+		}
+	}
+	return nil
+}
+
 // countLines is how many lines a text file has; 0 for one that is large, binary or unreadable.
 func countLines(path string) int {
 	info, err := os.Stat(path)

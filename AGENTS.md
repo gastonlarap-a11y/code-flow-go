@@ -29,7 +29,8 @@ rather than ported adds its name to `newSincePort`.
 | `backend/<feature>/` | One package per feature; each exposes `Register(r, deps)` |
 | `backend/repomap/` | The file index: tree-sitter under `//go:build cgo`, its own queries in `queries/`; a `!cgo` build maps files without declarations, and `--smoke-test`'s `parser` probe says which this binary is |
 | `backend/archify/` | The user's Archify: finding, validating, rendering, the viewer middleware `main.go` mounts (`/archify-view/`, SEC-015), the class diagram and the AI's diagrams with their prompts in `prompts/` |
-| `backend/shared/` | `proc` (child processes), `safego` (goroutines), `sentinel` (error prefixes), `docwalk` (finding a folder's documents), `protected` (a workspace's protected commands) |
+| `backend/agenttasks/prompts/` | What an unattended agent is told, as text files read through `brief`; `testdata/prompts/` holds each prompt as a turn really receives it — after changing a text, `go test ./backend/agenttasks -run 'TestWhat' -update` and read the diff |
+| `backend/shared/` | `proc` (child processes), `safego` (goroutines), `sentinel` (error prefixes), `docwalk` (finding a folder's documents), `protected` (a workspace's protected commands, and what its agents are allowed without asking) |
 | `frontend/` | The React 19 renderer, copied from 2.x and grown since; reaches Go only through `src/lib/bridge/host.ts` |
 | `docs/business-rules/` | The specification: every command, the 15 events, the storage schema |
 | `scripts/` | What the release page tells users to run: `install-macos.sh` installs without the quarantine flag that makes Gatekeeper refuse an unnotarized build |

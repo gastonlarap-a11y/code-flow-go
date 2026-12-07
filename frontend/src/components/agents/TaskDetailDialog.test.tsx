@@ -24,6 +24,7 @@ const run = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
   step: "",
   provider: "claude",
   model: "opus",
+  effort: "",
   session_id: "",
   repo_path: "/repo",
   work_path: "/repo",
@@ -88,6 +89,8 @@ describe("a task's detail (TASK-029)", () => {
             { root: "/git/AI.Harness.Arquitectura", kind: "context", files: 20 },
             { root: "/git/notes", kind: "context", files: 0 },
           ],
+          refused: [],
+          undone: 0,
         },
       }),
     ]);
@@ -96,6 +99,9 @@ describe("a task's detail (TASK-029)", () => {
     expect(screen.getByText("AI.Harness.Arquitectura — files read: 20")).toBeTruthy();
     expect(screen.getByText("notes — files read: 0")).toBeTruthy();
     expect(screen.getByText("Read 36 · Bash 20")).toBeTruthy();
+    // Refused nothing, left nothing: neither is said.
+    expect(screen.queryByText("Refused in this turn")).toBeNull();
+    expect(screen.queryByText(/removed because it was only to read/)).toBeNull();
   });
 
   it("shows a running turn's lines as they are, and none for a turn that ended", async () => {
@@ -105,6 +111,132 @@ describe("a task's detail (TASK-029)", () => {
     expect((await screen.findAllByText(/Read: \/git\/AI\.Harness\.Arquitectura\/adr-001\.md/)).length).toBeGreaterThan(0);
     // The log is read, not driven: stopping a task is the card's, which also settles it.
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+});
+
+describe("what a turn was refused (TASK-040) and what it left behind (TASK-039)", () => {
+  const refusedRun = run({
+    text: "Could not run the tests.",
+    activity: {
+      tools: [{ name: "Bash", count: 3 }],
+      reads: [],
+      refused: [
+        { tool: "Bash", what: "go test ./..." },
+        { tool: "WebFetch", what: "https://pkg.go.dev/net/http" },
+        { tool: "Edit", what: "/etc/hosts" },
+      ],
+      undone: 2,
+    },
+  });
+
+  /** The dialog on a workspace whose list of allowed rules is `stored`; answers what was saved. */
+  function openOn(stored: string, failing = false) {
+    const saved: { workspaceId: unknown; kind: unknown; content: unknown }[] = [];
+    vi.mocked(invoke).mockImplementation((command: string, params?: Record<string, unknown>) => {
+      if (command === "list_agent_task_runs") return Promise.resolve([refusedRun]);
+      if (command === "get_workspace_prompt") return Promise.resolve(stored);
+      if (command === "set_workspace_prompt") {
+        if (failing) return Promise.reject(new Error("the store is closed"));
+        saved.push({ workspaceId: params?.workspaceId, kind: params?.kind, content: params?.content });
+        return Promise.resolve(null);
+      }
+      return Promise.resolve([]);
+    });
+    render(<TaskDetailDialog task={task(refusedRun)} onClose={() => undefined} />);
+    return saved;
+  }
+
+  it("lists each refusal, and says the files a reading turn left were removed", async () => {
+    openOn("");
+
+    expect(await screen.findByText("Refused in this turn")).toBeTruthy();
+    expect(screen.getByText("go test ./...")).toBeTruthy();
+    expect(screen.getByText("https://pkg.go.dev/net/http")).toBeTruthy();
+    expect(screen.getByText("Files this turn left in its worktree, removed because it was only to read: 2")).toBeTruthy();
+    // A command and a site can be allowed; a file it may not edit cannot, and says so.
+    expect(screen.getAllByRole("button", { name: "Allow in this workspace" })).toHaveLength(2);
+    expect(screen.getByText("Cannot be allowed from here")).toBeTruthy();
+  });
+
+  it("shows the rule before saving it, and adds it to the workspace's list", async () => {
+    const saved = openOn("# checks\ngo vet *");
+
+    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
+    if (!allowCommand) throw new Error("no refusal to allow");
+    fireEvent.click(allowCommand);
+    const rule = screen.getByRole("textbox", { name: "Rule" });
+    // The DOM's own type for a text field.
+    expect((rule as HTMLInputElement).value).toBe("go test *");
+    expect(saved).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+
+    expect(await screen.findByText("Allowed from the next turn: go test *")).toBeTruthy();
+    expect(saved).toEqual([{ workspaceId: "w1", kind: "agent_allowed", content: "# checks\ngo vet *\ngo test *" }]);
+  });
+
+  it("saves the rule as the person changed it", async () => {
+    const saved = openOn("");
+
+    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
+    if (!allowCommand) throw new Error("no refusal to allow");
+    fireEvent.click(allowCommand);
+    fireEvent.change(screen.getByRole("textbox", { name: "Rule" }), { target: { value: "go test ./backend/..." } });
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]?.content).toBe("go test ./backend/...");
+  });
+
+  it("refuses a line that is no rule, and saves nothing", async () => {
+    const saved = openOn("");
+
+    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
+    if (!allowCommand) throw new Error("no refusal to allow");
+    fireEvent.click(allowCommand);
+    fireEvent.change(screen.getByRole("textbox", { name: "Rule" }), { target: { value: "Bash" } });
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Not a rule this list takes");
+    expect(saved).toHaveLength(0);
+  });
+
+  it("writes nothing when the list already holds the rule", async () => {
+    const saved = openOn("Bash(go test *)");
+
+    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
+    if (!allowCommand) throw new Error("no refusal to allow");
+    fireEvent.click(allowCommand);
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+
+    expect(await screen.findByText("Allowed from the next turn: go test *")).toBeTruthy();
+    expect(saved).toHaveLength(0);
+  });
+
+  it("says why a rule could not be saved, and keeps it to try again", async () => {
+    openOn("", true);
+
+    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
+    if (!allowCommand) throw new Error("no refusal to allow");
+    fireEvent.click(allowCommand);
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("the store is closed");
+    // The DOM's own type for a text field.
+    expect((screen.getByRole("textbox", { name: "Rule" }) as HTMLInputElement).value).toBe("go test *");
+  });
+
+  it("can be left without allowing anything", async () => {
+    const saved = openOn("");
+
+    const [allowCommand] = await screen.findAllByRole("button", { name: "Allow in this workspace" });
+    if (!allowCommand) throw new Error("no refusal to allow");
+    fireEvent.click(allowCommand);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("textbox", { name: "Rule" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Allow in this workspace" })).toHaveLength(2);
+    expect(saved).toHaveLength(0);
   });
 });
 

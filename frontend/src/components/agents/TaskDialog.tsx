@@ -1,35 +1,42 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ListTodo, Play, Save, Trash2 } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
 import { Select } from "../common/Select";
-import { EngineModelField } from "../settings/EngineModelField";
+import { ModelEffortFields } from "../settings/ModelEffortFields";
 import { allPresets, useAgentsStore } from "../../state/agentsStore";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useTaskProvider } from "../../state/aiProviderStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { acceptsInitialTask, takesRepoContext } from "../../lib/agents/context";
+import { EFFORT_LABEL, effortLevels, modelAndEffort } from "../../lib/agents/effort";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { isHalted, isTeam, isWorking, TEAM } from "../../lib/agents/tasks";
 import {
   choosesAgent,
+  choosesEngine,
   choosesWorktree,
   contendersFor,
   defaultLaunch,
   describeLaunch,
+  engineOf,
   groupBlock,
   lastLaunchKey,
+  launchEngine,
   launchErrorKey,
   parseLastLaunch,
   pipelineName,
   resolveLaunch,
-  sameLaunch,
+  sharesEngine,
+  templateLabel,
+  templateOf,
   type LaunchContext,
 } from "../../lib/agents/taskLaunch";
 import { AI_PROVIDERS, isAgenticProvider, providerDisplayLabel } from "../../lib/aiProviders";
 import { castOf } from "../../lib/agents/taskDetail";
+import { agentLabel } from "../../lib/agents/useWorkspaceAgents";
 import {
   deleteAgentLaunchTemplate,
   getSetting,
@@ -42,6 +49,16 @@ import type { AgentLaunchTemplate, AgentTask, AgentTaskLaunch, WorkspaceAgent } 
 
 const FIELD =
   "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
+
+/** One of the questions "Start with" answers — where it runs, what flow, with what — and its choices. */
+function LaunchGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={title} className="flex flex-col gap-3 border-t border-[var(--cf-border)] pt-3">
+      <span className="text-badge font-medium uppercase tracking-wide text-[var(--cf-text-muted)]">{title}</span>
+      {children}
+    </div>
+  );
+}
 
 /**
  * A task's title, goal and project — and how it is started (TASK-004, TASK-033).
@@ -123,26 +140,37 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
   const [managing, setManaging] = useState(false);
   const [templateName, setTemplateName] = useState("");
 
+  // The engine a model is listed for when nothing names one: where agents' work is routed.
+  const routedEngine = useTaskProvider("fix");
   const context: LaunchContext = {
     presets,
     pipelines: pipelinesOf === task.workspace_id ? pipelines : null,
     agents,
+    routedEngine,
   };
   const resolved = resolveLaunch(stored, context);
   const launch = resolved.launch;
+  // What the launch's own model and effort are chosen from (TASK-034), and whether they are one
+  // turn's or what every step that names none works on.
+  const engine = launchEngine(resolved, context);
+  const shared = sharesEngine(resolved);
+  const effortName = (level: string) => {
+    const key = EFFORT_LABEL[level];
+    return key ? t(key) : level;
+  };
   // The template the choices are the same as: the one picked while what it set still stands, or
   // any other — so a task opened again says which template it was left on, and a choice changed
   // since says none. The one picked last stays the one "Templates…" replaces or deletes.
   const picked = templates.find((item) => item.id === templateId);
-  const template = picked && sameLaunch(picked.launch, launch) ? picked : templates.find((item) => sameLaunch(item.launch, launch));
+  const template = templateOf(templates, templateId, launch, context);
   const managed = picked ?? template;
   const preset = presets.find((p) => p.id === launch.preset);
   const cast = resolved.runs ? castOf(resolved.runs, agents ?? []) : [];
   const summary = describeLaunch(resolved, context, t);
-  // The engine a model is listed for when nothing names one: where agents' work is routed.
-  const routedEngine = useTaskProvider("fix");
   const engines = AI_PROVIDERS.filter((p) => p.available && isAgenticProvider(p.id));
   const blocked = groupBlock(resolved.pipeline);
+  // Whether a race or a team was asked for and the pipeline took it off: resolving says so in a note.
+  const tookOff = blocked !== null && resolved.notes.some((note) => note.key === blocked);
 
   const halted = isHalted(task);
   const [message, setMessage] = useState("");
@@ -157,6 +185,9 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
     !startable && !!task.run && !isWorking(task) && !task.console_key && task.status !== "done" && (!isTeam(task) || halted);
   const background = launch.mode === "background";
   const nameValid = background || !launch.worktree || isValidWorktreeName(name);
+  // What "With what" has to offer: an agent where one can be given, and a model and effort where the launch has its own.
+  const showsAgent = (background ? choosesAgent(resolved) : !!preset && takesRepoContext(preset.command)) && (agents ?? []).length > 0;
+  const showsEngine = choosesEngine(resolved, context);
   const canSave = title.trim() !== "" && pending === null;
   const canStart = canSave && startable && !!project && nameValid && (background || !!preset);
 
@@ -171,20 +202,46 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
     setError(null);
     try {
       const tasks = useAgentTasksStore.getState();
+      // Over the task as the board holds it now, not as this dialog was opened on it: a save
+      // rewrites the whole row, and an agent that finished meanwhile has moved the card, written
+      // its result or let go of its console — none of which is the dialog's to put back.
+      const held = tasks.tasks.find((candidate) => candidate.id === task.id) ?? task;
       // A task not started yet keeps what the dialog is on; one that was keeps what it was started with.
-      const saved = await tasks.save({ ...task, title, goal, project_id: projectId || null, launch: startable ? launch : task.launch });
+      const saved = await tasks.save({
+        ...held,
+        title,
+        goal,
+        project_id: projectId || null,
+        launch: held.status === "pending" ? launch : held.launch,
+      });
       if (kind === "start") {
         // What the next task of this workspace starts on; failing to keep it is not a reason to hold this one.
         void setSetting(lastLaunchKey(task.workspace_id), JSON.stringify({ template: template?.id ?? "", launch })).catch(() => undefined);
       }
       if (kind === "continue" && isTeam(task)) {
-        await tasks.startTeam(saved.id, "");
+        await tasks.startTeam(saved.id, ""); // on what it was started with: the team keeps it (TASK-034)
       } else if (kind === "continue") {
-        await tasks.startUnattended(saved.id, { worktree: false, message });
+        // A single turn is gone on with as it was started: by the same agent, on the same engine,
+        // model and effort — its conversation is that engine's, and its agent's prompt is told
+        // on every turn. A pipeline keeps its own (TASK-034) and reads none of these.
+        const was = held.launch;
+        const single = was.mode === "background" && was.who === "one" && was.pipeline === "" && !was.approve_plan;
+        await tasks.startUnattended(saved.id, {
+          worktree: false,
+          message,
+          ...(single ? { agent: was.agent, model: was.model, effort: was.effort } : {}),
+        });
       } else if (kind === "start" && resolved.teaming) {
-        await tasks.startTeam(saved.id, launch.pipeline, launch.review_plan);
+        await tasks.startTeam(saved.id, launch.pipeline, {
+          reviewPlan: launch.review_plan,
+          provider: engineOf(launch.model, engine),
+          model: launch.model,
+          effort: launch.effort,
+        });
       } else if (kind === "start" && resolved.racing) {
-        await tasks.startRace(saved.id, launch.contenders, launch.pipeline);
+        // A contender left as routed whose model was chosen from the routed engine's list names that engine.
+        const contenders = launch.contenders.map((c) => ({ ...c, provider: c.provider || engineOf(c.model, routedEngine) }));
+        await tasks.startRace(saved.id, contenders, launch.pipeline);
       } else if (kind === "start" && background) {
         const startPipeline = resolved.runs?.id ?? launch.pipeline;
         await tasks.startUnattended(saved.id, {
@@ -192,8 +249,11 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
           pipeline: startPipeline,
           // A pipeline casts its own steps; the choice is for a single turn.
           agent: startPipeline === "" ? launch.agent : "",
-          // As the agent: each step of a pipeline has its own, with its own model.
-          model: startPipeline === "" ? launch.model : "",
+          // One turn's own — or, for a pipeline, what its steps work on where their agent names none
+          // (TASK-034), sent with the engine it is a model of. A single turn's engine is its agent's.
+          provider: shared ? engineOf(launch.model, engine) : "",
+          model: launch.model,
+          effort: launch.effort,
           approvePlan: resolved.approving,
         });
       } else if (kind === "start" && preset && project) {
@@ -203,6 +263,8 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
           worktree: launch.worktree ? { name } : undefined,
           agentId: launch.agent,
           agentName: resolved.agent?.name,
+          // Only a program that takes them is started on them (AGT-036).
+          ...(engine !== "" ? { model: launch.model, effort: launch.effort } : {}),
         });
       }
       onClose();
@@ -218,7 +280,7 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
     setPending("template");
     setError(null);
     try {
-      const kept = await saveAgentLaunchTemplate(task.workspace_id, { id, name: templateName, launch });
+      const kept = await saveAgentLaunchTemplate(task.workspace_id, { id, name: templateName, launch, builtin: false });
       setTemplates((current) => (id === "" ? [...current, kept] : current.map((item) => (item.id === kept.id ? kept : item))));
       setTemplateId(kept.id);
       setManaging(false);
@@ -314,13 +376,17 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                       if (picked) setStored(picked.launch);
                     }}
                     ariaLabel={t("tasks.template")}
-                    options={[{ value: "", label: t("tasks.template.none") }, ...templates.map((item) => ({ value: item.id, label: item.name }))]}
+                    options={[
+                      { value: "", label: t("tasks.template.none") },
+                      ...templates.map((item) => ({ value: item.id, label: templateLabel(item, t) })),
+                    ]}
                   />
                 </label>
                 <Button
                   size="sm"
                   onClick={() => {
-                    setTemplateName(managed?.name ?? "");
+                    // A built-in one is kept under a name of the person's own: theirs to choose.
+                    setTemplateName(managed && !managed.builtin ? managed.name : "");
                     setManaging(!managing);
                   }}
                 >
@@ -341,7 +407,8 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                     <Button size="sm" icon={Save} disabled={templateName.trim() === "" || pending !== null} onClick={() => void keepTemplate("")}>
                       {t("tasks.template.saveNew")}
                     </Button>
-                    {managed && (
+                    {/* One that comes with the application is not replaced or deleted (TASK-036): only kept anew. */}
+                    {managed && !managed.builtin && (
                       <>
                         <Button size="sm" disabled={templateName.trim() === "" || pending !== null} onClick={() => void keepTemplate(managed.id)}>
                           {t("tasks.template.update", { name: managed.name })}
@@ -352,11 +419,14 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                       </>
                     )}
                   </div>
-                  <span className="text-badge text-[var(--cf-text-muted)]">{t("tasks.template.hint")}</span>
+                  <span className="text-badge text-[var(--cf-text-muted)]">
+                    {t(managed?.builtin ? "tasks.template.builtinHint" : "tasks.template.hint")}
+                  </span>
                 </div>
               )}
             </div>
 
+            <LaunchGroup title={t("tasks.group.where")}>
             <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
               {t("tasks.mode")}
               <Select
@@ -385,7 +455,28 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                 />
               </label>
             )}
-            {background && pipelines.length > 0 && (
+            {/* A pipeline, a race and a team always work in worktrees of their own: nothing to choose. */}
+            {choosesWorktree(resolved) && (
+              <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
+                <Checkbox checked={launch.worktree} onChange={(worktree) => change({ worktree })} />
+                {t("agents.useWorktree")}
+              </label>
+            )}
+            {launch.worktree && !background && (
+              <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+                {t("agents.worktreeName")}
+                <input value={name} onChange={(e) => setName(e.target.value)} className={FIELD} aria-invalid={!nameValid} />
+                <span className={nameValid ? "text-badge" : "text-badge text-[var(--cf-danger)]"}>
+                  {nameValid ? t("agents.worktreeHint", { branch: `agent/${name}` }) : t("agents.worktreeNameInvalid")}
+                </span>
+              </label>
+            )}
+            </LaunchGroup>
+
+            {/* The steps and who takes them are a background run's: a console is one agent, one conversation. */}
+            {background && (
+            <LaunchGroup title={t("tasks.group.flow")}>
+            {pipelines.length > 0 && (
               <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
                 {t("tasks.pipeline")}
                 <Select
@@ -419,43 +510,23 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                   {cast.map((member) => (
                     <li key={member.step} className={member.agent ? "" : "text-[var(--cf-warning)]"}>
                       {member.agent
-                        ? t("tasks.cast.member", { step: member.step, agent: member.agent.name, model: member.agent.model || t("tasks.race.routed") })
+                        ? t("tasks.cast.member", {
+                            step: member.step,
+                            agent: member.agent.name,
+                            // What the step works on: its agent's own, and where it names none, what is chosen
+                            // below — the model only for an agent on the engine it is a model of.
+                            model:
+                              modelAndEffort(
+                                member.agent.model || (["", engine].includes(member.agent.provider) ? launch.model : ""),
+                                effortName(member.agent.effort || launch.effort),
+                              ) || t("tasks.race.routed"),
+                          })
                         : t("tasks.cast.nobody", { step: member.step, role: member.role })}
                     </li>
                   ))}
                 </ul>
               </div>
             )}
-            {(background ? choosesAgent(resolved) : !!preset && takesRepoContext(preset.command)) && (agents ?? []).length > 0 && (
-              <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
-                {t("tasks.agent")}
-                <Select
-                  value={launch.agent}
-                  // Another agent's engine may not have the model chosen for this one.
-                  onChange={(agent) => change({ agent, model: "" })}
-                  ariaLabel={t("tasks.agent")}
-                  options={[
-                    { value: "", label: t("tasks.agent.none") },
-                    ...(agents ?? []).map((agent) => ({ value: agent.id, label: agent.model ? `${agent.name} — ${agent.model}` : agent.name })),
-                  ]}
-                />
-                <span className="text-badge">{t(background ? "tasks.agent.hint" : "tasks.agent.consoleHint")}</span>
-              </label>
-            )}
-            {choosesAgent(resolved) && (
-              <div className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
-                {t("tasks.model")}
-                <EngineModelField
-                  engine={resolved.agent?.provider || routedEngine}
-                  value={launch.model}
-                  onChange={(model) => change({ model })}
-                  defaultLabel={resolved.agent?.model ? t("tasks.model.agents", { model: resolved.agent.model }) : t("tasks.race.routed")}
-                />
-                <span className="text-badge">{t("tasks.model.hint")}</span>
-              </div>
-            )}
-            {background && (
-              <div className="flex flex-col gap-2">
                 <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
                   {t("tasks.race")}
                   <Select
@@ -474,8 +545,11 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                     ]}
                   />
                   <span className="text-badge">{t(resolved.racing ? "tasks.race.hint" : resolved.teaming ? "tasks.team.hint" : "tasks.race.oneHint")}</span>
-                  {/* Why two of the choices cannot be made, said where they are and before starting. */}
-                  {blocked && <span className="text-badge text-[var(--cf-warning)]">{t(blocked)}</span>}
+                  {/* Why two of the choices cannot be made, said where they are and before starting. A
+                      warning only when one of them was asked for and taken off (the launch's note
+                      says so): with one agent chosen nothing is wrong, and the sentence only
+                      explains the choices that are greyed out. */}
+                  {blocked && <span className={tookOff ? "text-badge text-[var(--cf-warning)]" : "text-badge"}>{t(blocked)}</span>}
                 </label>
                 {resolved.teaming && (
                   <label className="flex items-center gap-2 text-ui">
@@ -483,8 +557,55 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                     {t("tasks.team.reviewPlan")}
                   </label>
                 )}
-                {resolved.racing &&
-                  launch.contenders.map((contender, i) => {
+            </LaunchGroup>
+            )}
+
+            {(showsAgent || showsEngine || resolved.racing) && (
+            <LaunchGroup title={t("tasks.group.with")}>
+            {showsAgent && (
+              <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+                {t("tasks.agent")}
+                <Select
+                  value={launch.agent}
+                  // Another agent's engine may not have the model chosen for this one.
+                  onChange={(agent) => change({ agent, model: "" })}
+                  ariaLabel={t("tasks.agent")}
+                  options={[
+                    { value: "", label: t("tasks.agent.none") },
+                    ...(agents ?? []).map((agent) => ({ value: agent.id, label: agentLabel(agent) })),
+                  ]}
+                />
+                <span className="text-badge">{t(background ? "tasks.agent.hint" : "tasks.agent.consoleHint")}</span>
+              </label>
+            )}
+            {/* What it thinks with (TASK-034): one turn's, a console's, or what a pipeline's steps and a team's parts fall back to. */}
+            {showsEngine && (
+              <div className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]" role="group" aria-label={t("tasks.model")}>
+                {t(effortLevels(engine).length > 0 ? "tasks.modelEffort" : "tasks.model")}
+                <ModelEffortFields
+                  engine={engine}
+                  model={launch.model}
+                  effort={launch.effort}
+                  onModel={(model) => change({ model })}
+                  onEffort={(effort) => change({ effort })}
+                  modelDefault={
+                    background && !shared && resolved.agent?.model
+                      ? t("tasks.model.agents", { model: resolved.agent.model })
+                      : t(background ? "tasks.race.routed" : "tasks.model.default")
+                  }
+                  effortDefault={
+                    background && !shared && resolved.agent?.effort
+                      ? t("tasks.effort.agents", { effort: effortName(resolved.agent.effort) })
+                      : t("tasks.effort.default")
+                  }
+                  effortLabel={t("effort.label")}
+                />
+                <span className="text-badge">{t(!background ? "tasks.model.consoleHint" : shared ? "tasks.model.sharedHint" : "tasks.model.hint")}</span>
+              </div>
+            )}
+            {resolved.racing && (
+              <div className="flex flex-col gap-2">
+                {launch.contenders.map((contender, i) => {
                     const set = (patch: Partial<typeof contender>) =>
                       change({ contenders: launch.contenders.map((c, at) => (at === i ? { ...c, ...patch } : c)) });
                     return (
@@ -503,34 +624,24 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                             ]}
                           />
                         </div>
-                        <div className="min-w-0 flex-1" role="group" aria-label={t("tasks.race.model", { n: i + 1 })}>
-                          <EngineModelField
+                        <div className="min-w-0 flex-[2]" role="group" aria-label={t("tasks.race.model", { n: i + 1 })}>
+                          <ModelEffortFields
                             engine={contender.provider || routedEngine}
-                            value={contender.model}
-                            onChange={(model) => set({ model })}
-                            defaultLabel={t("tasks.model.default")}
+                            model={contender.model}
+                            effort={contender.effort}
+                            onModel={(model) => set({ model })}
+                            onEffort={(effort) => set({ effort })}
+                            modelDefault={t("tasks.model.default")}
+                            effortDefault={t("tasks.effort.default")}
+                            effortLabel={t("tasks.race.effort", { n: i + 1 })}
                           />
                         </div>
                       </div>
                     );
-                  })}
+                })}
               </div>
             )}
-            {/* A pipeline, a race and a team always work in worktrees of their own: nothing to choose. */}
-            {choosesWorktree(resolved) && (
-              <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
-                <Checkbox checked={launch.worktree} onChange={(worktree) => change({ worktree })} />
-                {t("agents.useWorktree")}
-              </label>
-            )}
-            {launch.worktree && !background && (
-              <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
-                {t("agents.worktreeName")}
-                <input value={name} onChange={(e) => setName(e.target.value)} className={FIELD} aria-invalid={!nameValid} />
-                <span className={nameValid ? "text-badge" : "text-badge text-[var(--cf-danger)]"}>
-                  {nameValid ? t("agents.worktreeHint", { branch: `agent/${name}` }) : t("agents.worktreeNameInvalid")}
-                </span>
-              </label>
+            </LaunchGroup>
             )}
 
             {/* What pressing Start will do, in words, and what the launch named that is gone. */}

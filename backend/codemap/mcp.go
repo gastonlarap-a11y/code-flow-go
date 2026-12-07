@@ -42,6 +42,9 @@ TypeScript code: real calls, interface dispatch, React renders, the hops from Ty
 
 Names accept an ID, a full or trailing name (CreateExpense, Service.CreateExpense) or file:line.
 Every answer cites file:line. "Only known at run time" marks a table or callee held in a variable.
+These five know only the code that compiles: in a checkout whose dependencies are not installed
+they may not know a name at all. When one answers that it has no such symbol, ask
+codemap_name_usages and codemap_outline below, which read every file.
 
 The map also indexes every code file of the repository file by file — TypeScript, JavaScript, Go,
 Python, Java and Dart with their declarations, any other code file by its name — with nothing to

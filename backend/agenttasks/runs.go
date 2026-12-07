@@ -3,6 +3,7 @@ package agenttasks
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -34,6 +35,9 @@ type Run struct {
 	Step     string `json:"step"`
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
+	// Effort is the reasoning effort the turn ran at (TASK-034): the one asked for while it is
+	// queued, and once it has run the one its engine was handed — "" for the engine's default.
+	Effort string `json:"effort"`
 	// SessionID is the engine's conversation, to continue it from — here or in a console.
 	SessionID string `json:"session_id"`
 	RepoPath  string `json:"repo_path"`
@@ -60,7 +64,7 @@ type Run struct {
 // ErrRunNotFound is returned when a run a command names does not exist.
 var ErrRunNotFound = errors.New("agent run not found")
 
-const runColumns = `id, task_id, state, step, provider, model, session_id, repo_path, work_path, branch,
+const runColumns = `id, task_id, state, step, provider, model, effort, session_id, repo_path, work_path, branch,
 	base, prompt, text, error, billed_tokens, cached_tokens, cost_usd, activity, started_at, ended_at`
 
 type scanner interface{ Scan(dest ...any) error }
@@ -68,7 +72,7 @@ type scanner interface{ Scan(dest ...any) error }
 func scanRun(row scanner) (Run, error) {
 	var run Run
 	var activity string
-	err := row.Scan(&run.ID, &run.TaskID, &run.State, &run.Step, &run.Provider, &run.Model, &run.SessionID,
+	err := row.Scan(&run.ID, &run.TaskID, &run.State, &run.Step, &run.Provider, &run.Model, &run.Effort, &run.SessionID,
 		&run.RepoPath, &run.WorkPath, &run.Branch, &run.Base, &run.Prompt, &run.Text, &run.Error,
 		&run.BilledTokens, &run.CachedTokens, &run.CostUSD, &activity, &run.StartedAt, &run.EndedAt)
 	run.Activity = decodeActivity(activity)
@@ -104,8 +108,8 @@ func (s *Store) BeginRun(ctx context.Context, run Run) (Run, error) {
 	run.EndedAt = ""
 	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO agent_task_runs (`+runColumns+`)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			run.ID, run.TaskID, run.State, run.Step, run.Provider, run.Model, run.SessionID,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, run.TaskID, run.State, run.Step, run.Provider, run.Model, run.Effort, run.SessionID,
 			run.RepoPath, run.WorkPath, run.Branch, run.Base, run.Prompt, run.Text, run.Error,
 			run.BilledTokens, run.CachedTokens, run.CostUSD, encodeActivity(run.Activity), run.StartedAt, run.EndedAt)
 		if err != nil {
@@ -125,10 +129,10 @@ func (s *Store) UpdateRun(ctx context.Context, run Run) (Run, error) {
 	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `
 			UPDATE agent_task_runs
-			   SET state = ?, provider = ?, model = ?, session_id = ?, work_path = ?, branch = ?, text = ?,
+			   SET state = ?, provider = ?, model = ?, effort = ?, session_id = ?, work_path = ?, branch = ?, text = ?,
 			       error = ?, billed_tokens = ?, cached_tokens = ?, cost_usd = ?, activity = ?, ended_at = ?
 			 WHERE id = ?`,
-			run.State, run.Provider, run.Model, run.SessionID, run.WorkPath, run.Branch, run.Text,
+			run.State, run.Provider, run.Model, run.Effort, run.SessionID, run.WorkPath, run.Branch, run.Text,
 			run.Error, run.BilledTokens, run.CachedTokens, run.CostUSD, encodeActivity(run.Activity), run.EndedAt, run.ID)
 		if err != nil {
 			return fmt.Errorf("update agent run: %w", err)
@@ -203,21 +207,41 @@ func (s *Store) AbandonRuns(ctx context.Context) (int64, error) {
 }
 
 // attachRuns fills in each task's latest turn and what all of its turns spent.
+//
+// Only those tasks' rows are read, and of each task only its latest whole: a turn's row holds its
+// prompt and its answer — a review's is a whole diff — and this runs for one task every time a
+// turn changes state. It used to read every turn of the task's workspace to keep one.
 func attachRuns(ctx context.Context, db *sql.DB, tasks []Task) error {
 	if len(tasks) == 0 {
 		return nil
 	}
 	byID := make(map[string]*Task, len(tasks))
+	ids := make([]string, 0, len(tasks))
 	for i := range tasks {
 		byID[tasks[i].ID] = &tasks[i]
+		ids = append(ids, tasks[i].ID)
+	}
+	// One parameter however many tasks there are: a list of ids has no bound a statement's
+	// placeholders would hold it to.
+	wanted, err := json.Marshal(ids)
+	if err != nil {
+		return fmt.Errorf("list agent runs: %w", err)
 	}
 
-	// Oldest first, so the last one seen for a task is its latest.
+	if err := attachSpend(ctx, db, string(wanted), byID); err != nil {
+		return err
+	}
+
+	// The latest is the last by start, and by insertion among those that started together.
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+runColumns+`
-		  FROM agent_task_runs
-		 WHERE task_id IN (SELECT id FROM agent_tasks WHERE workspace_id = ?)
-		 ORDER BY started_at, rowid`, tasks[0].WorkspaceID)
+		  FROM agent_task_runs AS run
+		 WHERE run.task_id IN (SELECT value FROM json_each(?))
+		   AND run.rowid = (SELECT latest.rowid
+		                      FROM agent_task_runs AS latest
+		                     WHERE latest.task_id = run.task_id
+		                     ORDER BY latest.started_at DESC, latest.rowid DESC
+		                     LIMIT 1)`, string(wanted))
 	if err != nil {
 		return fmt.Errorf("list agent runs: %w", err)
 	}
@@ -228,16 +252,35 @@ func attachRuns(ctx context.Context, db *sql.DB, tasks []Task) error {
 		if err != nil {
 			return fmt.Errorf("scan agent run: %w", err)
 		}
-		task, wanted := byID[run.TaskID]
-		if !wanted {
-			continue
+		if task, found := byID[run.TaskID]; found {
+			task.Run = &run
 		}
-		task.Run = &run
-		if run.BilledTokens != nil {
-			task.SpentTokens += *run.BilledTokens
+	}
+	return rows.Err()
+}
+
+// attachSpend adds up what every turn of each task spent. A turn whose engine reported no usage
+// adds nothing: it is not a free one (TASK-005).
+func attachSpend(ctx context.Context, db *sql.DB, wanted string, byID map[string]*Task) error {
+	rows, err := db.QueryContext(ctx, `
+		SELECT task_id, COALESCE(SUM(billed_tokens), 0), COALESCE(SUM(cost_usd), 0)
+		  FROM agent_task_runs
+		 WHERE task_id IN (SELECT value FROM json_each(?))
+		 GROUP BY task_id`, wanted)
+	if err != nil {
+		return fmt.Errorf("sum agent runs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var taskID string
+		var tokens int64
+		var usd float64
+		if err := rows.Scan(&taskID, &tokens, &usd); err != nil {
+			return fmt.Errorf("scan agent runs' spend: %w", err)
 		}
-		if run.CostUSD != nil {
-			task.SpentUSD += *run.CostUSD
+		if task, found := byID[taskID]; found {
+			task.SpentTokens, task.SpentUSD = tokens, usd
 		}
 	}
 	return rows.Err()

@@ -44,7 +44,8 @@ CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace ON agent_tasks (workspace_i
 
 The last four columns, and `agent_task_runs.base` and `.activity`, came after the tables shipped: a database that
 already has the tables gains them through the guarded step `agent orchestration columns`
-(`backend/storage/migrations.go`).
+(`backend/storage/migrations.go`). `agent_task_runs.effort` came later still (TASK-034), through
+the step `agent effort columns`.
 
 `status` is one of `pending`, `active`, `review`, `done` — only what has to outlive the console.
 Whether an active task is *running* or *waiting on the person* is read from its console while it
@@ -83,6 +84,14 @@ carries the stored values whatever the request said.
 - An unknown `id` on save is an error (`agent task not found`); on delete it is not — the board
   deletes a card it may already have lost.
 - A status outside the four is refused.
+- Because a save rewrites the whole row, **the renderer saves over the task as its store holds it
+  at that moment**, changing only what the caller owns. The task's dialog (`TaskDialog`) is handed
+  a copy when it opens and owns the title, the goal, the project and — while the task is pending —
+  how it is started; until 3.37.0 it saved that copy, and so put back the column, the result and
+  the console the task had before an agent that finished meanwhile changed them.
+- A task is read with its **latest turn** and the **sums** of what all its turns spent
+  (`attachRuns`): two queries scoped to the tasks asked for. Until 3.37.0 reading one task read
+  every turn of its workspace, prompts and answers included, on each change of a turn's state.
 
 ### TASK-003 The five columns
 **Implementation**: `frontend/src/lib/agents/tasks.ts` (`columnOf`, `reconcile`, `waitingReason`) ·
@@ -130,10 +139,12 @@ project, with the repository's map attached, because the tools the task is finis
 that server (AGT-018, AGT-022) — and stores `status = active` with the console's key.
 
 The opening prompt is the goal (the title when there is none) as it was written — its lines and
-lists kept — followed, after a blank line, by one sentence: call `task_done` with a short summary
-when the work is complete and verified; call `ask_user` and stop when a decision is needed. Until
-3.34.0 it was flattened into one line, because it was typed into a shell; it now reaches the
-agent through a file (AGT-034).
+lists kept — followed, after a blank line, by one paragraph of four sentences (TASK-038; one
+sentence until 3.37.0): read the repository's instructions and the code before writing; do the task
+and nothing beside it, then run the project's own checks; call `task_done` with a short summary —
+what changed, what was run, what is left — once the task is complete **and its checks were seen to
+pass**; call `ask_user` and stop when a decision is needed. Until 3.34.0 it was flattened into one
+line, because it was typed into a shell; it now reaches the agent through a file (AGT-034).
 
 Saving and starting are two buttons: a board is also where work is written down before anyone is
 asked to do it, and starting spends the user's quota.
@@ -158,6 +169,7 @@ CREATE TABLE IF NOT EXISTS agent_task_runs (
     step          TEXT NOT NULL DEFAULT '', -- the pipeline step, '' outside one
     provider      TEXT NOT NULL DEFAULT '',
     model         TEXT NOT NULL DEFAULT '',
+    effort        TEXT NOT NULL DEFAULT '', -- TASK-034: the effort the engine was handed; '' for its own
     session_id    TEXT NOT NULL DEFAULT '', -- the engine's conversation
     repo_path     TEXT NOT NULL DEFAULT '',
     work_path     TEXT NOT NULL DEFAULT '', -- the worktree, or the project's folder
@@ -194,6 +206,13 @@ A turn, in order:
    In the project's own folder nothing is committed: that checkout is the person's. `failed` (the
    engine's own error, sentinel first, or `stopped after 1h0m0s`) and `stopped` leave the task
    `active`, which the board shows as "Needs you" with the reason.
+   **A commit the repository refuses is a failed turn**, not a finished one: the commit runs the
+   repository's own hooks and needs its identity, and either may say no. The run is then `failed`
+   with `the turn finished, but its changes could not be committed: <git's reason> — they are in
+   the worktree, uncommitted…`, its answer and what it spent kept on its row, and the task stays
+   `active`. Everything after reads the commit — a review, a team's merge — so until 3.37.0, when
+   the refusal was swallowed, a team merged a branch that held none of the part's work and then
+   removed, forced, the worktree that did (TASK-015).
 
 The engine's process is ended by its run id, not by the turn's context — the AI layer does not tie
 the two (`AI-011`) — so stopping, and the one-hour bound, both go through `stop`.
@@ -229,7 +248,7 @@ pipeline, a race or a team.
 
 | Command | Parameters | Result |
 |---|---|---|
-| `start_agent_task_run` | `request: { task_id, worktree, message, provider, model, pipeline }` | the task as it now stands (`active`, `run.state = queued`); the turn outlives the call |
+| `start_agent_task_run` | `request: { task_id, worktree, message, provider, model, effort, pipeline }` (`effort`: TASK-034) | the task as it now stands (`active`, `run.state = queued`); the turn outlives the call |
 | `stop_agent_task_run` | `taskId: string` | — ; not an error when nothing runs |
 | `list_agent_pipelines` | `workspaceId: string` | `AgentPipeline[]`: the built-in pipelines (TASK-009), then the workspace's own (TASK-017) |
 | `list_agent_task_runs` | `taskId: string` | `AgentTaskRun[]`, oldest first; each with `activity` (TASK-029), `null` when unknown |
@@ -246,6 +265,11 @@ renderer asking — its turn left the queue, ended, or moved the card. The rende
 provider-and-model. A turn past either cap is `queued` and starts when a slot is given back.
 Stopping a queued turn takes it out of the queue. The per-model cap exists because rate limits are
 per model, and several agents on one model fail together on the same limit.
+
+**The hour of TASK-005 is the turn's, counted from the moment it has its slot.** Until 3.37.0 it was
+counted from when the turn was queued, so one that waited behind others for most of an hour failed
+`stopped after 1h0m0s` without its engine ever having been started. A queued turn has no bound of
+its own: it is stopped by the person, or by the pipeline's `max_minutes`.
 
 ### TASK-008 The board, for a task in the background
 **Implementation**: `frontend/src/lib/agents/tasks.ts` (`columnOf`, `waitingReason`,
@@ -306,25 +330,34 @@ why: the command and the end of its output, or the reviewer's requirements. That
 its own conversation** (the session of its last turn), so it does not read the repository again.
 A step may fail `retries` times; one more stops the pipeline.
 
-The two built in (`list_agent_pipelines`; a workspace adds its own, `TASK-017`):
+The first built in (`list_agent_pipelines`; a workspace adds its own, `TASK-017`):
 
 | Id | Steps |
 |---|---|
 | `plan-implement-review` | `plan` (architect) → `implement` (developer, check, 2 retries) → `review` (reviewer, back to `implement`, 3 retries); 180 minutes |
 | `implement-verify-repair` | `implement` (developer, check, 3 retries); 120 minutes |
 
+`plan-implement` came with TASK-028, and four more — `investigate`, `fix-bug`,
+`implement-test-review`, `plan-implement-double-review` — with TASK-035, which also lets a `plan`
+or a `work` step be told something of its own.
+
 Where it stands is stored on the task — `pipeline` (the id) and `pipeline_state` (JSON), read back
 as `progress: { step, step_index, steps, attempt, dispatches, state, note }` with `state` one of
 `running`, `done`, `halted`. Both are the runner's: `save_agent_task` never writes them.
 
 - **Done** — the last step passed: the card goes to `review` with the last `work` step's own account
-  and, under "Reviewer's notes:", what the reviewer said without requiring.
+  and, under "Reviewer's notes:", what the reviewer said without requiring. A pipeline with no
+  `work` step — one that only reads — has no such account: its result is its last plan. One with
+  several `work` steps says each one's account under its step's id (TASK-035).
 - **Halted** — the task stays `active`, which the board shows as "Needs you", with `note` saying why.
   It halts when: a turn failed or was stopped (the note is the turn's error, or `stopped`); a step
-  ran out of retries; a reviewer's answer is not a verdict, or is `fix` with nothing in `must`; the
-  reviewer required **the same fixes twice running** (two agents that will not agree); there is no
-  change to review; or a bound was hit — 32 turns in one run of the pipeline, its `max_minutes`,
-  its `max_usd`.
+  ran out of retries; a `work` step's change could not be committed (the note is TASK-005's, with
+  git's reason — the step is not repeated: its work is done and in the worktree); a reviewer's
+  answer is still not a verdict after being asked for once more (TASK-010), or is `fix` with
+  nothing in `must`; the reviewer required **the same fixes twice running** (two agents that will
+  not agree); there is no change to review (the note then quotes what the work step answered, up
+  to 1 500 characters: whether it decided nothing needed changing is the next question); or a
+  bound was hit — 32 turns in one run of the pipeline, its `max_minutes`, its `max_usd`.
 - **Resuming** — starting a halted task again with no `pipeline` goes on at the step it halted at,
   in the same worktree, each step in the conversation it already had, with fresh retries. `message`
   is what that step is told; a `work` step with nothing said is told to continue. With the worktree
@@ -367,8 +400,23 @@ starts, a halt and resuming it, a workspace agent taking a role — tests agains
 `VerdictSchema` is passed to the engine as the turn's output schema (AI-061), so an engine that can
 be held to one is. One that cannot (OpenCode, agy) only knows the shape if it is told, so the
 prompt **ends with the shape itself** (`VerdictShape`) and the instruction to answer with that one
-object and nothing else — as the lead's does with `PlanShape` (TASK-014). It may still wrap the
-object in prose or a fence: what is read is the text from the first `{` to the last `}`. Only `must` sends work back; `should` and `nit` end on the card.
+object and nothing else — as the lead's does with `PlanShape` (TASK-014) and the judge's with
+`JudgeShape` (TASK-013). It may still wrap the object in prose or a fence, and prose has braces of
+its own ("the handler returns {id, name}", a snippet of code). So **every outermost `{…}` group of
+the answer is tried, the last first, and the first that is JSON of the shape asked for is the
+answer** (`answer.go`, `readAnswer`): braces are counted as JSON counts them — one inside a string
+is text — and a brace nothing closes is skipped. A verdict, a plan, a ranking and a step's signal
+(TASK-022, TASK-023) are all read this way. Until 3.37.0 what was read was the text from the first
+`{` to the last `}`, which a single brace in the prose made unreadable.
+
+**An answer that cannot be read is asked for once more.** The reviewer has done its review and
+only the answer is missing, so it takes one more turn **in its own conversation**, told `Your last
+answer could not be used: it could not be read as a verdict…` and the shape again — not the
+change, which the conversation holds. That turn is not one of the step's attempts. A second
+unreadable answer halts the pipeline, as does a first from an engine that reported no conversation
+to go on in. A lead's plan (TASK-014) and a judge's ranking (TASK-013) are asked for again the same way.
+
+Only `must` sends work back; `should` and `nit` end on the card.
 The reviewer is told that a change with nothing to require is `ok` — a valid result, not a failure
 to look — and to open the files the change touches before judging.
 
@@ -379,24 +427,27 @@ to look — and to open the files the change touches before judging.
 prompt. Eight are built in: `lead`, `architect`, `developer`, `backend`, `frontend`, `qa`,
 `reviewer`, `security`. A workspace **overrides** one with an agent of its own (Settings → Agents,
 `workspace_agents`): the first enabled agent whose `role` equals the role's id, case ignored, and
-whose prompt is not empty replaces the built-in sentences, and its `provider` and `model`, when set,
-are the engine that step runs on — which is how the reviewer is made a different model from the
-developer.
+whose prompt is not empty replaces the built-in sentences, and its `provider`, `model` and `effort`
+(TASK-034), when set, are what that step runs on — which is how the reviewer is made a different
+model from the developer, or the same one thinking harder.
 
 Settings → SDD / Harness → Agents offers the role as a list — no role, or one of the eight
 (`lib/agents/agentRoles.ts`) — since a role typed freely stood in for nobody unless it happened to
 spell an id. A role written before the list existed is kept and shown as free text that matches none.
+"Add suggested roster" there gives the workspace an agent for each role it has nobody for (TASK-036).
 
 ### TASK-012 A race: one goal, several agents
 **Implementation**: `backend/agenttasks/race.go` (`StartRace`) · `groups.go` ·
 `frontend/src/components/agents/TaskDialog.tsx`
-**Behaviour**: `start_agent_race` gives one task to 2–4 **contenders** at once — each an engine and
-a model, blank for as routed — and each works in a worktree of its own.
+**Behaviour**: `start_agent_race` gives one task to 2–4 **contenders** at once — each an engine, a
+model and an effort (TASK-034), blank for as routed — and each works in a worktree of its own.
 
 A contender is an ordinary task, which is the whole design: it runs, is stopped, is continued in a
 console and is reviewed like any other. The task the race was started from becomes the first
 contender; a copy of it (same goal, same project) is made for each of the others; every title gains
-` · <provider model>` (or ` · #n` with neither); all carry the same `group_id`, the id of a row in
+` · <provider model effort>` (or ` · #n` with none of them) — and contenders that would read the
+same, two attempts alike in all three, are numbered in order: ` · claude opus #1`, ` · claude opus #2`;
+all carry the same `group_id`, the id of a row in
 
 ```sql
 CREATE TABLE IF NOT EXISTS agent_task_groups (
@@ -439,6 +490,9 @@ The answer — `standings[]` (one per contender, finished or not), `winner`, `su
 first comparison). With one finished contender it is ranked first without a judge; with none,
 `judge_note` is `no contender finished`. A judge that cannot be asked, or whose answer is not a
 ranking, leaves the facts unranked and `judge_note` saying why: the comparison is still an answer.
+The judge's prompt ends with the shape (`JudgeShape`), for an engine that cannot be held to the
+schema, and a ranking that cannot be read is asked for once more in the judge's own conversation
+(TASK-010) before the facts are left unranked.
 
 `keep_agent_race_contender` ends the race in favour of one task: every other contender's worktree
 is removed with its branch (forced — GIT-052), its task deleted, and the group forgotten. The one
@@ -478,8 +532,11 @@ OpenCode 1.19.6 answered a Markdown plan, and the team halted, until 3.27.1 said
 
 The plan is **validated before a turn is spent on any part**: 1–8 parts; every part with an id, a
 title and a goal; no id twice; no dependency on a part that is not there, or on itself; no circle.
-A role that is not one of the built-in ones becomes `developer`. A plan that fails any of this, an
-answer that is not a plan, or a lead's turn that failed, **halts** the team with the reason.
+A role that is not one of the built-in ones becomes `developer`. A plan that fails any of this, or
+an answer that is not a plan, is **asked for once more**: the lead takes a second turn in the same
+conversation — it has read the repository already — told why the first was refused (`…depends on
+"z", which is not a part`) and the shape again. A second refusal, a first from an engine that
+reported no conversation, or a lead's turn that failed, **halts** the team with the reason.
 
 With a valid plan a branch `agent/team-<title>-<time>` is made where the project stands, with no
 worktree: the **integration branch**. The team's state — `{ group_id, task_id, repo, branch,
@@ -507,12 +564,18 @@ started, at once — bounded only by TASK-007's slots — and each is an ordinar
 group, titled `<task> · <part>`, running in a worktree **made from the integration branch** on a
 turn of its own, or through `pipeline` when the team was started with one, in the part's role.
 Its goal is the part's, followed by the larger task and the titles of the other parts, which it is
-told not to do.
+told not to do. A task holds 8 000 bytes: when the three do not fit, **what is shortened is the
+larger task** (ending in `…`), never the part's own goal nor the others' titles — until 3.37.0 the
+text was cut at its end, which is where those titles are.
 
 When a part's work reaches review it is **merged into the integration branch** by the merge that
 touches no checkout (GIT-053) — one part at a time, in the order they finish. Merged, its task
 is `done` and its worktree and branch are removed: they hold nothing the integration branch does
-not. A part whose dependencies are now all in starts from the branch as it then stands.
+not. **A worktree found to hold uncommitted files is kept** — what the project's check wrote, or
+anything a commit did not take — as is one whose state cannot be read: removing it is forced, and
+it stays listed with the project's worktrees for the person to look at. A part whose change could
+not be committed never gets this far: its turn failed (TASK-005) and so did the part.
+A part whose dependencies are now all in starts from the branch as it then stands.
 
 | A part's state | Meaning |
 |---|---|
@@ -594,8 +657,8 @@ is what the person can do. Settings → Agent consoles carries the switch.
 
 ### TASK-017 A workspace's own pipelines
 
-The two built in are where one starts. A workspace keeps up to **32** of its own beside them, in
-`agent_pipelines`:
+The built-in ones (seven since TASK-035) are where one starts. A workspace keeps up to **32** of
+its own beside them, in `agent_pipelines`:
 
 | Column | Type | Notes |
 |---|---|---|
@@ -630,7 +693,8 @@ list and can still be deleted by id.
 **Frontend dependency**: the board's **Pipelines** button opens `PipelinesDialog` — the list, with
 Duplicate on every row and Edit/Delete on the workspace's own, and one draft at a time: name, the
 steps in order (name, kind, role, where the work goes back to, retries, whether the project's
-verification runs), the two bounds. `lib/agents/pipelines.ts` holds the draft's changes (renaming a
+verification runs, and for a `plan` or a `work` step what it is told of its own — TASK-035), the
+two bounds. `lib/agents/pipelines.ts` holds the draft's changes (renaming a
 step follows it where others send work back to it); whether the draft can run is the backend's to
 say. The role picker lists the eight built-in roles (`TASK-011`); a workspace agent's role already
 on a step is kept, but cannot be picked there yet.
@@ -810,7 +874,8 @@ whichever folder the turn works in.
 - A workspace with no instructions, a repository that is no project, or a store that cannot be read
   adds nothing and the turn runs: a turn is never held up for them.
 - The text is read as each turn starts, so an edit reaches the next turn of a pipeline already running.
-- Skills and MCP servers of the workspace are still a console's alone.
+- Skills of the workspace are still a console's alone. Its MCP servers, and the code map, reach a
+  turn since TASK-037.
 
 ### TASK-022 A step that may ask the person
 **Implementation**: `backend/agenttasks/signals.go` (`parseSignal`, `signalsNote`, `asked`,
@@ -834,8 +899,9 @@ asks anyway halts with `asked again after its 3 rounds of questions`.
 **Edge cases**:
 - `ask` is off unless the pipeline says so; the built-in pipelines never ask. A signal from a step
   that was not offered it is that step's ordinary answer.
-- The outermost JSON object of the answer is what is read, so a fence or a word before it does not
-  hide it. Questions with no text are dropped; with none left it is no signal.
+- The answer's object is read as a verdict's is (TASK-010), so a fence, a word before it or a
+  brace in the prose does not hide it. Questions with no text are dropped; with none left it is
+  no signal.
 - `review` and `context` steps cannot ask: saving such a pipeline is refused.
 - Nothing was written by a step that asked, as far as CodeFlow knows; what a work step left in the
   checkout before asking stays there for its next turn.
@@ -1038,8 +1104,13 @@ halt is the pipeline's, so it holds for every engine a step can run on.
 { "tools": [{ "name": "Read", "count": 36 }],
   "reads": [{ "root": "/…/worktree", "kind": "work", "files": 14 },
             { "root": "/…/context-folder", "kind": "context", "files": 20 },
-            { "root": "", "kind": "elsewhere", "files": 2 }] }
+            { "root": "", "kind": "elsewhere", "files": 2 }],
+  "refused": [{ "tool": "Bash", "what": "go test ./..." }],
+  "undone": 0 }
 ```
+
+  `refused` (TASK-040) and `undone` (TASK-039) joined it in 3.37.0; a summary stored before reads
+  back with `refused: []` and `undone: 0`.
 
   `tools` is most called first, then by name. `reads` counts the **distinct files** the turn read
   (the engine's `Read` tool, `read` for opencode) under where it worked, then under **every context
@@ -1051,7 +1122,8 @@ A turn's answer is shown as the markdown it is written in (sanitized, as a repos
 with a button that copies it as the agent wrote it; the plan waiting for approval likewise.
 **Edge cases**:
 - `activity` is `null` for an engine that names no tool call (one that does not stream events, an
-  HTTP engine) and for a turn that only answered. Null is "not known", never "read nothing".
+  HTTP engine) and for a turn that only answered — unless it was refused something or left a file
+  that was removed, which is a summary of its own. Null is "not known", never "read nothing".
 - A search (`Grep`, `Glob`) or a shell command that reads a file is counted among `tools` and not
   among `reads`: only a file the engine said it opened is a file read.
 - A path the log cut (over 300 characters) is counted as a call and not as a file. At most 500
@@ -1067,21 +1139,32 @@ with a button that copies it as the agent wrote it; the plan waiting for approva
 `start_agent_task_run`, which wins over the chosen agent's own (TASK-026). Offered as that engine's
 list when the agent names its engine, typed otherwise; blank is the agent's model, or the routed
 one with no agent. Changing the agent clears it — another engine may not have that model.
-**Edge cases**: a pipeline, a race and a team are not offered it. A pipeline's steps keep the model
-of each step's agent (TASK-011), which wins over the request's; a race names a model per contender.
+**Edge cases**: a race is not offered it: it names a model per contender. A pipeline's steps keep
+the model of each step's agent (TASK-011), which wins over the request's. Until 3.37.0 a pipeline
+and a team were not offered it either; since then the dialog's model is what their steps work on
+where their own agent names none (TASK-034).
 **Frontend dependency**: `TaskDialog`; `aiModelsStore`, `modelOptionsFor`.
 
 ### TASK-031 A console that says nothing is not at work
 **Implementation**: `frontend/src/lib/agents/tasks.ts` (`columnOf`, `isStarting`,
-`CONSOLE_STARTING_MS`, `waitingReason`) · `frontend/src/state/agentsStore.ts` (`openedAt`,
+`CONSOLE_STARTING_MS`, `waitingReason`, `neverSpoke`) · `frontend/src/state/agentsStore.ts` (`openedAt`,
 `refreshStatuses`) · `frontend/src/components/agents/TaskBoard.tsx`
 **Behaviour**: New in 3.34.0. A console that has reported no state counts as starting — and its
 task as "In progress" — for 10 s from the moment this run of the app opened it. Past that:
 
 1. the store asks `list_terminals` once and takes Go's word for every session it has not heard
    from (an event is newer than a list and is kept); a session Go no longer has is stopped;
-2. the board is read again. A console still without a state puts its task in "Needs you", with
-   "Its console did not respond when it opened. Open it, or start the task again."
+2. the board is read again. A console that still has not spoken puts its task in "Needs you",
+   with "Its console did not respond when it opened. Open it, or start the task again."
+
+**"Has not spoken" is not "has no state"** (`neverSpoke`, corrected in 3.37.0). Go holds a state
+for every session from the instant it opens — `idle`, `last_output_at` 0, `exact` false
+(`backend/terminal/state.go`) — so what step 1 takes from the list for a console that never printed
+anything *is* a state. 3.34.0 tested only for its absence: after step 1 the card moved to "Needs
+you", as it should, and said "The agent ended its turn" over a console no agent had started in. A
+console has spoken once it has output, or its agent reported its own state (`exact`), or it exited.
+The defect was reported by two `completo` reviews of the change that introduced it (REVIEW-039's
+measurement) and held when read against the code; a component test now goes through step 1.
 
 The board holds one timer, for the first console to run out of time, and none when no console is
 inside it. The opening instant is kept in memory only: after a reload a session is known by the
@@ -1119,9 +1202,11 @@ nothing to read and, while it worked, no visible way to where its work is.
 
 ```ts
 { mode: "" | "console" | "background", preset: string, worktree: boolean, pipeline: string,
-  approve_plan: boolean, who: "one" | "race" | "team", contenders: { provider, model }[],
-  review_plan: boolean, agent: string, model: string }
+  approve_plan: boolean, who: "one" | "race" | "team", contenders: { provider, model, effort }[],
+  review_plan: boolean, agent: string, model: string, effort: string }
 ```
+
+`effort`, and each contender's, came in 3.37.0 (TASK-034); a launch kept before reads them as `""`.
 
 `save_agent_task` writes it and every read answers it; `contenders` is never null. It is the
 **renderer's**: the runner never reads it and is told what to do by the command that starts the
@@ -1154,17 +1239,20 @@ CREATE TABLE IF NOT EXISTS agent_launch_templates (
 
 | Command | Parameters | Answers |
 |---|---|---|
-| `list_agent_launch_templates` | `workspaceId: string` | the workspace's templates, oldest first; never null |
-| `save_agent_launch_template` | `workspaceId: string`, `template: { id, name, launch }` | the template as stored; `id: ""` creates, any other replaces |
+| `list_agent_launch_templates` | `workspaceId: string` | the built-in templates (TASK-036), then the workspace's, oldest first; never null |
+| `save_agent_launch_template` | `workspaceId: string`, `template: { id, name, launch, builtin }` | the template as stored; `id: ""` creates, any other replaces; `builtin` sent is ignored |
 | `delete_agent_launch_template` | `workspaceId: string`, `id: string` | — ; not an error when it is already gone |
+
+Each template answered carries `builtin: boolean` since 3.37.0 — `false` for every one stored.
 
 A name is 1–80 bytes after trimming (`a launch template needs a name`); a workspace keeps at most
 30 (`a workspace keeps at most 30 launch templates`); replacing one of another workspace answers
 `launch template not found`. In the dialog, "Template" sets every choice at once and each can
 still be changed for the one task; "Templates…" saves the choices as a new template, replaces the
 one chosen — its name included — or deletes it. The select names the template the choices are
-the same as (`sameLaunch`): a task opened again says which one it was left on, and a choice
-changed since says none. Which template a task came from is not stored.
+the same as (`templateOf`, which compares each template as it would run here — TASK-036): a task
+opened again says which one it was left on, and a choice changed since says none. Which template
+a task came from is not stored.
 
 **What goes together** (`resolveLaunch`). The dialog draws what this decides and decides nothing
 itself:
@@ -1175,8 +1263,10 @@ itself:
   the reason beside them**, in whichever of the two selects would make the combination; the
   engine's refusal was the only notice before, on Start and in English. One that only ends by
   updating folders can, and the summary says who updates them and when (`closingFolders`).
+  Nor can they run a pipeline that only reads (TASK-035), disabled the same way with its own reason.
 - The plan is the person's to approve for one agent's own run only (TASK-028).
-- The agent and the model are chosen for a single turn; a pipeline casts its own (TASK-026). The
+- The agent is chosen for a single turn; a pipeline casts its own (TASK-026). The model and the
+  effort are chosen for everything but a race, which names them per contender (TASK-034). The
   worktree is a choice for a console and a single turn.
 - What a kept launch names that is gone — a pipeline, an agent, a console preset — falls back to
   its default **and is said**, under the summary. A list that has not arrived drops nothing.
@@ -1204,6 +1294,580 @@ cancelled each other out silently; and a model had to be typed from memory.
 - Escape with a menu open closes the menu, not the dialog (`Modal` leaves an Escape that was
   already taken): before, it closed both and the choices were lost. True of every dialog.
 **Markers**: none
+
+### TASK-034 The effort a model is asked for, and a model for everything that is started
+**Implementation**: `backend/agenttasks/runner.go` (`StartRequest.Effort`, `work`,
+`beginPipeline`) · `pipelinerun.go` (`castAs`) · `race.go` (`Contender.Effort`, `label`) ·
+`team.go` (`TeamRequest`, `Team.startedWith`) · `pipeline.go` (`Role.Effort`, `Progress`) ·
+`launch.go` · `runs.go` · `backend/ai/effort.go` (AI-064) · `backend/workspaces/store.go` ·
+`backend/storage/migrations.go` (`addAgentEffortColumns`) · `frontend/src/lib/agents/effort.ts` ·
+`taskLaunch.ts` (`launchEngine`, `choosesEngine`, `sharesEngine`) ·
+`frontend/src/components/settings/ModelEffortFields.tsx`, `EffortField.tsx`
+**Behaviour**: New in 3.37.0. Every way a task is started can be told **how hard its model is to
+think** — its reasoning effort — and the model itself, which until now only a single turn and a
+race's contenders could be given.
+
+**The effort** is one of the levels the engine takes (AI-064: `low`, `medium`, `high`, `xhigh`,
+`max` for Claude Code and Codex; none for the others) or `""`, the engine's own default. It
+travels beside the model, on the same wire and by the same rules:
+
+| Where | Field | Who wins |
+|---|---|---|
+| A single turn | `effort` on `start_agent_task_run` | the request, then the agent chosen for the turn (TASK-026), then the engine's default |
+| A pipeline's step | the same request | **the step's own agent**, then the request, then the default |
+| A race's contender | `effort` on each of `contenders` | the contender's; a step of its pipeline still prefers its own agent's |
+| A team | `provider`, `model`, `effort` on `start_agent_team` | the lead's and each part's own agent, then the team's |
+| A workspace's agent | `workspace_agents.effort`, `effort` on `upsert_workspace_agent` | — |
+| A console | `model`, `effort` on `open_agent_terminal` | `22-agent-terminals.md` AGT-036 |
+
+An effort the turn's engine does not take is **dropped where the turn is handed to the engine,
+never refused**: a template made for Claude Code runs as it is on OpenCode. Each turn's row keeps
+the effort its engine was really handed (`agent_task_runs.effort`, `''` for none), and the detail's
+Journey shows it beside the engine and the model.
+
+**A pipeline and a team take a model too** (`castAs`). The runner already read the request's model
+for a step whose agent named none; the dialog withheld it. It now sends it — with one rule the
+runner gained: a model is an engine's, so **the request's model is handed only to a step that
+runs on the request's engine**: one whose agent names no engine, or names the request's
+`provider`. A step whose agent is on another engine works on that engine's default model. The
+dialog therefore sends a model **with the engine it was chosen from** — `provider` on the request,
+on a team and on a contender left "as routed" — and names no engine when no model is chosen, so a
+run given an effort alone stays as routed. The effort has no such tie: it is dropped at the
+engine's boundary when it does not apply.
+
+**What a run was started with outlives its halts.** A pipeline keeps `provider`, `model` and
+`effort` in its `progress`; going on with it — approving its plan (TASK-028), answering its
+question (TASK-022), a pause for quota ending by itself (TASK-016), the person pressing Continue —
+names none of them, and the steps that follow work on what the run was started with. A request
+that does name one wins. A team keeps `provider`, `model` and `effort` with its plan, for the parts a halted
+team is gone on with and for its closing (TASK-020). A **single turn** gone on with from the
+dialog is sent the agent, the model and the effort its launch kept: its conversation is that
+engine's, and its agent's prompt is told on every turn. Until 3.37.0 it was sent none, and a turn
+started as an agent on another engine was continued on the routed one.
+
+**In the dialog** the model and the effort are one row ("Model and effort"), chosen from the
+engine's own lists (`launchEngine`): a console's by the program its preset types, a single turn's
+by its agent, otherwise the engine agents' work is routed to. The effort is drawn only for an
+engine that takes one. For a pipeline, a plan to approve and a team the row is what every step
+falls back to, and says so; a race has the row on each contender instead. The cast (TASK-026)
+shows each step's agent with what it will work on — its own model and effort, else the row's. The
+summary says them as they will be asked for: an effort the engine does not take is not promised.
+
+**A race can be the same model at two efforts.** A contender's title carries its effort
+(`Export CSV · claude opus xhigh`), and two contenders alike in all three are numbered (TASK-012).
+**Why**: the effort is the largest lever on what a turn costs and how far it thinks, and it could
+only be set by editing each CLI's own configuration, for everything at once. A pipeline's steps
+without an agent ran on whatever the engine defaulted to, with no way to say otherwise.
+**Edge cases**:
+- A database from before gains the two columns through the guarded step `agent effort columns`;
+  every row in it reads `''`, which is what those turns ran at.
+- `launch`, `progress` and a team's stored plan are JSON: a value kept before has no effort and
+  reads `""`. A contender kept in "what the workspace started last" from before is read the same.
+- Changing a single turn's agent sets its model back to the default — another engine may not have
+  it — and leaves the effort: the levels are the engines' common ones.
+- A model's own extra level (Codex lists `ultra` for one of its models) is not offered: the list
+  is the engine's, not each model's.
+- `CLAUDE_CODE_EFFORT_LEVEL` in the person's environment wins over `--effort` (Claude Code's own
+  rule); CodeFlow neither sets nor clears it (SEC-007).
+**Frontend dependency**: `TaskDialog`, `NewAgentDialog`, `SddSettings`, `TaskDetailDialog`;
+`agentTasksStore` (`startUnattended`, `startTeam`), `agentsStore`.
+**Markers**: none
+
+### TASK-035 A step told something of its own, and the pipelines that come built in
+**Implementation**: `backend/agenttasks/pipeline.go` (`Step.Prompt`, `Pipelines`, `inGroup`) ·
+`pipelinerun.go` (`stepPrompt`, `workSoFar`, `account`) · `prompts.go` and `prompts/step-*.txt` ·
+`frontend/src/components/agents/PipelinesDialog.tsx` · `frontend/src/lib/agents/pipelines.ts`
+**Behaviour**: New in 3.37.0.
+
+**A step's own instruction.** `prompt`, until now a `context` step's alone (TASK-020), is also a
+`plan` and a `work` step's — optional, at most **4 000 bytes** (`step "<id>" is told too much`),
+trimmed when saved. A `review` step takes none and one sent for it is dropped: what a verdict is
+does not change. Blank is the step exactly as it was.
+
+| Kind | With a `prompt` |
+|---|---|
+| `plan` | the prompt **replaces** "Write an implementation plan…": the turn is told the prompt, `Do not change any file.` and the task. It is still read-only, and its answer is still what the `work` steps after it are handed. Asked again — the person's answer (TASK-022), an objection (TASK-023), a plan to change (TASK-028) — it is told to answer **in full again**, with the prompt repeated under "What this step is for:", instead of "the complete plan" |
+| `work` | the prompt comes **after** the task and the plan, under `For this step:`. When an earlier `work` step has already answered, it is told first that the work is committed on this branch, `git diff <base>` to see all of it, and that step's own account (cut at 1 500 bytes) — it works in the same checkout but in a conversation of its own, and would otherwise have to find out that the task is already done |
+
+The step's signals (TASK-022, TASK-023) and its role's sentences are added as for any step. A step
+gone back to with a reason — a failed check, a reviewer's requirements — is told the reason alone,
+in its own conversation, as before.
+
+**The pipelines built in** are seven. The three there were (TASK-009, TASK-028) are unchanged; the
+four new ones:
+
+| Id | Steps | For |
+|---|---|---|
+| `investigate` | `report` (plan, architect, told `step-report`); 60 min | a question answered from the code, with nothing changed: the report is the task's result |
+| `fix-bug` | `diagnose` (plan, qa, told `step-diagnose`) → `fix` (work, developer, check, 2 retries, may object to `diagnose`, told `step-fix`) → `review` (reviewer, back to `fix`, 3 retries); 180 min | a bug: the cause first, by a step that only reads, then the fix — test first — which may object to the diagnosis with evidence instead of fixing what it does not believe |
+| `implement-test-review` | `implement` (work, developer, check, 2 retries) → `test` (work, qa, check, 2 retries, told `step-test`) → `review` (reviewer, back to `implement`, 3 retries); 180 min | a change whose tests are somebody else's turn |
+| `plan-implement-double-review` | `plan` → `implement` (check, 2 retries) → `review` (reviewer, 3 retries) → `security` (review, security, 2 retries), both back to `implement`; 240 min | a change that must not be wrong: read twice, the second time for what an attacker controls |
+
+Their steps' instructions are files — `backend/agenttasks/prompts/step-report.txt`,
+`step-diagnose.txt`, `step-fix.txt`, `step-test.txt` — embedded in the binary and read once
+(`brief`), as Archify's are. A `plan` step is read-only and has `Read`, `Grep` and `Glob` alone
+(AI-061), so `step-diagnose` and `step-report` say so: the diagnosis names the cause from the code
+and writes the reproduction **as the test the next step adds**, which is the step that can run it.
+
+**A result that says everything written.** Where more than one `work` step answered, the card's
+result is each one's latest account under its step's id, in the pipeline's order
+(`implement:` … `test:` …): the last one's alone said what was tested and not what was built. With
+one `work` step it is that step's account, as before; with none, the last plan (TASK-009).
+
+**A pipeline that only reads is one agent's.** `start_agent_race` and `start_agent_team` refuse a
+pipeline with no `work` step — `a pipeline that only reads leaves nothing to compare or merge: it
+cannot be used for a race or a team` — since a race compares changes and a team merges them. The
+dialog disables those options and says why beside them (`groupBlock`, `tasks.launch.blocked.readOnly`),
+as it does for TASK-020's.
+**Why**: three pipelines covered one shape of work — build it, perhaps plan it first. A bug, a
+question and a change that needs its tests written by someone else each had to be forced through
+one of them or run as a single turn, and a step could only be told apart from another by its role.
+**Edge cases**:
+- A plan to approve (TASK-028) can be `fix-bug`'s diagnosis: it is a `plan` step with steps after
+  it, and the run stops there the same way. `investigate` has nothing after its step to hold back.
+- A read-only pipeline still runs in a worktree of its own (TASK-009), which it leaves untouched.
+- **What its card offers under review is the report** (`onlyReads`, `cardAction`,
+  `tasks.action.report`): "Read the report" opens the detail on its Journey. Until this was
+  written the card said "Review changes" like any other and opened on a diff with nothing in it.
+  A task whose pipeline can no longer be found — deleted since — says "Review changes", as before.
+- In the dialog, the sentence that says why a race and a team are disabled for such a pipeline is
+  shown in the muted tone of a hint while "One agent" is chosen, and as a warning only when one of
+  the disabled choices had been asked for: with one agent nothing is wrong.
+- A workspace's own copy of a built-in pipeline (TASK-017) carries its steps' instructions as text,
+  the person's to change; a later version's better wording does not reach the copy.
+- The renderer's field takes 4 000 characters; text over 4 000 bytes in fewer characters is
+  refused by the backend, with its message.
+- `TestEveryBuiltInHasItsNameInTheRenderer` fails when a built-in pipeline or template has no
+  line in `PIPELINE_LABEL` / `TEMPLATE_LABEL` (`lib/agents/tasks.ts`).
+**Not verified** in the running app with a real engine: only against the fake one
+(`builtins_test.go`). What the four instructions make a model do is not measured here.
+**Frontend dependency**: `PipelinesDialog` ("What this step is told"), `TaskDialog`, `taskLaunch.ts`
+**Markers**: none
+
+### TASK-036 What a workspace has from the first day: launch templates and a roster
+**Implementation**: `backend/agenttasks/launch.go` (`BuiltinLaunchTemplates`) · `pipeline.go`
+(`SuggestedAgents`) · `backend/workspaces/store.go` (`SeedAgents`) · `commands.go` ·
+`backend/app/agenttasks.go` (`agentSeeds`) · `frontend/src/lib/agents/taskLaunch.ts` (`templateOf`,
+`templateLabel`) · `TaskDialog.tsx` · `frontend/src/components/settings/SddSettings.tsx`
+**Behaviour**: New in 3.37.0.
+
+**Launch templates.** `list_agent_launch_templates` answers eight built-in templates **before** the
+workspace's own (TASK-033), each with `builtin: true` and an id `builtin:<name>`:
+
+| Id | Launch |
+|---|---|
+| `builtin:console-worktree` | a console, in a worktree |
+| `builtin:quick-change` | background · `implement-verify-repair` · effort `medium` |
+| `builtin:feature-approved-plan` | background · `plan-implement-review` · the plan approved first (TASK-028) · `high` |
+| `builtin:bug-fix` | background · `fix-bug` · `high` |
+| `builtin:investigate` | background · `investigate` · `high` |
+| `builtin:delicate-change` | background · `plan-implement-double-review` · `xhigh` |
+| `builtin:race-two-efforts` | a race of two single turns, as routed, at `medium` and at `xhigh` |
+| `builtin:team-reviewed-plan` | a team whose plan is read first (TASK-018), each part through `implement-verify-repair` |
+
+**None names an engine, a model, an agent or a console preset** — those are the person's and
+differ from one machine to the next — so each runs on what agents' work is routed to; an effort
+that engine does not take is dropped at its boundary (AI-064). They are code, not rows:
+nothing is written to `agent_launch_templates`, and they do not count against a workspace's 30.
+
+- `save_agent_launch_template` with a `builtin:` id and `delete_agent_launch_template` of one
+  answer `a built-in launch template cannot be changed: keep it under another name and change the
+  copy`. Saved with `id: ""` it is the workspace's own (`builtin: false`), changed like any other.
+- The dialog names a built-in template in the person's language, by its id (`TEMPLATE_LABEL`); an
+  id it does not know shows the `name` Go sent. "Templates…" on one offers only "Save as a new
+  template", with the name left for the person to give.
+- **A template is recognised by what choosing it does** (`templateOf`): each is read against the
+  workspace as the dialog reads a launch (`resolveLaunch`) before it is compared with the
+  choices. A built-in one names no preset, and one of the person's may name a pipeline that is
+  gone; compared as stored, the select said "None" the moment such a template was chosen.
+
+**The roster.** `seed_workspace_agents { workspaceId }` gives the workspace an agent for each
+built-in role (TASK-011) **none of its agents has yet**, and answers its agents as they then are.
+
+| Role | Name | Effort |
+|---|---|---|
+| `lead` | Tech lead | `high` |
+| `architect` | Architect | `high` |
+| `developer` · `backend` · `frontend` | Developer · Backend developer · Frontend developer | `medium` |
+| `qa` | QA | `medium` |
+| `reviewer` · `security` | Reviewer · Security reviewer | `high` |
+
+Each is enabled, has the role's own built-in sentences as its prompt — the person's to make
+theirs — and no `provider` or `model`: it works on what is routed, at its effort (TASK-034). The
+efforts are where thinking longer pays: what to build and whether it was built right are read by
+everything after them, while the writing is checked by the project's own command and a reviewer.
+
+- A role is **taken** by any agent that names it, trimmed and case ignored, **switched on or
+  not**: the person turned it off, and a second agent beside it is not what they meant.
+- The new agents go after the ones there are, in the roles' order. Asked again, nothing is added;
+  a role whose agent was deleted since is offered again.
+- The roles are the task engine's and the table is the workspaces feature's: the roster reaches
+  `workspaces.Deps.AgentSeeds` from the composition root (`agentSeeds`), and neither package
+  imports the other. With no roster the command adds nothing and answers the agents there are.
+- Settings → SDD / Harness → Agents has "Add suggested roster", which says how many were added, or
+  that every role already had one.
+
+**The dialog asks three things.** Under "Start with", after the template: **Where it runs** (how,
+the console's program, the worktree and its name), **What flow** (the pipeline, the plan approved
+first, the cast, how many agents — background work only), **With what** (the agent, the model and
+effort, a race's contenders — shown when there is one of them to choose). The controls and what
+they decide are TASK-033's and TASK-034's, unchanged; only their order and the three headings are new.
+**Why**: a workspace started with nothing to choose from — no template, no agent, three pipelines —
+so the first task was a form of a dozen controls, and the engine's effort, the largest lever on
+cost, was at its default everywhere until someone found it.
+**Edge cases**:
+- A seeded agent **replaces** its role's built-in sentences in that workspace's pipelines
+  (TASK-011), with the same words until the person edits them; what changes at once is the effort.
+- A seeded agent's prompt is the built-in one **as of the version that seeded it**: later
+  versions' wording reaches the built-in roles, not the copies.
+- A built-in template whose pipeline or effort a later version renames keeps its id; a launch
+  kept with a task or as "what the workspace started last" is the launch itself, not a
+  reference to the template, and is unaffected.
+- The names of the seeded agents are English in either language: they are data, renamed in Settings.
+**Frontend dependency**: `TaskDialog`, `SddSettings`, `lib/ipc/commands.ts` (`seedWorkspaceAgents`)
+**Markers**: none
+
+### TASK-037 A turn is handed the code map and the workspace's MCP servers
+**Implementation**: `backend/agenttasks/runner.go` (`Workplace.Tools`, `Toolbox`, `Runner.equip`,
+`Turn.MCPConfig`, `Turn.MCPServers`) · `backend/agenttasks/race.go` (`Runner.ask`) ·
+`backend/agenttasks/prompts/map-note.txt` · `backend/app/agenttasks.go` (`taskWorkplace.Tools`,
+`turnServerName`, `writeTurnFile`) · `backend/app/agentcontext.go` (`agentContext.Servers`) ·
+`backend/terminal/context.go` (`ClaudeMCPConfig`) · `backend/ai/agentturn.go` (AI-065)
+**Behaviour**: new in 3.37.0, written here. A console is started with the code map of its folder
+and the workspace's enabled MCP servers (AGT-018); an unattended turn had neither, so it found a
+function's callers by searching for its name. Every turn — a single turn, each step of a pipeline,
+a team's lead and its parts, a race's judge — is now handed, as it starts:
+
+| The turn | What it is handed |
+|---|---|
+| Writes (a single turn, a `work` or `context` step, a team's part, a conflict's repair) | The code map, then every **enabled** MCP server of the workspace the task's project belongs to — the list a console gets, from the same function |
+| Only reads (a `plan` or `review` step, a lead, a judge) | **The code map alone** |
+
+- **The map is of the task's checkout** — its worktree, or the project's folder when it has none —
+  served by this binary (`CodeFlow codemap-mcp --root <checkout>`, CODEMAP-015). A context step
+  (TASK-020) works in another folder and is still handed the map of the task's checkout: that is
+  the code it is there to write about. A lead or a judge reads the project's folder and gets its map.
+- **One file per turn.** The servers are written as the JSON Claude Code reads with `--mcp-config`
+  — the encoding a console's file has, `terminal.ClaudeMCPConfig` — to a file of the turn's own in
+  the temporary folder, readable by this user alone (a server's `env` can hold its credentials),
+  and **deleted when the turn ends**, whatever its end. A console's file is one per folder and kept;
+  a turn's is not, because two turns of one worktree can differ (a review and a repair) and nobody
+  opens a turn's file.
+- **Claude Code only** (AI-065). The turn is started with `--mcp-config <file> --strict-mcp-config`,
+  so it sees those servers and **no other**: not the person's own connectors, not a repository's
+  `.mcp.json`. Each server is allowed as `mcp__<name>`, which is every tool it serves. On any other
+  engine the file is written, ignored and removed, and the turn runs as it did before.
+- **What the turn is told.** When the map is among its servers, the turn's system prompt gains
+  `prompts/map-note.txt` after everything else it is told: what the map's tools answer, to ask it
+  who calls and what depends on a function or type **before changing it**, and — measured below —
+  that the three symbol tools know only code that could be compiled, so a name they do not know is
+  asked of the file index instead. The note says "if you have tools whose names start with
+  `mcp__codemap__`", because it is also added on an engine that was handed none.
+  `TestTheMapNoteNamesOnlyToolsTheMapServes` reads `backend/codemap/mcp.go` and fails when the note
+  names a tool the server does not register.
+
+**The risk the person accepts by switching a server on**: a turn that writes calls it **without
+asking** — nobody is there to ask. A server that writes somewhere else (a ticket, a database, a
+deployment) is therefore used unattended, by whatever the task's text leads the agent to do. That
+is why a turn that only reads gets the map alone — "read-only" would not be true of a turn holding
+such a server — and why Settings → MCPs says so above the list (`settings.mcpsUnattended`).
+Switching a server off keeps it from consoles and turns alike. The protected commands (AGT-030)
+are patterns over shell commands and do **not** reach a server's tools.
+**Edge cases**:
+- A workspace server whose name has anything but letters, digits, `-` and `_` (`turnServerName`)
+  is **not handed to a turn**: the name goes into the engine's allow list, a comma-separated
+  command-line value. A console still gets it. The server's row in Settings says so while it is
+  enabled (`settings.mcpNameUnattended`).
+- A server called `codemap` never replaces the map (AGT-018's rule, same function).
+- A repository that is no project, a workspace whose servers cannot be listed, or a build that does
+  not know its own path: the turn gets what is left — the map alone, the servers alone, or nothing
+  — and runs. A turn is never held up for its tools (TASK-021's rule).
+- A turn that only reads, in a build with no map, is handed nothing and no file is written.
+- The servers are read as each turn starts, so one switched off reaches the next step of a
+  pipeline already running.
+- The app ending mid-turn leaves the turn's file in the temporary folder, as readable as it was;
+  the operating system clears that folder.
+- The map's server, started by a turn, carries no `task_done`/`ask_user` tools (AGT-022): those
+  exist only with a console's session folder in the environment, and a turn has none.
+**Frontend dependency**: `McpSettings` (the two texts). No command added.
+**Markers**: none. **Measured** (2026-12-06, this repository — 1 215 code files — in a checkout
+made a moment before, Apple silicon): the server answers `initialize` in under a second; the file
+index's first answer (`codemap_files`) takes 0.4 s; the symbol graph's first answer
+(`codemap_impact`), which builds it, 1.7 s. That is why the map goes to every turn rather than to
+the reading steps only. **What the same run showed**: without `node_modules` the symbol graph has
+the Go half only (6 238 symbols against 11 961 in the installed checkout) — `codemap_symbol` does
+not know a React component there, while `codemap_declarations` and `codemap_name_usages` do. The
+note tells the agent which to ask. **From the running app** (the same day, a server-mode build
+over a throwaway home and a three-package Go repository, Claude Code 2.1.337): a `plan` step was
+started with `--tools Read,Grep,Glob,mcp__codemap` and a file naming the map alone; a `work` step
+with the six writing tools, `mcp__codemap` and the workspace's `mcp__probe-notes`, and a file naming
+both — a third server, called `my server, v2`, was in neither; both files were mode 0600 while the
+turn ran and gone when it ended. The real `work` turn, told only to make a function return an
+error and update its callers, called `mcp__codemap__codemap_impact` once before editing (the
+turn's activity lists it beside 5 `Read`, 5 `Edit`, 3 `Write`) and changed both callers.
+**Not measured**: a turn calling a tool of a workspace's own server — it was handed one and had no
+use for it — and a repository large enough for the first build to pass the server's 20-second
+patience, where the first call answers "still being built" and the next one has it.
+
+### TASK-038 What an agent is told: read first, a bounded task, a verified end, a report under five headings
+**Implementation**: `backend/agenttasks/prompts/*.txt` · `backend/agenttasks/prompts.go` (`brief`) ·
+`backend/agenttasks/runner.go` (`SystemPrompt`) · `backend/agenttasks/pipelinerun.go`
+(`ReadOnlySystemPrompt`, `ContextStepSystemPrompt`, `stepPrompt`, `reviewBrief`, `job.demanded`) ·
+`backend/agenttasks/pipeline.go` (`Roles`) · `backend/agenttasks/team.go` (`leadPrompt`,
+`partGoal`, `Runner.delivered`) · `backend/agenttasks/race.go` (`judgeRole`) ·
+`backend/workspaces/contextfolders.go` (`ContextNote`) · `frontend/src/lib/agents/tasks.ts`
+(`openingPrompt`) · `backend/agenttasks/testdata/prompts/`
+**Behaviour**: new in 3.37.0, written here. The prompts were a few lines each and said what to do
+without saying in what order or how to end: a turn could write before reading the repository's
+own rules, report "verified" without a command, and a reviewer asked again was shown the change
+with no memory of what it had required. Every text an agent is told is now a file under
+`prompts/` — prose kept as prose — and says the following. No command, no stored shape and no
+schema changes: `VerdictSchema`, `PlanSchema` and `JudgeSchema` are as they were.
+
+| Who | File | What it is told that it was not |
+|---|---|---|
+| A turn that writes | `system.txt` | Five parts. **Before you write**: the repository's instructions, the files to change with their callers and tests, how the repository already solves the like, which context folders and what of the map bear on it. **While you work**: the task whole and nothing beside it; no special-casing a test's inputs; a file already modified is someone's work. **Verify**: run the project's own checks and read them; never weaken a test; name what could not be run and never claim a pass not seen. **Know when to stop**: finish in this turn; one verification of the final state; stop when re-editing the same files without progress. **Report**: `Summary`, `Changes`, `Verification`, `Decisions`, `Not done` |
+| A turn that only reads | `system-readonly.txt` | That where it has a shell, commands that only read run and are worth running, that one which writes, builds or reaches the network may be refused (TASK-039), and to say what it would have run, never that it ran; every claim grounded in code it opened, with file and line; to answer and stop |
+| Every turn | `system.txt`, `system-readonly.txt`, `system-context.txt` | **A refusal is the person's decision** (TASK-040): not retried, not reworded, not reached another way; the turn goes on with what does not depend on it and names what was refused — under `Not done` where it reports under headings |
+| A context step | `system-context.txt` | To read how the folder is organised before writing, and to write from the checkout rather than from the summary it is handed |
+| A `plan` step with no prompt of its own | `step-plan.txt` | That another agent carries the plan out and cannot ask; seven headings, in order: `Acceptance criteria`, `Findings` (with `file:line`), `Approach` (and one alternative set aside), `Steps` (files, change, how each is verified), `Risks`, `Out of scope`, `Assumptions` |
+| A `review` step | `step-review.txt` | A procedure — the task, the change, the whole of each function it touches and its callers — four questions in order (does the task, correct, proven, follows the rules), and that each `must` carries **what is wrong, the evidence and the fix expected** |
+| A `review` step, from its second round | `step-review-again.txt`, before the above | **What it required the round before** and **what the work answered** (the account of the step it sends the work back to, clipped at 1 500 characters): check those first; one made is left out, one not made goes in `must` again; what it accepted and the new work did not touch stays accepted unless it is a defect it can show |
+| The work sent back by a review | (in `judge`) | To open the code each requirement names, answer under its five headings saying what it did about each, and that the reviewer reads that answer |
+| Each built-in role | `role-<id>.txt` | Three to five sentences where there was one: what it cares about, what it hands over, what it leaves alone |
+| A team's lead | `lead.txt` | To read the code before splitting, and to write each part's `goal` **to stand alone**: what and where by path, the names and shapes shared with other parts spelled the same in each, what not to touch, how to know it is done; a file two parts need goes to one of them |
+| A team's part | (`partGoal`) | After its own goal: the team's approach (the plan's `summary`), and **what each part it depends on said it delivered** — that task's result on one line, clipped at 700 characters, under the part's title — with the instruction to read that code before building on it |
+| A race's judge | `judge.txt` | That the folder it reads holds the code before any attempt, to open what an attempt touches before ranking it, and that an account claiming more than its change shows is judged by the change |
+| Any agent handed context folders | `ContextNote` | To check which folders bear on the task **before deciding how to do it**, and to say which it consulted |
+| A console started for a task | `openingPrompt` | TASK-004's paragraph |
+
+- **The second round's memory is by reviewer.** `job.demanded` holds, per review step, what it
+  required and has not yet passed; an "ok" clears it. A pipeline with two reviewers
+  (`plan-implement-double-review`) reminds each of its own requirements only. A pipeline resumed
+  after a halt rebuilds it from the stored turns, as it rebuilds the plan and the accounts.
+- **A part's dependencies' accounts are the first to give way** when the goal would pass its 8 000
+  bytes, then the larger task's text (TASK-015's rule); the part's own goal and the list of the
+  other parts never do.
+- **The texts are checked whole.** `prompts_test.go` compares what a turn is really told — a single
+  turn's system prompt with the workspace's instructions, protected commands, context folders and
+  the map; each step of a pipeline through a review that requires a fix; a lead, a part with a
+  dependency, a judge — with the files under `testdata/prompts/`. A change to a prompt fails there
+  until the test is run with `-update`, and then shows in review as a diff of prose.
+  `TestNoPromptShouts` refuses `CRITICAL`, `IMPORTANT`, `MUST`, `NEVER` and `ALWAYS` in capitals.
+**Why these and not others**: the texts follow the two vendors' own guidance for their current
+models (Anthropic's prompting best practices and OpenAI's Codex prompting guide, read
+2026-12-06): say plainly what is wanted and why; do not shout, which is over-applied; keep the
+change to what was asked; do not describe code that was not opened; do not special-case tests;
+finish the task in the turn, and stop when re-editing without progress. Both guides tell an agent
+to stop and ask in some cases; an unattended turn cannot, so those became "decide and say what you
+decided". Neither guide says what a delegated task must contain or how a reviewer should weigh
+evidence: the lead's and the reviewer's texts are this repository's own.
+**Edge cases**:
+- A workspace's own agent (TASK-011) replaces its role's sentences, as before; an agent seeded
+  from the roster (TASK-036) before 3.37.0 keeps the shorter words it was seeded with.
+- A `plan` step with a prompt of its own (TASK-035) is told that prompt, not the seven headings.
+- The five headings are asked for, not parsed: a turn that ends otherwise is recorded as it ended.
+  Nothing reads the report by heading.
+- A reviewer whose engine keeps a conversation is still shown the reminder: the conversation
+  holds what it said, not that the next message is a new round of the same review.
+**Frontend dependency**: `lib/agents/tasks.ts` (`openingPrompt`). No command added.
+**Markers**: none. **Seen once, which measures nothing** (2026-12-06, the real turn of TASK-037's
+note): the answer came under the five headings, named the three commands it ran with what each
+answered, and the turn added a test file for each caller it changed.
+
+**Before and after, on a real engine** (2026-12-06, Claude Code 2.1.337, the engine's default
+model, no effort named). Two builds — `main` at 3.36.0 and this tree — each on a data folder of its
+own, the same sample Go module (three packages, its rules in `AGENTS.md`), three tasks as one
+unattended turn each in a worktree of its own, twice per build: a small feature with its test, a
+bug shown by a failing test, a signature change with three callers. After each turn the module's
+own `go vet ./...` and `go test ./...` were run in the worktree.
+
+| | 3.36.0 | this tree |
+|---|---|---|
+| module's checks pass after the turn | 6 of 6 | 6 of 6 |
+| files changed that the task did not call for | 0 | 0 |
+| distinct files read (feature · bug · callers) | 4 · 3 · 8 | 6 · 7 · 8 |
+| code-map calls per turn | none | 1–2 in each |
+| answer under the five headings | 0 of 6 | 6 of 6 |
+| duration, seconds (feature · bug · callers) | 31–37 · 24–27 · 76 | 33–38 · 31 · 70–73 |
+| billed tokens per turn | 65.7 k–81.3 k | 19.8 k–26.6 k |
+
+Twelve turns are an indication, not a result. What they show: the checks did not get worse, which
+was the condition for keeping the texts; the bug turn read the code around the defect before
+changing it (7 files against 3) and took a few seconds longer; every answer came in the asked-for
+shape. **The drop in billed tokens is not the prompts'**: the two builds differ in more than the
+texts, and the larger part was found afterwards. On `main` a turn that brought no MCP file carried
+no `--strict-mcp-config`, so it loaded the person's own servers — measured the same day, a turn with
+the agents' tools started with four claude.ai connectors and with none once the flag was there
+(AI-047). The branch's turns had the flag only because they carry the code map's file (TASK-037);
+since 3.37.0 every run that names its tools has it. How much of the two thirds is the connectors'
+and how much the map's was not separated. **Not measured**: rounds per task with a reviewer, a pipeline of several steps,
+a repository of real size, an engine other than Claude.
+
+### TASK-039 A step that only reads may run the commands that only read
+**Implementation**: `backend/agenttasks/runner.go` (`Runner.turn`, `ownCheckout`, `keepPristine`,
+`Workplace.Restore`) · `backend/agenttasks/activity.go` (`Activity.Undone`) ·
+`backend/ai/agentturn.go` (`agentInvocation`, `readingShellTools`, `readingLeaks`) ·
+`backend/ai/engine_claude.go` (`--tools`, `--allowedTools`, `--permission-mode`) ·
+`backend/git/uncommitted.go` (`RestoreClean`) · `backend/app/agenttasks.go`
+(`taskWorkplace.Restore`) · `backend/agenttasks/prompts/system-readonly.txt`,
+`step-diagnose.txt`, `step-report.txt`
+**Behaviour**: new in 3.37.0, written here. Until it, a `plan`, `review`, `diagnose` or `report`
+step on Claude Code had `Read`, `Grep` and `Glob` and no shell at all: it could not ask git who
+last changed a line or what a commit said, and its prompts told it "you cannot run anything" —
+which was already untrue on Codex, whose read-only sandbox runs commands.
+
+A turn that only reads **and works in the worktree CodeFlow made for its task** is now started
+with a shell that exists without being approved:
+
+| | Before | Now |
+|---|---|---|
+| Tools that exist (`--tools`) | `Read,Grep,Glob` | `Read,Grep,Glob,Bash,WebFetch,WebSearch` (+ the map's server) |
+| Tools that run without asking (`--allowedTools`) | the same list | only the map's server; reading needs no approval where the turn works, and gets none elsewhere (below) |
+| Permission mode | none named | `dontAsk`: whatever is not approved is refused, never asked |
+| Denied through `--settings` | the protected commands | those, then `Bash(git * --output*)` and `Bash(git branch *)` |
+| Allowed through `--settings` | — | the workspace's list (TASK-040) |
+
+Under `dontAsk` Claude Code still runs, on its own, the commands it classifies as reading. That
+classification is the engine's, is not configurable and is **not exact**. Measured 2026-12-06 with
+Claude Code 2.1.337 in a disposable repository, the shell existing and not approved:
+
+| Ran | Refused |
+|---|---|
+| `git log`, `git status`, `git blame`, `git diff`, `git show`, `git grep`, `git stash list`, `git remote -v`, `git worktree list`, `ls`, `cat` and `sed -n` on files of the folder | `go version`, `go env GOARCH`, `touch`, any redirect to a file, `git tag`, `git config` (set), `git archive -o`, `git format-patch -o`, `cat /etc/hosts`, `WebFetch` of a site outside the engine's own list |
+
+Two commands it let through **wrote**: `git log -1 --output=<file>` created the file, and
+`git branch <name>` created the branch. Both are now denied by rule (the `--output` denial was
+measured to refuse both spellings). The documentation says of these rules that they are not a
+security boundary, and nothing here claims they are.
+
+- **The guard.** Before a reading turn starts in a task's worktree, CodeFlow counts what is
+  uncommitted there (`Workplace.Pending`). If it was clean before and is not after, the worktree is
+  put back — `git reset --hard HEAD`, then `git clean -fd`, so what git ignores (a build cache,
+  installed dependencies) stays — and the turn's summary says how many files were removed
+  (`activity.undone`, shown in its Journey). A worktree that held something before the turn is
+  never restored: that is somebody's work, and is not removed on a guess. A restore that fails
+  claims no count; the next step's commit shows what was left.
+- **Only in a checkout made for the task.** A team's lead and a race's judge read the repository's
+  own folder — the person's checkout. They keep `Read`, `Grep`, `Glob` and nothing else: a stray
+  file there would be the person's to find, and no guard may reset their work.
+- **What any turn reads is its folder and the workspace's context folders.** `Read`, `Grep` and
+  `Glob` exist in every turn and are approved ahead in none (AI-066): Claude Code runs them inside
+  the folder the turn works in and the folders added to it (AGT-028), and a `-p` run is refused
+  anything else. Measured 2026-12-06 (Claude Code 2.1.337): approved bare, a reading turn read
+  `/etc/hosts`; not approved, it read its folder and an added one, searched them, and was refused
+  `/etc/hosts` with the refusal in its summary — under `dontAsk`, under no mode on a machine whose
+  default asks, and under `acceptEdits`. A lead and a judge, which named no mode, name `dontAsk`
+  since then, so the refusal does not depend on the person's default. The refusal shows where
+  every other does (TASK-040), and a folder the agents should read is added to the workspace's
+  context folders, not allowed by rule.
+- **Only Claude Code.** Codex's read-only sandbox already runs commands and has no way to be told
+  what to approve from outside; opencode and the rest are unchanged.
+- **A turn that writes** gains nothing here but `WebFetch` and `WebSearch` existing without being
+  approved (TASK-040); its shell was already its own.
+**Accepted risk**: "only reads" now means what Claude Code classifies as reading, plus two denials
+and a guard that undoes files left in the worktree. A form of writing nobody measured — outside
+the worktree, or through git's own metadata — is not excluded. The person chose this on
+2026-12-06 over keeping reading steps without a shell; what really keeps a turn out of a system
+is its not having that system's credentials (SEC-007).
+**Edge cases**:
+- A context step (TASK-020) writes, in another folder: not a reading turn, no guard.
+- A reading turn stopped or out of time is still undone: the guard runs on a context of its own,
+  bounded at 30 seconds.
+- A turn whose engine named no tool call and left a file still has a summary, holding only the count.
+- A worktree whose state cannot be read before the turn (`Workplace.Pending` fails — git missing,
+  the folder gone) is treated as one that held something: no guard, and no restore after. Removing
+  files from a folder nobody could look at first would be the guess the guard exists to avoid; the
+  cost is a reading turn that could leave a file there unnoticed until the next step's commit.
+- **The person's own Claude settings still apply** (`--setting-sources user`, AI-028): an allow
+  rule of theirs, or a hook of theirs that approves a command, approves it in a reading step too —
+  that is their approval, given in their own configuration, and CodeFlow neither reads it nor
+  overrides it. Seen from the running app on 2026-12-06: `go test ./...` ran in a `report` step on
+  a machine whose user hooks handle test commands, and then failed inside that person's own
+  sandbox (the section below); `go env GOARCH`, which nothing of theirs approves, was refused.
+**Frontend dependency**: `TaskDetailDialog.tsx` (`ActivityLine`, the "removed" line). No command added.
+**Markers**: none. **From the running app** (2026-12-06, a server-mode build of this tree, a
+disposable home and repository, Claude Code 2.1.337): a task run through `investigate` started its
+`report` step with `--tools Read,Grep,Glob,mcp__codemap,Bash,WebFetch,WebSearch --allowedTools
+Read,Grep,Glob,mcp__codemap --permission-mode dontAsk` and `--settings
+{"permissions":{"deny":["Bash(git * --output*)","Bash(git branch *)"]}}`; it ran `git log
+--oneline -5`, was refused `go env GOARCH`, said so in its report without retrying, and its
+worktree was left clean (`undone` 0). Those are the flags of the build that was run; the reading
+tools left `--allowedTools` later in the same release (the bullet above), so the same step now
+carries `--allowedTools mcp__codemap`.
+
+### TASK-040 What a turn was refused is shown, and can be allowed for the workspace
+**Implementation**: `backend/ai/engine_claude.go` (`claudeResult.PermissionDenials`, `refused`) ·
+`backend/ai/activity.go` (`Refusal`, `withRefused`) · `backend/agenttasks/activity.go`
+(`Refused`, `Activity.Refused`) · `backend/shared/protected/allowed.go` (`Allowed`,
+`AllowedNote`) · `backend/workspaces/commands.go` (`AgentAllowedKind`) · `backend/app/agenttasks.go`
+(`taskWorkplace.Allowed`) · `backend/agenttasks/runner.go` (`Workplace.Allowed`, `Turn.Allowed`) ·
+`frontend/src/lib/agents/allowed.ts` · `frontend/src/components/agents/RefusedList.tsx` ·
+`frontend/src/components/settings/AgentConsoleSettings.tsx`
+**Behaviour**: new in 3.37.0, written here. An unattended turn has nobody to ask, so what was not
+approved ahead of time is refused. Until now a refusal was visible only if the agent mentioned it.
+
+1. **Kept.** Claude Code's last event lists what it refused (`permission_denials`: the tool and
+   its input). Each is kept with the turn's summary as `{tool, what}` — `what` being the command,
+   the address, the search or the file — once each, at most 20, each clipped at 300 characters.
+   It is part of the `activity` JSON already stored (`agent_task_runs.activity`): no migration;
+   a turn kept before 3.37.0 reads back with an empty list. On the wire `refused` is never `null`.
+2. **Shown.** The turn's Journey lists them under "Refused in this turn". A command, a site and a
+   search each carry **Allow in this workspace**, which shows the rule that would allow it —
+   `go test *` for `go test ./...`, `WebFetch(domain:pkg.go.dev)` for an address there — in a field
+   the person can narrow or widen, and saves it only on their word. Anything else (a file the turn
+   may not edit, an MCP tool) says it cannot be allowed from there.
+3. **Allowed.** The rule joins the workspace's list — `workspace_prompts` kind `agent_allowed`,
+   beside `protected_commands`, edited in Settings → Agents under "Allowed without asking", read and
+   written with the existing `get_workspace_prompt` / `set_workspace_prompt`. It holds from the
+   next turn; nothing is re-run.
+
+**The list** — one rule a line, `#` comments, empty by default:
+
+| Line | Rule handed to Claude Code |
+|---|---|
+| `go test *` or `Bash(go test *)` | `Bash(go test *)` — a command by its text, `*` for anything; a space before a trailing `*` also matches the bare command (measured with `go version *`) |
+| `WebSearch` | `WebSearch` |
+| `WebFetch(domain:pkg.go.dev)`, `WebFetch(domain:*.example.com)` | the same, the host in lower case |
+| `WebFetch` | `WebFetch` — any site |
+
+Everything else is left out and Settings names the lines under the field: a whole tool (`Bash`,
+`Edit`, `Write`, `Read`…, spelled as the engine spells them — `task` is a command), an MCP server
+(`mcp__…`), a pattern of nothing but wildcards, one holding a parenthesis, one over 200 bytes. At
+most 64 rules. The text is stored as written; `protected.Allowed` (Go) decides what a turn is
+started on and `parseAllowed` (TypeScript) what Settings says, both held to
+`backend/shared/protected/testdata/allowed.json`.
+
+- **How it reaches a turn.** `Workplace.Allowed` → `Turn.Allowed` → `AgentTurn.Allowed` →
+  `permissions.allow` in the turn's `--settings` (not `--allowedTools`, which splits on spaces and
+  commas). Measured 2026-12-06: under `dontAsk`, with `Bash(go version *)` and `Bash(go vet *)`
+  allowed, `go version` and `go vet ./...` ran and `go env GOARCH` was refused and listed.
+- **The agent is told** (`AllowedNote`, in its system prompt): the rules, and that a protected
+  command stays refused. A step that only reads would otherwise never try the test run it was
+  allowed.
+- **A protected command wins** (AGT-030): deny is evaluated before allow.
+- **The web, in a turn that writes.** `WebFetch` and `WebSearch` now exist for every Claude turn
+  without being approved. Measured the same day under `acceptEdits`: `WebFetch` of
+  `https://example.com/` was refused and listed; with `WebFetch(domain:example.com)` or
+  `WebFetch` allowed it ran; `WebSearch` was refused without its rule. Claude Code approves
+  `WebFetch` on its own for a list of documentation sites it keeps — `https://go.dev/doc/` ran
+  with no rule — which is the engine's and not this list's.
+- **The agent does not work around it** (TASK-038's row): a refusal is named, not retried.
+**Edge cases**:
+- Claude Code only: no other engine reports refusals or takes the rules. Their turns show none.
+- A repository that is a project of no workspace has no list: nothing is allowed.
+- A list that cannot be read allows nothing for that turn: the turn is refused what it would have
+  been allowed — which shows — rather than allowed something on a guess.
+- A lead and a judge have no shell (TASK-039), so a command rule does nothing for them; they are
+  handed no rules.
+- The same refusal in two turns is listed in each; allowing it from either writes the rule once.
+**Frontend dependency**: `RefusedList.tsx`, `lib/agents/allowed.ts`, `AgentConsoleSettings.tsx`,
+`WorkspacePromptEditor.tsx` (`leftOut`). No command added.
+**Markers**: none. **From the running app** (2026-12-06, the run of TASK-039's note): the turn's
+Journey listed `Bash · go env GOARCH` under "Refused in this turn"; **Allow in this workspace**
+offered `go env *`, saving it stored that line under `agent_allowed`, and the same task started
+again was run with `"allow":["Bash(go env *)"]` beside the two denials, ran `go env GOARCH`
+(`arm64`) and listed no refusal.
 
 ### What an unattended turn may run is the person's own configuration
 

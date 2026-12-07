@@ -104,8 +104,11 @@ func ContextNote(folders []ContextFolder) string {
 	}
 	var note strings.Builder
 	note.WriteString("CONTEXT FOLDERS\n")
+	// "Before you decide how": told only that it may look, an agent plans first and looks when
+	// something is missing — which is after the plan that should have followed the folder.
 	note.WriteString("Besides the folder you work in, you can reach the folders below. " +
-		"Decide by yourself when one of them matters to what you were asked; do not wait to be told.\n\n")
+		"Before you decide how to do what you were asked, check which of them bear on it — do not wait to be told — " +
+		"and say in your answer which ones you consulted.\n\n")
 	for _, folder := range folders {
 		purpose := strings.Join(strings.Fields(folder.Purpose), " ")
 		if purpose == "" {

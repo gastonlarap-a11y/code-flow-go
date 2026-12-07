@@ -261,6 +261,9 @@ not given narrows nothing. `workspace_context_folders` gains `closing_only` (a g
 **Edge cases**: a console opened *in* the folder (AGT-029) works there as in any folder it is
 launched in — the narrowing is about a folder handed over beside the agent's own. Codex has no
 grant to refuse with and is only told (SEC-017).
+**What the note asks, since 3.37.0** (`23-agent-tasks.md` TASK-038): `ContextNote` opens by telling
+the agent to check which folders bear on what it was asked **before it decides how to do it**, and
+to say in its answer which it consulted — where it said to decide by itself when one mattered.
 **Frontend dependency**: Settings → Agent consoles: "Who may change it" — nobody, only a pipeline's
 closing step, any agent — in place of the checkbox, with a line under it saying what the choice means.
 **Markers**: none
@@ -348,6 +351,9 @@ actual cascade, verified against `src/CodeFlow.App/Activity/ActivityLogStore.cs`
    (`src/CodeFlow.App/Activity/ActivityLogStore.cs`): `"pr_description"` → ai.DEFAULT_PR_DESCRIPTION_TEMPLATE;
    `"ticket_review_standard"` → `Prompts.DefaultTicketReviewStandard`;
    `"sdd_stages"` → `""` (no builtin text exists for this kind — see the edge case below);
+   the three kinds written in this repository, `"agent_instructions"` (AGT-019),
+   `"protected_commands"` (AGT-030) and `"agent_allowed"` (`23-agent-tasks.md` TASK-040), → `""`
+   as well: a text the person writes, with nothing to fall back to;
    anything else, including `"review_standard"`, → ai.DEFAULT_PR_REVIEW_STANDARD.
 
 **`ticket_review_standard` needs its own arm because the catch-all is not an error case.** A kind
@@ -411,6 +417,11 @@ name, a free-text role description, a provider id, a model id, a free-text promp
 toggle. The roster starts **empty** for every workspace (`src/CodeFlow.App/Storage/Migrations.cs`: "Deliberately
 empty by default — the user creates their own"); nothing seeds a default roster the way
 `review_standard`/`pr_description` are seeded.
+
+It still starts empty. Since 3.37.0 the person can **ask** for a roster: `seed_workspace_agents
+{ workspaceId }` — new since the port, no C# original — adds an agent for each of the task
+engine's built-in roles the workspace has nobody for, and answers the workspace's agents as they
+then are. What it adds, and what counts as a role being taken, is `23-agent-tasks.md` TASK-036.
 
 `list_workspace_agents` orders by `sort_order, created_at`. `upsert_workspace_agent` does an
 `INSERT … ON CONFLICT(id) DO UPDATE`: when `id` is `Some` and an existing row is found, its

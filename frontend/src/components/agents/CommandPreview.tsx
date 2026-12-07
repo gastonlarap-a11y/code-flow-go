@@ -23,39 +23,48 @@ export function CommandPreview({
   command,
   workspaceId,
   withContext,
+  model = "",
+  effort = "",
   task,
 }: {
   cwd: string;
   command: string;
   workspaceId: string | null;
   withContext: boolean;
+  /** The model and the effort the console is started on, "" for its program's own (AGT-036). */
+  model?: string;
+  effort?: string;
   task: string;
 }) {
   const t = useT();
-  const key = `${cwd}\n${command}\n${workspaceId ?? ""}`;
+  // Go writes the line whenever it is not the command as the preset has it: with the context, or
+  // on a model or an effort — which a console is started on with or without the context.
+  const asked = withContext || model !== "" || effort !== "";
+  const key = `${cwd}\n${command}\n${workspaceId ?? ""}\n${withContext}\n${model}\n${effort}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
   useEffect(() => {
-    if (!withContext) return;
+    if (!asked) return;
     let alive = true;
-    planAgentCommand(cwd, command, workspaceId)
+    planAgentCommand(cwd, command, workspaceId, { model, effort, repoContext: withContext })
       .then((preview) => alive && setLoaded({ key, preview }))
       .catch((e: unknown) => alive && setLoaded({ key, error: String(e) }));
     return () => {
       alive = false;
     };
-  }, [cwd, command, workspaceId, withContext, key]);
+  }, [cwd, command, workspaceId, withContext, model, effort, asked, key]);
 
-  const current = withContext && loaded?.key === key ? loaded : null;
+  const current = asked && loaded?.key === key ? loaded : null;
   const base = current && "preview" in current ? current.preview.command : command;
   const line = shownWithTask(base, task);
-  const preview = current && "preview" in current ? current.preview : null;
+  // What the workspace hands over is said only when it is handed over.
+  const preview = withContext && current && "preview" in current ? current.preview : null;
 
   return (
     <details className="rounded-md border border-[var(--cf-border)] px-2 py-1.5 text-badge text-[var(--cf-text-muted)]">
       <summary className="cursor-pointer select-none">{t("agents.previewCommand")}</summary>
       <code className="mt-1.5 block max-h-32 overflow-auto break-all whitespace-pre-wrap font-mono text-[var(--cf-text)]">
-        {withContext && !current ? t("agents.loading") : line}
+        {asked && !current ? t("agents.loading") : line}
       </code>
       {current && "error" in current && (
         <p role="alert" className="mt-1 text-[var(--cf-danger)]">

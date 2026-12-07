@@ -95,6 +95,18 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
+		// The model and the effort chosen for this console (AGT-036); "" for the program's own.
+		// With or without the workspace's context: they are the person's choice, not part of it.
+		model, err := bridge.ArgOr(p, "model", "")
+		if err != nil {
+			return nil, err
+		}
+		effort, err := bridge.ArgOr(p, "effort", "")
+		if err != nil {
+			return nil, err
+		}
+		command = withEngine(command, model, effort)
+
 		var extras ConsoleExtras
 		if repoContext && sources != nil && agentCLI(command) != "" {
 			if command, extras, err = withContext(ctx, sources, command, cwd, workspaceID, agentID); err != nil {
@@ -122,7 +134,28 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
-		return previewContext(ctx, sources, command, cwd, workspaceID, registry.protects(command))
+		// As open_agent_terminal would be asked (AGT-036), so the preview is the line it types.
+		model, err := bridge.ArgOr(p, "model", "")
+		if err != nil {
+			return nil, err
+		}
+		effort, err := bridge.ArgOr(p, "effort", "")
+		if err != nil {
+			return nil, err
+		}
+		command = withEngine(command, model, effort)
+		// Without the context the line is still the one typed: the command on its model and effort.
+		// On for a caller that does not say — every one written before there was anything to preview
+		// without it.
+		repoContext, err := bridge.ArgOr(p, "repo_context", true)
+		if err != nil {
+			return nil, err
+		}
+		source := sources
+		if !repoContext {
+			source = nil
+		}
+		return previewContext(ctx, source, command, cwd, workspaceID, registry.protects(command))
 	})
 
 	// A pane saying it drew the batch starting at offset, or -1 when it unmounts (AGT-007).

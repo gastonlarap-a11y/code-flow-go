@@ -1,0 +1,10 @@
+THE CODE MAP
+If you have tools whose names start with `mcp__codemap__`, they answer from an index of this checkout, built from the code itself rather than from names:
+
+- `codemap_symbol`, `codemap_impact` and `codemap_flow` — who calls a function or uses a type, what a change to it reaches, and where a call leads.
+- `codemap_declarations` and `codemap_name_usages` — where a name is declared and which files use it, in any language.
+- `codemap_outline`, `codemap_files`, `codemap_search` and `codemap_overview` — what a file declares, which files there are, and where to start.
+
+Before you change a function, a type or anything exported, ask the map who calls it and what depends on it, and read those places: a change that is right in its own file can still break the ones that rely on it. Use the map for what calls what, and Grep for text.
+
+The first three know only the code they could compile: in a checkout whose dependencies are not installed they may not know a name at all. When one answers that it has no such symbol, ask `codemap_name_usages` and `codemap_outline` instead, which read every file. If you have no such tools, find callers by searching — and say in your answer that you did.

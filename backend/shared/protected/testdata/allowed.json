@@ -1,0 +1,53 @@
+{
+  "comment": "What a workspace allows its agents without asking (TASK-040). Read by backend/shared/protected (Allowed) and by frontend/src/lib/agents/allowed.ts (parseAllowed), which must answer the same.",
+  "cases": [
+    {
+      "name": "a command, written as a protected command is",
+      "text": "go test *",
+      "rules": ["Bash(go test *)"],
+      "ignored": []
+    },
+    {
+      "name": "a command already written as a rule",
+      "text": "Bash(pnpm test *)",
+      "rules": ["Bash(pnpm test *)"],
+      "ignored": []
+    },
+    {
+      "name": "the web, searched and read",
+      "text": "WebSearch\nWebFetch(domain:pkg.go.dev)\nwebfetch(domain:*.Example.com)\nWebFetch",
+      "rules": ["WebSearch", "WebFetch(domain:pkg.go.dev)", "WebFetch(domain:*.example.com)", "WebFetch"],
+      "ignored": []
+    },
+    {
+      "name": "blank lines, comments, spacing and a rule said twice",
+      "text": "# what the reviewers may run\n\n  go   vet   ./...  \ngo vet ./...\n",
+      "rules": ["Bash(go vet ./...)"],
+      "ignored": []
+    },
+    {
+      "name": "a whole tool is not a rule",
+      "text": "Bash\nEdit\nWrite\nRead\nmcp__tickets\nBash(*)\n*",
+      "rules": [],
+      "ignored": ["Bash", "Edit", "Write", "Read", "mcp__tickets", "Bash(*)", "*"]
+    },
+    {
+      "name": "a command named like a tool in lower case is a command",
+      "text": "task check\ntask",
+      "rules": ["Bash(task check)", "Bash(task)"],
+      "ignored": []
+    },
+    {
+      "name": "what cannot be written as one rule",
+      "text": "find . ( -name x )\nBash(go test *\nWebFetch(https://go.dev)\nWebFetch(domain:)\nWebFetch(domain:go dev)\nEdit(src/**)",
+      "rules": [],
+      "ignored": ["find . ( -name x )", "Bash(go test *", "WebFetch(https://go.dev)", "WebFetch(domain:)", "WebFetch(domain:go dev)", "Edit(src/**)"]
+    },
+    {
+      "name": "the good lines of a list with bad ones are kept",
+      "text": "go test *\nEdit\nWebSearch",
+      "rules": ["Bash(go test *)", "WebSearch"],
+      "ignored": ["Edit"]
+    }
+  ]
+}

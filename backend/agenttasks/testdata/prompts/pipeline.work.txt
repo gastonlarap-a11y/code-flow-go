@@ -1,0 +1,5 @@
+Add the export.
+
+Follow this plan. Where the code contradicts it, the code wins — say what you did instead.
+
+Steps — 1. export.go: write the header once.

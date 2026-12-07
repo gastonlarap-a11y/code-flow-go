@@ -34,6 +34,11 @@ func (ClaudeCommands) BuildCommand(inv Invocation) []string {
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model)
 	}
+	// AI-064. The CLI ignores a value it does not know, with a warning, and takes its default;
+	// `CLAUDE_CODE_EFFORT_LEVEL` in the person's environment wins over the flag.
+	if inv.Effort != "" {
+		args = append(args, "--effort", inv.Effort)
+	}
 
 	// Context folders (AGT-028): every one granted with a single `--add-dir`, which takes several
 	// values and is ended by the flag after it, and the rules that keep the run from editing the
@@ -49,9 +54,19 @@ func (ClaudeCommands) BuildCommand(inv Invocation) []string {
 		args = append(args, extradirs.Paths(inv.ExtraDirs)...)
 		deny = append(extradirs.ClaudeDeny(inv.ExtraDirs), deny...)
 	}
+	// What the workspace allows its agents without asking (AI-066) travels in the same file rather
+	// than in `--allowedTools`: a rule is a command line, with the spaces and commas of one, and
+	// that flag splits its value on both. A deny still wins over it.
+	permissions := make(map[string]any, 2)
 	if len(deny) > 0 {
+		permissions["deny"] = deny
+	}
+	if len(inv.AllowRules) > 0 {
+		permissions["allow"] = inv.AllowRules
+	}
+	if len(permissions) > 0 {
 		// Marshalling a map of string slices cannot fail.
-		settings, _ := json.Marshal(map[string]any{"permissions": map[string]any{"deny": deny}})
+		settings, _ := json.Marshal(map[string]any{"permissions": permissions})
 		args = append(args, "--settings", string(settings))
 	}
 
@@ -79,15 +94,36 @@ func (ClaudeCommands) BuildCommand(inv Invocation) []string {
 			args = append(args, "--strict-mcp-config")
 		}
 	default:
-		list := strings.Join(inv.AllowedTools, ",")
 		// Both flags, and the difference is the whole point: `--allowedTools` names what runs
 		// without asking, `--tools` names what *exists*. Passing only the former changed nothing
 		// measurable — Bash stayed available and went on being called seventeen times in a review
 		// that took nine minutes.
-		args = append(args, "--tools", list, "--allowedTools", list)
+		//
+		// A run can also have tools that exist and are not approved (AI-066): a call to one is
+		// refused, and listed in the result's `permission_denials`, unless a rule allows it.
+		args = append(args, "--tools", strings.Join(union(inv.AllowedTools, inv.Tools), ","))
+		if approved := approvedAhead(inv.AllowedTools); len(approved) > 0 {
+			args = append(args, "--allowedTools", strings.Join(approved, ","))
+		}
+		// A run that names its tools and brings no servers of its own cannot call the person's:
+		// none is approved. They were still started and their tools described to the model —
+		// measured 2026-12-06 (Claude Code 2.1.337), four claude.ai connectors beside six
+		// built-in tools. A list that names a server keeps them: somebody chose it.
+		if inv.MCPConfig == "" && !namesServer(inv.AllowedTools) && !namesServer(inv.Tools) {
+			args = append(args, "--strict-mcp-config")
+		}
 	}
-	if inv.AutoApproveEdits {
+	switch {
+	case inv.AutoApproveEdits:
 		args = append(args, "--permission-mode", "acceptEdits")
+	case inv.DenyUnapproved, onlyReads(inv):
+		// The mode is named rather than left to the person's own settings, which decide it for a
+		// run that names none: measured 2026-12-06 (Claude Code 2.1.337), the same calls that
+		// `dontAsk` refused — `git format-patch -o`, a web fetch — ran with no flag on a machine
+		// whose default mode approves them. A run that only reads is held the same way: a file
+		// outside its folders is refused whatever that machine's mode would have said, and its
+		// structured answer still arrives (measured the same day).
+		args = append(args, "--permission-mode", "dontAsk")
 	}
 	if inv.MCPConfig != "" {
 		args = append(args, "--mcp-config", inv.MCPConfig, "--strict-mcp-config")
@@ -125,6 +161,92 @@ type claudeResult struct {
 		CacheCreationTokens int64 `json:"cache_creation_input_tokens"`
 		CacheReadTokens     int64 `json:"cache_read_input_tokens"`
 	} `json:"usage"`
+	// The calls nothing approved (AI-066; measured 2026-12-06, Claude Code 2.1.337): one entry per
+	// refused call, with the input the model gave it.
+	PermissionDenials []struct {
+		ToolName  string `json:"tool_name"`
+		ToolInput struct {
+			Command  string `json:"command"`
+			URL      string `json:"url"`
+			Query    string `json:"query"`
+			FilePath string `json:"file_path"`
+		} `json:"tool_input"`
+	} `json:"permission_denials"`
+}
+
+// refused is what the run was refused, nil when it was refused nothing.
+func (r claudeResult) refused() []Refusal {
+	if len(r.PermissionDenials) == 0 {
+		return nil
+	}
+	out := make([]Refusal, 0, len(r.PermissionDenials))
+	for _, denial := range r.PermissionDenials {
+		input := denial.ToolInput
+		out = append(out, Refusal{
+			Tool: denial.ToolName,
+			What: firstNonBlank(input.Command, input.URL, input.Query, input.FilePath),
+		})
+	}
+	return out
+}
+
+// firstNonBlank is the first of values with something in it, "" when none has.
+func firstNonBlank(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+// union is first and then whatever of second it does not hold yet, in order.
+func union(first, second []string) []string {
+	out := slices.Clone(first)
+	for _, name := range second {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// readsWhereItRuns are the tools that need no approval inside the run's folder and the folders
+// added to it, and are refused everywhere else unless named bare in `--allowedTools`.
+var readsWhereItRuns = map[string]bool{"Read": true, "Grep": true, "Glob": true}
+
+// approvedAhead is what a run's tools are approved for without asking (AI-066): all of them but
+// the three that read. Named bare there, `Read` opens every file the person can — measured
+// 2026-12-06 (Claude Code 2.1.337), `/etc/hosts` from a review's folder. Left out, the same call
+// is refused and listed, and reading in the run's own folder and its context folders goes on as
+// before, under `dontAsk` and the default mode alike.
+func approvedAhead(tools []string) []string {
+	out := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		if !readsWhereItRuns[tool] {
+			out = append(out, tool)
+		}
+	}
+	return out
+}
+
+// onlyReads reports whether the run names its tools and every one of them reads its folders or
+// belongs to a server: a review, a judge, a question to the code map.
+func onlyReads(inv Invocation) bool {
+	if len(inv.AllowedTools) == 0 {
+		return false
+	}
+	for _, tool := range union(inv.AllowedTools, inv.Tools) {
+		if !readsWhereItRuns[tool] && !strings.HasPrefix(tool, "mcp__") {
+			return false
+		}
+	}
+	return true
+}
+
+// namesServer reports whether tools holds a tool of an MCP server.
+func namesServer(tools []string) bool {
+	return slices.ContainsFunc(tools, func(tool string) bool { return strings.HasPrefix(tool, "mcp__") })
 }
 
 // spent is the run's usage, nil when the event carried none.
@@ -165,7 +287,7 @@ func (c ClaudeInterpreter) Interpret(stdout, stderr string, exitCode int) (Resul
 		if structured := strings.TrimSpace(string(payload.StructuredOutput)); structured != "" && structured != "null" {
 			text = structured
 		}
-		return Result{Text: text, SessionID: payload.SessionID, Usage: payload.spent()}, nil
+		return Result{Text: text, SessionID: payload.SessionID, Usage: payload.spent(), Refused: payload.refused()}, nil
 	}
 
 	if exitCode != 0 {

@@ -122,10 +122,22 @@ type Agent struct {
 	Role        string `json:"role"`
 	Provider    string `json:"provider"`
 	Model       string `json:"model"`
-	Prompt      string `json:"prompt"`
-	Enabled     bool   `json:"enabled"`
-	SortOrder   int64  `json:"sort_order"`
-	CreatedAt   string `json:"created_at"`
+	// Effort is the reasoning effort its turns ask for (TASK-034), "" for the engine's own
+	// default. New since the port: 2.x had no such column, and a caller that names none stores "".
+	Effort    string `json:"effort"`
+	Prompt    string `json:"prompt"`
+	Enabled   bool   `json:"enabled"`
+	SortOrder int64  `json:"sort_order"`
+	CreatedAt string `json:"created_at"`
+}
+
+// AgentSeed is an agent a workspace can be given for a role it has nobody for (TASK-036). It names
+// no engine and no model: those are the person's, and the agent works on whatever is routed.
+type AgentSeed struct {
+	Name   string
+	Role   string
+	Prompt string
+	Effort string
 }
 
 // MCP is an MCP server configured for a workspace, written out as a --mcp-config file for the

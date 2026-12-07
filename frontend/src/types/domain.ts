@@ -262,6 +262,8 @@ export interface WorkspaceAgent {
   role: string;
   provider: string;
   model: string;
+  /** The reasoning effort its turns ask for; "" for the engine's own default (TASK-034). */
+  effort: string;
   prompt: string;
   enabled: boolean;
   sort_order: number;
@@ -1317,16 +1319,23 @@ export interface AgentTaskLaunch {
   review_plan: boolean;
   /** The workspace agent of a console or a single turn; "" for none. */
   agent: string;
-  /** The model of a single turn; "" for the agent's own (TASK-030). */
+  /**
+   * The model of a console or a single turn, "" for the agent's own (TASK-030) — and what a
+   * pipeline's steps and a team's parts work on when their own agent names none (TASK-034).
+   */
   model: string;
+  /** The reasoning effort that goes with it; "" for the engine's own default (TASK-034). */
+  effort: string;
 }
 
 /** A launch kept under a name, for a workspace's tasks to be started from (TASK-033). */
 export interface AgentLaunchTemplate {
-  /** "" before it is saved. */
+  /** "" before it is saved; `builtin:<name>` for one that comes with the application. */
   id: string;
   name: string;
   launch: AgentTaskLaunch;
+  /** One that is code (TASK-036): started from and kept under another name, never replaced or deleted. */
+  builtin: boolean;
 }
 
 /** Where a task's pipeline stands (TASK-009). */
@@ -1358,6 +1367,13 @@ export interface AgentTaskProgress {
   awaiting: "" | "plan";
   /** The run was started to stop after each plan. */
   approve_plan: boolean;
+  /**
+   * What the run was started with (TASK-034): what its steps work on where their own agent names
+   * none, kept so a run gone on with works on the same. "" for as routed and the engine's own.
+   */
+  provider: string;
+  model: string;
+  effort: string;
 }
 
 /** A reviewer's verdict by its counts: what a card says at a glance. */
@@ -1372,6 +1388,8 @@ export interface AgentReviewTally {
 export interface AgentContender {
   provider: string;
   model: string;
+  /** The reasoning effort it is asked for; "" for the engine's own default (TASK-034). */
+  effort: string;
 }
 
 /** One contender in a race's comparison (TASK-013). */
@@ -1434,6 +1452,10 @@ export interface AgentTeam {
   summary: string;
   /** Whether the plan waits for the person before its parts start. */
   review_plan: boolean;
+  /** What the team was started with: its lead's and parts', where their own agent names none (TASK-034). */
+  provider: string;
+  model: string;
+  effort: string;
   /** How many context steps the pipeline ends with, run once when every part is in (TASK-020). */
   closing_steps: number;
   /** What the ones that ran left in their folders; never null. */
@@ -1498,6 +1520,8 @@ export interface AgentTaskRun {
   step: string;
   provider: string;
   model: string;
+  /** The reasoning effort its engine was handed; "" for the engine's own default (TASK-034). */
+  effort: string;
   /** The engine's conversation, to continue it from. */
   session_id: string;
   repo_path: string;
@@ -1526,6 +1550,16 @@ export interface AgentTaskActivity {
   tools: { name: string; count: number }[];
   /** Where the turn worked, then each context folder it could reach — unread ones included — then elsewhere. */
   reads: AgentTaskReadGroup[];
+  /** What the turn asked to do and was refused, each once (TASK-040); empty when nothing was. */
+  refused: AgentTaskRefusal[];
+  /** How many files a turn that was only to read left in its worktree, which were removed (TASK-039). */
+  undone: number;
+}
+
+/** One thing a turn was refused: the tool, and the command, address, search or file it was for. */
+export interface AgentTaskRefusal {
+  tool: string;
+  what: string;
 }
 
 export interface AgentTaskReadGroup {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,8 +26,8 @@ import (
 // console cannot give: what it answered, the conversation to resume it from, and what it spent.
 
 const (
-	// turnTimeout bounds one turn. An agent still working after this is one nobody is watching
-	// spend.
+	// turnTimeout bounds one turn, from the moment it has its slot (TASK-007): an agent still
+	// working after this is one nobody is watching spend. The wait for a slot is not the turn.
 	turnTimeout = 60 * time.Minute
 
 	// EventChanged carries a task whose stored half changed without the renderer asking: a turn
@@ -34,13 +35,10 @@ const (
 	EventChanged = "agent-task:changed"
 )
 
-// SystemPrompt is what every unattended turn is told besides its task.
-const SystemPrompt = `You are working on a task unattended, in the current directory, which is a git checkout made for it. Nobody is watching and nobody can answer a question: decide, and say what you decided.
-
-- Do the task and nothing beside it. Follow the repository's own instructions (AGENTS.md, CLAUDE.md) and its existing style.
-- Verify your work with the project's own commands before you finish. Fix the code, not the check: never delete, skip or weaken a test to make it pass.
-- Do not commit, push, or change branches: your changes are recorded for you when the turn ends.
-- End with a short summary: what you changed, how you verified it, and anything left undone or uncertain.`
+// SystemPrompt is what every unattended turn that writes is told besides its task (TASK-038):
+// what to read before writing, how far the task goes, how to verify, when to stop, and the five
+// headings its answer ends under — the card's result and the next step's account are that answer.
+var SystemPrompt = brief("system")
 
 // WorkspaceInstructionsHeading introduces, in what a turn is told, the text the person wrote for
 // every agent of the workspace (TASK-021), so the agent can tell it from the role it was given.
@@ -52,7 +50,7 @@ const ParallelNote = `Other agents are working in this repository right now, eac
 
 - Stay in the current directory: do not read, change or remove another worktree, and do not switch, merge, rebase or delete a branch that is not yours.
 - A file outside your task may change under someone else's hands: do not rely on having read it, and do not "fix" what another agent left half done.
-- If your task needs something that is not in your checkout yet, say so in your summary instead of writing it yourself.`
+- If your task needs something that is not in your checkout yet, say so in your answer — under Not done, when you report under headings — instead of writing it yourself.`
 
 var (
 	// ErrBusy refuses a second turn while the task's last one is still going.
@@ -69,6 +67,9 @@ type Turn struct {
 	SessionID    string
 	Provider     string
 	Model        string
+	// Effort is the reasoning effort the model is asked for (TASK-034); "" is the engine's own
+	// default, and one the engine does not take is dropped by it, not refused.
+	Effort string
 	// ReadOnly holds the turn to reading the checkout.
 	ReadOnly bool
 	// Schema constrains the answer to a JSON Schema, where the engine can.
@@ -79,6 +80,28 @@ type Turn struct {
 	// Protected are the workspace's protected commands (AGT-030), as patterns: refused to the
 	// turn where the engine can refuse. Set by the runner, for every turn alike.
 	Protected []string
+	// MCPConfig is the file naming the MCP servers the turn is started with, and MCPServers their
+	// names, for the engine to allow (TASK-037). Set by the runner; "" and nil is none. An engine
+	// that cannot take them leaves them out.
+	MCPConfig  string
+	MCPServers []string
+	// ReadShell lets a turn that only reads run the commands its engine counts as reading
+	// (TASK-039). Set by the runner, for a reading turn in a checkout made for the task.
+	ReadShell bool
+	// Allowed are the rules the workspace allows its agents without asking (TASK-040). Set by the
+	// runner, for every turn alike; an engine that cannot be handed them leaves them out.
+	Allowed []string
+}
+
+// Toolbox is what a turn is handed to ask besides reading files (TASK-037): the code map of its
+// checkout and, for a turn that writes, the workspace's own MCP servers.
+type Toolbox struct {
+	// Config is the path of the MCP configuration written for the turn; "" is no tools.
+	Config string
+	// Servers are the names of the servers in it.
+	Servers []string
+	// Map says the code map is one of them: the turn is then told what it is for.
+	Map bool
 }
 
 // Outcome is what the engine answers.
@@ -87,6 +110,8 @@ type Outcome struct {
 	SessionID string
 	Provider  string
 	Model     string
+	// Effort is the one the engine was handed, "" when it was handed none.
+	Effort string
 	// Nil when the engine reported no usage.
 	BilledTokens *int64
 	CachedTokens *int64
@@ -141,6 +166,9 @@ type Workplace interface {
 	Measure(ctx context.Context, dir, base string) (Size, error)
 	// Discard removes a worktree and its branch, whatever it holds.
 	Discard(ctx context.Context, repo, path string) error
+	// Pending is how many files the worktree at path holds that are not committed: what Discard
+	// would destroy.
+	Pending(ctx context.Context, path string) (int, error)
 	// Role is the workspace's own agent for a role, when it has one (TASK-011).
 	Role(ctx context.Context, workspaceID, role string) (Role, bool)
 	// Reach is the context folders of the workspace repo belongs to, for a turn working in dir
@@ -152,6 +180,16 @@ type Workplace interface {
 	// Protected are the commands the agents of repo's workspace may not run on their own
 	// (AGT-030), as patterns; none is nil.
 	Protected(ctx context.Context, repo string) []string
+	// Allowed are the rules the workspace repo belongs to allows its agents without asking
+	// (TASK-040), as the engine reads them; none is nil.
+	Allowed(ctx context.Context, repo string) []string
+	// Restore puts the worktree at path back to its last commit, files git does not know
+	// removed (TASK-039): what undoes a turn that was only to read.
+	Restore(ctx context.Context, path string) error
+	// Tools writes what a turn of a task in repo may ask (TASK-037) — the code map of the checkout
+	// at root and, unless the turn only reads, the MCP servers of repo's workspace — and answers
+	// it with what removes it once the turn is over. Never a nil func; nothing is the empty Toolbox.
+	Tools(ctx context.Context, repo, root string, readOnly bool) (Toolbox, func())
 	// ContextFolder answers what folder holds uncommitted, for a context step of a task in repo
 	// (TASK-020). An error says why the step may not update it, in words for the person: it is not
 	// a context folder of the workspace, not one an agent may change, or not a git repository.
@@ -165,6 +203,8 @@ type Runner struct {
 	place   Workplace
 	emitter bridge.Emitter
 	slots   *governor
+	// turnLimit bounds one turn once it has its slot: turnTimeout, outside a test.
+	turnLimit time.Duration
 	// policy is set once by Configure, before anything is started.
 	policy Policy
 
@@ -180,7 +220,7 @@ func NewRunner(store *Store, engine Engine, place Workplace, emitter bridge.Emit
 	}
 	runner := &Runner{
 		store: store, engine: engine, place: place, emitter: emitter,
-		slots: newGovernor(maxTurns, maxTurnsPerModel),
+		slots: newGovernor(maxTurns, maxTurnsPerModel), turnLimit: turnTimeout,
 		stops: make(map[string]context.CancelFunc, 4),
 	}
 	runner.Configure(Policy{})
@@ -198,6 +238,10 @@ type StartRequest struct {
 	// Provider and Model override the routed engine; blank means as routed.
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
+	// Effort is the reasoning effort asked for (TASK-034), blank for the engine's own default. For
+	// one turn it wins over the agent's; for a pipeline it is what a step whose agent names none
+	// works at, as Model is.
+	Effort string `json:"effort"`
 	// Pipeline runs the task through a pipeline's steps instead of one turn (TASK-009); always in
 	// a worktree of its own. Blank on a task whose pipeline halted resumes it where it stopped.
 	Pipeline string `json:"pipeline"`
@@ -267,14 +311,15 @@ func (r *Runner) begin(ctx context.Context, request StartRequest, attached bool)
 	if err != nil {
 		return Task{}, nil, err
 	}
+	var where site
 	begin := func() (func(), error) {
-		where, err := r.locate(ctx, task, request.Worktree, request.Base)
-		if err != nil {
+		var err error
+		if where, err = r.locate(ctx, task, request.Worktree, request.Base); err != nil {
 			return nil, err
 		}
 		if request.Pipeline == "" {
 			run, err := r.store.BeginRun(ctx, Run{
-				TaskID: task.ID, State: RunQueued, Provider: request.Provider, Model: request.Model,
+				TaskID: task.ID, State: RunQueued, Provider: request.Provider, Model: request.Model, Effort: request.Effort,
 				RepoPath: where.repo, WorkPath: where.path, Branch: where.branch, Base: where.base,
 				SessionID: where.session, Prompt: singlePrompt(task, request.Message, where.session != ""),
 			})
@@ -292,15 +337,29 @@ func (r *Runner) begin(ctx context.Context, request StartRequest, attached bool)
 
 	work, err := begin()
 	if err != nil {
+		r.forget(ctx, where)
 		r.release(task.ID)
 		return Task{}, nil, err
 	}
 	task.Status, task.Result = StatusActive, ""
 	if _, err := r.store.Save(ctx, task); err != nil {
+		r.forget(ctx, where)
 		r.release(task.ID)
 		return Task{}, nil, err
 	}
 	return task, work, nil
+}
+
+// forget removes the worktree a start made for itself when that start then failed: nothing worked
+// in it, and no card leads to it. A place the task already worked in is never touched.
+func (r *Runner) forget(ctx context.Context, where site) {
+	if !where.fresh {
+		return
+	}
+	ctx, cancel := after(ctx, time.Minute)
+	defer cancel()
+	// Best effort: one left behind is still listed with the project's worktrees, to be discarded there.
+	_ = r.place.Discard(ctx, where.repo, where.path)
 }
 
 // beginPipeline records a pipeline's first turn — or the one it is resumed at — and answers the
@@ -311,9 +370,18 @@ func (r *Runner) beginPipeline(
 	j := &job{
 		task: task, pipeline: pipeline, site: where, request: request, started: time.Now(),
 		sessions: make(map[string]string, len(pipeline.Steps)), fails: make(map[string]int, len(pipeline.Steps)),
-		asks: make(map[string]int, 1), answering: -1, approvePlan: request.ApprovePlan,
+		asks: make(map[string]int, 1), repaired: make(map[string]bool, 1), answering: -1, approvePlan: request.ApprovePlan,
+		accounts: make(map[string]string, 1), demanded: make(map[string]string, 1),
 		// One of a race or of a team's parts: the closing is the group's to run, once (TASK-020).
 		holdClosing: task.GroupID != "",
+	}
+	if resuming {
+		// What the run was started with outlives its halts and pauses (TASK-034): going on with
+		// it names nothing — a pause ended by itself has nobody to name it — and its remaining
+		// steps would otherwise fall back to the engine things are routed to and its defaults.
+		j.request.Provider = firstOf(request.Provider, task.Progress.Provider)
+		j.request.Model = firstOf(request.Model, task.Progress.Model)
+		j.request.Effort = firstOf(request.Effort, task.Progress.Effort)
 	}
 	index, feedback := 0, ""
 	approved := false
@@ -352,6 +420,15 @@ func (r *Runner) beginPipeline(
 				case StepWork:
 					// What a context step gone on at is told the work was (TASK-020).
 					j.summary = past.Text
+					j.accounts[past.Step] = past.Text
+				case StepReview:
+					// What that reviewer still stands on, for its next round to be reminded of (TASK-038).
+					delete(j.demanded, past.Step)
+					if verdict, read := parseVerdict(past.Text); read && verdict.Verdict != "ok" {
+						if required := remarks(verdict.Must); required != "" {
+							j.demanded[past.Step] = required
+						}
+					}
 				default:
 				}
 			}
@@ -435,6 +512,7 @@ func (r *Runner) locate(ctx context.Context, task Task, worktree bool, from stri
 		if where.path, where.branch, where.base, err = r.place.Open(ctx, repo, worktreeName(task.Title, time.Now()), from); err != nil {
 			return site{}, err
 		}
+		where.fresh = true
 	}
 	return where, nil
 }
@@ -459,27 +537,35 @@ func singlePrompt(task Task, message string, continuing bool) string {
 func (r *Runner) work(ctx context.Context, task Task, run Run, request StartRequest) {
 	r.announce(ctx, task.ID)
 	role := r.roleOf(ctx, task.WorkspaceID, request.Role)
-	provider, model := firstOf(role.Provider, request.Provider), firstOf(role.Model, request.Model)
+	provider, model, effort := castAs(role, request)
 	if request.Role == "" && request.Agent != "" {
 		// The person's own choice of agent (TASK-026). What they chose beside it — an engine, a
-		// model — is theirs too, and wins over the agent's.
+		// model, an effort — is theirs too, and wins over the agent's.
 		lookup, cancel := after(ctx, 10*time.Second)
 		if agent, found := r.place.Agent(lookup, task.WorkspaceID, request.Agent); found {
 			role = agent
 			provider, model = firstOf(request.Provider, agent.Provider), firstOf(request.Model, agent.Model)
+			effort = firstOf(request.Effort, agent.Effort)
 		}
 		cancel()
 	}
 	run = r.turn(ctx, run, Turn{
 		Prompt: run.Prompt, SystemPrompt: withRole(SystemPrompt, role), WorkDir: run.WorkPath, SessionID: run.SessionID,
-		Provider: provider, Model: model,
+		Provider: provider, Model: model, Effort: effort,
 	})
 
 	if run.State == RunDone {
-		r.record(ctx, run, task.Title)
-		// The agent's turn is over and its work is there to read: the same move a console makes
-		// when its agent calls the task done (TASK-003).
-		r.settle(ctx, task.ID, StatusReview, run.Text)
+		if err := r.record(ctx, run, task.Title); err != nil {
+			// The agent's work is in the worktree and on no commit. Called finished, a team would
+			// merge a branch that holds none of it and remove the worktree that does. The turn's
+			// answer and what it spent stay on its row; the task waits on the person, with why.
+			run.State, run.Error = RunFailed, uncommitted(err)
+			r.save(ctx, run)
+		} else {
+			// The agent's turn is over and its work is there to read: the same move a console makes
+			// when its agent calls the task done (TASK-003).
+			r.settle(ctx, task.ID, StatusReview, run.Text)
+		}
 	}
 	r.announce(ctx, task.ID)
 }
@@ -487,14 +573,16 @@ func (r *Runner) work(ctx context.Context, task Task, run Run, request StartRequ
 // turn runs one turn to its end and stores what became of it. It never fails: a turn that could
 // not run is a run whose state says so.
 func (r *Runner) turn(ctx context.Context, run Run, turn Turn) Run {
-	ctx, cancel := context.WithTimeout(ctx, turnTimeout)
-	defer cancel()
-
 	model := turn.Provider + "/" + turn.Model
 	if err := r.slots.acquire(ctx, model); err != nil {
 		return r.close(ctx, run, Outcome{}, err)
 	}
 	defer r.slots.release(model)
+
+	// The bound starts here and not before the wait: a turn queued behind others for most of an
+	// hour used to fail "stopped after 1h0m0s" without its engine ever having been started.
+	ctx, cancel := context.WithTimeout(ctx, r.turnLimit)
+	defer cancel()
 
 	run.State = RunRunning
 	run = r.save(ctx, run)
@@ -525,6 +613,25 @@ func (r *Runner) turn(ctx context.Context, run Run, turn Turn) Run {
 		}
 	}
 
+	// A turn that only reads may run commands that only read where a stray file can be undone:
+	// in a checkout made for the task, never in the person's own (TASK-039).
+	undo := func() int { return 0 }
+	if turn.ReadOnly && ownCheckout(run) && sameFolder(turn.WorkDir, run.WorkPath) {
+		turn.ReadShell = true
+		undo = r.keepPristine(ctx, run.WorkPath)
+	}
+
+	// What the workspace allows without asking (TASK-040), said to the turn for the same reason
+	// the protected commands are: a step that only reads would otherwise never try the test run it
+	// was allowed. A turn with no shell — a lead, a judge — has nothing to run a rule in, and
+	// telling it of one would send it looking for a tool it does not have.
+	if run.RepoPath != "" && (!turn.ReadOnly || turn.ReadShell) {
+		if rules := r.place.Allowed(ctx, run.RepoPath); len(rules) > 0 {
+			turn.Allowed = rules
+			turn.SystemPrompt = strings.TrimSpace(turn.SystemPrompt + "\n\n" + protected.AllowedNote(rules))
+		}
+	}
+
 	// The workspace's context folders, as a console gets them (AGT-028): reached and told about.
 	// A turn a caller already gave folders to keeps them.
 	if run.RepoPath != "" && turn.Folders == nil {
@@ -534,6 +641,11 @@ func (r *Runner) turn(ctx context.Context, run Run, turn Turn) Run {
 		}
 	}
 
+	// The map of the task's checkout — also for a step that works in another folder, which is
+	// there to write about that checkout — and the workspace's servers (TASK-037).
+	done := r.equip(ctx, run.RepoPath, firstOf(run.WorkPath, turn.WorkDir), &turn)
+	defer done()
+
 	// The engine's process does not end with the context, on purpose; this is what ends it.
 	unhook := context.AfterFunc(ctx, func() { r.engine.Stop(run.ID) })
 	defer unhook()
@@ -541,7 +653,75 @@ func (r *Runner) turn(ctx context.Context, run Run, turn Turn) Run {
 	outcome, err := r.engine.Turn(ctx, run.ID, turn)
 	// Whatever its end: a turn that failed half-way read what it read (TASK-029).
 	run.Activity = summarise(outcome.Seen, turn.WorkDir, turn.Folders)
+	if undone := undo(); undone > 0 {
+		if run.Activity == nil {
+			run.Activity = &Activity{Tools: []ToolCount{}, Reads: []ReadGroup{}, Refused: []Refused{}}
+		}
+		run.Activity.Undone = undone
+	}
 	return r.close(ctx, run, outcome, err)
+}
+
+// ownCheckout reports whether run works in a checkout made for its task rather than in the
+// repository's own folder.
+func ownCheckout(run Run) bool {
+	return run.WorkPath != "" && !sameFolder(run.WorkPath, run.RepoPath)
+}
+
+func sameFolder(a, b string) bool {
+	return a != "" && b != "" && filepath.Clean(a) == filepath.Clean(b)
+}
+
+// keepPristine answers what undoes the files a reading turn leaves in the worktree at path, and
+// says how many there were (TASK-039). The engine's own idea of a command that only reads is not
+// exact — `git log --output=<file>` was measured to write one — and a file left behind would be
+// committed with the next step's work.
+//
+// Only a worktree that was clean to begin with is restored: what it held before the turn is
+// somebody's, and is never removed on a guess.
+func (r *Runner) keepPristine(ctx context.Context, path string) func() int {
+	before, err := r.place.Pending(ctx, path)
+	if err != nil || before > 0 {
+		// A worktree that cannot be read is treated as one that held something: no guard, because
+		// a restore decided without knowing what was there could remove somebody's work.
+		return func() int { return 0 }
+	}
+	return func() int {
+		// The turn's own context may be over — stopped, or out of time — and what it left is
+		// still to be undone.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreLimit)
+		defer cancel()
+		after, err := r.place.Pending(ctx, path)
+		if err != nil || after == 0 {
+			return 0
+		}
+		if err := r.place.Restore(ctx, path); err != nil {
+			return 0 // left as it is: the next step's commit shows it, which is better than a wrong count
+		}
+		return after
+	}
+}
+
+// restoreLimit bounds the undoing of a reading turn's stray files.
+const restoreLimit = 30 * time.Second
+
+// equip hands turn what it may ask besides reading files (TASK-037), and answers what takes it
+// away again when the turn is over: the code map of the checkout at root, and — for a turn that
+// writes — the MCP servers of the workspace repo belongs to. A turn told about the map is told
+// what it is for; one with nothing to be handed is left as it was.
+func (r *Runner) equip(ctx context.Context, repo, root string, turn *Turn) func() {
+	if repo == "" || root == "" {
+		return func() {}
+	}
+	box, done := r.place.Tools(ctx, repo, root, turn.ReadOnly)
+	if box.Config == "" {
+		return done
+	}
+	turn.MCPConfig, turn.MCPServers = box.Config, box.Servers
+	if box.Map {
+		turn.SystemPrompt = strings.TrimSpace(turn.SystemPrompt + "\n\n" + brief("map-note"))
+	}
+	return done
 }
 
 // close writes a turn's end: what it answered and spent, and which of the three ends it was. ctx
@@ -552,13 +732,15 @@ func (r *Runner) close(ctx context.Context, run Run, outcome Outcome, err error)
 		run.SessionID = outcome.SessionID
 	}
 	if outcome.Provider != "" {
-		run.Provider, run.Model = outcome.Provider, outcome.Model
+		// What the turn really ran on: the routed engine, and the effort that engine was handed —
+		// none, when the one asked for is not one it takes.
+		run.Provider, run.Model, run.Effort = outcome.Provider, outcome.Model, outcome.Effort
 	}
 	run.BilledTokens, run.CachedTokens, run.CostUSD = outcome.BilledTokens, outcome.CachedTokens, outcome.CostUSD
 
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		run.State, run.Error = RunFailed, fmt.Sprintf("stopped after %s", turnTimeout)
+		run.State, run.Error = RunFailed, fmt.Sprintf("stopped after %s", r.turnLimit)
 	case ctx.Err() != nil:
 		run.State, run.Error = RunStopped, ""
 	case err != nil:
@@ -589,14 +771,24 @@ func (r *Runner) save(ctx context.Context, run Run) Run {
 
 // record commits what a turn changed in its worktree. In the project's own folder nothing is
 // committed: that checkout is the person's, and so is the decision.
-func (r *Runner) record(ctx context.Context, run Run, title string) {
+//
+// A commit that fails is answered, never swallowed: the repository's hooks run on it and may
+// refuse it, and a repository with no identity refuses every one. Everything after — a review of
+// the change, a team's merge of the branch — reads the commit, not the worktree.
+func (r *Runner) record(ctx context.Context, run Run, title string) error {
 	if run.Branch == "" {
-		return
+		return nil
 	}
 	ctx, cancel := after(ctx, time.Minute)
 	defer cancel()
-	// Best effort: uncommitted work is still in the worktree, where the dialog shows it.
-	_, _ = r.place.Commit(ctx, run.WorkPath, "feat(agent): "+subject(title))
+	_, err := r.place.Commit(ctx, run.WorkPath, "feat(agent): "+subject(title))
+	return err
+}
+
+// uncommitted says, in words for the person, that a turn's work could not be committed.
+func uncommitted(err error) string {
+	return "the turn finished, but its changes could not be committed: " + err.Error() +
+		" — they are in the worktree, uncommitted. Settle what refused the commit and start the task again to go on."
 }
 
 // settle moves a task on the board on the agent's behalf.

@@ -2,9 +2,10 @@ package agenttasks
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,6 +61,13 @@ type TeamRequest struct {
 	// before a turn is spent on any part (TASK-018). It is read when the team is first started,
 	// and when one that halted before it had a plan plans again.
 	ReviewPlan bool `json:"review_plan"`
+	// Provider, Model and Effort are what the lead and every part work on when their own agent
+	// names none (TASK-034); blank is as routed. Provider says whose Model is: a model is not
+	// handed to a part whose agent is on another engine (castAs). Read when the team is first
+	// started and kept with it.
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
 }
 
 // PlanItem is one part of a lead's plan.
@@ -166,10 +174,21 @@ type Team struct {
 	Summary string `json:"summary"`
 	// ReviewPlan is whether the plan waits for the person before its parts start (TASK-018).
 	ReviewPlan bool `json:"review_plan"`
+	// Provider, Model and Effort are what the team was started with (TASK-034): the lead's and
+	// every part's, unless the workspace's agent for that role names its own.
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
 	// ClosingSteps is how many context steps the pipeline ends with, which the team runs once all
 	// its parts are in (TASK-020); Closing is what the ones that ran left in their folders.
 	ClosingSteps int            `json:"closing_steps"`
 	Closing      []FolderUpdate `json:"closing"`
+}
+
+// startedWith is the engine, model and effort the team was started with, as the request a turn of
+// its own — the lead's, the closing's — is cast from (castAs).
+func (t *Team) startedWith() StartRequest {
+	return StartRequest{Provider: t.Provider, Model: t.Model, Effort: t.Effort}
 }
 
 // Team answers a team by its group, or nil when the group is not a team that has a state yet.
@@ -204,8 +223,8 @@ func (r *Runner) StartTeam(ctx context.Context, request TeamRequest) (Task, erro
 		if err != nil {
 			return Task{}, err
 		}
-		if !pipeline.groupable() {
-			return Task{}, ErrContextStepInGroup
+		if err := pipeline.inGroup(); err != nil {
+			return Task{}, err
 		}
 		closingSteps = len(pipeline.Steps) - pipeline.closingAt()
 	}
@@ -256,6 +275,7 @@ func (r *Runner) StartTeam(ctx context.Context, request TeamRequest) (Task, erro
 		team = Team{
 			GroupID: groupID, TaskID: task.ID, Repo: repo, Pipeline: request.Pipeline,
 			Items: make([]TeamItem, 0, maxTeamItems), State: TeamPlanning, ReviewPlan: request.ReviewPlan,
+			Provider: strings.TrimSpace(request.Provider), Model: strings.TrimSpace(request.Model), Effort: strings.TrimSpace(request.Effort),
 			ClosingSteps: closingSteps, Closing: make([]FolderUpdate, 0, closingSteps),
 		}
 	}
@@ -339,41 +359,9 @@ func (r *Runner) runTeam(ctx context.Context, team *Team, lead Task) {
 
 // plan asks the lead for the plan, validates it and makes the branch its parts are merged into.
 func (r *Runner) plan(ctx context.Context, team *Team, lead Task) error {
-	saveCtx, cancel := after(ctx, 10*time.Second)
-	run, err := r.store.BeginRun(saveCtx, Run{
-		TaskID: lead.ID, State: RunQueued, Step: "lead", RepoPath: team.Repo, WorkPath: team.Repo,
-		Prompt: "Break the task below into the parts a small team would work on, and answer with the plan.\n\n" +
-			fmt.Sprintf("- At most %d parts; fewer is better. A task one developer would do in one sitting is one part.\n", maxTeamItems) +
-			"- Each part is done by one agent, alone, in a checkout of its own, and must be verifiable on its own. " +
-			"Its `goal` is everything that agent is told: say what to build, where, and how to know it is done.\n" +
-			"- `depends_on` lists the ids of the parts whose code this one needs. A part starts from the merged work of what it depends on. " +
-			"Parts that do not depend on each other run at the same time, so they must not edit the same files.\n" +
-			"- `role` is one of: " + strings.Join(roleIDs(), ", ") + ".\n" +
-			"- `id` is short and unique (a, b, c…). `summary` is one or two sentences on the approach.\n\n" +
-			"Task:\n" + goalOf(lead) + answerShape(PlanShape),
-	})
-	cancel()
-	if err != nil {
-		return fmt.Errorf("the lead's turn could not be recorded: %w", err)
-	}
-
 	role := r.roleOf(ctx, lead.WorkspaceID, "lead")
-	run = r.turn(ctx, run, Turn{
-		Prompt: run.Prompt, SystemPrompt: withRole(ReadOnlySystemPrompt, role), WorkDir: team.Repo,
-		Provider: role.Provider, Model: role.Model, ReadOnly: true, Schema: PlanSchema,
-	})
-	switch {
-	case run.State == RunStopped:
-		return errors.New("stopped")
-	case run.State != RunDone:
-		return fmt.Errorf("the lead's turn failed: %s", run.Error)
-	}
-
-	plan, ok := parsePlan(run.Text)
-	if !ok {
-		return errors.New("the lead's answer could not be read as a plan")
-	}
-	if err := plan.validate(); err != nil {
+	plan, err := r.askLead(ctx, team, lead, role, leadPrompt(lead), "")
+	if err != nil {
 		return err
 	}
 
@@ -388,6 +376,56 @@ func (r *Runner) plan(ctx context.Context, team *Team, lead Task) error {
 	team.Branch = branch
 	team.adopt(plan)
 	return nil
+}
+
+// leadPrompt is what the lead is asked.
+func leadPrompt(lead Task) string {
+	rules := strings.NewReplacer("{{max}}", strconv.Itoa(maxTeamItems), "{{roles}}", strings.Join(roleIDs(), ", ")).
+		Replace(brief("lead"))
+	return rules + "\n\nTask:\n" + goalOf(lead) + answerShape(PlanShape)
+}
+
+// askLead takes one turn of the lead's and answers the plan it holds. A plan that cannot be read,
+// or that validate refuses, is asked for once more in the same conversation — session is that
+// conversation, "" on the first asking — told why: the lead has read the repository already, and
+// naming a dependency that is not a part is cheaper to correct than to halt a team for.
+func (r *Runner) askLead(ctx context.Context, team *Team, lead Task, role Role, prompt, session string) (Plan, error) {
+	saveCtx, cancel := after(ctx, 10*time.Second)
+	run, err := r.store.BeginRun(saveCtx, Run{
+		TaskID: lead.ID, State: RunQueued, Step: "lead", RepoPath: team.Repo, WorkPath: team.Repo,
+		SessionID: session, Prompt: prompt,
+	})
+	cancel()
+	if err != nil {
+		return Plan{}, fmt.Errorf("the lead's turn could not be recorded: %w", err)
+	}
+
+	turn := Turn{
+		Prompt: run.Prompt, SystemPrompt: withRole(ReadOnlySystemPrompt, role), WorkDir: team.Repo, SessionID: session,
+		ReadOnly: true, Schema: PlanSchema,
+	}
+	turn.Provider, turn.Model, turn.Effort = castAs(role, team.startedWith())
+	run = r.turn(ctx, run, turn)
+	switch {
+	case run.State == RunStopped:
+		return Plan{}, errors.New("stopped")
+	case run.State != RunDone:
+		return Plan{}, fmt.Errorf("the lead's turn failed: %s", run.Error)
+	}
+
+	plan, ok := parsePlan(run.Text)
+	refused := errors.New("the lead's answer could not be read as a plan")
+	why := "it could not be read as a plan"
+	if ok {
+		if refused = plan.validate(); refused == nil {
+			return plan, nil
+		}
+		why = refused.Error()
+	}
+	if session != "" || run.SessionID == "" {
+		return Plan{}, refused
+	}
+	return r.askLead(ctx, team, lead, role, repair(why, PlanShape), run.SessionID)
 }
 
 // adopt makes a validated plan the team's: every part waiting, none started.
@@ -453,15 +491,9 @@ func roleIDs() []string {
 }
 
 func parsePlan(text string) (Plan, bool) {
-	start, end := strings.Index(text, "{"), strings.LastIndex(text, "}")
-	if start < 0 || end <= start {
-		return Plan{}, false
-	}
-	var plan Plan
-	if json.Unmarshal([]byte(text[start:end+1]), &plan) != nil {
-		return Plan{}, false
-	}
-	return plan, true
+	// An object with no parts is not told from prose's braces here: it is a plan, and validate
+	// says what is wrong with it.
+	return readAnswer(text, func(plan Plan) bool { return plan.Items != nil })
 }
 
 // ---- the parts (TASK-015) ---------------------------------------------------------------------
@@ -518,14 +550,17 @@ func (r *Runner) launch(ctx context.Context, team *Team, lead Task, index int, r
 	defer cancel()
 	task, err := r.store.Save(saveCtx, Task{
 		WorkspaceID: lead.WorkspaceID, ProjectID: lead.ProjectID, GroupID: team.GroupID,
-		Title: contenderTitle(lead.Title, item.Title), Goal: partGoal(lead, team, index),
+		Title: contenderTitle(lead.Title, item.Title), Goal: partGoal(lead, team, index, r.delivered(ctx, team, index)),
 	})
 	if err != nil {
 		return err
 	}
 	item.TaskID, item.State, item.Note = task.ID, ItemRunning, ""
 
-	request := StartRequest{TaskID: task.ID, Worktree: true, Base: team.Branch, Role: item.Role, Pipeline: team.Pipeline}
+	request := StartRequest{
+		TaskID: task.ID, Worktree: true, Base: team.Branch, Role: item.Role, Pipeline: team.Pipeline,
+		Provider: team.Provider, Model: team.Model, Effort: team.Effort,
+	}
 	safego.Go("agent-team-part", func() {
 		results <- r.runPart(ctx, request, index)
 	})
@@ -587,8 +622,14 @@ func (r *Runner) land(ctx context.Context, team *Team, result itemResult) {
 		}
 	}
 	item.State, item.Note = ItemMerged, ""
-	// Best effort: a worktree left behind is listed with the others, where it can be discarded.
-	_ = r.place.Discard(mergeCtx, team.Repo, result.path)
+	// Removing it is forced, so it is only done to a worktree that holds nothing the branch does
+	// not: one with uncommitted files — what the project's check wrote, or anything a commit did
+	// not take — is kept, as is one that cannot be read. Either is listed with the project's
+	// other worktrees, where the person sees what it holds and discards it.
+	if pending, err := r.place.Pending(mergeCtx, result.path); err == nil && pending == 0 {
+		// Best effort: a worktree left behind is listed with the others, where it can be discarded.
+		_ = r.place.Discard(mergeCtx, team.Repo, result.path)
+	}
 	if task, err := r.store.Get(mergeCtx, item.TaskID); err == nil {
 		r.settle(mergeCtx, item.TaskID, StatusDone, task.Result)
 		r.announce(mergeCtx, item.TaskID)
@@ -652,7 +693,7 @@ func (r *Runner) reconcile(ctx context.Context, team *Team, item *TeamItem, resu
 		role := r.roleOf(ctx, task.WorkspaceID, item.Role)
 		run = r.turn(ctx, run, Turn{
 			Prompt: run.Prompt, SystemPrompt: withRole(SystemPrompt, role), WorkDir: last.WorkPath, SessionID: last.SessionID,
-			Provider: last.Provider, Model: last.Model,
+			Provider: last.Provider, Model: last.Model, Effort: last.Effort,
 		})
 		r.settle(ctx, task.ID, StatusReview, task.Result)
 		r.announce(ctx, task.ID)
@@ -694,25 +735,89 @@ func (r *Runner) reconcile(ctx context.Context, team *Team, item *TeamItem, resu
 	return ""
 }
 
-// partGoal is everything a part's agent is told: its own goal, and enough of the team to stay out
-// of the others' way.
-func partGoal(lead Task, team *Team, index int) string {
+// maxDelivered bounds what a part is told of one part it depends on, in characters: enough for
+// what was built and where, in a goal that holds 8000 bytes for everything.
+const maxDelivered = 700
+
+// delivered is what the parts a part depends on said of their own work (TASK-038), one line each
+// under the part's title, in the plan's order: the part starts from their merged code, and their
+// accounts say what that code is called and where it is. A part whose account cannot be read, or
+// that left none, is not listed — its code is in the checkout all the same.
+func (r *Runner) delivered(ctx context.Context, team *Team, index int) []string {
+	needs := team.Items[index].DependsOn
+	out := make([]string, 0, len(needs))
+	for _, other := range team.Items {
+		if other.TaskID == "" || !slices.Contains(needs, other.ID) {
+			continue
+		}
+		readCtx, cancel := after(ctx, 10*time.Second)
+		task, err := r.store.Get(readCtx, other.TaskID)
+		cancel()
+		if err != nil {
+			continue
+		}
+		if account := strings.Join(strings.Fields(task.Result), " "); account != "" {
+			out = append(out, "- "+other.Title+": "+clip(account, maxDelivered))
+		}
+	}
+	return out
+}
+
+// partGoal is everything a part's agent is told: its own goal, the approach the lead chose for the
+// whole team, what the parts it depends on delivered, and enough of the others to stay out of
+// their way.
+func partGoal(lead Task, team *Team, index int, delivered []string) string {
 	item := team.Items[index]
-	var goal strings.Builder
-	goal.WriteString(strings.TrimSpace(item.Goal))
-	fmt.Fprintf(&goal, "\n\nYou are one member of a team working on a larger task: %s\n", strings.Join(strings.Fields(goalOf(lead)), " "))
-	goal.WriteString("Your part is only what is described above. The parts yours depends on are already in the checkout you start from.")
 	others := make([]string, 0, len(team.Items))
 	for i, other := range team.Items {
 		if i != index {
 			others = append(others, "- "+other.Title)
 		}
 	}
-	if len(others) > 0 {
-		fmt.Fprintf(&goal, " Other members are doing these — do not do them, and do not edit files that belong to them:\n%s", strings.Join(others, "\n"))
+	approach := strings.Join(strings.Fields(team.Summary), " ")
+	told := func(larger string, delivered []string) string {
+		var goal strings.Builder
+		goal.WriteString(strings.TrimSpace(item.Goal))
+		fmt.Fprintf(&goal, "\n\nYou are one member of a team working on a larger task: %s\n", larger)
+		if approach != "" {
+			fmt.Fprintf(&goal, "The approach the team follows: %s\n", approach)
+		}
+		goal.WriteString("Your part is only what is described above. The parts yours depends on are already in the checkout you start from.")
+		if len(delivered) > 0 {
+			fmt.Fprintf(&goal, "\n\nWhat those parts say they delivered — read that code before you build on it, the code is what is there:\n%s",
+				strings.Join(delivered, "\n"))
+		}
+		if len(others) > 0 {
+			// After a list the sentence starts a paragraph; after the sentence above it goes on in it,
+			// as it always has.
+			lead := " "
+			if len(delivered) > 0 {
+				lead = "\n\n"
+			}
+			fmt.Fprintf(&goal, "%sOther members are doing these — do not do them, and do not edit files that belong to them:\n%s",
+				lead, strings.Join(others, "\n"))
+		}
+		return goal.String()
 	}
-	text := goal.String()
+
+	larger := strings.Join(strings.Fields(goalOf(lead)), " ")
+	text := told(larger, delivered)
 	if len(text) > goalLimit {
+		// The first to give way is what the dependencies said of themselves: their code is in the
+		// checkout, where the part is told to read it.
+		delivered = nil
+		text = told(larger, nil)
+	}
+	if over := len(text) - goalLimit; over > 0 {
+		// Then the larger task, which is background: cut from the end, the text lost its last
+		// lines — the list of what the others are doing, the one thing that keeps two agents out
+		// of the same files.
+		const cut = "…"
+		keep := max(len(larger)-over-len(cut), 0)
+		text = told(strings.ToValidUTF8(larger[:keep], "")+cut, delivered)
+	}
+	if len(text) > goalLimit {
+		// The part's own goal and the others' titles fill it by themselves; a task holds no more.
 		text = strings.ToValidUTF8(text[:goalLimit], "")
 	}
 	return text

@@ -1,0 +1,4 @@
+A reviewer read your change for this task and requires the fixes below before it can be merged. Open the code each one names before you act on it. Make each fix, verify, and answer under your five headings, saying for each requirement what you changed. If one of them is wrong, say why instead of making it — the reviewer reads your answer.
+
+- export.go:40 — the header row is written twice
+

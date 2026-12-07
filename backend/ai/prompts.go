@@ -135,6 +135,7 @@ var formerDefaults = map[string][]string{
 	PromptTicketReviewStandard: {
 		"a5cb429d5f7e034aec95e3e381164cc8198293f339b6b6c606653ebc6cc1756c", // v2.5.1
 		"d3e2d4d7249f76266e1227ba97cfbaa91c177097a49f91b1087b793c6b0d8041", // v3.14.0, the last with its own output format
+		"b21d08f5676eead6eb6cf8cc3eb579f5791d66a508c837de2db0499022528134", // v3.15.0–v3.36.0, before reading existing code and judging it were told apart
 	},
 	PromptPRDescription: {
 		"77fb806db72a4cc1937cb5a305663f975636ffdafeb86a8548ccf04484eb325a", // v3.14.0

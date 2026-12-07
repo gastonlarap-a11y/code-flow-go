@@ -31,6 +31,7 @@ let settings: Record<string, string>;
 let templates: AgentLaunchTemplate[];
 let saved: AgentTask[];
 let started: unknown[];
+let raced: unknown[];
 
 const pending = (launch?: Partial<AgentTaskLaunch>): AgentTask => ({
   ...draftTask("w1", "p1"),
@@ -55,6 +56,7 @@ beforeEach(() => {
   templates = [];
   saved = [];
   started = [];
+  raced = [];
   // The casts: the mock stands for every command, and each branch reads the parameters its command takes.
   vi.mocked(invoke).mockImplementation((method, params) => {
     const p = (params ?? {}) as Record<string, unknown>;
@@ -81,6 +83,9 @@ beforeEach(() => {
       case "start_agent_task_run":
         started.push(p.request);
         return Promise.resolve(saved[saved.length - 1]);
+      case "start_agent_race":
+        raced.push(p.request);
+        return Promise.resolve([]);
       case "list_ai_models":
         return Promise.resolve(p.provider === "claude" ? ["zeta-9"] : []);
       default:
@@ -200,23 +205,183 @@ describe("a task's dialog", () => {
 
   it("says which template a task opened again was left on", async () => {
     const kept = { ...defaultLaunch("claude"), mode: "background" as const, pipeline: "plain" };
-    templates = [{ id: "tpl-1", name: "Build and check, unattended", launch: kept }];
+    templates = [{ id: "tpl-1", name: "Build and check, unattended", launch: kept, builtin: false }];
     render(<TaskDialog task={pending(kept)} onClose={() => undefined} />);
     await waitFor(() => expect(screen.getByRole("button", { name: "Template" }).textContent).toContain("Build and check, unattended"));
+  });
+
+  // TASK-036: the templates that come with the application name no console preset and no engine,
+  // are called in the person's language, and are kept anew rather than replaced or deleted.
+  it("starts from a built-in template, which it can only keep under another name", async () => {
+    const report: AgentPipeline = { id: "investigate", name: "Investigate → report", steps: [step("report", "plan")], max_minutes: 60, max_usd: 0, builtin: true };
+    useAgentTasksStore.setState({ pipelines: [report, plain], pipelinesOf: "w1" });
+    templates = [
+      {
+        id: "builtin:investigate",
+        name: "Investigate (as Go calls it)",
+        builtin: true,
+        launch: { ...defaultLaunch(""), mode: "background", pipeline: "investigate", effort: "high" },
+      },
+    ];
+    render(<TaskDialog task={pending()} onClose={() => undefined} />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("list_agent_launch_templates", { workspaceId: "w1" }));
+
+    await waitFor(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Template" }));
+      expect(screen.getByRole("option", { name: "Investigate without changing anything" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("option", { name: "Investigate without changing anything" }));
+
+    // Recognised by what choosing it does: it names no preset, and the dialog has one.
+    expect(screen.getByRole("button", { name: "Template" }).textContent).toContain("Investigate without changing anything");
+    expect(screen.getByRole("button", { name: "What it goes through" }).textContent).toContain("Investigate → report");
+    expect(summary()).toContain("high");
+
+    fireEvent.click(screen.getByRole("button", { name: "Templates…" }));
+    expect(screen.getByText(/comes with CodeFlow and cannot be changed or deleted/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete it" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Update/ })).toBeNull();
+    // The textbox's value is read as a property: the name is the person's to give.
+    expect((screen.getByRole("textbox", { name: "Template name" }) as HTMLInputElement).value).toBe("");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Template name" }), { target: { value: "Investigate, on max" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save as a new template" }));
+    await waitFor(() => expect(templates).toHaveLength(2));
+    expect(templates[1]).toMatchObject({ id: "tpl-2", name: "Investigate, on max", builtin: false, launch: { pipeline: "investigate", effort: "high" } });
+  });
+
+  // TASK-035: nothing is written, so there is nothing for a race to compare or a team to merge.
+  it("does not offer a race or a team for a pipeline that only reads, and says why", () => {
+    const report: AgentPipeline = { id: "investigate", name: "Investigate → report", steps: [step("report", "plan")], max_minutes: 60, max_usd: 0, builtin: true };
+    useAgentTasksStore.setState({ pipelines: [report, plain], pipelinesOf: "w1" });
+    render(<TaskDialog task={pending({ mode: "background", pipeline: "investigate" })} onClose={() => undefined} />);
+
+    expect(screen.getByText(/only reads leaves nothing to compare or merge/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "How many agents" }));
+    expect(screen.getByRole("option", { name: "A team with a lead" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("option", { name: "Race: 2 agents at once" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  // With one agent chosen nothing is wrong: the sentence explains the greyed-out choices, as a hint.
+  it("says it as a hint with one agent chosen, and as a warning when a race was asked for and taken off", () => {
+    const report: AgentPipeline = { id: "investigate", name: "Investigate → report", steps: [step("report", "plan")], max_minutes: 60, max_usd: 0, builtin: true };
+    useAgentTasksStore.setState({ pipelines: [report, plain], pipelinesOf: "w1" });
+    const warned = () => screen.getAllByText(/only reads leaves nothing to compare or merge/).filter((line) => line.className.includes("cf-warning"));
+
+    render(<TaskDialog task={pending({ mode: "background", pipeline: "investigate" })} onClose={() => undefined} />);
+    expect(warned()).toHaveLength(0);
+    cleanup();
+
+    render(<TaskDialog task={pending({ mode: "background", pipeline: "investigate", who: "race" })} onClose={() => undefined} />);
+    expect(warned().length).toBeGreaterThan(0);
+  });
+
+  it("asks where it runs, what flow and with what — the flow only for background work", () => {
+    render(<TaskDialog task={pending({ mode: "background" })} onClose={() => undefined} />);
+    const within = (group: string, control: string) =>
+      screen.getByRole("group", { name: group }).querySelector(`[aria-label="${control}"]`) !== null;
+    expect(within("Where it runs", "How")).toBe(true);
+    expect(within("What flow", "What it goes through")).toBe(true);
+    expect(within("What flow", "How many agents")).toBe(true);
+    expect(screen.getByRole("group", { name: "With what" }).contains(screen.getByRole("group", { name: "Model" }))).toBe(true);
+
+    choose("How", "In a console");
+    expect(screen.queryByRole("group", { name: "What flow" })).toBeNull();
+    expect(within("Where it runs", "Runs")).toBe(true);
   });
 
   it("offers a single turn's model from the engine's own list", async () => {
     render(<TaskDialog task={pending({ mode: "background" })} onClose={() => undefined} />);
     await waitFor(() => expect(useAiModelsStore.getState().byProvider.claude).toBeDefined());
-    // The field's own select, under its label.
-    const model = screen.getByText("Model").querySelector("button");
+    // The field's own select, the first of its group: the effort's is beside it.
+    const model = screen.getByRole("group", { name: "Model" }).querySelector("button");
     if (!model) throw new Error("no model field");
     fireEvent.click(model);
     // What the engine itself listed, beside the built-in ones.
     fireEvent.click(await screen.findByRole("option", { name: "zeta-9" }));
     fireEvent.click(screen.getByRole("button", { name: "Save and start" }));
     await waitFor(() => expect(started).toHaveLength(1));
-    expect(started[0]).toMatchObject({ pipeline: "", model: "zeta-9" });
+    expect(started[0]).toMatchObject({ pipeline: "", model: "zeta-9", effort: "" });
+  });
+
+  // TASK-034: the effort is chosen beside the model, from the levels the engine takes.
+  it("asks a single turn for the effort chosen, and says so before starting", async () => {
+    render(<TaskDialog task={pending({ mode: "background" })} onClose={() => undefined} />);
+    choose("Effort", "High");
+    expect(summary()).toContain("At high effort.");
+    fireEvent.click(screen.getByRole("button", { name: "Save and start" }));
+    await waitFor(() => expect(started).toHaveLength(1));
+    expect(started[0]).toMatchObject({ pipeline: "", model: "", effort: "high" });
+    expect(saved[0]?.launch.effort).toBe("high");
+  });
+
+  it("gives a pipeline the model and the effort its steps fall back to", async () => {
+    render(<TaskDialog task={pending({ mode: "background", pipeline: "plain", model: "opus", effort: "xhigh" })} onClose={() => undefined} />);
+    await waitFor(() => expect(summary()).toContain("Each step whose agent names none of its own works on opus · extra high."));
+    fireEvent.click(screen.getByRole("button", { name: "Save and start" }));
+    await waitFor(() => expect(started).toHaveLength(1));
+    // With the engine it is a model of: a step whose agent is on another one is not handed it.
+    expect(started[0]).toMatchObject({ pipeline: "plain", agent: "", provider: "claude", model: "opus", effort: "xhigh" });
+  });
+
+  it("names no engine for a pipeline that is given an effort alone", async () => {
+    render(<TaskDialog task={pending({ mode: "background", pipeline: "plain", effort: "low" })} onClose={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save and start" }));
+    await waitFor(() => expect(started).toHaveLength(1));
+    expect(started[0]).toMatchObject({ pipeline: "plain", provider: "", model: "", effort: "low" });
+  });
+
+  // A single turn is one conversation on one engine, as one agent: going on with it is on the same.
+  it("goes on with a single turn as the agent, model and effort it was started with", async () => {
+    const was = { ...defaultLaunch("claude"), mode: "background" as const, agent: "a1", model: "opus", effort: "high" };
+    const ran = { ...pending(was), status: "review" as const, run: { state: "done" } as AgentTask["run"] };
+    useAgentTasksStore.setState({ tasks: [ran] });
+    render(<TaskDialog task={ran} onClose={() => undefined} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Send back to the agent" }), { target: { value: "Add a test." } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(started).toHaveLength(1));
+    expect(started[0]).toMatchObject({ message: "Add a test.", pipeline: "", agent: "a1", model: "opus", effort: "high" });
+  });
+
+  it("offers no effort for an engine that takes none, and promises none", async () => {
+    useAiProviderStore.setState({ taskProviders: { fix: "opencode" } });
+    render(<TaskDialog task={pending({ mode: "background", effort: "high" })} onClose={() => undefined} />);
+    expect(screen.queryByRole("button", { name: "Effort" })).toBeNull();
+    expect(summary()).not.toContain("effort");
+  });
+
+  it("names an effort for each contender of a race", async () => {
+    const none = { provider: "claude", model: "", effort: "" };
+    render(<TaskDialog task={pending({ mode: "background", who: "race", contenders: [none, none] })} onClose={() => undefined} />);
+    choose("Contender 2's effort", "Max");
+    fireEvent.click(screen.getByRole("button", { name: "Save and start" }));
+    await waitFor(() => expect(raced).toHaveLength(1));
+    expect(raced[0]).toMatchObject({ contenders: [none, { ...none, effort: "max" }] });
+    // A race has no model of its own to choose: each contender names its own.
+    expect(screen.queryByRole("group", { name: "Model" })).toBeNull();
+  });
+
+  // The board hands the dialog a copy of the task. A save rewrites the whole row, so one made from
+  // that copy put back the column, the result and the console the task had when the dialog opened.
+  it("saves over the task as it stands now, not as it was when the dialog opened", async () => {
+    const opened: AgentTask = { ...pending({ mode: "background", pipeline: "plain" }), status: "active", console_key: "console-1" };
+    // Its agent finished while the dialog was open: the card moved, with a result, and the console let go.
+    const finished: AgentTask = { ...opened, status: "review", result: "Added the export; tests pass.", console_key: "" };
+    useAgentTasksStore.setState({ tasks: [finished] });
+
+    render(<TaskDialog task={opened} onClose={() => undefined} />);
+    fireEvent.change(screen.getByDisplayValue("Export CSV"), { target: { value: "Export CSV and TSV" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      id: "t1",
+      title: "Export CSV and TSV",
+      status: "review",
+      result: "Added the export; tests pass.",
+      console_key: "",
+    });
+    expect(saved[0]?.launch).toMatchObject({ mode: "background", pipeline: "plain" });
   });
 
   it("says what a task already started was started with", () => {

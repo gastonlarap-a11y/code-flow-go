@@ -87,6 +87,19 @@ describe("a pipeline being edited", () => {
     expect(back.steps[2]).toMatchObject({ kind: "review", role: "reviewer", folder: "", prompt: "" });
   });
 
+  // TASK-035: a plan or a work step keeps what it is told while it stays a step about the task.
+  it("keeps a step's own instruction where it still means the same, and drops it where it does not", () => {
+    const told = changeStep(builtin, 0, { prompt: "Answer with the root cause, not a plan." });
+    expect(told.steps[0]?.prompt).toBe("Answer with the root cause, not a plan.");
+    // Changing something else about the step leaves it; so does planning becoming writing.
+    expect(changeStep(told, 0, { role: "qa" }).steps[0]?.prompt).toBe("Answer with the root cause, not a plan.");
+    expect(changeStep(told, 0, { kind: "work" }).steps[0]?.prompt).toBe("Answer with the root cause, not a plan.");
+    // A review takes none, and a folder's request is not the task's.
+    expect(changeStep(told, 0, { kind: "review" }).steps[0]?.prompt).toBe("");
+    expect(changeStep(told, 0, { kind: "context" }).steps[0]?.prompt).toBe("");
+    expect(changeStep(builtin, 2, { prompt: "Be strict." }).steps[2]?.prompt).toBe("");
+  });
+
   it("loses a step, and what was sent back to it goes back to its own step", () => {
     const without = removeStep(builtin, 1);
     expect(without.steps.map((s) => s.id)).toEqual(["plan", "review"]);

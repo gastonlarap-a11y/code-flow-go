@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { listWorkspaceAgents } from "../ipc/commands";
+import { modelAndEffort } from "./effort";
 import type { WorkspaceAgent } from "../../types/domain";
 
 /**
@@ -24,6 +25,8 @@ export function useWorkspaceAgents(workspaceId: string | null | undefined): Work
   return loaded && loaded.workspaceId === workspaceId ? loaded.agents : [];
 }
 
-/** How an agent reads in a list: its name, and its model when it has one of its own. */
-export const agentLabel = (agent: Pick<WorkspaceAgent, "name" | "model">): string =>
-  agent.model ? `${agent.name} — ${agent.model}` : agent.name;
+/** How an agent reads in a list: its name, and the model and effort it has of its own. */
+export function agentLabel(agent: Pick<WorkspaceAgent, "name" | "model" | "effort">): string {
+  const own = modelAndEffort(agent.model, agent.effort);
+  return own ? `${agent.name} — ${own}` : agent.name;
+}

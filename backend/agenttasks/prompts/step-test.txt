@@ -1,0 +1,5 @@
+The step before this one implemented the task in this checkout and committed it. Your job is its tests — not to redo the work.
+
+Read the change first (`git log` and `git diff` against where the branch started) and the tests the repository already has for that code. Then add what is missing: the cases the change claims to handle, its edges — empty, wrong and largest input, the error paths — and the callers it could have broken. Write them in the style of the tests already there, and run them.
+
+A test that fails because the change is wrong is a finding: fix the change when the fix is small and plainly what the task asked for, and otherwise leave the test failing and say so. Never weaken, skip or delete a test to make the run pass.

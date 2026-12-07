@@ -10,6 +10,7 @@ import { Tooltip } from "../common/Tooltip";
 import { TaskDialog } from "./TaskDialog";
 import { TaskDetailDialog } from "./TaskDetailDialog";
 import { CARD_ACTION_LABEL, cardAction, reviewLine } from "../../lib/agents/taskDetail";
+import { onlyReads } from "../../lib/agents/taskLaunch";
 import { useAgentsStore } from "../../state/agentsStore";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -69,6 +70,12 @@ export function TaskBoard({
   // A new task starts on the project the user is in, which is rarely the first of the list.
   const activeProjectId = useWorkspaceStore((s) => s.activeProject()?.id);
   const tasks = useAgentTasksStore((s) => s.tasks);
+  // What a card under review offers depends on whether its pipeline leaves a change (TASK-035).
+  const pipelines = useAgentTasksStore((s) => s.pipelines);
+  const tasksOf = useAgentTasksStore((s) => s.workspaceId);
+  useEffect(() => {
+    void useAgentTasksStore.getState().loadPipelines(); // answers nothing; a failure leaves "Review changes"
+  }, [tasksOf]);
   const loading = useAgentTasksStore((s) => s.loading);
   const error = useAgentTasksStore((s) => s.error);
   const sessions = useAgentsStore((s) => s.sessions);
@@ -201,7 +208,8 @@ export function TaskBoard({
                   const teamCard = isTeam(task);
                   const teamWorking = teamCard && isWorking(task);
                   const inTeam = !!task.group_id && teamGroups.has(task.group_id);
-                  const action = cardAction(column, task, linked);
+                  const reads = onlyReads(pipelines.find((p) => p.id === task.pipeline));
+                  const action = cardAction(column, task, linked, reads);
                   const review = teamCard ? null : (task.progress?.review ?? null);
                   const more: RowAction[] = [];
                   if (task.run && !teamCard) {

@@ -45,9 +45,14 @@ type Step struct {
 	OnFail string `json:"on_fail"`
 	// Retries is how many times this step may fail before the pipeline stops and asks the person.
 	Retries int `json:"retries"`
-	// Folder and Prompt belong to a context step alone (TASK-020): the context folder it updates,
-	// by its path, and what the person asks to be done there. Blank on every other kind.
+	// Folder belongs to a context step alone (TASK-020): the context folder it updates, by its path.
+	// Blank on every other kind.
 	Folder string `json:"folder"`
+	// Prompt is the step's own instruction. A context step's is what the person asks to be done in
+	// its folder, and it needs one. A plan step's says what to answer with **instead of** an
+	// implementation plan — a diagnosis, a report — and a work step's is told **after** the task
+	// and the plan (TASK-035); both may be blank, which is the step as it always was. A review
+	// step takes none: what a verdict is does not change.
 	Prompt string `json:"prompt"`
 	// Ask lets the step stop the pipeline to ask the person instead of deciding by itself
 	// (TASK-022); ObjectTo names an earlier step whose answer it may object to, with evidence
@@ -109,6 +114,9 @@ const (
 	// own retries add up to. Each is an agent's whole turn — a dollar or more on a large model,
 	// measured — so the bound is small.
 	maxDispatches = 32
+	// maxStepPrompt bounds a plan or a work step's own instruction, in bytes: a few paragraphs
+	// about one step, not a second system prompt.
+	maxStepPrompt = 4000
 )
 
 // PlanThenImplement is the built-in pipeline of a plan and the work that follows it.
@@ -139,6 +147,45 @@ func Pipelines() []Pipeline {
 				{ID: "implement", Kind: StepWork, Role: "developer", Check: true, Retries: 3},
 			},
 		},
+		// The four below came with TASK-035: the shapes work most often takes, ready to run. Each
+		// step that is not a plain plan, work or review says what it is for in a prompt of its own.
+		{
+			// Reads and answers; changes nothing. Its report is the task's result.
+			ID: "investigate", Name: "Investigate → report", MaxMinutes: 60, Builtin: true,
+			Steps: []Step{
+				{ID: "report", Kind: StepPlan, Role: "architect", Prompt: brief("step-report")},
+			},
+		},
+		{
+			// The cause first, by someone who only reads; then the fix, which may object to the
+			// diagnosis with evidence instead of fixing what it does not believe (TASK-023).
+			ID: "fix-bug", Name: "Diagnose → fix → review", MaxMinutes: 180, Builtin: true,
+			Steps: []Step{
+				{ID: "diagnose", Kind: StepPlan, Role: "qa", Prompt: brief("step-diagnose")},
+				{ID: "fix", Kind: StepWork, Role: "developer", Check: true, Retries: 2, ObjectTo: "diagnose", Prompt: brief("step-fix")},
+				{ID: "review", Kind: StepReview, Role: "reviewer", OnFail: "fix", Retries: 3},
+			},
+		},
+		{
+			// The tests are somebody else's turn: whoever wrote the change tests what they thought of.
+			ID: "implement-test-review", Name: "Implement → test → review", MaxMinutes: 180, Builtin: true,
+			Steps: []Step{
+				{ID: "implement", Kind: StepWork, Role: "developer", Check: true, Retries: 2},
+				{ID: "test", Kind: StepWork, Role: "qa", Check: true, Retries: 2, Prompt: brief("step-test")},
+				{ID: "review", Kind: StepReview, Role: "reviewer", OnFail: "implement", Retries: 3},
+			},
+		},
+		{
+			// For a change that must not be wrong: read twice, the second time for what an attacker
+			// controls. Either reading sends the work back to the step that writes.
+			ID: "plan-implement-double-review", Name: "Plan → implement → review → security review", MaxMinutes: 240, Builtin: true,
+			Steps: []Step{
+				{ID: "plan", Kind: StepPlan, Role: "architect"},
+				{ID: "implement", Kind: StepWork, Role: "developer", Check: true, Retries: 2},
+				{ID: "review", Kind: StepReview, Role: "reviewer", OnFail: "implement", Retries: 3},
+				{ID: "security", Kind: StepReview, Role: "security", OnFail: "implement", Retries: 2},
+			},
+		},
 	}
 }
 
@@ -167,7 +214,11 @@ func (p Pipeline) validate() error {
 			return fmt.Errorf("pipeline %q names step %q twice", p.label(), step.ID)
 		}
 		switch step.Kind {
-		case StepWork, StepPlan, StepReview:
+		case StepWork, StepPlan:
+			if len(step.Prompt) > maxStepPrompt {
+				return fmt.Errorf("pipeline %q: step %q is told too much: its own instruction is at most %d bytes", p.label(), step.ID, maxStepPrompt)
+			}
+		case StepReview:
 		case StepContext:
 			switch {
 			case !filepath.IsAbs(strings.TrimSpace(step.Folder)):
@@ -246,6 +297,21 @@ func (p Pipeline) groupable() bool {
 // update a context folder.
 var ErrContextStepInGroup = errors.New("a pipeline that updates a context folder before its last steps runs one task at a time: it cannot be used for a race or a team")
 
+// ErrNothingWritten refuses a race or a team run through a pipeline none of whose steps writes
+// (TASK-035): a race compares changes and a team merges them, and there would be none.
+var ErrNothingWritten = errors.New("a pipeline that only reads leaves nothing to compare or merge: it cannot be used for a race or a team")
+
+// inGroup is why a race or a team may not run the pipeline, nil when it may.
+func (p Pipeline) inGroup() error {
+	switch {
+	case !p.groupable():
+		return ErrContextStepInGroup
+	case !slices.ContainsFunc(p.Steps, func(step Step) bool { return step.Kind == StepWork }):
+		return ErrNothingWritten
+	}
+	return nil
+}
+
 func (p Pipeline) index(stepID string) int {
 	for i, step := range p.Steps {
 		if step.ID == stepID {
@@ -286,6 +352,12 @@ type Progress struct {
 	// stop there, kept so that a plan asked to be changed is waited on again.
 	Awaiting    string `json:"awaiting"`
 	ApprovePlan bool   `json:"approve_plan"`
+	// Provider, Model and Effort are what the run was started with (TASK-034): what its steps work
+	// on where their own agent names none. Kept so that a run gone on with after a halt or a pause
+	// — by the person, or by itself when its quota is back — works on what it was started with.
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
 }
 
 // AwaitingPlan is Progress.Awaiting for a plan nobody has approved yet.
@@ -323,21 +395,63 @@ type Role struct {
 	// Provider and Model are an override a workspace agent carries; blank means as routed.
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
+	// Effort is the reasoning effort a workspace agent asks for (TASK-034); blank is whatever the
+	// task was started with, and failing that the engine's own default.
+	Effort string `json:"effort"`
 }
 
-// Roles are the built-in ones. Short on purpose: a role says what to care about, not how to work —
-// the repository's own instructions and the step's prompt say that.
+// roleIDsInOrder are the built-in roles, in the order they are offered. Each has its words in
+// `prompts/role-<id>.txt`.
+var roleIDsInOrder = []string{"lead", "architect", "developer", "backend", "frontend", "qa", "reviewer", "security"}
+
+// Roles are the built-in ones. A few sentences each, on purpose (TASK-038): what the role cares
+// about, what it hands over and what it leaves alone — not how to work, which the repository's own
+// instructions and the step's prompt say.
 func Roles() []Role {
-	return []Role{
-		{ID: "lead", Prompt: "You are the technical lead. Break the work into the smallest pieces that can each be verified on their own, name what each depends on, and say what is out of scope."},
-		{ID: "architect", Prompt: "You are the architect. Read how the repository already solves problems like this one before proposing anything; prefer the existing patterns, name the files to touch, and call out the risks and the decisions someone must make."},
-		{ID: "developer", Prompt: "You are the developer. Make the smallest change that fully does the task, in the repository's existing style, with the tests that prove it."},
-		{ID: "backend", Prompt: "You are the backend developer. Care about data integrity, error handling at boundaries, concurrency and the contracts other code depends on; ship the tests that prove the change."},
-		{ID: "frontend", Prompt: "You are the frontend developer. Care about every state a screen can be in — loading, empty, error — accessibility and the existing components; ship the tests that prove the change."},
-		{ID: "qa", Prompt: "You are QA. Try to break the change: edge cases, wrong input, the paths the author did not think of. Add the tests that are missing; never weaken one that fails."},
-		{ID: "reviewer", Prompt: "You are the reviewer. Judge the change against the task and the repository's own rules. Require a fix only for what is wrong or missing, with the file and line; a matter of taste is a note, not a requirement."},
-		{ID: "security", Prompt: "You are the security reviewer. Look for what an attacker controls: input reaching a shell, a query, a path or a template; secrets in code or logs; missing authorisation. Require a fix only for what is exploitable, with the file and line."},
+	roles := make([]Role, 0, len(roleIDsInOrder))
+	for _, id := range roleIDsInOrder {
+		roles = append(roles, Role{ID: id, Prompt: brief("role-" + id)})
 	}
+	return roles
+}
+
+// SuggestedAgent is an agent a workspace can be given for one of the built-in roles (TASK-036): the
+// role's own words, for the person to make theirs, under a name and with an effort that suits it.
+type SuggestedAgent struct {
+	Name   string
+	Role   string
+	Prompt string
+	Effort string
+}
+
+// SuggestedAgents is the roster a workspace can be given: one agent for each built-in role, in the
+// roles' order. None names an engine or a model — the agent works on whatever is routed.
+//
+// The efforts are where thinking longer pays: deciding what to build and judging what was built
+// are read by everything after them, while the writing itself is checked by the project's own
+// verification and by a reviewer.
+func SuggestedAgents() []SuggestedAgent {
+	casting := map[string]struct{ name, effort string }{
+		"lead":      {"Tech lead", "high"},
+		"architect": {"Architect", "high"},
+		"developer": {"Developer", "medium"},
+		"backend":   {"Backend developer", "medium"},
+		"frontend":  {"Frontend developer", "medium"},
+		"qa":        {"QA", "medium"},
+		"reviewer":  {"Reviewer", "high"},
+		"security":  {"Security reviewer", "high"},
+	}
+	roles := Roles()
+	out := make([]SuggestedAgent, 0, len(roles))
+	for _, role := range roles {
+		cast, known := casting[role.ID]
+		if !known {
+			// A role added without a line above still gets its agent, called by its id.
+			cast.name = role.ID
+		}
+		out = append(out, SuggestedAgent{Name: cast.name, Role: role.ID, Prompt: role.Prompt, Effort: cast.effort})
+	}
+	return out
 }
 
 func builtinRole(id string) (Role, bool) {

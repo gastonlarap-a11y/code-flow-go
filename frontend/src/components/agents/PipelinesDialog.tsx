@@ -17,6 +17,7 @@ import {
   moveStep,
   removeStep,
   STEP_KINDS,
+  STEP_PROMPT_LIMIT,
   STEP_ROLES,
   maySignal,
   objectTargets,
@@ -297,6 +298,22 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
                           className={`${FIELD} resize-y`}
                         />
                         <span className="text-badge">{t("tasks.pipelines.folderHint")}</span>
+                      </label>
+                    )}
+                    {/* What this step is told of its own (TASK-035); blank is the step as it always was. */}
+                    {maySignal(step.kind) && (
+                      <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
+                        {t("tasks.pipelines.stepPrompt")}
+                        <textarea
+                          value={step.prompt}
+                          onChange={(e) => change(changeStep(draft, index, { prompt: e.target.value }))}
+                          rows={3}
+                          // Characters, where the limit is bytes: the backend says so for text that is over in bytes alone.
+                          maxLength={STEP_PROMPT_LIMIT}
+                          placeholder={t(step.kind === "plan" ? "tasks.pipelines.stepPrompt.planPlaceholder" : "tasks.pipelines.stepPrompt.workPlaceholder")}
+                          className={`${FIELD} resize-y`}
+                        />
+                        <span className="text-badge">{t(step.kind === "plan" ? "tasks.pipelines.stepPrompt.planHint" : "tasks.pipelines.stepPrompt.workHint")}</span>
                       </label>
                     )}
                   </li>

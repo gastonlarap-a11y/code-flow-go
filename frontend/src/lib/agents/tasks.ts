@@ -87,6 +87,16 @@ export function reconcile(task: AgentTask, status: TerminalStatus | undefined): 
   return null;
 }
 
+/**
+ * Whether a console has said nothing since it opened (TASK-031): no state at all, or the one Go
+ * holds for every session from its first instant — no output yet, and not the agent's own word.
+ * That second form is what `list_terminals` answers for a console that never printed anything, so
+ * a state alone does not mean it spoke.
+ */
+function neverSpoke(status: TerminalStatus | undefined): boolean {
+  return !status || (status.last_output_at === 0 && !status.exact && status.state !== "exited");
+}
+
 /** Why an active task waits on the person, in the board's words. */
 export function waitingReason(console: TaskConsole | undefined, run: AgentTaskRun | null = null, halted = false): TranslationKey {
   // With no console, what there is to say is how its last unattended turn ended.
@@ -99,11 +109,23 @@ export function waitingReason(console: TaskConsole | undefined, run: AgentTaskRu
   if (!console.sessionId) return "tasks.reason.stopped";
   const status = console.status;
   // Open, and it never said anything (TASK-031).
-  if (!status) return "tasks.reason.consoleSilent";
+  if (neverSpoke(status)) return "tasks.reason.consoleSilent";
   if (status?.asking === "permission") return "tasks.reason.permission";
   if (status?.asking === "input" || status?.state === "attention") return "tasks.reason.question";
   return "tasks.reason.turnOver";
 }
+
+/**
+ * What a console's agent is told after its task (TASK-038). Unlike a background turn it has a
+ * person to ask, so it is told when to — and that "done" means it saw the checks pass, because
+ * `task_done` moves the card to Review on the agent's word.
+ */
+const OPENING_RULES = [
+  "Before you write, read the repository's own instructions and the code you will change, with what calls it.",
+  "Do the task and nothing beside it, then run the project's own checks on what you changed.",
+  "When the task is complete and you have seen its checks pass, call the task_done tool with a short summary: what you changed, what you ran, and what is left.",
+  "If you need a decision from me, call ask_user and stop.",
+].join(" ");
 
 /**
  * The goal as an agent's opening prompt (AGT-020): what to do, and how to say it is finished, so
@@ -113,7 +135,7 @@ export function openingPrompt(task: Pick<AgentTask, "title" | "goal">): string {
   // As it was written, lines and lists included: the prompt reaches the agent through a file
   // (AGT-034), not typed into a shell, so nothing has to be flattened into one line.
   const goal = task.goal.trim() || task.title.trim();
-  return `${goal}\n\nWhen the task is complete and verified, call the task_done tool with a short summary. If you need a decision from me, call ask_user and stop.`;
+  return `${goal}\n\n${OPENING_RULES}`;
 }
 
 /** A new, unsaved task for a workspace. */
@@ -136,7 +158,7 @@ export function draftTask(workspaceId: string, projectId: string | null): AgentT
     progress: null,
     group_id: "",
     // Nothing chosen yet: its dialog offers what the workspace started last (TASK-033).
-    launch: { mode: "", preset: "", worktree: true, pipeline: "", approve_plan: false, who: "one", contenders: [], review_plan: false, agent: "", model: "" },
+    launch: { mode: "", preset: "", worktree: true, pipeline: "", approve_plan: false, who: "one", contenders: [], review_plan: false, agent: "", model: "", effort: "" },
   };
 }
 
@@ -145,6 +167,22 @@ export const PIPELINE_LABEL: Record<string, TranslationKey> = {
   "plan-implement-review": "tasks.pipeline.planImplementReview",
   "implement-verify-repair": "tasks.pipeline.implementVerifyRepair",
   "plan-implement": "tasks.pipeline.planImplement",
+  investigate: "tasks.pipeline.investigate",
+  "fix-bug": "tasks.pipeline.fixBug",
+  "implement-test-review": "tasks.pipeline.implementTestReview",
+  "plan-implement-double-review": "tasks.pipeline.planImplementDoubleReview",
+};
+
+/** The built-in launch templates' names in the user's language, by id (TASK-036); one not listed shows its own name. */
+export const TEMPLATE_LABEL: Record<string, TranslationKey> = {
+  "builtin:console-worktree": "tasks.template.builtin.consoleWorktree",
+  "builtin:quick-change": "tasks.template.builtin.quickChange",
+  "builtin:feature-approved-plan": "tasks.template.builtin.featureApprovedPlan",
+  "builtin:bug-fix": "tasks.template.builtin.bugFix",
+  "builtin:investigate": "tasks.template.builtin.investigate",
+  "builtin:delicate-change": "tasks.template.builtin.delicateChange",
+  "builtin:race-two-efforts": "tasks.template.builtin.raceTwoEfforts",
+  "builtin:team-reviewed-plan": "tasks.template.builtin.teamReviewedPlan",
 };
 
 /** The built-in pipeline one turn becomes when its plan is to be approved first (TASK-028). */

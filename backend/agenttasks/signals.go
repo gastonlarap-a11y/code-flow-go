@@ -1,7 +1,6 @@
 package agenttasks
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -63,12 +62,10 @@ type Objection struct {
 // shape — is the step's ordinary answer. The outermost object is what is read, as for a verdict:
 // an engine may wrap it in a fence.
 func parseSignal(text string) (Signal, bool) {
-	start, end := strings.Index(text, "{"), strings.LastIndex(text, "}")
-	if start < 0 || end <= start {
-		return Signal{}, false
-	}
-	var signal Signal
-	if json.Unmarshal([]byte(text[start:end+1]), &signal) != nil {
+	signal, found := readAnswer(text, func(signal Signal) bool {
+		return signal.Signal == SignalAsk || signal.Signal == SignalObject
+	})
+	if !found {
 		return Signal{}, false
 	}
 	switch signal.Signal {

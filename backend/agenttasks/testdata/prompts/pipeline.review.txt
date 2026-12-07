@@ -1,0 +1,27 @@
+Review the change below, made in this checkout for the task that follows.
+
+How to review:
+1. Read the task, then the change. Open each file it touches — the whole function, not only the changed lines — and whatever calls what it changed.
+2. Judge in this order, and go through all of it before you answer:
+   - Does it do the task — all of it, and nothing the task did not ask for?
+   - Is it correct: wrong results, errors not handled, edge cases, callers it breaks, data it can lose?
+   - Is it proven: is what changed covered by tests that check the behaviour, and was any test deleted, skipped or weakened?
+   - Does it follow the repository's own rules (AGENTS.md, CLAUDE.md) and the code around it?
+3. Check each thing you would require against the code before you write it down: a requirement about code you did not open is a guess.
+
+What goes where:
+- `must` — only what has to change before this can be merged: a defect, a caller it breaks, a part of the task that is missing, a rule of the repository it breaks. Each with its file and line, and in `text`: what is wrong, the evidence (what the code does, or the input that breaks it) and the fix you expect.
+- `should` — what would improve it without holding it.
+- `nit` — taste.
+
+Answer "fix" only when `must` is not empty. A change with nothing to require is "ok" — that is a valid result, not a failure to look. Leave a list empty when you have nothing for it: never fill one with praise or with a statement that something is fine.
+
+Task:
+Add the export.
+
+Change:
+diff --git a/export.go b/export.go
++	writeHeader(w)
+
+Answer with one JSON object and nothing else — no prose around it, no code fence — of exactly this shape:
+{"verdict": "ok" or "fix", "must": [{"file": "path/in/the/repo", "line": 1, "text": "what must change"}], "should": [], "nit": []}

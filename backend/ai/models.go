@@ -192,8 +192,12 @@ func codexCachedModels() ([]string, bool) {
 		return nil, false
 	}
 
+	// A model is named by `slug`, which is what `--model` takes. `id` is read as well because it is
+	// what this reader looked for alone before — and found on no model of a real catalogue
+	// (codex-cli 0.153), so the list never came from Codex and always fell back to the curated one.
 	var cache struct {
 		Models []struct {
+			Slug       string `json:"slug"`
 			ID         string `json:"id"`
 			Visibility string `json:"visibility"`
 			Priority   int    `json:"priority"`
@@ -208,11 +212,15 @@ func codexCachedModels() ([]string, bool) {
 		priority int
 	}, 0, len(cache.Models))
 	for _, model := range cache.Models {
-		if model.Visibility == "list" && model.ID != "" {
+		name := model.Slug
+		if name == "" {
+			name = model.ID
+		}
+		if model.Visibility == "list" && name != "" {
 			listed = append(listed, struct {
 				id       string
 				priority int
-			}{model.ID, model.Priority})
+			}{name, model.Priority})
 		}
 	}
 	if len(listed) == 0 {

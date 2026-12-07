@@ -32,6 +32,12 @@ export interface AgentSessionRecord {
   agentId: string | null;
   /** That agent's name when it was chosen, for the console's header (AGT-033); absent with no agent or a save from before 3.32. */
   agentName?: string | undefined;
+  /**
+   * The model and the effort it is started on, each time (AGT-036); absent for its program's own,
+   * and in a save from before 3.37.
+   */
+  model?: string | undefined;
+  effort?: string | undefined;
   worktree: AgentWorktreeRef | null;
   /** Whether it is handed the code map and the workspace's MCP servers (AGT-018). */
   repoContext: boolean;
@@ -100,6 +106,8 @@ function toSession(entry: unknown): AgentSessionRecord | null {
     // Saved before 3.31: none.
     agentId: typeof e.agentId === "string" && e.agentId !== "" ? e.agentId : null,
     ...(typeof e.agentId === "string" && e.agentId !== "" && typeof e.agentName === "string" && e.agentName !== "" ? { agentName: e.agentName } : {}),
+    ...(typeof e.model === "string" && e.model !== "" ? { model: e.model } : {}),
+    ...(typeof e.effort === "string" && e.effort !== "" ? { effort: e.effort } : {}),
     worktree: toWorktree(e.worktree),
     // Saved before 3.15: off, which is how those consoles ran.
     repoContext: e.repoContext === true,

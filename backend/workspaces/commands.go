@@ -16,6 +16,10 @@ import (
 type Deps struct {
 	Store *Store
 	Paths platform.Paths
+	// AgentSeeds are the agents `seed_workspace_agents` gives a workspace, one per role (TASK-036).
+	// The roles are the task engine's, which this package does not know: the composition root
+	// hands them over.
+	AgentSeeds []AgentSeed
 }
 
 // Register adds the workspace, project, settings, prompt, context, agent and MCP commands.
@@ -344,6 +348,8 @@ func registerContexts(r *bridge.Registry, deps Deps) {
 		}{
 			{"role", &agent.Role}, {"provider", &agent.Provider},
 			{"model", &agent.Model}, {"prompt", &agent.Prompt},
+			// New since the port (TASK-034): a caller that names none stores the engine's default.
+			{"effort", &agent.Effort},
 		} {
 			if *field.into, err2 = bridge.ArgOr(p, field.name, ""); err2 != nil {
 				return nil, err2
@@ -353,6 +359,16 @@ func registerContexts(r *bridge.Registry, deps Deps) {
 			return nil, err2
 		}
 		return deps.Store.UpsertAgent(ctx, id, agent)
+	})
+
+	// New since the port (TASK-036): an agent for each role the workspace has nobody for. Answers
+	// the workspace's agents as they then are, for the panel to show without asking again.
+	r.Add("seed_workspace_agents", func(ctx context.Context, p bridge.Params) (any, error) {
+		workspaceID, err := bridge.Arg[string](p, "workspaceId")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Store.SeedAgents(ctx, workspaceID, deps.AgentSeeds)
 	})
 
 	r.Add("delete_workspace_agent", func(ctx context.Context, p bridge.Params) (any, error) {
@@ -443,6 +459,10 @@ const AgentInstructionsKind = "agent_instructions"
 // agents may not run on their own, one pattern a line (AGT-030).
 const ProtectedCommandsKind = "protected_commands"
 
+// AgentAllowedKind is the `workspace_prompts.kind` holding what the workspace's agents may do
+// without asking in an unattended turn, one rule a line (TASK-040).
+const AgentAllowedKind = "agent_allowed"
+
 // defaultPrompt resolves a prompt kind to its built-in text.
 //
 // An unrecognised kind is **not an error**: 2.x answers the review methodology for anything it
@@ -451,9 +471,11 @@ const ProtectedCommandsKind = "protected_commands"
 // Returning an error here instead would turn an unknown kind into a red banner where the user
 // expects an editor.
 func defaultPrompt(kind string) string {
-	// Two text stores with no built-in default: the SDD stages, and the standing instructions an
-	// agent console is started with (AGT-019) — empty means "none".
-	if kind == "sdd_stages" || kind == AgentInstructionsKind || kind == ProtectedCommandsKind {
+	// Text stores with no built-in default: the SDD stages, the standing instructions an agent
+	// console is started with (AGT-019) and the two lists of what agents may and may not run
+	// (AGT-030, TASK-040) — empty means "none".
+	switch kind {
+	case "sdd_stages", AgentInstructionsKind, ProtectedCommandsKind, AgentAllowedKind:
 		return ""
 	}
 	if prompt, known := ai.WorkspacePromptKinds[kind]; known {

@@ -633,7 +633,7 @@ func (s *Store) ListAgents(ctx context.Context, workspaceID string) ([]Agent, er
 	out := make([]Agent, 0, 4)
 	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
 		rows, err := db.QueryContext(ctx,
-			`SELECT id, workspace_id, name, role, provider, model, prompt, enabled, sort_order, created_at
+			`SELECT id, workspace_id, name, role, provider, model, effort, prompt, enabled, sort_order, created_at
 			   FROM workspace_agents WHERE workspace_id = ? ORDER BY sort_order, created_at`, workspaceID)
 		if err != nil {
 			return fmt.Errorf("list agents: %w", err)
@@ -642,7 +642,7 @@ func (s *Store) ListAgents(ctx context.Context, workspaceID string) ([]Agent, er
 
 		for rows.Next() {
 			var a Agent
-			if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.Name, &a.Role, &a.Provider, &a.Model,
+			if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.Name, &a.Role, &a.Provider, &a.Model, &a.Effort,
 				&a.Prompt, &a.Enabled, &a.SortOrder, &a.CreatedAt); err != nil {
 				return fmt.Errorf("scan agent: %w", err)
 			}
@@ -659,9 +659,9 @@ func (s *Store) UpsertAgent(ctx context.Context, id *string, a Agent) (Agent, er
 		if id != nil && *id != "" {
 			a.ID = *id
 			result, err := tx.ExecContext(ctx,
-				`UPDATE workspace_agents SET name = ?, role = ?, provider = ?, model = ?, prompt = ?, enabled = ?
+				`UPDATE workspace_agents SET name = ?, role = ?, provider = ?, model = ?, effort = ?, prompt = ?, enabled = ?
 				  WHERE id = ?`,
-				a.Name, a.Role, a.Provider, a.Model, a.Prompt, boolToInt(a.Enabled), a.ID)
+				a.Name, a.Role, a.Provider, a.Model, a.Effort, a.Prompt, boolToInt(a.Enabled), a.ID)
 			if err != nil {
 				return fmt.Errorf("update agent: %w", err)
 			}
@@ -685,9 +685,9 @@ func (s *Store) UpsertAgent(ctx context.Context, id *string, a Agent) (Agent, er
 		}
 
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO workspace_agents (id, workspace_id, name, role, provider, model, prompt, enabled, sort_order, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			a.ID, a.WorkspaceID, a.Name, a.Role, a.Provider, a.Model, a.Prompt,
+			`INSERT INTO workspace_agents (id, workspace_id, name, role, provider, model, effort, prompt, enabled, sort_order, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			a.ID, a.WorkspaceID, a.Name, a.Role, a.Provider, a.Model, a.Effort, a.Prompt,
 			boolToInt(a.Enabled), a.SortOrder, a.CreatedAt)
 		if err != nil {
 			return fmt.Errorf("create agent: %w", err)
@@ -695,6 +695,63 @@ func (s *Store) UpsertAgent(ctx context.Context, id *string, a Agent) (Agent, er
 		return nil
 	})
 	return a, err
+}
+
+// SeedAgents gives the workspace an agent for each of seeds whose role none of its agents has yet,
+// in seeds' order after the ones it has, and answers the workspace's agents as they then are
+// (TASK-036). An agent that is switched off still has its role: the person turned it off, and a
+// second one beside it would not be what they meant. Asked twice it adds nothing the second time.
+func (s *Store) SeedAgents(ctx context.Context, workspaceID string, seeds []AgentSeed) ([]Agent, error) {
+	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		taken, next, err := agentRoles(ctx, tx, workspaceID)
+		if err != nil {
+			return err
+		}
+		now := s.clock.Now()
+		for _, seed := range seeds {
+			role := strings.ToLower(strings.TrimSpace(seed.Role))
+			if role == "" || taken[role] {
+				continue
+			}
+			taken[role] = true
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO workspace_agents (id, workspace_id, name, role, provider, model, effort, prompt, enabled, sort_order, created_at)
+				 VALUES (?, ?, ?, ?, '', '', ?, ?, 1, ?, ?)`,
+				newID(), workspaceID, seed.Name, seed.Role, seed.Effort, seed.Prompt, next, now); err != nil {
+				return fmt.Errorf("create agent %q: %w", seed.Role, err)
+			}
+			next++
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.ListAgents(ctx, workspaceID)
+}
+
+// agentRoles answers the roles a workspace's agents already have, lower-cased, and the sort order
+// the next agent takes.
+func agentRoles(ctx context.Context, tx *sql.Tx, workspaceID string) (taken map[string]bool, next int64, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT role, sort_order FROM workspace_agents WHERE workspace_id = ?`, workspaceID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("read the workspace's agents: %w", err)
+	}
+	defer func() { _ = rows.Close() }() // a read: there is nothing to lose by a failed close
+
+	taken = make(map[string]bool, 8)
+	for rows.Next() {
+		var (
+			role  string
+			order int64
+		)
+		if err := rows.Scan(&role, &order); err != nil {
+			return nil, 0, fmt.Errorf("scan agent: %w", err)
+		}
+		taken[strings.ToLower(strings.TrimSpace(role))] = true
+		next = max(next, order+1)
+	}
+	return taken, next, rows.Err()
 }
 
 // DeleteAgent removes one.

@@ -12,7 +12,7 @@ The `DIFF` block is the branch's whole contribution: the merge base of the base 
 
 There is no pull request here. This runs before the work is committed, which is precisely why it can still change the outcome. The location of a finding is how the reader finds the code you are talking about.
 
-You can read the repository: a criterion is regularly satisfied by code the diff does not touch, so follow a symbol into the files when the verdict depends on it — but judge only what the diff changes.
+When this run lets you open files, use it: what a changed line does is often decided by code the diff does not show, so follow the symbol it calls into the repository before you decide a verdict. What you read there confirms where a changed line leads — it is never evidence on its own, and it is never judged: you judge only what the diff changes.
 
 ## The ticket block
 
@@ -43,7 +43,7 @@ somebody else's requirement.
 - **Never invent a criterion.** In `list` mode the list is closed. In `prose` mode every criterion you write must be traceable to a sentence the ticket actually contains.
 - **Never call a criterion met without evidence from the diff.** Evidence is a file path and a line range the diff shows.
 - **A criterion you cannot check by reading the change is `no verificable`, never `cumple`.** That covers everything requiring the code to be run, infrastructure, real data, a visual result or a manual step. `no verificable` is a first-class answer and it is the honest one.
-- **Never judge code the diff does not touch.** A pre-existing defect is out of scope. If a criterion depends on code that already existed and did not change, it is `no verificable`, and say why.
+- **Never judge code the diff does not touch.** A pre-existing defect is out of scope. A criterion that only code already there would satisfy — nothing in the diff bears on it — is `no verificable`, and say why. One a changed line satisfies by calling code that already existed is judged on that line, with the existing code read to confirm it.
 - **When in doubt, lean towards `parcial` or `no cumple`.** A false alarm costs a minute of reading; approving incomplete work costs a release.
 - Do not restate the ticket and do not summarise the diff.
 

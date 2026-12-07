@@ -26,7 +26,7 @@ const card = (mergedParts: number): AgentTask => ({
   status: "active",
   group_id: "g1",
   pipeline: "team",
-  progress: { step: "parts", step_index: mergedParts, steps: 2, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null, updated: [], asks: 0, review: null, awaiting: "", approve_plan: false },
+  progress: { step: "parts", step_index: mergedParts, steps: 2, attempt: 1, dispatches: 0, state: "running", note: "", resume_at: null, updated: [], asks: 0, review: null, awaiting: "", approve_plan: false, provider: "", model: "", effort: "" },
 });
 
 const team = (fields: Partial<AgentTeam>): AgentTeam => ({
@@ -39,6 +39,9 @@ const team = (fields: Partial<AgentTeam>): AgentTeam => ({
   note: "",
   summary: "Model first, then the button.",
   review_plan: false,
+  provider: "",
+  model: "",
+  effort: "",
   closing_steps: 0,
   closing: [],
   items: [

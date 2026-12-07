@@ -251,15 +251,7 @@ func planContext(command string, servers []MCPServer, configPath string, extras 
 	switch agentCLI(command) {
 	case "claude":
 		if len(servers) > 0 {
-			config := make(map[string]any, len(servers))
-			for _, server := range servers {
-				entry := map[string]any{"command": server.Command, "args": nonNil(server.Args)}
-				if len(server.Env) > 0 {
-					entry["env"] = server.Env
-				}
-				config[server.Name] = entry
-			}
-			raw, err := json.MarshalIndent(map[string]any{"mcpServers": config}, "", "  ")
+			raw, err := ClaudeMCPConfig(servers)
 			if err != nil {
 				return ContextPlan{}, fmt.Errorf("encoding the console's MCP configuration: %w", err)
 			}
@@ -305,6 +297,21 @@ func planContext(command string, servers []MCPServer, configPath string, extras 
 		plan.Command = program + " " + strings.Join(flags, " ") + rest
 	}
 	return plan, nil
+}
+
+// ClaudeMCPConfig is servers as the JSON file Claude Code reads with `--mcp-config`. One encoding
+// for a console and for an unattended turn (TASK-037), so both are handed a server the same way.
+// A server's `env` is in it, which is why whoever writes the file makes it readable by this user alone.
+func ClaudeMCPConfig(servers []MCPServer) ([]byte, error) {
+	config := make(map[string]any, len(servers))
+	for _, server := range servers {
+		entry := map[string]any{"command": server.Command, "args": nonNil(server.Args)}
+		if len(server.Env) > 0 {
+			entry["env"] = server.Env
+		}
+		config[server.Name] = entry
+	}
+	return json.MarshalIndent(map[string]any{"mcpServers": config}, "", "  ")
 }
 
 // codexServer is one server as a Codex config override: `mcp_servers.<name>={command=…,args=[…]}`,
