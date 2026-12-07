@@ -64,19 +64,26 @@ func TestTheOtherLevelsIgnoreTheCheckoutFlag(t *testing.T) {
 	}
 }
 
-// A review judges what it was given. Only `ultra` over a real checkout gets to look further, and a
-// link review gets nothing at any level because there is nothing there to read.
+// A review judges what it was given. `completo` and `ultra` over a real checkout get to look
+// further (REVIEW-039), `basico` does not, and a link review gets nothing at any level because
+// there is nothing there to read.
 func TestWhatAReviewIsAllowedToDo(t *testing.T) {
+	reading := []string{"Read", "Grep", "Glob"}
 	tests := []struct {
 		level      string
 		explorable bool
 		expected   []string
 	}{
 		{level: "basico", explorable: true, expected: []string{}},
-		{level: "completo", explorable: true, expected: []string{}},
-		{level: "ultra", explorable: true, expected: []string{"Read", "Grep", "Glob"}},
-		{level: "ultra", explorable: false, expected: []string{}},
+		{level: "básico", explorable: true, expected: []string{}},
+		{level: "completo", explorable: true, expected: reading},
+		{level: "ultra", explorable: true, expected: reading},
+		{level: " Ultra ", explorable: true, expected: reading},
+		// An unrecognised level is `completo`, here as in the directive it is given.
+		{level: "deep", explorable: true, expected: reading},
+		{level: "basico", explorable: false, expected: []string{}},
 		{level: "completo", explorable: false, expected: []string{}},
+		{level: "ultra", explorable: false, expected: []string{}},
 	}
 
 	for _, test := range tests {

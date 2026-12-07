@@ -262,14 +262,16 @@ func ReviewLevelDirective(level string, explorable bool) string {
 // ReviewTools is what a review is allowed to do, by depth (REVIEW-039).
 //
 // A review judges a change it has already been given: the diff is in the payload and the code
-// around it is quoted beside it. Only `ultra` gets to look further, and only at a checkout — a link
-// review gets nothing at any level, because there is nothing there to read.
+// around it is quoted beside it. `completo` and `ultra` get to look further, and only at a
+// checkout — a link review gets nothing at any level, because there is nothing there to read —
+// and `basico` reads what it was handed and no more.
+//
+// `completo` had none until 3.37.0. Measured over two merged pull requests, reading cost it
+// 1.8–1.9× the time and found what the extract cannot show: a caller in a file the change never
+// touched, a dependency it could only wonder about before (REVIEW-039).
 func ReviewTools(level string, explorable bool) []string {
-	if !explorable {
+	if !explorable || findings.ParseLevel(level) == findings.LevelBasico {
 		return []string{}
 	}
-	if strings.EqualFold(strings.TrimSpace(level), "ultra") {
-		return []string{"Read", "Grep", "Glob"}
-	}
-	return []string{}
+	return []string{"Read", "Grep", "Glob"}
 }

@@ -2675,6 +2675,7 @@ export const en = {
   "tasks.action.console": "Go to the console",
   "tasks.action.why": "See why",
   "tasks.action.review": "Review changes",
+  "tasks.action.report": "Read the report",
   "tasks.detail.open": "See what it did",
   "tasks.detail.tabs": "A task's detail",
   "tasks.detail.tab.journey": "Journey",

@@ -74,7 +74,7 @@ func TestAnAgentTurnIsStartedOnItsOwnServersWhereTheEngineTakesThem(t *testing.T
 
 		assert.Contains(t, args, "--mcp-config /tmp/turn.json --strict-mcp-config")
 		list := "Read,Edit,Write,Bash,Grep,Glob,mcp__codemap,mcp__tickets"
-		assert.Contains(t, args, "--tools "+list+",WebFetch,WebSearch --allowedTools "+list+" ")
+		assert.Contains(t, args, "--tools "+list+",WebFetch,WebSearch --allowedTools Edit,Write,Bash,mcp__codemap,mcp__tickets ")
 	})
 }
 
@@ -100,7 +100,8 @@ func TestAnAgentTurnIsHeldToWhatWasApproved(t *testing.T) {
 
 		args := ClaudeCommands{}.BuildCommand(inv)
 		joined := strings.Join(args, " ")
-		assert.Contains(t, joined, "--tools Read,Grep,Glob,Bash,WebFetch,WebSearch --allowedTools Read,Grep,Glob --permission-mode dontAsk")
+		assert.Contains(t, joined, "--tools Read,Grep,Glob,Bash,WebFetch,WebSearch --strict-mcp-config --permission-mode dontAsk")
+		assert.NotContains(t, joined, "--allowedTools", "reading in its own folders needs no approval, and nothing else it has is approved ahead")
 		settings := argAfter(t, args, "--settings")
 		assert.JSONEq(t, `{"permissions":{
 			"deny":["Bash(terraform apply *)","Bash(git * --output*)","Bash(git branch *)"],
@@ -115,9 +116,10 @@ func TestAnAgentTurnIsHeldToWhatWasApproved(t *testing.T) {
 		assert.Empty(t, inv.AllowRules, "a rule allows a command, and this turn has no shell to run one in")
 		assert.False(t, inv.DenyUnapproved)
 
+		// It names its mode all the same: what it may read is its folders, on any machine.
 		joined := strings.Join(ClaudeCommands{}.BuildCommand(inv), " ")
-		assert.Contains(t, joined, "--tools Read,Grep,Glob --allowedTools Read,Grep,Glob")
-		assert.NotContains(t, joined, "--permission-mode")
+		assert.Contains(t, joined, "--tools Read,Grep,Glob --strict-mcp-config --permission-mode dontAsk")
+		assert.NotContains(t, joined, "--allowedTools")
 		assert.NotContains(t, joined, "--settings")
 	})
 
@@ -130,7 +132,7 @@ func TestAnAgentTurnIsHeldToWhatWasApproved(t *testing.T) {
 
 		args := ClaudeCommands{}.BuildCommand(inv)
 		joined := strings.Join(args, " ")
-		assert.Contains(t, joined, "--tools Read,Edit,Write,Bash,Grep,Glob,WebFetch,WebSearch --allowedTools Read,Edit,Write,Bash,Grep,Glob --permission-mode acceptEdits")
+		assert.Contains(t, joined, "--tools Read,Edit,Write,Bash,Grep,Glob,WebFetch,WebSearch --allowedTools Edit,Write,Bash --strict-mcp-config --permission-mode acceptEdits")
 		assert.JSONEq(t, `{"permissions":{"allow":["Bash(go test *)","WebFetch(domain:go.dev)"]}}`, argAfter(t, args, "--settings"))
 	})
 

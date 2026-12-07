@@ -124,7 +124,7 @@ export function planToApprove(runs: readonly Pick<AgentTaskRun, "step" | "state"
   return "";
 }
 
-export type CardAction = "reply" | "console" | "why" | "review" | "plan" | "restart";
+export type CardAction = "reply" | "console" | "why" | "review" | "report" | "plan" | "restart";
 
 export const CARD_ACTION_LABEL: Record<CardAction, TranslationKey> = {
   restart: "tasks.action.restart",
@@ -133,6 +133,7 @@ export const CARD_ACTION_LABEL: Record<CardAction, TranslationKey> = {
   console: "tasks.action.console",
   why: "tasks.action.why",
   review: "tasks.action.review",
+  report: "tasks.action.report",
 };
 
 /**
@@ -143,13 +144,18 @@ export const CARD_ACTION_LABEL: Record<CardAction, TranslationKey> = {
  * answer, a pipeline that stopped, or work to read. With neither a console nor a turn — the task
  * was started in a console that was removed since — nothing of it is left to go on from, and the
  * one thing to do is start it again.
+ *
+ * `reads` says the task's pipeline only reads (TASK-035): under review it left a report and no
+ * change, so the card offers the report — "Review changes" led to an empty diff.
  */
 export function cardAction(
   column: TaskColumn,
   task: Pick<AgentTask, "pipeline" | "progress" | "run">,
   console: TaskConsole | undefined,
+  reads = false,
 ): CardAction | null {
-  if (column === "review") return isTeam(task) ? null : "review";
+  if (column === "review" && isTeam(task)) return null;
+  if (column === "review") return reads ? "report" : "review";
   if (column !== "needs_you" || isTeam(task)) return null;
   if (console) return "console";
   if (awaitsPlan(task)) return "plan";

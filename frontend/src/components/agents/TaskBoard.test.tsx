@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { AgentTask } from "../../types/domain";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { AgentPipeline, AgentTask } from "../../types/domain";
 
 // Only the module that reaches Go is mocked.
 vi.mock("../../lib/bridge/host", () => ({
@@ -85,5 +85,59 @@ describe("a card whose task works in a console", () => {
     const waiting = column("Needs you");
     expect(waiting.getByText("Validate the iteration")).toBeTruthy();
     expect(waiting.getByText("Its console did not respond when it opened. Open it, or start the task again.")).toBeTruthy();
+  });
+
+  // The same, through the step that asks Go (TASK-031, 1): Go holds a state for every session from
+  // the moment it opens — `idle`, with no output yet — so what it lists for a console that never
+  // printed anything is a state and is still silence. Read as "it stopped", the card said the
+  // agent had ended its turn when no agent had ever started.
+  it("says its console never responded when what Go lists for it is a session with no output", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(invoke).mockImplementation((method) =>
+        Promise.resolve(
+          method === "list_terminals"
+            ? [{
+                id: "go-1", state: "idle", title: "", cwd: "/w", command: "claude", exit_code: null, shell_integration: false,
+                started_at: 1, last_output_at: 0, exact: false, asking: "", asking_tool: "", agent_session: "", declared: "", note: "",
+              }]
+            : [],
+        ),
+      );
+      useAgentsStore.setState({ sessions: [session], statuses: {}, openedAt: { "go-1": Date.now() } });
+      render(<TaskBoard onOpenConsole={() => undefined} onReviewWork={() => undefined} />);
+      expect(column("In progress").getByText("Validate the iteration")).toBeTruthy();
+
+      await act(() => vi.advanceTimersByTimeAsync(CONSOLE_STARTING_MS + 1));
+
+      expect(useAgentsStore.getState().statuses["go-1"]?.state).toBe("idle");
+      const waiting = column("Needs you");
+      expect(waiting.getByText("Validate the iteration")).toBeTruthy();
+      expect(waiting.getByText("Its console did not respond when it opened. Open it, or start the task again.")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a card under review", () => {
+  const reporting: AgentPipeline = {
+    id: "investigate", name: "Investigate", max_minutes: 0, max_usd: 0, builtin: true,
+    steps: [{ id: "report", kind: "plan", role: "architect", check: false, on_fail: "", retries: 0, folder: "", prompt: "", ask: false, object_to: "" }],
+  };
+  const underReview = (pipeline: string): AgentTask => ({ ...draftTask("w1", null), id: "t2", title: "Why is checkout slow", status: "review", pipeline });
+
+  // TASK-035: a pipeline that only reads leaves a report and no change to review.
+  it("offers the report when its pipeline only reads, and the changes otherwise", () => {
+    useAgentsStore.setState({ sessions: [], statuses: {}, openedAt: {} });
+    useAgentTasksStore.setState({ tasks: [underReview("investigate")], pipelines: [reporting], pipelinesOf: "w1" });
+    render(<TaskBoard onOpenConsole={() => undefined} onReviewWork={() => undefined} />);
+    expect(column("Review").getByRole("button", { name: "Read the report" })).toBeTruthy();
+    expect(column("Review").queryByRole("button", { name: "Review changes" })).toBeNull();
+    cleanup();
+
+    useAgentTasksStore.setState({ tasks: [underReview("")] });
+    render(<TaskBoard onOpenConsole={() => undefined} onReviewWork={() => undefined} />);
+    expect(column("Review").getByRole("button", { name: "Review changes" })).toBeTruthy();
   });
 });

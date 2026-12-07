@@ -1147,15 +1147,24 @@ where their own agent names none (TASK-034).
 
 ### TASK-031 A console that says nothing is not at work
 **Implementation**: `frontend/src/lib/agents/tasks.ts` (`columnOf`, `isStarting`,
-`CONSOLE_STARTING_MS`, `waitingReason`) · `frontend/src/state/agentsStore.ts` (`openedAt`,
+`CONSOLE_STARTING_MS`, `waitingReason`, `neverSpoke`) · `frontend/src/state/agentsStore.ts` (`openedAt`,
 `refreshStatuses`) · `frontend/src/components/agents/TaskBoard.tsx`
 **Behaviour**: New in 3.34.0. A console that has reported no state counts as starting — and its
 task as "In progress" — for 10 s from the moment this run of the app opened it. Past that:
 
 1. the store asks `list_terminals` once and takes Go's word for every session it has not heard
    from (an event is newer than a list and is kept); a session Go no longer has is stopped;
-2. the board is read again. A console still without a state puts its task in "Needs you", with
-   "Its console did not respond when it opened. Open it, or start the task again."
+2. the board is read again. A console that still has not spoken puts its task in "Needs you",
+   with "Its console did not respond when it opened. Open it, or start the task again."
+
+**"Has not spoken" is not "has no state"** (`neverSpoke`, corrected in 3.37.0). Go holds a state
+for every session from the instant it opens — `idle`, `last_output_at` 0, `exact` false
+(`backend/terminal/state.go`) — so what step 1 takes from the list for a console that never printed
+anything *is* a state. 3.34.0 tested only for its absence: after step 1 the card moved to "Needs
+you", as it should, and said "The agent ended its turn" over a console no agent had started in. A
+console has spoken once it has output, or its agent reported its own state (`exact`), or it exited.
+The defect was reported by two `completo` reviews of the change that introduced it (REVIEW-039's
+measurement) and held when read against the code; a component test now goes through step 1.
 
 The board holds one timer, for the first console to run out of time, and none when no console is
 inside it. The opening instant is kept in memory only: after a reload a session is known by the
@@ -1417,6 +1426,13 @@ one of them or run as a single turn, and a step could only be told apart from an
 - A plan to approve (TASK-028) can be `fix-bug`'s diagnosis: it is a `plan` step with steps after
   it, and the run stops there the same way. `investigate` has nothing after its step to hold back.
 - A read-only pipeline still runs in a worktree of its own (TASK-009), which it leaves untouched.
+- **What its card offers under review is the report** (`onlyReads`, `cardAction`,
+  `tasks.action.report`): "Read the report" opens the detail on its Journey. Until this was
+  written the card said "Review changes" like any other and opened on a diff with nothing in it.
+  A task whose pipeline can no longer be found — deleted since — says "Review changes", as before.
+- In the dialog, the sentence that says why a race and a team are disabled for such a pipeline is
+  shown in the muted tone of a hint while "One agent" is chosen, and as a warning only when one of
+  the disabled choices had been asked for: with one agent nothing is wrong.
 - A workspace's own copy of a built-in pipeline (TASK-017) carries its steps' instructions as text,
   the person's to change; a later version's better wording does not reach the copy.
 - The renderer's field takes 4 000 characters; text over 4 000 bytes in fewer characters is
@@ -1679,9 +1695,13 @@ own `go vet ./...` and `go test ./...` were run in the worktree.
 Twelve turns are an indication, not a result. What they show: the checks did not get worse, which
 was the condition for keeping the texts; the bug turn read the code around the defect before
 changing it (7 files against 3) and took a few seconds longer; every answer came in the asked-for
-shape. **Not established**: why a turn bills about a third of the tokens — the two builds differ in
-more than the texts (the tools a turn is handed, AI-066; the code map, TASK-037), so the drop is not
-the prompts' alone. **Not measured**: rounds per task with a reviewer, a pipeline of several steps,
+shape. **The drop in billed tokens is not the prompts'**: the two builds differ in more than the
+texts, and the larger part was found afterwards. On `main` a turn that brought no MCP file carried
+no `--strict-mcp-config`, so it loaded the person's own servers — measured the same day, a turn with
+the agents' tools started with four claude.ai connectors and with none once the flag was there
+(AI-047). The branch's turns had the flag only because they carry the code map's file (TASK-037);
+since 3.37.0 every run that names its tools has it. How much of the two thirds is the connectors'
+and how much the map's was not separated. **Not measured**: rounds per task with a reviewer, a pipeline of several steps,
 a repository of real size, an engine other than Claude.
 
 ### TASK-039 A step that only reads may run the commands that only read
@@ -1703,7 +1723,7 @@ with a shell that exists without being approved:
 | | Before | Now |
 |---|---|---|
 | Tools that exist (`--tools`) | `Read,Grep,Glob` | `Read,Grep,Glob,Bash,WebFetch,WebSearch` (+ the map's server) |
-| Tools that run without asking (`--allowedTools`) | the same list | `Read,Grep,Glob` (+ the map's server) |
+| Tools that run without asking (`--allowedTools`) | the same list | only the map's server; reading needs no approval where the turn works, and gets none elsewhere (below) |
 | Permission mode | none named | `dontAsk`: whatever is not approved is refused, never asked |
 | Denied through `--settings` | the protected commands | those, then `Bash(git * --output*)` and `Bash(git branch *)` |
 | Allowed through `--settings` | — | the workspace's list (TASK-040) |
@@ -1731,6 +1751,16 @@ security boundary, and nothing here claims they are.
 - **Only in a checkout made for the task.** A team's lead and a race's judge read the repository's
   own folder — the person's checkout. They keep `Read`, `Grep`, `Glob` and nothing else: a stray
   file there would be the person's to find, and no guard may reset their work.
+- **What any turn reads is its folder and the workspace's context folders.** `Read`, `Grep` and
+  `Glob` exist in every turn and are approved ahead in none (AI-066): Claude Code runs them inside
+  the folder the turn works in and the folders added to it (AGT-028), and a `-p` run is refused
+  anything else. Measured 2026-12-06 (Claude Code 2.1.337): approved bare, a reading turn read
+  `/etc/hosts`; not approved, it read its folder and an added one, searched them, and was refused
+  `/etc/hosts` with the refusal in its summary — under `dontAsk`, under no mode on a machine whose
+  default asks, and under `acceptEdits`. A lead and a judge, which named no mode, name `dontAsk`
+  since then, so the refusal does not depend on the person's default. The refusal shows where
+  every other does (TASK-040), and a folder the agents should read is added to the workspace's
+  context folders, not allowed by rule.
 - **Only Claude Code.** Codex's read-only sandbox already runs commands and has no way to be told
   what to approve from outside; opencode and the rest are unchanged.
 - **A turn that writes** gains nothing here but `WebFetch` and `WebSearch` existing without being
@@ -1745,6 +1775,10 @@ is its not having that system's credentials (SEC-007).
 - A reading turn stopped or out of time is still undone: the guard runs on a context of its own,
   bounded at 30 seconds.
 - A turn whose engine named no tool call and left a file still has a summary, holding only the count.
+- A worktree whose state cannot be read before the turn (`Workplace.Pending` fails — git missing,
+  the folder gone) is treated as one that held something: no guard, and no restore after. Removing
+  files from a folder nobody could look at first would be the guess the guard exists to avoid; the
+  cost is a reading turn that could leave a file there unnoticed until the next step's commit.
 - **The person's own Claude settings still apply** (`--setting-sources user`, AI-028): an allow
   rule of theirs, or a hook of theirs that approves a command, approves it in a reading step too —
   that is their approval, given in their own configuration, and CodeFlow neither reads it nor
@@ -1758,7 +1792,9 @@ disposable home and repository, Claude Code 2.1.337): a task run through `invest
 Read,Grep,Glob,mcp__codemap --permission-mode dontAsk` and `--settings
 {"permissions":{"deny":["Bash(git * --output*)","Bash(git branch *)"]}}`; it ran `git log
 --oneline -5`, was refused `go env GOARCH`, said so in its report without retrying, and its
-worktree was left clean (`undone` 0).
+worktree was left clean (`undone` 0). Those are the flags of the build that was run; the reading
+tools left `--allowedTools` later in the same release (the bullet above), so the same step now
+carries `--allowedTools mcp__codemap`.
 
 ### TASK-040 What a turn was refused is shown, and can be allowed for the workspace
 **Implementation**: `backend/ai/engine_claude.go` (`claudeResult.PermissionDenials`, `refused`) ·

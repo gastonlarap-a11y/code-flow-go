@@ -87,6 +87,16 @@ export function reconcile(task: AgentTask, status: TerminalStatus | undefined): 
   return null;
 }
 
+/**
+ * Whether a console has said nothing since it opened (TASK-031): no state at all, or the one Go
+ * holds for every session from its first instant — no output yet, and not the agent's own word.
+ * That second form is what `list_terminals` answers for a console that never printed anything, so
+ * a state alone does not mean it spoke.
+ */
+function neverSpoke(status: TerminalStatus | undefined): boolean {
+  return !status || (status.last_output_at === 0 && !status.exact && status.state !== "exited");
+}
+
 /** Why an active task waits on the person, in the board's words. */
 export function waitingReason(console: TaskConsole | undefined, run: AgentTaskRun | null = null, halted = false): TranslationKey {
   // With no console, what there is to say is how its last unattended turn ended.
@@ -99,7 +109,7 @@ export function waitingReason(console: TaskConsole | undefined, run: AgentTaskRu
   if (!console.sessionId) return "tasks.reason.stopped";
   const status = console.status;
   // Open, and it never said anything (TASK-031).
-  if (!status) return "tasks.reason.consoleSilent";
+  if (neverSpoke(status)) return "tasks.reason.consoleSilent";
   if (status?.asking === "permission") return "tasks.reason.permission";
   if (status?.asking === "input" || status?.state === "attention") return "tasks.reason.question";
   return "tasks.reason.turnOver";

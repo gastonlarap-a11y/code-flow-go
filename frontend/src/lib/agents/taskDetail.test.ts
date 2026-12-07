@@ -189,6 +189,14 @@ describe("cardAction", () => {
     expect(cardAction("review", task({}), idle)).toBe("review");
   });
 
+  // TASK-035: a pipeline that only reads leaves a report, and "Review changes" led to an empty diff.
+  it("offers the report, not changes, when the task's pipeline only reads", () => {
+    expect(cardAction("review", task({}), undefined, true)).toBe("report");
+    expect(cardAction("review", task({}), idle, true)).toBe("report");
+    // Only under review: what it needs while it waits is unchanged.
+    expect(cardAction("needs_you", task({ console_key: "k" }), idle, true)).toBe("console");
+  });
+
   it("sends the person to the console when the task has one", () => {
     expect(cardAction("needs_you", task({ console_key: "k" }), idle)).toBe("console");
   });

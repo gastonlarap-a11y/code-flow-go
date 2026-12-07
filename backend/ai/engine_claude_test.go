@@ -34,13 +34,19 @@ func TestClaudeIgnoresTheAnalysedRepositorysSettings(t *testing.T) {
 	assert.Contains(t, claudeArgs(ai.Invocation{}), "--setting-sources user")
 }
 
-// Both flags, and the difference is the point: --allowedTools names what runs without asking,
+// Two flags, and the difference is the point: --allowedTools names what runs without asking,
 // --tools names what exists. Passing only the former changed nothing measurable.
-func TestClaudePassesTheToolListTwice(t *testing.T) {
-	args := claudeArgs(ai.Invocation{AllowedTools: []string{"Read", "Grep", "Glob"}})
+//
+// The three tools that read are named in the second only (AI-066): inside the run's folder and its
+// context folders they need no approval, and named bare in --allowedTools they opened every file
+// on the disk — /etc/hosts from a review's folder, measured.
+func TestClaudeNamesWhatExistsAndApprovesAheadOnlyWhatDoesNotJustRead(t *testing.T) {
+	reading := claudeArgs(ai.Invocation{AllowedTools: []string{"Read", "Grep", "Glob"}})
+	assert.Contains(t, reading, "--tools Read,Grep,Glob")
+	assert.NotContains(t, reading, "--allowedTools")
 
-	assert.Contains(t, args, "--tools Read,Grep,Glob")
-	assert.Contains(t, args, "--allowedTools Read,Grep,Glob")
+	writing := claudeArgs(ai.Invocation{AllowedTools: []string{"Read", "Edit", "Bash", "Grep"}})
+	assert.Contains(t, writing, "--tools Read,Edit,Bash,Grep --allowedTools Edit,Bash")
 }
 
 // AI-047's three states. "None" used to send nothing at all, so a review below ultra, a link
@@ -56,7 +62,14 @@ func TestClaudeToolStates(t *testing.T) {
 		// --tools "" alone left the user's own MCP servers loaded: 47 connector tools, measured.
 		{"none disables every tool, ambient MCP servers too", []string{}, "", []string{"--tools", "", "--strict-mcp-config"}},
 		{"none keeps the run's own MCP config", []string{}, "/tmp/mcp.json", []string{"--tools", "", "--mcp-config", "/tmp/mcp.json", "--strict-mcp-config"}},
-		{"a list exists and runs without asking", []string{"Read", "Grep"}, "", []string{"--tools", "Read,Grep", "--allowedTools", "Read,Grep"}},
+		// A list of built-in tools cannot call the person's own servers, so they are not started:
+		// four claude.ai connectors beside six built-in tools, measured 2026-12-06.
+		// And a run that only reads names its mode, so that a file outside its folders is refused on
+		// a machine whose own mode would have approved it.
+		{"a list that only reads exists, with no server beside it", []string{"Read", "Grep"}, "", []string{"--tools", "Read,Grep", "--strict-mcp-config", "--permission-mode", "dontAsk"}},
+		{"a list approves ahead what does more than read", []string{"Read", "Bash"}, "", []string{"--tools", "Read,Bash", "--allowedTools", "Bash", "--strict-mcp-config"}},
+		{"a list that names a server keeps the person's servers", []string{"Read", "mcp__notes"}, "", []string{"--tools", "Read,mcp__notes", "--allowedTools", "mcp__notes", "--permission-mode", "dontAsk"}},
+		{"a list keeps the run's own MCP config", []string{"Read"}, "/tmp/mcp.json", []string{"--tools", "Read", "--permission-mode", "dontAsk", "--mcp-config", "/tmp/mcp.json", "--strict-mcp-config"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

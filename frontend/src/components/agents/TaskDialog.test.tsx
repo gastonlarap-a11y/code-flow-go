@@ -262,6 +262,20 @@ describe("a task's dialog", () => {
     expect(screen.getByRole("option", { name: "Race: 2 agents at once" }).getAttribute("aria-disabled")).toBe("true");
   });
 
+  // With one agent chosen nothing is wrong: the sentence explains the greyed-out choices, as a hint.
+  it("says it as a hint with one agent chosen, and as a warning when a race was asked for and taken off", () => {
+    const report: AgentPipeline = { id: "investigate", name: "Investigate → report", steps: [step("report", "plan")], max_minutes: 60, max_usd: 0, builtin: true };
+    useAgentTasksStore.setState({ pipelines: [report, plain], pipelinesOf: "w1" });
+    const warned = () => screen.getAllByText(/only reads leaves nothing to compare or merge/).filter((line) => line.className.includes("cf-warning"));
+
+    render(<TaskDialog task={pending({ mode: "background", pipeline: "investigate" })} onClose={() => undefined} />);
+    expect(warned()).toHaveLength(0);
+    cleanup();
+
+    render(<TaskDialog task={pending({ mode: "background", pipeline: "investigate", who: "race" })} onClose={() => undefined} />);
+    expect(warned().length).toBeGreaterThan(0);
+  });
+
   it("asks where it runs, what flow and with what — the flow only for background work", () => {
     render(<TaskDialog task={pending({ mode: "background" })} onClose={() => undefined} />);
     const within = (group: string, control: string) =>

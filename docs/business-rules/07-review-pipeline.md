@@ -1203,26 +1203,35 @@ agent's, so neither can skip it:
 
 | level | checkout | tools |
 |---|---|---|
-| `basico`, `completo` | yes | none (`--tools ""`) |
-| `ultra` | yes | `Read`, `Grep`, `Glob` |
+| `basico` | yes | none (`--tools ""`) |
+| `completo`, `ultra` | yes | `Read`, `Grep`, `Glob` |
 | any | no (link review) | none |
 
-`ultra` keeps them for the one thing the extract genuinely cannot answer: following a callee into a
-file the change never touched. A user who has set `{provider}_allowed_tools` keeps their own list —
-this is a default, not a policy.
+They are there for the one thing the extract genuinely cannot answer: following a callee into a
+file the change never touched. `ultra` is told to read around every change; `completo` is told to
+open a file only for what a finding depends on and the extract does not show (its directive, below).
+An unrecognised level is `completo`, here as everywhere. The tools read the checkout and the
+workspace's context folders and nothing else: a file outside them is refused (AI-066).
+
+**In a review the depth decides, not the stored list** (`DIVERGENCE-REVIEW-c`). 2.x let a user who
+had set `{provider}_allowed_tools` keep their own list in a review; this tree sets the review's
+tools from its level on every run. That list is the chat's and the agents': a review that inherited
+`Bash` from it called it seventeen times and took nine minutes (AI-047).
 
 **The level says what it has at hand** (3.37.0). The standard asks a reviewer to keep reading until
-it can cite, and `basico` and `completo` are handed nothing to read with. Their directives
-(`REVIEW_LEVEL_BASICO.txt`, `REVIEW_LEVEL_COMPLETO.txt`) now end by saying so: the diff and, when it
-is there, `CODE AROUND THE CHANGES`; a finding that depends on code not shown is left out at
-`basico`, and at `completo` is said with its confidence lowered rather than asserted. Both are
-written "unless this run gave you tools", so the sentence stays true of a run that is handed some.
+it can cite. `basico` is handed nothing to read with, and its directive (`REVIEW_LEVEL_BASICO.txt`)
+ends by saying so: the diff and, when it is there, `CODE AROUND THE CHANGES`; a finding that depends
+on code not shown is left out. `completo`'s (`REVIEW_LEVEL_COMPLETO.txt`) is one text for a checkout
+and a link: with tools, open a file for what the extract cannot show and a finding depends on — who
+calls a changed signature, the declaration behind a name — "and for nothing else: this is not the
+level that reads the repository"; with none, there is nothing further to read; either way a finding
+that depends on code not seen is said with its confidence lowered rather than asserted.
 
-**`completo` with reading tools: measured, not adopted** (2026-12-06, Claude Code 2.1.337, the whole
-pipeline over a local clone left at two merged pull requests of this repository; `ReviewTools`
-changed for the measurement only). The question was put with its answer agreed beforehand: hand
-`completo` what `ultra` has **if** the findings the verifier refutes or the grounding discards go
-down **and** the review takes no more than twice as long.
+**`completo` with reading tools: measured, then adopted on the person's decision** (2026-12-06,
+Claude Code 2.1.337, the whole pipeline over a local clone left at two merged pull requests of this
+repository). The question was put with its answer agreed beforehand: hand `completo` what `ultra`
+has **if** the findings the verifier refutes or the grounding discards go down **and** the review
+takes no more than twice as long.
 
 | pull request | tools | runs | time | findings | refuted or discarded |
 |---|---|---|---|---|---|
@@ -1232,14 +1241,23 @@ down **and** the review takes no more than twice as long.
 | 24 files, in 4 parts | `Read`, `Grep`, `Glob` | 2 | 3 min 51 s · 3 min 54 s | 4 · 6 | 0 · 0 |
 
 The first condition was not met — nothing was refuted or discarded with or without tools, so there
-was nothing to bring down — and the time came to 1.8× and 1.9×, under the limit by little. So the
-table above stands. **What the tools did change is another thing, and it was not the question**:
+was nothing to bring down — and the time came to 1.8× and 1.9×, under the limit by little. By the
+rule agreed, `completo` would have stayed without them. **What the tools did change is another
+thing, and it was not the question**:
 on the small change the reviewer opened the dependency it had only been able to wonder about and
 dropped the note (and, in one run, its only finding, saying why it did not apply); on the large one
 it reported two to five findings more, two of them in both runs, one of those resting on a file
 the diff does not show. Whether those hold was not established: nobody ran them. On the one-review
-change a run billed 136 k–163 k tokens against 6 k–34 k. Eight runs are an indication. A person who
-wants that trade today has it at `ultra`.
+change a run billed 136 k–163 k tokens against 6 k–34 k. Eight runs are an indication. Shown those
+numbers, the person chose the trade — findings that rest on code the diff does not show, for about
+twice the time — and `completo` reads from 3.37.0. `basico` is the level for a review that must be
+quick. Run once more as shipped (the same day, the same pull request, Sonnet): the review started
+with `--tools Read,Grep,Glob --strict-mcp-config --permission-mode dontAsk`, called `Grep` three
+times and `Read` twice inside the checkout, was refused nothing and answered in 36 s — with the
+directive that tells it to open a file only for what a finding depends on, against the nine reads
+and thirteen searches of the measurement, which had `ultra`'s tools and no such sentence. One run,
+on another model: an indication. One of the two findings both runs reported was then read against the code and held: it is
+TASK-031's correction in the same release.
 
 **Files a re-review does not read again.** From the second iteration on, files byte-identical to
 what the previous review saw are dropped from both the diff and the extract, and named in the
@@ -1692,5 +1710,6 @@ Sum contributed to the global 128-test count: **0**.
 |---|---|---|
 | `DIVERGENCE-REVIEW-a` | DIVERGENCE | **Was `AMBIGUOUS-REVIEW-a`, closed once the source runbook was consulted.** The model's own `F-NNN` headers were never rewritten to the stable id `reconcile()` assigns, so the id a human read could name a different finding from the one thread reuse acted on. `report-standard.md` §3.1 shows the drift was never intended: there the model writes a minimal JSON draft and an engine assigns the ids and renders the report, so one source of truth is structural. `ReviewMemory.RenumberHeaders` now aligns them, checking the positional pairing by identity and returning the text untouched if it does not hold. Only the header token moves — prose naming an id is the model's argument, not a reference this engine owns. |
 | `DIVERGENCE-REVIEW-b` | DIVERGENCE | **Was `AMBIGUOUS-REVIEW-b`, closed as an operator decision.** `reconcile()` recorded no level on either side, so a re-review at a shallower depth marked findings it never looked for as `resuelto` — it could not tell "fixed" from "not examined". **The source runbook does not settle this**: it records no per-finding level either, and its report standard ("persistence always happens, at all three levels") is an instruction to the reviewing agent, not a mechanism. `MemoryFinding.Nivel` now records the depth that last saw a finding, and a shallower run marks it `fuera_de_alcance`, counted separately in the delta banner. A level stored before this field existed is unranked and behaves exactly as before. |
+| `DIVERGENCE-REVIEW-c` | DIVERGENCE | **A review's tools come from its level, whatever `{provider}_allowed_tools` holds** (`REVIEW-039`). In 2.x the level's toolset was a default that a stored list replaced (`AiRouting.Bound`); here `ai.Operations.Review` and `ReviewAgainstTicket` set it on every run. The stored list is one row per engine, shared by the chat and the agents, and a review that took `Bash` from it was the nine-minute review of AI-047. Written down in 3.37.0, when the document still described the 2.x behaviour. |
 | `BUG-REVIEW-a` | BUG | Neither `post_pr_review_comment` nor `post_pr_link_review_comment` consults the review run's own recorded `head_sha` (present in `ReviewRunDetail.meta`, read from the DB but never destructured) before posting. GitHub anchored comments are posted against a **freshly re-fetched** head SHA (`head_sha_for`, called at post time) while carrying line numbers computed from the diff at *review* time; Azure anchored comments are posted against whatever the PR's *current* latest iteration is (`get_latest_iteration_id`, called inside `post_pr_comment_anchored`), again independent of the iteration the review actually analyzed. If the PR received a push between the review run and the post action, a finding's line numbers can land on the wrong lines of the new head/iteration, with no warning surfaced to the user anywhere in this file. Suspected-correct behaviour: compare the stored run's `head_sha` against the PR's current head before posting, and warn (or refuse) rather than silently anchoring against a mismatched commit. Ported as-is — not fixed. |
 | `BUG-REVIEW-b` | BUG | `finding_identity`/`identity` (`src/CodeFlow.App/Review/ReviewMemory.cs`) is not injective: two distinct findings that share the same `{file}\|{categoria}` key (or, when both are empty, the same subtitle) are indistinguishable to `reconcile()`'s `prev.iter().find(...)` lookup. Both would independently match — and each copy — the *same* previous finding's `id`/`thread_id`/`estado`, producing two rows in the merged `findings[]` array with a duplicate stable `id`. The same collision affects `post_pr_review_comment`'s `index_of`, which uses the identical key. Suspected-correct behaviour: identity matching should be one-to-one per reconciliation pass (e.g. removing a `prev` candidate from the pool once it's matched by one `current` finding), so a second same-key finding is recognized as genuinely new rather than aliased onto the first. Ported as-is — not fixed. |

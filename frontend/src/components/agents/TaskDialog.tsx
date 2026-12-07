@@ -169,6 +169,8 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
   const summary = describeLaunch(resolved, context, t);
   const engines = AI_PROVIDERS.filter((p) => p.available && isAgenticProvider(p.id));
   const blocked = groupBlock(resolved.pipeline);
+  // Whether a race or a team was asked for and the pipeline took it off: resolving says so in a note.
+  const tookOff = blocked !== null && resolved.notes.some((note) => note.key === blocked);
 
   const halted = isHalted(task);
   const [message, setMessage] = useState("");
@@ -543,8 +545,11 @@ export function TaskDialog({ task, onClose }: { task: AgentTask; onClose: () => 
                     ]}
                   />
                   <span className="text-badge">{t(resolved.racing ? "tasks.race.hint" : resolved.teaming ? "tasks.team.hint" : "tasks.race.oneHint")}</span>
-                  {/* Why two of the choices cannot be made, said where they are and before starting. */}
-                  {blocked && <span className="text-badge text-[var(--cf-warning)]">{t(blocked)}</span>}
+                  {/* Why two of the choices cannot be made, said where they are and before starting. A
+                      warning only when one of them was asked for and taken off (the launch's note
+                      says so): with one agent chosen nothing is wrong, and the sentence only
+                      explains the choices that are greyed out. */}
+                  {blocked && <span className={tookOff ? "text-badge text-[var(--cf-warning)]" : "text-badge"}>{t(blocked)}</span>}
                 </label>
                 {resolved.teaming && (
                   <label className="flex items-center gap-2 text-ui">

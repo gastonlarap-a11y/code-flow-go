@@ -10,6 +10,7 @@ import {
   groupBlock,
   launchEngine,
   launchErrorKey,
+  onlyReads,
   parseLastLaunch,
   resolveLaunch,
   sameLaunch,
@@ -115,6 +116,12 @@ describe("resolveLaunch", () => {
     expect(resolved.notes.map((note) => note.key)).toEqual(["tasks.launch.blocked.readOnly"]);
     // One agent runs it as it is.
     expect(resolveLaunch(launch({ mode: "background", pipeline: "investigate" }), reading).notes).toEqual([]);
+
+    // The same question a card under review asks: is there a change to look at, or a report?
+    expect(onlyReads(report)).toBe(true);
+    expect(onlyReads(plain)).toBe(false);
+    // A task with no pipeline is a single turn that works.
+    expect(onlyReads(undefined)).toBe(false);
   });
 
   // The closing is the group's to run, once: the contender kept, or the team on all it merged.

@@ -75,6 +75,11 @@ describe("columnOf", () => {
     expect(isStarting(silent, 1_000)).toBe(true);
     expect(isStarting(undefined, 1_000)).toBe(false);
     expect(waitingReason(silent)).toBe("tasks.reason.consoleSilent");
+    // What Go lists for a session that never printed anything is a state too, and the same silence.
+    expect(waitingReason(live({ state: "idle", last_output_at: 0, exact: false }))).toBe("tasks.reason.consoleSilent");
+    // One that printed, or whose agent reported its own state, has spoken.
+    expect(waitingReason(live({ state: "idle", last_output_at: 5, exact: false }))).toBe("tasks.reason.turnOver");
+    expect(waitingReason(live({ state: "idle", last_output_at: 0, exact: true }))).toBe("tasks.reason.turnOver");
   });
 });
 

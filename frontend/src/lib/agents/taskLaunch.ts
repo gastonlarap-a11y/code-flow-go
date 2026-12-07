@@ -109,7 +109,15 @@ export function groupBlock(pipeline: Pick<AgentPipeline, "steps"> | undefined): 
   if (!pipeline) return null;
   const closing = closingAt(pipeline);
   if (closing === 0 || pipeline.steps.slice(0, closing).some((step) => step.kind === "context")) return "tasks.launch.blocked.closing";
-  return pipeline.steps.some((step) => step.kind === "work") ? null : "tasks.launch.blocked.readOnly";
+  return onlyReads(pipeline) ? "tasks.launch.blocked.readOnly" : null;
+}
+
+/**
+ * Whether a pipeline has no step that works (TASK-035): `investigate` ends in a report, not in a
+ * change. What it leaves under review is something to read, with no diff beside it.
+ */
+export function onlyReads(pipeline: Pick<AgentPipeline, "steps"> | undefined): boolean {
+  return !!pipeline && !pipeline.steps.some((step) => step.kind === "work");
 }
 
 /** A launch as it will run: what it names found, what cannot go together taken apart. */
