@@ -26,7 +26,9 @@ const (
 	StepWork StepKind = "work"
 	// StepPlan reads and answers in prose; its answer is handed to the steps after it.
 	StepPlan StepKind = "plan"
-	// StepReview reads and answers with a verdict; "fix" sends the work back.
+	// StepReview reads and answers with a verdict; "fix" sends the work back. What it reads is the
+	// change, or — when the step it sends back to is a plan — that plan, before anything is built on
+	// it (TASK-042).
 	StepReview StepKind = "review"
 	// StepContext updates a context folder of the workspace after the work (TASK-020): the turn
 	// runs in that folder, may read the task's checkout, and leaves what it changed uncommitted.
@@ -193,8 +195,8 @@ func Pipelines() []Pipeline {
 var ErrUnknownPipeline = errors.New("unknown pipeline")
 
 // validate refuses a pipeline that could not run: no steps or too many, a step id used twice, a
-// kind there is not, bounds out of range, or work sent back to a step that does not exist or does
-// not write.
+// kind there is not, bounds out of range, or work sent back to a step that does not exist, or that
+// neither writes nor is the plan a review checks.
 func (p Pipeline) validate() error {
 	if len(p.Steps) == 0 || len(p.Steps) > maxSteps {
 		return fmt.Errorf("pipeline %q needs between 1 and %d steps", p.label(), maxSteps)
@@ -256,8 +258,15 @@ func (p Pipeline) validate() error {
 		switch {
 		case !found:
 			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which is not a step", p.label(), step.ID, target)
+		case step.Kind == StepReview && kind == StepPlan:
+			// A check of a plan reads the plan as it was answered (TASK-042): once something has
+			// been written on it, what there is to review is the change.
+			if plan := p.index(target); plan >= at || p.afterPlan(plan) <= at {
+				return fmt.Errorf("pipeline %q: step %q checks the plan of %q, so it comes right after it, with only other checks of that plan between them",
+					p.label(), step.ID, target)
+			}
 		case step.Kind == StepReview && kind != StepWork:
-			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which does not write", p.label(), step.ID, target)
+			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which neither writes nor plans", p.label(), step.ID, target)
 		case kind == StepContext && target != step.ID:
 			return fmt.Errorf("pipeline %q: step %q sends work back to %q, which updates a folder and not the task", p.label(), step.ID, target)
 		}
@@ -272,6 +281,32 @@ func (p Pipeline) label() string {
 		return p.Name
 	}
 	return p.ID
+}
+
+// checkedPlan is the index of the plan a review step checks (TASK-042): the step it sends its
+// requirements back to, when that is a plan. False for a review of a change, and for any other step.
+func (p Pipeline) checkedPlan(step Step) (int, bool) {
+	if step.Kind != StepReview {
+		return 0, false
+	}
+	plan := p.index(step.OnFail)
+	if plan < 0 || p.Steps[plan].Kind != StepPlan {
+		return 0, false
+	}
+	return plan, true
+}
+
+// afterPlan is the index of the first step after the plan at index and the checks of it that
+// follow it: where the run goes on once the plan stands.
+func (p Pipeline) afterPlan(plan int) int {
+	at := plan + 1
+	for at < len(p.Steps) {
+		if checked, checks := p.checkedPlan(p.Steps[at]); !checks || checked != plan {
+			break
+		}
+		at++
+	}
+	return at
 }
 
 // closingAt is the index of the first of the context steps the pipeline ends with — its closing —

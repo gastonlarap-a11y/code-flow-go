@@ -91,6 +91,9 @@ type job struct {
 	// is what it is halted for, "" while it runs.
 	approvePlan bool
 	awaiting    string
+	// said is what the person wrote on going on with the run, until the turn it begins is recorded
+	// with it (TASK-041).
+	said string
 	// holdClosing ends the run before the pipeline's closing — the context steps it ends with —
 	// because the task is one of a race or a team, which runs them once (TASK-020).
 	holdClosing bool
@@ -123,6 +126,11 @@ type stepOutcome struct {
 	// again, when not empty, is what the same step is told in a turn that is not one of its
 	// attempts: its answer could not be read, which says nothing about the work.
 	again string
+	// required is what a review that did not pass requires, as it stands; unsettled is the same
+	// when the halt is a reviewer and an author that did not agree — which for a plan the person
+	// approves is theirs to settle (TASK-042).
+	required  string
+	unsettled string
 }
 
 // runPipeline runs the steps from index on. first is the turn already recorded for that step;
@@ -204,6 +212,9 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 
 		outcome := r.judge(ctx, j, step, run)
 		switch {
+		case outcome.unsettled != "":
+			r.haltUnsettled(ctx, j, step, index, outcome.halt, outcome.unsettled)
+			return
 		case outcome.halt != "":
 			r.halt(ctx, j, step, index, outcome.halt)
 			return
@@ -211,10 +222,11 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 			feedback, j.repairing = outcome.again, true
 		case outcome.passed:
 			// A plan the person asked to approve is theirs before anything is built on it
-			// (TASK-028). A plan with nothing after it has nothing to hold back.
-			if step.Kind == StepPlan && j.approvePlan && index+1 < len(j.pipeline.Steps) {
+			// (TASK-028), once the checks it has have passed it (TASK-042). A plan with nothing
+			// after it has nothing to hold back.
+			if plan, waits := j.planToApprove(step, index); waits {
 				j.awaiting = AwaitingPlan
-				r.halt(ctx, j, step, index, planAwaits)
+				r.halt(ctx, j, j.pipeline.Steps[plan], plan, planAwaits)
 				return
 			}
 			if index++; index >= j.end() {
@@ -225,7 +237,8 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 		default:
 			j.fails[step.ID]++
 			if j.fails[step.ID] > step.Retries {
-				r.halt(ctx, j, step, index, fmt.Sprintf("step %q did not pass after %d attempts", step.ID, j.fails[step.ID]))
+				r.haltUnsettled(ctx, j, step, index,
+					fmt.Sprintf("step %q did not pass after %d attempts", step.ID, j.fails[step.ID]), outcome.required)
 				return
 			}
 			if step.OnFail != "" {
@@ -234,6 +247,41 @@ func (r *Runner) runPipeline(ctx context.Context, j *job, index int, first Run) 
 			feedback = outcome.feedback
 		}
 	}
+}
+
+// planToApprove reports whether the step at index, which has just passed, leaves a plan for the
+// person to approve, and which step that plan is: the plan itself when nothing checks it, the last
+// of its checks otherwise (TASK-042). Never a plan with nothing after it and its checks.
+func (j *job) planToApprove(step Step, index int) (int, bool) {
+	if !j.approvePlan {
+		return 0, false
+	}
+	plan := index
+	if step.Kind != StepPlan {
+		checked, checks := j.pipeline.checkedPlan(step)
+		if !checks {
+			return 0, false
+		}
+		plan = checked
+	}
+	next := j.pipeline.afterPlan(plan)
+	return plan, index == next-1 && next < len(j.pipeline.Steps)
+}
+
+// haltUnsettled stops a pipeline at a step that will not pass by itself. For a check of a plan the
+// person asked to approve that is the approval itself (TASK-042): the plan reaches them as it
+// stands, with what its check still requires said beside it, and going on, changing it or
+// rejecting it is theirs — an agent's objection does not get to hold a plan from the one who
+// decides on it. Anything else is an ordinary halt.
+func (r *Runner) haltUnsettled(ctx context.Context, j *job, step Step, index int, why, required string) {
+	plan, checks := j.pipeline.checkedPlan(step)
+	if !checks || !j.approvePlan || required == "" || j.pipeline.afterPlan(plan) >= len(j.pipeline.Steps) {
+		r.halt(ctx, j, step, index, why)
+		return
+	}
+	j.awaiting = AwaitingPlan
+	r.halt(ctx, j, j.pipeline.Steps[plan], plan,
+		planAwaits+fmt.Sprintf("\n\nStep %q checked it and still requires:\n%s", step.ID, required))
 }
 
 // heed decides what a step's signal means, reporting false for one the step was not offered — which
@@ -334,9 +382,12 @@ func (r *Runner) beginStep(ctx context.Context, j *job, step Step, feedback stri
 	}
 	saveCtx, cancel := after(ctx, 10*time.Second)
 	defer cancel()
+	// What the person said belongs to the turn it began, and to no turn after it.
+	said := j.said
+	j.said = ""
 	run, err := r.store.BeginRun(saveCtx, Run{
 		TaskID: j.task.ID, State: RunQueued, Step: step.ID, SessionID: j.sessions[step.ID],
-		RepoPath: j.site.repo, WorkPath: j.site.path, Branch: j.site.branch, Base: j.site.base, Prompt: prompt,
+		RepoPath: j.site.repo, WorkPath: j.site.path, Branch: j.site.branch, Base: j.site.base, Prompt: prompt, Message: said,
 	})
 	if err != nil {
 		return Run{}, "the step could not be recorded: " + err.Error()
@@ -372,6 +423,9 @@ func (r *Runner) stepPrompt(ctx context.Context, j *job, step Step, feedback str
 			// Asked again in its own conversation, which holds the change: only why, and the shape.
 			j.repairing = false
 			return feedback, ""
+		}
+		if plan, checks := j.pipeline.checkedPlan(step); checks {
+			return j.planCheck(step, j.pipeline.Steps[plan], goal)
 		}
 		diffCtx, cancel := after(ctx, time.Minute)
 		defer cancel()
@@ -426,6 +480,36 @@ func (j *job) reviewBrief(step Step) string {
 	}
 	reminder := strings.NewReplacer("{{required}}", before, "{{answer}}", answer).Replace(brief("step-review-again"))
 	return reminder + "\n\n" + brief("step-review")
+}
+
+// planCheck is what a review step that checks a plan is told (TASK-042), or why it may not take
+// its turn: how to check, the task, and the plan as its step last answered it — there is no change
+// to hand it yet. From its second round on it is first reminded what it required, as a review of a
+// change is (TASK-038); what the author did about it is the plan itself.
+//
+// A plan step with an instruction of its own answered with what that asks for — a diagnosis, a
+// report (TASK-035) — so the check is told what was asked, or it would judge a report as a plan.
+func (j *job) planCheck(step, planned Step, goal string) (prompt, halt string) {
+	plan := strings.TrimSpace(j.plan)
+	if plan == "" {
+		return "", fmt.Sprintf("there is no plan to check: step %q left no answer", planned.ID)
+	}
+	var text strings.Builder
+	if before := strings.TrimSpace(j.demanded[step.ID]); before != "" {
+		text.WriteString(strings.ReplaceAll(brief("step-review-plan-again"), "{{required}}", before))
+		text.WriteString("\n\n")
+	}
+	text.WriteString(brief("step-review-plan"))
+	text.WriteString("\n\nTask:\n")
+	text.WriteString(goal)
+	if own := strings.TrimSpace(planned.Prompt); own != "" {
+		text.WriteString("\n\nWhat its author was asked to answer with, instead of an implementation plan:\n")
+		text.WriteString(own)
+	}
+	text.WriteString("\n\nPlan:\n")
+	text.WriteString(plan)
+	text.WriteString(answerShape(VerdictShape))
+	return text.String(), ""
 }
 
 // workSoFar is what a work step with an instruction of its own is told of the step that wrote
@@ -513,8 +597,13 @@ func (r *Runner) judge(ctx context.Context, j *job, step Step, run Run) stepOutc
 			return stepOutcome{halt: "the reviewer's answer could not be read as a verdict"}
 		}
 		delete(j.repaired, step.ID)
-		j.review = &ReviewTally{Verdict: verdict.Verdict, Must: len(verdict.Must), Should: len(verdict.Should), Nit: len(verdict.Nit)}
-		j.notes = remarks(append(verdict.Should, verdict.Nit...))
+		_, ofPlan := j.pipeline.checkedPlan(step)
+		if !ofPlan {
+			// The card's tally and the result's notes are about the change (TASK-024): a check of
+			// the plan is read in the journey, beside the plan it is about.
+			j.review = &ReviewTally{Verdict: verdict.Verdict, Must: len(verdict.Must), Should: len(verdict.Should), Nit: len(verdict.Nit)}
+			j.notes = remarks(append(verdict.Should, verdict.Nit...))
+		}
 		if verdict.Verdict == "ok" {
 			// Nothing stands from this reviewer: a later round of it starts as a first one.
 			delete(j.demanded, step.ID)
@@ -528,11 +617,21 @@ func (r *Runner) judge(ctx context.Context, j *job, step Step, run Run) stepOutc
 		// The same requirements twice running is two agents that will not agree: another round
 		// would spend a turn each to say it again.
 		if required == j.required {
-			return stepOutcome{halt: "the reviewer required the same fixes twice and the work did not make them:\n" + required}
+			return stepOutcome{
+				halt:      "the reviewer required the same fixes twice and the work did not make them:\n" + required,
+				unsettled: required,
+			}
 		}
 		j.required = required
 		j.demanded[step.ID] = required
-		return stepOutcome{feedback: "A reviewer read your change for this task and requires the fixes below before it can be merged. " +
+		if ofPlan {
+			// The plan step is then told to answer with the whole plan again (stepPrompt).
+			return stepOutcome{required: required, feedback: "Another agent checked your plan against the code and the documents it rests on, " +
+				"before anything is built on it, and requires the corrections below. Open what each one names before you act on it. " +
+				"Correct the plan for each. If one of them is wrong, keep what you had and say why where the plan deals with it — " +
+				"the check reads the plan again.\n\n" + required}
+		}
+		return stepOutcome{required: required, feedback: "A reviewer read your change for this task and requires the fixes below before it can be merged. " +
 			"Open the code each one names before you act on it. Make each fix, verify, and answer under your five headings, " +
 			"saying for each requirement what you changed. If one of them is wrong, say why instead of making it — " +
 			"the reviewer reads your answer.\n\n" + required}

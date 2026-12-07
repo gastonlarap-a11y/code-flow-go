@@ -1,0 +1,9 @@
+Another agent checked your plan against the code and the documents it rests on, before anything is built on it, and requires the corrections below. Open what each one names before you act on it. Correct the plan for each. If one of them is wrong, keep what you had and say why where the plan deals with it — the check reads the plan again.
+
+- docs/questions.md:59 — the plan says the states are documented nowhere; this line lists them
+
+
+Then answer with the complete plan as it now stands, under the same headings — it replaces the earlier one. Do not change any file.
+
+Task:
+Add the export.

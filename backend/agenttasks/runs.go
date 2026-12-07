@@ -48,8 +48,13 @@ type Run struct {
 	// Base is the commit the worktree was made from; empty when the turn ran in the project's folder.
 	Base   string `json:"base"`
 	Prompt string `json:"prompt"`
-	Text   string `json:"text"`
-	Error  string `json:"error"`
+	// Message is what the person said that began this turn (TASK-041): their answers to a step's
+	// questions, the changes they asked of a plan, what they wrote on going on. "" for a turn begun
+	// by the run itself — a first turn, a next step, work sent back by a review — and for every turn
+	// from before 3.39.0. Prompt holds it too, among what the step is told around it.
+	Message string `json:"message"`
+	Text    string `json:"text"`
+	Error   string `json:"error"`
 	// The usage is null when the engine reported none.
 	BilledTokens *int64   `json:"billed_tokens"`
 	CachedTokens *int64   `json:"cached_tokens"`
@@ -65,7 +70,7 @@ type Run struct {
 var ErrRunNotFound = errors.New("agent run not found")
 
 const runColumns = `id, task_id, state, step, provider, model, effort, session_id, repo_path, work_path, branch,
-	base, prompt, text, error, billed_tokens, cached_tokens, cost_usd, activity, started_at, ended_at`
+	base, prompt, message, text, error, billed_tokens, cached_tokens, cost_usd, activity, started_at, ended_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -73,7 +78,7 @@ func scanRun(row scanner) (Run, error) {
 	var run Run
 	var activity string
 	err := row.Scan(&run.ID, &run.TaskID, &run.State, &run.Step, &run.Provider, &run.Model, &run.Effort, &run.SessionID,
-		&run.RepoPath, &run.WorkPath, &run.Branch, &run.Base, &run.Prompt, &run.Text, &run.Error,
+		&run.RepoPath, &run.WorkPath, &run.Branch, &run.Base, &run.Prompt, &run.Message, &run.Text, &run.Error,
 		&run.BilledTokens, &run.CachedTokens, &run.CostUSD, &activity, &run.StartedAt, &run.EndedAt)
 	run.Activity = decodeActivity(activity)
 	return run, err
@@ -108,9 +113,9 @@ func (s *Store) BeginRun(ctx context.Context, run Run) (Run, error) {
 	run.EndedAt = ""
 	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO agent_task_runs (`+runColumns+`)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			run.ID, run.TaskID, run.State, run.Step, run.Provider, run.Model, run.Effort, run.SessionID,
-			run.RepoPath, run.WorkPath, run.Branch, run.Base, run.Prompt, run.Text, run.Error,
+			run.RepoPath, run.WorkPath, run.Branch, run.Base, run.Prompt, run.Message, run.Text, run.Error,
 			run.BilledTokens, run.CachedTokens, run.CostUSD, encodeActivity(run.Activity), run.StartedAt, run.EndedAt)
 		if err != nil {
 			return fmt.Errorf("record agent run: %w", err)

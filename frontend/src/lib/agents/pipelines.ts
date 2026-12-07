@@ -48,17 +48,18 @@ const DEFAULT_ROLE: Record<AgentPipelineStep["kind"], string> = {
 };
 
 /**
- * The pipeline with one more step at its end. A review is sent back to the last step that writes;
- * a context step starts on `folder`, when the workspace has one an agent may change.
+ * The pipeline with one more step at its end. A review is sent back to the last step that writes
+ * — or, added right after a plan, to that plan, which it then checks (TASK-042); a context step
+ * starts on `folder`, when the workspace has one an agent may change.
  */
 export function addStep(pipeline: AgentPipeline, kind: AgentPipelineStep["kind"], folder = ""): AgentPipeline {
-  const lastWork = [...pipeline.steps].reverse().find((step) => step.kind === "work");
+  const sentBackTo = checkablePlan(pipeline.steps, pipeline.steps.length) ?? [...pipeline.steps].reverse().find((step) => step.kind === "work");
   const step: AgentPipelineStep = {
     id: freeStepId(pipeline.steps, kind),
     kind,
     role: DEFAULT_ROLE[kind],
     check: kind === "work",
-    on_fail: kind === "review" ? (lastWork?.id ?? "") : "",
+    on_fail: kind === "review" ? (sentBackTo?.id ?? "") : "",
     retries: kind === "plan" || kind === "context" ? 0 : 2,
     folder: kind === "context" ? folder : "",
     prompt: "",
@@ -152,9 +153,29 @@ export function moveStep(pipeline: AgentPipeline, index: number, by: -1 | 1): Ag
   return { ...pipeline, steps: settleSignals(steps) };
 }
 
-/** The steps a step may send work back to: the ones that write, itself included when it does. */
+/**
+ * The plan a review standing at `index` would check (TASK-042): the plan right before it, with
+ * nothing between them but other checks of that plan. Go's `validate` holds the same line.
+ */
+export function checkablePlan(steps: readonly AgentPipelineStep[], index: number): AgentPipelineStep | undefined {
+  let at = index - 1;
+  while (at >= 0 && steps[at]?.kind === "review") at--;
+  const plan = steps[at];
+  if (!plan || plan.kind !== "plan") return undefined;
+  return steps.slice(at + 1, index).every((between) => between.on_fail === plan.id) ? plan : undefined;
+}
+
+/** Whether the step is a review that checks a plan and not a change (TASK-042). */
+export const checksPlan = (pipeline: AgentPipeline, step: AgentPipelineStep): boolean =>
+  step.kind === "review" && pipeline.steps.some((other) => other.kind === "plan" && other.id === step.on_fail);
+
+/**
+ * The steps a step may send work back to: the ones that write, itself included when it does —
+ * and, for a review, the plan it stands right after, which it then checks (TASK-042).
+ */
 export function failTargets(pipeline: AgentPipeline, index: number): AgentPipelineStep[] {
-  return pipeline.steps.filter((step, i) => step.kind === "work" && i !== index);
+  const plan = pipeline.steps[index]?.kind === "review" ? checkablePlan(pipeline.steps, index) : undefined;
+  return pipeline.steps.filter((step, i) => (step.kind === "work" && i !== index) || step === plan);
 }
 
 /** A whole number within bounds from what was typed; the lower bound for anything that is not one. */

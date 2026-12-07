@@ -1,0 +1,5 @@
+This is another round of your check: the plan below is the plan as its author wrote it again after your last one. That time you required:
+
+{{required}}
+
+Start with what you required, against the plan as it is now. One that was made is done: leave it out. One that was not made, or that the plan answers with a reason you do not accept, goes in `must` again, saying what is still missing. Then check what else changed, as follows. What you accepted last time and the new plan did not touch stays accepted, unless you can show it to be wrong rather than not to your taste: a check that moves its line every round never ends.

@@ -476,6 +476,41 @@ func TestADatabaseFromBeforeEffortGainsItsColumns(t *testing.T) {
 	assert.Empty(t, effort, "an agent that was there keeps the engine's default")
 }
 
+// TASK-041: a database from before a turn kept what the person said gains the column, and the
+// turns in it read as begun by nobody — what they were told stays where it was, in their prompt.
+func TestADatabaseFromBeforeATurnKeptWhatWasSaidGainsItsColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codeflow.db")
+	before, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+	require.NoError(t, before.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		for _, statement := range []string{
+			`ALTER TABLE agent_task_runs DROP COLUMN message`,
+			`INSERT INTO workspaces (id, name, created_at) VALUES ('w1', 'Work', 'now')`,
+			`INSERT INTO agent_tasks (id, workspace_id, title, created_at, updated_at) VALUES ('t1', 'w1', 'Export', 'now', 'now')`,
+			`INSERT INTO agent_task_runs (id, task_id, state, prompt, started_at) VALUES ('r1', 't1', 'done', 'Use CSV.', 'now')`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	require.NotContains(t, columns(t, before, "agent_task_runs"), "message")
+	require.NoError(t, before.Close())
+
+	after, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = after.Close() })
+
+	assert.Contains(t, columns(t, after, "agent_task_runs"), "message")
+	var message, prompt string
+	require.NoError(t, after.Read(t.Context(), func(ctx context.Context, db *sql.DB) error {
+		return db.QueryRowContext(ctx, `SELECT message, prompt FROM agent_task_runs WHERE id = 'r1'`).Scan(&message, &prompt)
+	}))
+	assert.Empty(t, message)
+	assert.Equal(t, "Use CSV.", prompt)
+}
+
 // ---- the real 2.7.1 database (§5.2) -----------------------------------------------------------
 
 // The drop-in proof. Opening a real 2.7.1 database with the Go layer must leave its schema

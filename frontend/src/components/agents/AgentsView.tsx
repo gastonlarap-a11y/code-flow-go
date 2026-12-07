@@ -62,7 +62,8 @@ export function AgentsView() {
   >({ kind: "none" });
   // Consoles or the task board (23-agent-tasks.md); a console's pane is rebuilt from its snapshot
   // when it comes back on screen (AGT-002), so switching away costs it nothing.
-  const [mode, setMode] = useState<"consoles" | "board">("consoles");
+  const mode = useAgentsStore((s) => s.mode);
+  const { setMode } = useAgentsStore.getState();
   const activeTasks = useAgentTasksStore((s) => s.tasks.filter((task) => task.status === "active" || task.status === "review").length);
   const [onlyAttention, setOnlyAttention] = useState(false);
   const [now, setNow] = useState(() => Date.now());

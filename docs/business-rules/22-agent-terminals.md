@@ -217,6 +217,9 @@ service: it refuses to start without a bundle identifier (`go run`, server mode)
 service would stop the app starting. Then, or when the user denied the permission, `Notify` answers
 the reason and the renderer logs it once; the toast and the badge are unchanged. macOS asks for
 the permission the first time.
+Since 3.39.0 the same setting and the same `Notify` also announce a task that works with no
+console and has come to need the person (`23-agent-tasks.md` TASK-043); coming back from one of
+those shows the board, not a console.
 
 ### AGT-013 Restoring the layout
 **Implementation**: `frontend/src/lib/agents/persist.ts` · setting `agents_layout` (version 1)

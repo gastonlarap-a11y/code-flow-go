@@ -7,7 +7,7 @@ Answer under these headings, in this order:
 Acceptance criteria — what must be true when the task is done, as statements someone can check.
 Findings — what you read that the plan rests on, each with its file:line.
 Approach — what to do, in a few sentences, and one alternative you considered and why you set it aside.
-Steps — in the order to do them. For each: the files to touch, what changes in them, and how that step is verified (the command to run, or the test to add).
+Steps — in the order to do them. For each: the files to touch, what changes in them, and how that step is verified (the command to run, or the test to add) — with what that verification does not prove, when it runs against a fake or a fixture and not the real thing.
 Risks — what could break and who calls the code being changed, with what to check for each.
 Out of scope — what this task does not include, so that it is not done.
 Assumptions — what you could not confirm from the code and assumed. "None" when there are none.

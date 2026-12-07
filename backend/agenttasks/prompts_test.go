@@ -81,6 +81,24 @@ func TestWhatAnAgentIsToldAtEachStepOfAPipeline(t *testing.T) {
 	told(t, "pipeline.review-again", turns[4].Prompt)
 }
 
+// TASK-042: what a check of a plan is told, what the plan's author is told of what it requires,
+// and what the check is told when the plan comes back.
+func TestWhatTheCheckOfAPlanAndThePlansAuthorAreTold(t *testing.T) {
+	b := newBench(t)
+	id := b.withCheckedPlan(t, 2)
+	b.engine.script = said("Steps — 1. export.go: write the header once.", planCheckFix,
+		"Steps — 1. export.go: write the header once, as docs/questions.md:59 says.", planCheckOK, accountOfTheWork, verdictOK)
+
+	b.startPipeline(t, id)
+	b.finished(t)
+
+	turns := b.engine.asked()
+	require.Len(t, turns, 6)
+	told(t, "pipeline.plan-check", turns[1].Prompt)
+	told(t, "pipeline.plan-after-check", turns[2].Prompt)
+	told(t, "pipeline.plan-check-again", turns[3].Prompt)
+}
+
 func TestWhatALeadAndAPartOfItsTeamAreTold(t *testing.T) {
 	b := newBench(t)
 	b.engine.script = []agenttasks.Outcome{{Text: chainPlan}}

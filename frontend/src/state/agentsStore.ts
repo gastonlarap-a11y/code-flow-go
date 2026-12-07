@@ -88,6 +88,13 @@ interface AgentsState {
   userPresets: AgentPreset[];
   /** System notifications when a console needs the user and the window is not in front (AGT-012). */
   notify: boolean;
+  /**
+   * What the agents view shows: its consoles or the task board (23-agent-tasks.md). Held here and
+   * not in the view, so that what happens outside it — a task's notification the person came back
+   * from (TASK-043) — can ask for the board.
+   */
+  mode: "consoles" | "board";
+  setMode: (mode: "consoles" | "board") => void;
   ready: boolean;
   /**
    * A console someone asked for from outside the agents view, in a context folder (AGT-029): the
@@ -247,6 +254,8 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
     syncKeys: [],
     userPresets: [],
     notify: true,
+    mode: "consoles",
+    setMode: (mode) => set({ mode }),
     ready: false,
     opening: null,
 

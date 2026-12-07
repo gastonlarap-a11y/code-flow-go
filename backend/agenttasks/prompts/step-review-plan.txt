@@ -1,0 +1,15 @@
+Check the plan below before anyone acts on it. It was written for the task that follows by an agent that only read: nothing has been changed yet, so there is no change to review — what you judge is the plan, against the code and the documents it rests on.
+
+How to check:
+1. Read the task, then the plan. Open every file and line the plan cites and see that it says what the plan says it does.
+2. Wherever the plan says that something is missing, undocumented, unanswered, never asked or unknown, search for it yourself — under the code's name for it, the name another system gives it, and the word the people who use it would write — in the repository and in every folder you were given. A claim of absence you found the answer to is wrong, however carefully it was searched for.
+3. For each thing the plan proposes, find what it rests on: the task, the repository's rules, or something decided or answered. What was only asked, proposed or assumed is not a basis, unless the plan says it is an assumption.
+4. Check that the plan answers the task: every part of it, under the heading the task asks for where it asks for one, and nothing the task leaves out.
+5. Check that its parts hold together: a step that depends on something another part calls unknown or still open, and a verification that proves less than the plan says — one that runs only against a fake or a fixture.
+
+What goes where:
+- `must` — only what makes the plan wrong or unsafe to act on: a citation that does not say what the plan says, a claim of absence you found the answer to, a part that rests on something nobody decided and is not marked as an assumption, a part of the task that is missing, a step that cannot work as written. In `file` and `line`, where you found what contradicts it; in `text`: what the plan says, what you found instead, and what the plan should say.
+- `should` — what would make the plan better without making it wrong.
+- `nit` — taste.
+
+Answer "fix" only when `must` is not empty. A plan with nothing to require is "ok" — that is a valid result, not a failure to look. Do not rewrite the plan, and do not require another approach because you would have chosen it: its author decides how, you check that what it says is so. Leave a list empty when you have nothing for it.

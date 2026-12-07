@@ -45,7 +45,8 @@ CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace ON agent_tasks (workspace_i
 The last four columns, and `agent_task_runs.base` and `.activity`, came after the tables shipped: a database that
 already has the tables gains them through the guarded step `agent orchestration columns`
 (`backend/storage/migrations.go`). `agent_task_runs.effort` came later still (TASK-034), through
-the step `agent effort columns`.
+the step `agent effort columns`, and `agent_task_runs.message` in 3.39.0 (TASK-041), through
+`agent run message`.
 
 `status` is one of `pending`, `active`, `review`, `done` — only what has to outlive the console.
 Whether an active task is *running* or *waiting on the person* is read from its console while it
@@ -177,6 +178,7 @@ CREATE TABLE IF NOT EXISTS agent_task_runs (
     base          TEXT NOT NULL DEFAULT '', -- the commit the worktree was made from
     activity      TEXT NOT NULL DEFAULT '', -- TASK-029, JSON; '' for none
     prompt        TEXT NOT NULL DEFAULT '',
+    message       TEXT NOT NULL DEFAULT '', -- TASK-041: what the person said that began the turn; '' when the run began it
     text          TEXT NOT NULL DEFAULT '',
     error         TEXT NOT NULL DEFAULT '',
     billed_tokens INTEGER,                  -- NULL: the engine reported no usage
@@ -339,7 +341,7 @@ A step has a kind:
 |---|---|---|
 | `plan` | read-only; told to write a plan | always; its answer is handed to the `work` steps after it |
 | `work` | writes; what it changed is committed (`feat(agent): <title>`) | when the step has `check` and the project has a verification command (AI-062), that command exiting zero in the worktree; otherwise always |
-| `review` | read-only; given the diff since `base`; held to the verdict schema (TASK-010) | verdict `ok` |
+| `review` | read-only; given the diff since `base` — or, when its `on_fail` is a `plan` step, that plan (TASK-042); held to the verdict schema (TASK-010) | verdict `ok` |
 | `context` | writes, **in a context folder** and not in the worktree; commits nothing (TASK-020) | always |
 
 A step that does not pass sends the work to its `on_fail` step — itself when blank — which is told
@@ -381,7 +383,8 @@ as `progress: { step, step_index, steps, attempt, dispatches, state, note }` wit
   gone (merged or discarded) there is nothing to go on from and the pipeline starts over.
 
 A pipeline is validated before anything starts: 1–16 steps, unique ids, known kinds, and work only
-ever sent back to a step that exists — from a review, one that writes. An unknown id is
+ever sent back to a step that exists — from a review, one that writes, or the plan it stands right
+after and checks (TASK-042). An unknown id is
 `unknown pipeline: <id>`. Starting one turn on a task that was in a pipeline clears both columns.
 
 **Edge cases**:
@@ -436,6 +439,10 @@ to go on in. A lead's plan (TASK-014) and a judge's ranking (TASK-013) are asked
 Only `must` sends work back; `should` and `nit` end on the card.
 The reviewer is told that a change with nothing to require is `ok` — a valid result, not a failure
 to look — and to open the files the change touches before judging.
+
+A review that checks a plan (TASK-042) answers the same object and is read the same way. Its
+`should` and `nit` are about a plan, so they are read in the journey beside it and are **not** the
+card's tally (TASK-024) nor the result's "Reviewer's notes", which are about the change.
 
 ### TASK-011 Roles
 **Implementation**: `backend/agenttasks/pipeline.go` (`Roles`) · `backend/app/agenttasks.go`
@@ -697,7 +704,7 @@ never rows; `AgentPipeline.builtin` tells the two apart.
 **Nothing that could not run is stored.** Saving applies the rule a run applies
 (`Pipeline.validate`): 1–16 steps; each with an id used once and a kind of `plan`, `work`,
 `review` or `context` (TASK-020, with its own rules); `retries` 0–8; `max_minutes` 0–1440 and `max_usd` ≥ 0 (0 is no bound); `on_fail` naming a
-step that exists and writes. The refusal names the pipeline as the person named it and is shown as
+step that exists and writes — or, from a `review`, the plan it stands right after (TASK-042). The refusal names the pipeline as the person named it and is shown as
 it is. A built-in pipeline is refused by both commands (`ErrBuiltinPipeline`): it is duplicated, and
 the copy edited. Replacing an id the workspace does not have is `ErrUnknownPipeline`.
 
@@ -1112,6 +1119,9 @@ waiting for its plan means nothing: the run resumes where it stopped.
   only Reject closes it (TASK-041).
 - A race and a team are not offered it: a team's plan has its own review (TASK-018).
 - The plan's worktree stays after a rejection, as after any halt; removing it is the agents view's.
+- Since 3.39.0 a plan that has checks (TASK-042) halts for approval **after** them, still on the
+  plan's step; approving goes on at the step after the plan and its checks, and a plan changed on
+  request is checked again before it waits again.
 **Frontend dependency**: `TaskDialog` ("Approve the plan before implementing", kept with the
 task's launch since 3.35.0, TASK-033); `TaskDetailDialog` (the plan, and Approve / Ask for changes /
 Reject); the card's action `plan`. `plansAhead`, `pipelineToApprove`, `awaitsPlan`, `planToApprove`.
@@ -1674,6 +1684,9 @@ schema changes: `VerdictSchema`, `PlanSchema` and `JudgeSchema` are as they were
 | A team's part | (`partGoal`) | After its own goal: the team's approach (the plan's `summary`), and **what each part it depends on said it delivered** — that task's result on one line, clipped at 700 characters, under the part's title — with the instruction to read that code before building on it |
 | A race's judge | `judge.txt` | That the folder it reads holds the code before any attempt, to open what an attempt touches before ranking it, and that an account claiming more than its change shows is judged by the change |
 | Any agent handed context folders | `ContextNote` | To check which folders bear on the task **before deciding how to do it**, and to say which it consulted |
+| A turn that only reads (3.39.0) | `system-readonly.txt` | Three rules of analysis. **A claim of absence is searched for under every name the thing goes by** — the code's, another system's, the people's — and is said with what was searched, where, and the closest thing found and why it is not it. **What was read later outranks what was concluded earlier**: every conclusion reached along the way is gone back over before answering. **A claim rests on what was decided or answered**, not on what was only asked, proposed or assumed |
+| A `plan` step with no prompt of its own (3.39.0) | `step-plan.txt` | Under `Steps`, what a step's verification does **not** prove when it runs against a fake or a fixture |
+| A `review` step that checks a plan (3.39.0) | `step-review-plan.txt`, `step-review-plan-again.txt` | TASK-042 |
 | A console started for a task | `openingPrompt` | TASK-004's paragraph |
 
 - **The second round's memory is by reviewer.** `job.demanded` holds, per review step, what it
@@ -1955,6 +1968,16 @@ A task is now followed in one place, from its start to the work it hands over:
    in (`parseAsk`). This is for reading only: what is answered is `progress.questions`, which Go
    read. An answer Go understood and the renderer does not (inside a fence, after a word) is shown
    as it came.
+9. **What the person said is read where they said it** (3.39.0). A turn begun by something the
+   person wrote — their answers, the changes they asked of a plan, what they wrote on going on with
+   a halted run or on continuing a single turn — keeps it in `agent_task_runs.message`
+   (`AgentTaskRun.message`), trimmed, and Journey shows it as **You said** above what that turn
+   answered. Until then it was only inside the turn's `prompt`, among what the step is told around
+   it. `""` for a turn the run began by itself: a first turn, a next step, work a review sent
+   back, the step after an approved plan — and for a `review` step gone on at with something
+   written, which is told the change or the plan and never the message. A turn retried after a
+   quota pause (TASK-016) does not repeat it: it is the first one's. Turns from before 3.39.0
+   have none and show nothing; **no command added**.
 
 **What this is not.** A question still ends the turn that asks it, and the answer starts another in
 the same conversation: the engine's own mid-turn question (`AskUserQuestion`) needs somebody at a
@@ -1976,6 +1999,111 @@ all came empty.
 `answersMessage`, `recommendedIndex`, `unanswered`), `TaskDetailDialog`, `TaskDialog`, `TaskBoard`.
 **Markers**: none. **Not measured**: a real engine asking through a built-in pipeline (driven with
 a fake engine in `approveplan_test.go` and a stand-in `claude` in the running app).
+
+### TASK-042 A plan checked before it is approved or built on
+**Implementation**: `backend/agenttasks/pipeline.go` (`validate`, `checkedPlan`, `afterPlan`) ·
+`pipelinerun.go` (`planCheck`, `planToApprove`, `haltUnsettled`, `judge`) · `runner.go`
+(`beginPipeline`) · `prompts/step-review-plan.txt`, `step-review-plan-again.txt` ·
+`frontend/src/lib/agents/pipelines.ts` (`checkablePlan`, `checksPlan`, `failTargets`, `addStep`) ·
+`PipelinesDialog.tsx`
+**Behaviour**: new in 3.39.0, written here. A plan was read by nobody before the person: the
+pipeline's reviews read a change, so a plan's mistakes reached either the person approving it or
+the step building on it. Measured on a real plan (2026-12-07, Claude Code, 70 tool calls): the
+turn concluded early that something was documented nowhere, found the document 6 searches later,
+and its final answer still said "nowhere" and cited the first search — every `file:line` it gave
+was right. Nothing wrong with its reading; nobody read what it wrote.
+
+A `review` step whose `on_fail` names a **`plan`** step checks that plan:
+
+- **Where it may stand.** Right after the plan, with nothing between them but other checks of the
+  same plan — so a plan may have two (a reviewer, then security). Anything else is refused on
+  saving: `step "<id>" checks the plan of "<plan>", so it comes right after it, with only other
+  checks of that plan between them`. Once something has been written on a plan there is a change,
+  and that is what a review reads.
+- **What it is told** (`step-review-plan.txt`). The task and the plan as its step last answered
+  it — no diff: there is none. To open **every citation** and see that it says what the plan says;
+  to **search again, itself**, for whatever the plan says is missing, undocumented, unanswered or
+  unknown, under the code's name, another system's and the people's; to find what each proposal
+  **rests on** — the task, the repository's rules, something decided or answered, never something
+  only asked or proposed unless the plan calls it an assumption; that the plan answers **the whole
+  task**, under the headings the task asks for; and that its parts hold together — a step that
+  depends on what another part calls unknown, a verification that only runs against a fake. It is
+  told not to rewrite the plan nor to require another approach: the author decides how. When the
+  plan step has a prompt of its own (a diagnosis, a report — TASK-035), the check is told what was
+  asked for instead of an implementation plan.
+- **Its verdict** is TASK-010's object, held to the same schema; `must` carries, in `file` and
+  `line`, where what contradicts the plan was found. It does not set the card's tally nor the
+  result's notes (TASK-010).
+- **`fix`** sends the requirements to the plan step, in the plan's own conversation, which answers
+  with the **complete plan again** (the path "Ask for changes" already took). The check then runs
+  again in **its** conversation, first reminded what it required (`step-review-plan-again.txt`),
+  within the check's `retries`.
+- **With a plan to approve (TASK-028)** the halt for the person comes after the plan's checks have
+  passed it, on the plan's step: nobody is asked to approve a plan its check has not read.
+  Approving goes on at the step after the plan and its checks; asking for changes writes the plan
+  again, checks it again, and waits again.
+- **A check that does not pass by itself** — out of attempts, or the same requirements twice
+  running — is two agents that do not agree. Where the person approves the plan, **the plan
+  reaches them anyway**, halted for approval with `Step "<id>" checked it and still requires:` and
+  the requirements in the note: they decide, and their approval stands over the check's objection.
+  Where nobody approves it, the run halts at the check as any review does, and nothing is built.
+- **A plan with a check and nothing after them** is a verified report: it ends with the plan as
+  the task's result, and nothing waits to be approved.
+
+The built-in pipelines are unchanged: a check is one more turn for every plan, so it is the
+workspace's to add (TASK-017). In the editor a `review` step standing right after a plan is offered
+that plan among where it goes back to — `<plan> — check this plan` — and says under it what
+choosing it means; a review added right after a plan starts as its check.
+**Edge cases**:
+- Going on with a run halted at a check runs the check again, on the plan as it stands.
+- A plan step that asks (TASK-022) between two rounds halts for its answer as it always did; the
+  check follows the plan that comes back.
+- A check whose answer cannot be read is asked once more and then halts (TASK-010) — an ordinary
+  halt, whether or not the plan is to be approved: there is nothing it requires to show.
+- A race and a team run a pipeline with a check as any other (TASK-020's rule on the closing holds).
+**Frontend dependency**: `PipelinesDialog`, `lib/agents/pipelines.ts`. The check's verdict is read
+on Journey by what already read a review's (`VerdictView`).
+**Markers**: none. **Not measured**: a real engine as the check — whether it finds what the plan's
+author missed is what the step is for, and is only shown with a fake engine (`plancheck_test.go`)
+and a stand-in `claude` in the running app.
+
+### TASK-043 A background task that needs the person says so outside the board
+**Implementation**: `frontend/src/lib/agents/taskCalls.ts` (`callOf`) ·
+`frontend/src/state/agentTasksStore.ts` (`announce`, `watch`) · `agentsStore.ts` (`mode`) ·
+`backend/desktop/notify.go` (AGT-012, unchanged)
+**Behaviour**: new in 3.39.0, written here. A console that needs the person raises a system
+notification (AGT-012); a task working with no console moved its card to "Needs you" and said
+nothing else, so a plan could wait a day for someone who was in another window. Each
+`agent-task:changed` (TASK-006) is now read for what the task calls the person for:
+
+| The task, as Go says it stands | Call |
+|---|---|
+| Halted with `awaiting: plan`, or a team's plan to be read (TASK-018) | its plan is ready |
+| Halted with questions (TASK-022) | it has questions |
+| Halted for anything else, except stopped by the person | it stopped before finishing |
+| A single turn that failed | its turn failed |
+| In `review` | the work is ready to be read |
+
+Nothing while it works, waits for quota (TASK-016), is pending or done, was stopped by the person,
+or **has a console** — that console announces itself. One of a group that is ready to be read is
+said once, by the group: a team's card speaks for its parts, and a race when its last contender is
+ready. A call is said **once** per time the task comes to it: the same halt announced again is not
+news; working and halting again is.
+
+Where it is said: with the window **not in front**, a system notification (`host.notify`, under
+the setting AGT-012 already has — its label now names background tasks too), and coming back to
+the window shows **Agents → Board**; with the window in front and the board not on screen, a
+toast; on the board itself the card moving is the announcement. A task of another workspace is
+announced too, but coming back does not change what is on screen: the board shows one workspace.
+**Edge cases**:
+- No notification can be shown (no bundle, turned off in System Settings): the reason is logged
+  once, and the board and the toast still say it.
+- What the agents view shows — consoles or board — is held in `agentsStore.mode` since this
+  change, so it survives leaving the view.
+- Tasks that already waited when the application started are not announced: nothing changed.
+**Frontend dependency**: `agentTasksStore`, `agentsStore`, `AgentsView`, `AgentConsoleSettings`.
+**Markers**: none. **Not measured**: the system notification in the packaged application — the
+server build has no bundle to notify from; the path is the consoles' own (AGT-012).
 
 ### What an unattended turn may run is the person's own configuration
 

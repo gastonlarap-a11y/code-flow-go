@@ -31,6 +31,7 @@ const run = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
   branch: "",
   base: "",
   prompt: "",
+  message: "",
   text: "",
   error: "",
   billed_tokens: null,
@@ -75,6 +76,19 @@ describe("a task's detail (TASK-029)", () => {
     await waitFor(() => expect(document.querySelector(".cf-markdown-preview table")).not.toBeNull());
     expect(document.querySelector(".cf-markdown-preview h2")?.textContent).toBe("Found");
     expect(screen.getByRole("button", { name: "Copy answer" })).toBeTruthy();
+  });
+
+  // TASK-041: what was answered between two turns is read where it was said.
+  it("shows what the person said above the turn it began, and nothing above a turn the run began", async () => {
+    open([run({ id: "r1", text: "1. export as JSON" }), run({ id: "r2", message: "Use CSV instead.\nKeep the header.", text: "1. export as CSV" })]);
+
+    const said = await screen.findAllByRole("region", { name: "You said" });
+    expect(said).toHaveLength(1);
+    expect(said[0]?.textContent).toContain("Use CSV instead.\nKeep the header.");
+    // Above the answer it got, inside the second turn.
+    const turn = said[0]?.closest("li");
+    expect(turn?.textContent).toContain("export as CSV");
+    expect(turn?.textContent).not.toContain("export as JSON");
   });
 
   it("says where a finished turn read, a context folder it never opened included", async () => {

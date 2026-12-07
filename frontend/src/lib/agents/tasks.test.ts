@@ -157,6 +157,7 @@ const turn = (fields: Partial<AgentTaskRun>): AgentTaskRun => ({
   branch: "agent/task-x",
   base: "abc123",
   prompt: "",
+  message: "",
   text: "",
   error: "",
   billed_tokens: null,

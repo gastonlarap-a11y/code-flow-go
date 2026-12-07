@@ -1543,6 +1543,12 @@ export interface AgentTaskRun {
   /** The commit the worktree was made from; "" in the project's folder. */
   base: string;
   prompt: string;
+  /**
+   * What the person said that began the turn (TASK-041): their answers, the changes they asked of
+   * a plan, what they wrote on going on. "" for a turn the run began by itself, and for every turn
+   * from before 3.39.0.
+   */
+  message: string;
   text: string;
   error: string;
   /** null when the engine reported no usage. */
