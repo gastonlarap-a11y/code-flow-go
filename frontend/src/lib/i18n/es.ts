@@ -701,7 +701,11 @@ export const es = {
   "home.recentAi": "Actividad reciente de IA",
   "home.noAiActivity": "Todavía no hay conversaciones con IA",
   "home.turns": "{n} turnos",
-  "home.quickActions": "Acciones rápidas",
+  "home.agents": "Agentes",
+  "home.noConsoles": "No hay consolas corriendo",
+  "home.moreConsoles": "y {n} más",
+  "home.tasksSummary": "Tareas: {active} en curso · {review} por revisar",
+  "home.consolesInRepo": "{live} consolas aquí, {waiting} esperándote",
 
   "nav.title": "Navegación",
   "nav.switchProject": "{project}: cambiar de repositorio",

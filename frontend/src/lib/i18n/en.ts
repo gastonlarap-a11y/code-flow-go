@@ -700,7 +700,11 @@ export const en = {
   "home.recentAi": "Recent AI activity",
   "home.noAiActivity": "No AI conversations yet",
   "home.turns": "{n} turns",
-  "home.quickActions": "Quick actions",
+  "home.agents": "Agents",
+  "home.noConsoles": "No consoles running",
+  "home.moreConsoles": "and {n} more",
+  "home.tasksSummary": "Tasks: {active} in progress · {review} to review",
+  "home.consolesInRepo": "{live} consoles here, {waiting} waiting for you",
 
   "nav.title": "Navigation",
   "nav.switchProject": "{project} — switch repository",

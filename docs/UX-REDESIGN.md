@@ -854,3 +854,40 @@ repositories:
 
 **Not checked**: the dark theme (Phase 1 checked the tokens these reuse), `⌘⌥B` in the native
 window (WKWebView may hand ⌥ combinations to the menu first), Windows.
+
+### IV.11 The shell and Home, the third phase of that review (2026-12-08, against 3.46.0)
+
+- **◀ ▶ and the panel toggles stay in the status bar.** The review proposed moving them up beside
+  the search box, and marked that optional. The person kept IV.7: the search box stays alone and
+  centred, with the empty band either side for dragging the window.
+- **Back and forward remember two places inside a view** (`state/navigationStore.ts`, `NavEntry`):
+  the Settings section open over the view, and whether the agents view showed its consoles or its
+  board.
+  - Each change of either is a step. Before, ◀ from the board skipped the consoles and went to the
+    view before the agents.
+  - The agents mode counts only in the agents view, so a task's notification switching it from
+    elsewhere is no step.
+  - `goHistory` reopens Settings after the view, because opening a view closes Settings.
+- **Home's quick actions card is gone.** Two of its four buttons repeated the recent repositories'
+  card just above it: add and clone. The other two, a new request and reviewing a pull request from
+  its link, are in the page's header.
+- **Its place went to the agents** (`components/home/homeAgents.ts`).
+  - The card lists the running consoles, those that want the person first, then the view's own
+    order.
+  - Each row shows the console's repository and the name of its state, as the agents view words it.
+  - A click opens the agents view on that console.
+  - The tasks in progress and to review are a button in the card's header that opens the board.
+  - With nothing running, the card says so and offers a new agent.
+- **A recent repository says how many consoles run in it**, in the accent when one of them is
+  waiting; the tooltip says how many wait. The open repository also shows its branch: the repository
+  store holds the open one's branches only.
+
+**Checked** in the server-mode build in Chrome, light theme, against a throwaway workspace:
+- Home with no console (the empty card and its action), then with a shell console: the row with its
+  repository and state, and the repository's branch and console count.
+- The two header actions.
+- ◀ walking Settings' General → Settings' Appearance → the board → the consoles.
+- The editor with no CSP violation.
+
+**Not checked**: a task in progress on Home, which only a running turn makes (the tests cover the
+button); the dark theme; the native window; Windows.
