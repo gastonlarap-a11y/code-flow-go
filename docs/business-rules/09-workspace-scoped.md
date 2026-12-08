@@ -61,6 +61,8 @@ Full parameter/return signatures live in `01-ipc-surface.md`. One line each, in 
 - `list_workspace_mcps` / `upsert_workspace_mcp` / `delete_workspace_mcp`
 - `list_context_folders` / `upsert_context_folder` / `delete_context_folder` — not ported: WS-012,
   in `backend/workspaces/contextfolders.go`.
+- `export_workspace_config` / `import_workspace_config` — not ported: WS-014, in
+  `backend/workspaceconfig/`.
 
 **`src/CodeFlow.App/Workspaces/SkillCommands.cs`** — the skills subsystem:
 - `install_workspace_skill` — `npx skills add` into the workspace's skill store, streaming progress.
@@ -266,6 +268,81 @@ the agent to check which folders bear on what it was asked **before it decides h
 to say in its answer which it consulted — where it said to decide by itself when one mattered.
 **Frontend dependency**: Settings → Agent consoles: "Who may change it" — nobody, only a pipeline's
 closing step, any agent — in place of the checkbox, with a line under it saying what the choice means.
+**Markers**: none
+
+### WS-014 A workspace's configuration is written to a file and read back from one
+**Implementation**: `backend/workspaceconfig/` (`Export`, `Import`, `Config`, `Report`) ·
+`backend/app/registry.go` (`workspaceConfigDeps`) · `backend/workspaces/skills.go` (`ImportSkill`)
+**New since the port** (3.44.0): 2.x had no such thing. What a workspace's agents are told and allowed
+lived only in one machine's database: it could not be kept under version control, moved to another
+machine or handed to someone else, and setting a workspace up meant typing it in.
+
+| Command | Parameters | Result |
+|---|---|---|
+| `export_workspace_config` | `workspaceId: string`, `path: string` | `{ path, agents, pipelines, context_folders, skills }` — the counts of what was written |
+| `import_workspace_config` | `workspaceId: string`, `path: string` | `Report` (below) |
+
+`path` is a full path the person chose in a save or an open dialog; a relative one is refused. The
+file is written `0600`: instructions are the person's own.
+
+**The file** is JSON, marked by `"codeflow_workspace_config": 1`:
+
+| Field | What | Stored as |
+|---|---|---|
+| `name` | The workspace it came from. Nothing reads it. | — |
+| `instructions` | What every console is told on start (AGT-019) | `workspace_prompts.agent_instructions` |
+| `protected_commands` | One pattern each (AGT-030) | `…protected_commands`, one a line |
+| `allowed` | One rule each (TASK-040) | `…agent_allowed`, one a line |
+| `permissions` | `auto`, `rules` or `""` (TASK-044) | `…agent_permissions` |
+| `agents[]` | `name`, `role`, `provider`, `model`, `effort`, `prompt`, `disabled` | `workspace_agents` |
+| `pipelines[]` | `name`, `steps`, `max_minutes`, `max_usd` — the workspace's own; never a built-in one | `agent_pipelines` |
+| `context_folders[]` | `path`, `purpose`, `writable`, `closing_only`, `disabled` | `workspace_context_folders` |
+| `skills[]` | `name`, `source`, `disabled`, and — in a file written by hand — `folder` | `workspace_skills` |
+
+It holds the workspace's configuration and **nothing of the machine's**: no id, no date, no
+credential. A folder under the person's home is written from `~` — a context folder's path, and
+the folder a pipeline's context step names (TASK-020) — and read back against the home of the
+machine that imports it. **MCP servers are not in the file**: their `env` is where a token is kept.
+Neither are review contexts, review prompts or launch templates. A skill's files are not in it
+either: only its name and where it was installed from.
+
+**Import adds and replaces, and never removes.** A field the file does not have leaves that part
+of the workspace as it is, which is told apart from a field that is there and empty (`"allowed": []`
+clears the list). An export writes every field, an empty one as `""` or `[]`, so the file of a
+workspace with no instructions clears another's — and still removes none of its agents, pipelines,
+folders or skills. An agent is the one with the same role, compared without case — or, with no
+role, the one with the same name and no role; a pipeline is the one with the same name; a folder
+is the one with the same path; a skill is the one with the same name. What matches is replaced,
+what does not is created, and what the file does not name stays. Importing the same file twice
+changes nothing the second time.
+
+One entry that cannot be applied does not stop the rest: it is answered in `skipped` with the
+reason the store itself gave. A configuration brought from another machine is expected to fit
+this one only in part — a folder that does not exist here, a skill that is not installed.
+
+- A **context folder** goes through `CleanContextFolder`, the checks of one added by hand
+  (WS-012): it exists, it is not the whole home, it holds no credentials. A file is not a way
+  around them.
+- A **pipeline** goes through `SavePipeline`, which stores nothing that could not run.
+- A **skill** the workspace has is switched on or off as the file says. One it does not have is
+  installed from `folder` when the file names one — read against the file's own folder, or from
+  `~` — exactly as `import_skill_from_folder` installs it; with no `folder` it is skipped, saying
+  where to install it from.
+
+`Report`: `prompts` (which of the four texts were replaced), `agents_created`, `agents_updated`,
+`pipelines_created`, `pipelines_updated`, `folders_created`, `folders_updated`, `skills_installed`
+(names) and `skipped` (`{ kind, name, reason }`, `kind` one of `agent`, `pipeline`,
+`context_folder`, `skill`). Every list is `[]` when empty.
+**Edge cases**: a file that is not JSON, or JSON without the marker, is refused as *not a CodeFlow
+workspace configuration*; one whose marker is higher than this build's, as *written by a newer
+CodeFlow* — neither changes anything. A file over 1 MiB is not one. The import is not one
+transaction: it spans two stores, and a failure of the database itself part-way (not a refused
+entry) leaves what was applied before it. A context step whose folder does not exist on this
+machine is stored as written and fails when it runs, as one typed in would.
+**Frontend dependency**: Settings → Agent consoles, at the end: *Configuration as a file*, with
+Export… and Import…. Import asks first, then lists what was not applied apart from what was. The
+editors above it are read again after an import, so none shows — or saves back — what was there
+before.
 **Markers**: none
 
 ## Settings

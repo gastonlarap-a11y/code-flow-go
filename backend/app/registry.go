@@ -33,6 +33,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/tickets"
 	"github.com/gastonlarap-a11y/code-flow/backend/update"
 	"github.com/gastonlarap-a11y/code-flow/backend/usage"
+	"github.com/gastonlarap-a11y/code-flow/backend/workspaceconfig"
 	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
 )
 
@@ -252,6 +253,22 @@ func aiCatalogue(client *http.Client, secrets ai.SecretReader) ai.Catalogue {
 		return catalogue
 	}
 	return catalogue.WithSession("gemini", func() bool { return usage.AntigravitySignedIn(home) })
+}
+
+// workspaceConfigDeps is what exporting and importing a workspace's configuration works with
+// (WS-014). A home that cannot be resolved leaves `~` as written: such a file's folders are then
+// refused as paths that are not full ones, which says what is wrong.
+func workspaceConfigDeps(store *workspaces.Store, tasks *agenttasks.Store, paths platform.Paths) workspaceconfig.Deps {
+	home, _ := os.UserHomeDir() // unknown home: see above
+	skills := workspaces.SkillDeps{Store: store, Paths: paths}
+	return workspaceconfig.Deps{
+		Workspaces: store,
+		Pipelines:  tasks,
+		Home:       home,
+		ImportSkill: func(ctx context.Context, workspaceID, folder string) (workspaces.Skill, error) {
+			return workspaces.ImportSkill(ctx, skills, workspaceID, folder)
+		},
+	}
 }
 
 /*
@@ -682,6 +699,10 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		// pipeline it left waiting is taken up again.
 		safego.Go("agent-runs-abandoned", taskRunner.TakeUp)
 		agenttasks.Register(registry, agenttasks.Deps{Store: taskStore, Runner: taskRunner})
+
+		// A workspace's configuration as a file (09-workspace-scoped.md WS-014): it reads and
+		// writes through the two stores above, so it holds nothing of its own.
+		workspaceconfig.Register(registry, workspaceConfigDeps(workspaceStore, taskStore, deps.Paths))
 
 		// The providers read and write the project row and file a decision in the project's
 		// history, so they need the database.

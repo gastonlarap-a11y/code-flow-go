@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { AgentPermissionsSetting } from "./AgentPermissionsSetting";
 import { AgentTransportSetting } from "./AgentTransportSetting";
 import { ContextFoldersSettings } from "./ContextFoldersSettings";
 import { PipelineAutoResumeSetting } from "./PipelineAutoResumeSetting";
+import { WorkspaceConfigTransfer } from "./WorkspaceConfigTransfer";
 import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
 import { Checkbox } from "../common/Checkbox";
 import { AGENT_ALLOWED_KIND, linesLeftOut } from "../../lib/agents/allowed";
@@ -20,9 +22,14 @@ import { pushErrorToast } from "../../state/toastStore";
 export function AgentConsoleSettings() {
   const t = useT();
   const notify = useAgentsStore((s) => s.notify);
+  // An import (WS-014) replaces what the editors below read once and hold: counting them is what
+  // makes each read again, instead of showing — and saving back — what was there before. The
+  // import's own report sits outside what is remounted, or it would go with it.
+  const [imports, setImports] = useState(0);
   return (
     <section>
       <h3 className="mb-3 text-title font-semibold">{t("settings.agentConsoles")}</h3>
+      <div key={imports}>
       <label className="mb-4 flex items-center gap-2 text-body">
         <Checkbox
           checked={notify}
@@ -63,6 +70,8 @@ export function AgentConsoleSettings() {
         leftOut={linesLeftOut}
       />
       <ContextFoldersSettings />
+      </div>
+      <WorkspaceConfigTransfer onImported={() => setImports((n) => n + 1)} />
     </section>
   );
 }

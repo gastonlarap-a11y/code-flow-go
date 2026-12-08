@@ -2350,6 +2350,21 @@ export const es = {
   "settings.contextFolderFileUnreadable": "omitido: no se puede leer",
   "settings.contextFolderFileBudget": "omitido: el contexto está lleno",
   "settings.contextFolderFileCut": "{chars}, recortado",
+  "settings.workspaceConfig": "Configuración como archivo",
+  "settings.workspaceConfigHint":
+    "Escribe en un archivo JSON lo que se les dice y se les permite a los agentes de este workspace — instrucciones, comandos protegidos y permitidos, agentes, pipelines, carpetas de contexto y la lista de skills — para versionarlo o llevarlo a otro equipo. Importar agrega y reemplaza lo que el archivo nombra y no borra nada. Los servidores MCP no van en el archivo: su entorno es donde se guarda un token.",
+  "settings.workspaceConfigExport": "Exportar…",
+  "settings.workspaceConfigImport": "Importar…",
+  "settings.workspaceConfigImportConfirm":
+    "Importar reemplaza lo que el archivo nombra — las instrucciones, un agente con el mismo rol, un pipeline con el mismo nombre, una carpeta con la misma ruta — y deja todo lo demás como está. ¿Continuar?",
+  "settings.workspaceConfigExported": "Guardado en {path}: {agents} agente(s), {pipelines} pipeline(s), {folders} carpeta(s) de contexto, {skills} skill(s).",
+  "settings.workspaceConfigImported":
+    "Importado: {texts} texto(s) reemplazados, {agents} agente(s), {pipelines} pipeline(s), {folders} carpeta(s) de contexto, {skills} skill(s) instaladas.",
+  "settings.workspaceConfigSkipped": "No se aplicó — el resto del archivo sí:",
+  "settings.workspaceConfigKindAgent": "Agente",
+  "settings.workspaceConfigKindPipeline": "Pipeline",
+  "settings.workspaceConfigKindFolder": "Carpeta de contexto",
+  "settings.workspaceConfigKindSkill": "Skill",
   "settings.contextFolders": "Carpetas de contexto",
   "settings.contextFoldersHint":
     "Carpetas fuera del repositorio a las que los agentes de este workspace llegan solos: notas de arquitectura, un repositorio de plantillas, un repositorio hermano. A cada agente se le dice para qué sirve cada carpeta y él decide cuándo leerla, así no tienes que decirlo en cada pedido. Llegan a las consolas de Claude y Codex que reciben su contexto, y a las tareas que corren en segundo plano.",

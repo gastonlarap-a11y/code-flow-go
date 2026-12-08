@@ -457,6 +457,13 @@ func installSkill(ctx context.Context, deps SkillDeps, workspaceID, sourceRepo, 
 	return deps.Store.RecordSkill(ctx, workspaceID, skillName, sourceRepo)
 }
 
+// ImportSkill installs into a workspace the skill a folder holds, as `import_skill_from_folder`
+// does — for a caller that was given the folder by another road: a workspace configuration that
+// names it (WS-014).
+func ImportSkill(ctx context.Context, deps SkillDeps, workspaceID, srcDir string) (Skill, error) {
+	return importSkill(ctx, deps, workspaceID, srcDir)
+}
+
 // importSkill copies an existing skill folder into the workspace's store.
 func importSkill(ctx context.Context, deps SkillDeps, workspaceID, srcDir string) (Skill, error) {
 	info, err := os.Stat(srcDir)

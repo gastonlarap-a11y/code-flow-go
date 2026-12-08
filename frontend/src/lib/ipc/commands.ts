@@ -837,6 +837,36 @@ export const upsertContextFolder = (
 
 export const deleteContextFolder = (id: string) => invoke<void>("delete_context_folder", { id });
 
+/** What `export_workspace_config` wrote, and where (WS-014). */
+export interface WorkspaceConfigExported {
+  path: string;
+  agents: number;
+  pipelines: number;
+  context_folders: number;
+  skills: number;
+}
+
+/** What an import did (WS-014); `skipped` is what the file asked for and this machine could not take. */
+export interface WorkspaceConfigReport {
+  prompts: string[];
+  agents_created: number;
+  agents_updated: number;
+  pipelines_created: number;
+  pipelines_updated: number;
+  folders_created: number;
+  folders_updated: number;
+  skills_installed: string[];
+  skipped: { kind: "agent" | "pipeline" | "context_folder" | "skill"; name: string; reason: string }[];
+}
+
+/** Writes what a workspace's agents are told and allowed to the file at `path`, a full one. */
+export const exportWorkspaceConfig = (workspaceId: string, path: string) =>
+  invoke<WorkspaceConfigExported>("export_workspace_config", { workspaceId, path });
+
+/** Applies the file at `path` to a workspace: it adds and replaces, and never removes. */
+export const importWorkspaceConfig = (workspaceId: string, path: string) =>
+  invoke<WorkspaceConfigReport>("import_workspace_config", { workspaceId, path });
+
 // ---------- secrets ----------
 
 // No wrapper here reads a secret back, and none may be added. The sidecar has no command that
