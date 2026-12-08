@@ -545,9 +545,9 @@ job at all, which is what keeps the entry out of Activity — the job row is cre
 sidecar's refusal covers the tree committed between that check and the call.
 
 **Why the row went away.** `AI-024` used to file the refusal as an ordinary failed run, and that was
-right while reaching it needed a deliberate click. The analyze tab now starts a run when it is
-merely *opened*, so on a clean tree the old behaviour left a permanent red row for a request nobody
-made. History is for things that happened.
+right while reaching it needed a deliberate click. The analyze tab then started a run when it was
+merely *opened* (until 3.48.0), so on a clean tree the old behaviour left a permanent red row for a
+request nobody made. History is for things that happened.
 
 **Markers**: `VERBATIM` (the prefix). Electron's own
 `Error invoking remote method 'codeflow:invoke'` wrapper used to reach the screen along with it;

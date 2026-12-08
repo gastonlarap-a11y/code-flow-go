@@ -4,6 +4,8 @@ import { useThemeStore } from "../../state/themeStore";
 import { findTheme, themesFor } from "../../lib/codeThemes";
 import { ACCENT_OPTIONS, useAccentStore } from "../../state/accentStore";
 import { useDensityStore } from "../../state/densityStore";
+import { useAmbientStore } from "../../state/ambientStore";
+import { Checkbox } from "../common/Checkbox";
 import { DENSITIES, densityPx, type TreeDensity } from "../../lib/ui/density";
 import { ActivePill } from "../common/ActivePill";
 import { Tooltip } from "../common/Tooltip";
@@ -197,6 +199,8 @@ export function ThemeSettings() {
   const resolved = useThemeStore((s) => s.resolved);
   const selectedDensity = useDensityStore((s) => s.density);
   const setDensity = useDensityStore((s) => s.setDensity);
+  const ambientOn = useAmbientStore((s) => s.on);
+  const setAmbientOn = useAmbientStore((s) => s.setOn);
 
   return (
     <section>
@@ -258,6 +262,12 @@ export function ThemeSettings() {
           </button>
         ))}
       </div>
+
+      <h3 className="mb-1 mt-6 text-title font-semibold">{t("settings.ambientBg")}</h3>
+      <label className="flex cursor-pointer items-start gap-2 text-relaxed text-[var(--cf-text-muted)]">
+        <Checkbox checked={ambientOn} onChange={(on) => void setAmbientOn(on)} className="mt-1" />
+        <span>{t("settings.ambientBgHint")}</span>
+      </label>
 
       <h3 className="mb-1 mt-6 text-title font-semibold">{t("settings.codeTheme")}</h3>
       <p className="mb-3 text-relaxed text-[var(--cf-text-muted)]">{t("settings.codeThemeHint")}</p>

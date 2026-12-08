@@ -338,10 +338,13 @@ export const LIGHT_THEMES: CodeTheme[] = [
     id: "codeflow-light",
     name: "CodeFlow Light",
     mode: "light",
+    // Three steps, as Dark has: the page a shade deeper than the cards, and a raised element (a
+    // header strip, a field) a shade off the card rather than the same white, so a card's own
+    // regions read as regions. The bg keeps `--cf-text-muted` at 4.72:1.
     ui: {
-      bg: "#f7f7fb",
+      bg: "#f3f3f8",
       surface: "#ffffff",
-      surfaceRaised: "#ffffff",
+      surfaceRaised: "#f8f8fb",
       border: "#e7e7ef",
       text: "#1c1c26",
       textMuted: "#6b6b7d",

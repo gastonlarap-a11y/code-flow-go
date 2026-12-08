@@ -71,6 +71,7 @@ export const SETTINGS_SECTIONS = [
       "settings.codeTheme",
       "settings.editorThemes",
       "settings.treeDensity",
+      "settings.ambientBg",
     ],
   },
   {

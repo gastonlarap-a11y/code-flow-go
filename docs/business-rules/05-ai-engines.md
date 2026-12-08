@@ -1337,8 +1337,8 @@ review — is known there and not here. See `REVIEW-038`.
 **Changed in 1.9.x — the refusal is no longer filed.** The message gained the `NOTHING_TO_ANALYZE: `
 marker (`XLANG-015`) and `AiTurn.AnalyzeWorkingChangesAsync` now skips the `job_history` write for
 it, the same way it already skipped a cancelled run. Filing it was right while reaching this needed
-a deliberate click; the analyze tab starts a run when it is merely *opened*, so on a clean tree the
-old behaviour left a permanent red row in Activity for a request nobody made — and showed Electron's
+a deliberate click; the analyze tab then started a run when it was merely *opened* (until 3.48.0,
+when it went back to a click), so on a clean tree the old behaviour left a permanent red row in Activity for a request nobody made — and showed Electron's
 `Error invoking remote method 'codeflow:invoke'` as the explanation. The frontend now renders an
 empty state and never starts the run in the first place.
 

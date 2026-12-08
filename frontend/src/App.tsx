@@ -44,6 +44,7 @@ import { useAgentsStore } from "./state/agentsStore";
 import { useAgentTasksStore } from "./state/agentTasksStore";
 import { useShortcutsStore } from "./state/shortcutsStore";
 import { useDensityStore } from "./state/densityStore";
+import { useAmbientStore } from "./state/ambientStore";
 import { useSidecarStore } from "./state/sidecarStore";
 import { useGlobalShortcuts } from "./lib/useGlobalShortcuts";
 import { startWatching, stopWatching } from "./lib/ipc/commands";
@@ -208,6 +209,7 @@ export default function App() {
   const initAiProvider = useAiProviderStore((s) => s.init);
   const initShortcuts = useShortcutsStore((s) => s.init);
   const initDensity = useDensityStore((s) => s.init);
+  const initAmbient = useAmbientStore((s) => s.init);
   const loadWorkspaces = useWorkspaceStore((s) => s.loadWorkspaces);
   const project = useWorkspaceStore((s) => s.activeProject());
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
@@ -247,6 +249,7 @@ export default function App() {
         initAiProvider(),
         initShortcuts(),
         initDensity(),
+        initAmbient(),
         // Startup, not a panel's business. This used to hang off the sidebar's mount, which worked
         // only because the sidebar was always mounted; once the repo navigator moved behind the
         // context panel and Home became the landing view, nothing loaded the workspaces at all —
@@ -266,6 +269,7 @@ export default function App() {
     initAiProvider,
     initShortcuts,
     initDensity,
+    initAmbient,
     loadWorkspaces,
   ]);
 

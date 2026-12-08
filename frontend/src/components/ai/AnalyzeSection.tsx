@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { RefreshCw, ScanSearch, ShieldCheck } from "lucide-react";
 import { Button } from "../common/Button";
 import { IconButton } from "../common/IconButton";
 import { Select } from "../common/Select";
@@ -35,7 +35,7 @@ import type { Project } from "../../types/domain";
  * <b>The state machine below is older than the controls and survives them.</b> Its rules came out of
  * real failures: a refusal is not an analysis and must not stand in for one, a clean tree shows an
  * empty state rather than a spinner that never ends, a stopped run offers to start again. The only
- * one that changed is `loading`, and it had to — see `autoStartEligible`.
+ * one that changed is `loading`: with no auto-start, "no job" no longer means "one is on its way".
  */
 export function AnalyzeSection({ project }: { project: Project }) {
   const t = useT();
@@ -76,8 +76,7 @@ export function AnalyzeSection({ project }: { project: Project }) {
   // aliasing onto the newest run.
   //
   // A refusal is not a review, so it does not count as "the most recent" one — otherwise it stands
-  // in for a result forever: the tab shows yesterday's red row instead of running, and the
-  // auto-start never fires because it can see a job.
+  // in for a result forever: the tab shows yesterday's red row instead of offering a run.
   const job = useMemo(
     () =>
       (selectedJobId
@@ -117,35 +116,21 @@ export function AnalyzeSection({ project }: { project: Project }) {
     useAiPanelStore.getState().showAnalyzeJob(id);
   };
 
-  /**
-   * Whether a run is about to start by itself.
-   *
-   * <b>This names a premise that used to be silent.</b> `loading` treated "no job" as "one is on
-   * its way", which was true only because a run always was — the section auto-started on open. The
-   * moment a combination exists that does not auto-start, that reading leaves the panel spinning
-   * for ever. Only the cheapest combination starts by itself, and only on a fresh open: the working
-   * tree, with no story — a story is something the person pastes first, so they press the button.
-   */
-  const autoStartEligible = scope === "working" && !storyUrl.trim() && !nothingToAnalyze && !selectedJobId;
-
-  // Guarded with a ref rather than just checking `job`: React StrictMode double-invokes effects in
-  // dev, and both invocations would otherwise see the same (still-null) `job` and each start their
-  // own run — two job entries for one open.
-  const startedRef = useRef(false);
+  // A run starts only when a button asked for one (`ReviewIntent.run`), never because the tab was
+  // opened: the auto-start this replaced spent a review on a glance at the tab. `takeRunRequest`
+  // clears the request as it reads it, so StrictMode's second effect finds nothing to start.
+  const runRequested = useAiPanelStore((s) => s.runRequested);
   useEffect(() => {
-    if (autoStartEligible && !job && !startedRef.current) {
-      startedRef.current = true;
-      runReview();
-    }
+    if (runRequested && useAiPanelStore.getState().takeRunRequest()) runReview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, autoStartEligible]);
+  }, [projectId, runRequested]);
 
   const [logExpanded, setLogExpanded] = useState(false);
 
   // A pinned refusal (opened from Activity) reads as the empty state — it is what it says. Unpinned
   // ones never reach here: they are filtered out of `job` above.
   const idle = (job !== null && isRefusal(job)) || (nothingToAnalyze && !selectedJobId);
-  const loading = !idle && (job?.status === "running" || (!job && autoStartEligible));
+  const loading = !idle && job?.status === "running";
   // Everything below reads from the shown job, and when `idle` wins there is no job worth showing —
   // otherwise a stale run's banner or stop-notice renders underneath the empty state.
   const cancelled = !idle && job?.status === "cancelled";
@@ -164,7 +149,7 @@ export function AnalyzeSection({ project }: { project: Project }) {
       <div className="flex-1 overflow-auto p-4">
         <div className="mb-4 rounded-xl border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] p-3">
           <div className="flex items-start gap-3">
-            <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[var(--cf-accent)]" aria-hidden />
+            <ScanSearch size={16} className="mt-0.5 shrink-0 text-[var(--cf-accent)]" aria-hidden />
             <div className="min-w-0 flex-1">
               <p className="mb-0.5 text-body font-semibold">{t("analyze.title")}</p>
               {!loading && !error && parsed && (
@@ -212,7 +197,7 @@ export function AnalyzeSection({ project }: { project: Project }) {
 
         {idle && (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-            <ShieldCheck size={28} className="text-[var(--cf-text-muted)]" aria-hidden />
+            <ScanSearch size={28} className="text-[var(--cf-text-muted)]" aria-hidden />
             <p className="text-body font-medium text-[var(--cf-text)]">{t("analyze.nothingToAnalyze")}</p>
             <p className="max-w-xs text-ui text-[var(--cf-text-muted)]">{t("analyze.nothingToAnalyzeHint")}</p>
           </div>
@@ -254,10 +239,10 @@ export function AnalyzeSection({ project }: { project: Project }) {
 
         {!loading && error && <AiErrorBanner error={error} task="analyze" />}
 
-        {/* Nothing has run and nothing is coming — the combinations that do not auto-start. */}
+        {/* Nothing has run yet: the run waits for this button. */}
         {!idle && !loading && !cancelled && !error && !parsed && (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-            <ShieldCheck size={28} className="text-[var(--cf-text-muted)]" aria-hidden />
+            <ScanSearch size={28} className="text-[var(--cf-text-muted)]" aria-hidden />
             <p className="max-w-xs text-body text-[var(--cf-text-muted)]">{t("analyze.neverRun")}</p>
             <Button
               variant="primary"
