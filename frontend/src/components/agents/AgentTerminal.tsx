@@ -8,6 +8,7 @@ import "@xterm/xterm/css/xterm.css";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { resizeTerminal, terminalAck, terminalSnapshot } from "../../lib/ipc/commands";
 import { createAcker } from "../../lib/agents/ack";
+import { createRefitter } from "../../lib/agents/refit";
 import { onTerminalOutput, type TerminalOutputEvent } from "../../lib/ipc/events";
 import { attachBlocks, type Blocks } from "../../lib/agents/blocks";
 import { terminalTheme } from "../../lib/agents/terminalTheme";
@@ -119,6 +120,15 @@ export function AgentTerminal({
     // Nothing is acknowledged once the pane is gone: an ack after the unmount's -1 would turn flow
     // control back on for a session nobody draws (Go's ackStall recovers from one that slips past).
     const ack = createAcker((offset) => (disposed ? Promise.resolve() : terminalAck(sessionId, offset)));
+    // Fits wait for the replay and then reach the PTY once per frame, and only when the size changed.
+    const refitter = createRefitter({
+      fit: () => {
+        if (container.clientWidth === 0 || container.clientHeight === 0) return null;
+        fit.fit();
+        return { cols: term.cols, rows: term.rows };
+      },
+      send: ({ cols, rows }) => void resizeTerminal(sessionId, cols, rows).catch(() => {}),
+    });
     const draw = (event: TerminalOutputEvent) => {
       if (disposed) return;
       term.write(event.data, () => ack(event.offset));
@@ -149,24 +159,18 @@ export function AgentTerminal({
       term.write("", () => {
         if (disposed) return;
         ack(end);
-        if (container.clientWidth === 0) return;
-        fit.fit();
-        void resizeTerminal(sessionId, term.cols, term.rows).catch(() => {});
+        refitter.ready();
       });
       if (focusedRef.current) term.focus();
     })();
 
-    const refit = () => {
-      if (container.clientWidth === 0 || container.clientHeight === 0) return;
-      fit.fit();
-      void resizeTerminal(sessionId, term.cols, term.rows).catch(() => {});
-    };
-    const observer = new ResizeObserver(refit);
+    const observer = new ResizeObserver(() => refitter.schedule());
     observer.observe(container);
 
     return () => {
       disposed = true;
       observer.disconnect();
+      refitter.dispose();
       input.dispose();
       unlisten?.();
       // Nobody draws this session now: Go must not wait for a pane that is gone.

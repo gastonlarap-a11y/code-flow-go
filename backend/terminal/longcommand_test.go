@@ -40,7 +40,7 @@ func TestASessionTypesALongCommandWhole(t *testing.T) {
 					out := filepath.Join(t.TempDir(), "goal.txt")
 					command := "printf %s " + quote(goal) + " > " + quote(out)
 
-					_, recorder, _ := openWith(t, shell, terminal.Options{ShellIntegration: integration, Command: command})
+					_, recorder, _ := openWith(t, shell, terminal.Options{ShellIntegration: integration, Command: command, Cols: 100, Rows: 30})
 
 					require.True(t, waitFor(t, 15*time.Second, func() bool {
 						written, err := os.ReadFile(out)
@@ -111,7 +111,7 @@ func TestASessionWithNoFolderIsHandedItsTaskOnTheLine(t *testing.T) {
 	require.NoError(t, os.WriteFile(program, []byte("#!/bin/sh\nprintf %s \"$2\" > "+quote(out)+"\n"), 0o700))
 
 	goal := goalOf(3000)
-	_, recorder, _ := openWith(t, "/bin/zsh", terminal.Options{Agent: true, ShellIntegration: true, Command: program, Task: goal})
+	_, recorder, _ := openWith(t, "/bin/zsh", terminal.Options{Agent: true, ShellIntegration: true, Command: program, Task: goal, Cols: 100, Rows: 30})
 
 	require.True(t, waitFor(t, 15*time.Second, func() bool {
 		handed, err := os.ReadFile(out)
