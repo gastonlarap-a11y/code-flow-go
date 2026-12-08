@@ -51,7 +51,7 @@ func (r Router) VerifierConfig(ctx context.Context, review Config) Config {
 		// Another provider entirely: its own binary and its own base model.
 		verifier = r.resolveFor(ctx, provider, TaskReviewVerify, "")
 	}
-	if model := r.setting(ctx, verifier.Provider+"_"+string(TaskReviewVerify)+"_model"); model != "" {
+	if model := ModelID(r.setting(ctx, verifier.Provider+"_"+string(TaskReviewVerify)+"_model")); model != "" {
 		verifier.Model = model
 	}
 	return verifier

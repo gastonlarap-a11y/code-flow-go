@@ -283,6 +283,15 @@ ignored on success); `session_id` on a successful run is always `Some(SESSION_SE
 
 **Model discovery**: `list_models_args()` = `["models"]` — `agy models` prints one id per line.
 
+**Since 3.43** (agy 1.5.25, measured 2026-12-07): the paragraphs above describe the CLI the port
+was written against. `agy models` now prints `id<TAB>label` a line, with its banner on stderr, and
+`--model` takes the id or the label and refuses the two together. The listing answers ids only
+(`ModelID`), each once; and because builds before 3.43 stored the whole line as the chosen model —
+which agy refused on every run, the failure this change was made for — a stored model is read as
+its id on every read (`Router`, the verifier's model, `AgyCommands`, and `modelIdOf` in the
+renderer), so an install that has one works without anybody choosing again. Sessions and output
+are AI-036 and AI-037's change notes; the effort is AI-064.
+
 ### opencode (`src/CodeFlow.App/Ai/Engines/OpenCode.cs`)
 
 Provider-agnostic by design: opencode is not tied to one vendor's login, so a model is
@@ -1012,6 +1021,14 @@ Reglas ESTRICTAS de salida:
 **Inputs / outputs**: `(engine, binary) -> (bool, string)`.
 **Edge cases**: none beyond the above.
 **Frontend dependency**: `check_ai_provider` command → Settings "available / not found" badge, which wraps `detail` in its own translated label.
+**Change note (3.43)**: the answer carries a third field, `session`: `"missing"` when the CLI was
+found and no sign-in of its was found on this machine, `""` otherwise. Only Antigravity is told
+apart (`Catalogue.WithSession`, composed in `backend/app/registry.go` with
+`usage.AntigravitySignedIn`: whether `~/.gemini/jetski-standalone-oauth-token` is a file, never
+what it holds). It is the state of a second Mac where `agy` was installed and never opened: found
+on `PATH`, and every run fails. `available` stays `true` — where a CLI keeps its session is not
+documented by it, so not finding one is something Settings says under the provider
+(`settings.providerNotSignedIn`), never a reason to refuse a run.
 **Markers**: none
 
 ### AI-009 `run()`: spawn, concurrent stdin feed, concurrent output pump, cancellation
@@ -1141,7 +1158,7 @@ the provider the task is routed to (`lib/ui/authCommand.ts`).
 **Implementation**: `backend/ai/models.go`
 **Behaviour**: HTTP engines list over their own API (bypassing everything below). For subprocess engines: `cached_models()` (a catalogue the CLI already wrote to disk) is checked before `list_models_args()` (spawning the CLI's own listing subcommand); an engine with neither returns an empty `Vec` with no process spawned.
 **Inputs / outputs**: `(engine, binary) -> IReadOnlyList, string>`.
-**Edge cases**: A non-zero exit from the listing subcommand surfaces `'{binary} {args}' failed: {stderr or "no output"}`.
+**Edge cases**: A non-zero exit from the listing subcommand surfaces `'{binary} {args}' failed: {stderr or "no output"}`. A listing line is a model's id up to its first tab, each id once (`ModelID`, since 3.43): `agy models` prints `id<TAB>label`.
 **Frontend dependency**: `list_ai_models` command; an empty result is the frontend's signal to show its curated per-provider list instead.
 **Markers**: none
 
@@ -1448,7 +1465,16 @@ true of `--strict-mcp-config`.
 **Inputs / outputs**: n/a.
 **Edge cases**: Two chats open on the same project can silently answer each other's context — a known, accepted limitation of the upstream CLI (tracked as `google-antigravity/antigravity-cli#7`), not something this port should paper over with a guess.
 **Frontend dependency**: `session_for_provider` (AI-defined below) relies on providers reporting *some* session id consistently; agy's sentinel satisfies that even though it identifies nothing.
-**Markers**: `DIVERGENCE-AI-b`
+**Change note (3.43)**: the limitation is gone upstream and so is the divergence. agy 1.5.25 prints
+one JSON object in print mode with `--output-format json` — `conversation_id`, `status`,
+`response`, `error`, `usage` — and resumes that conversation with `--conversation <id>` (both
+measured 2026-12-07). Every run is started with `--output-format json`; a run reports its own
+`conversation_id` as its session, and the next turn of that chat sends `--conversation <id>`.
+`--continue` was also measured that day to resume agy's most recent conversation **of any folder**
+— started in an empty folder it was handed another repository's — so it is sent for one thing only:
+the sentinel `agy-last`, which a chat stored by a build before 3.43 still carries, and which an agy
+that prints plain text (no JSON object on stdout) is still reported as.
+**Markers**: `DIVERGENCE-AI-b` (closed in 3.43)
 
 ### AI-037 Gemini/agy `interpret_output`
 **Implementation**: `backend/ai/engine_cli.go`
@@ -1460,6 +1486,14 @@ Codex alike (`silentSuccess` restores it): an exit 0 with an empty stdout is an 
 stderr's text, or "`<binary>` produced no output" when stderr is empty too. Found end to end: agy
 in headless mode denies a tool the model reaches for, prints "no output produced — a tool required
 the "command" permission…" on stderr and exits 0, which had been shown as an empty review.
+**Change note (3.43)**: stdout is now the JSON object of AI-036 and the reply is its `response`.
+A failed run (exit ≠ 0, `status: "ERROR"`) is classified from stderr as before, and from the
+object's `error` when stderr is empty — never from the object itself, which would put JSON in a
+banner. An exit 0 whose `response` is empty is the silent success above, carrying the object's
+`error` when it has one. `usage` becomes the run's usage: `total_tokens` is `input_tokens +
+output_tokens` and `input_tokens` includes `cache_read_tokens`, so billed is the total less the
+cached part; agy names no price, so the cost stays 0. Stdout that is not such an object — an agy
+from before the format — is the reply as plain text, with no usage.
 **Frontend dependency**: none beyond the shared quota contract.
 **Markers**: none
 
@@ -1777,7 +1811,8 @@ After the turn the agent's stdin is closed; one that has not exited 3 s later is
 |---|---|---|
 | Claude Code | `low`, `medium`, `high`, `xhigh`, `max` | `--effort <level>`, after `--model` |
 | Codex | `low`, `medium`, `high`, `xhigh`, `max` | `-c model_reasoning_effort="<level>"`, after `--model` |
-| agy, OpenCode (the run command and ACP) | none | nothing: the effort is dropped |
+| agy (since 3.43) | `low`, `medium`, `high` | `--effort <level>`, after `--model` — only beside a model that names no level of its own, or beside none |
+| OpenCode (the run command and ACP) | none | nothing: the effort is dropped |
 
 `EffortFor(provider, level)` decides, at the one place a turn is handed to its engine: the level, trimmed and lower-cased, when that engine takes it; `""` otherwise. **An effort the engine does not take is dropped, never an error** — it travels with a task's template and a workspace's agents (`23-agent-tasks.md` TASK-034), and those outlive the engine they were written for. The outcome reports the effort the engine was really handed, which is what the turn's row keeps.
 
@@ -1785,7 +1820,9 @@ The renderer's copy of the levels (`effort.ts`) decides what is offered; `TestTh
 **Inputs / outputs**: no command added. `effort` on the requests that start agent work (TASK-034) and on a console (`22-agent-terminals.md` AGT-036).
 **Edge cases**: only agent turns take it — a review, a chat, a commit message and a fix are asked as before. The levels are the engine's, not each model's: Codex's catalogue lists one more (`ultra`) for one of its models, and it is not offered. Claude Code reads `CLAUDE_CODE_EFFORT_LEVEL` from the environment over the flag; the turn's environment is `proc.Environment`, which neither adds nor removes it (`SEC-007`).
 **Frontend dependency**: `EffortField`, `ModelEffortFields`.
-**Markers**: none. **Measured** (2026-12-06): Claude Code 2.1.337 answers an unknown `--effort` with `Valid values: low, medium, high, xhigh, max`. codex-cli 0.153.2: every model in the catalogue it keeps (`~/.codex/models_cache.json`) declares those five in `supported_reasoning_levels`; a real `codex exec -m <model> -c 'model_reasoning_effort="low"'` printed `reasoning effort: low` in its header and answered. The override is not validated when it is read — `"bogus"` is printed back the same way — so what keeps an unknown level from the engine is `EffortFor`. **Not measured**: agy and OpenCode, which is why they are offered none.
+**Markers**: none. **Measured** (2026-12-06): Claude Code 2.1.337 answers an unknown `--effort` with `Valid values: low, medium, high, xhigh, max`. codex-cli 0.153.2: every model in the catalogue it keeps (`~/.codex/models_cache.json`) declares those five in `supported_reasoning_levels`; a real `codex exec -m <model> -c 'model_reasoning_effort="low"'` printed `reasoning effort: low` in its header and answered. The override is not validated when it is read — `"bogus"` is printed back the same way — so what keeps an unknown level from the engine is `EffortFor`. **Not measured**: OpenCode, which is why it is offered none.
+
+**agy** (1.5.25, measured 2026-12-07; since 3.43). `agy --help` names `--effort … (low|medium|high|xhigh|max)`, and which of them a run takes depends on the model's family: asked for one it lacks, agy answers `gemini-4-hydrogen has no "max" effort (available: low, medium, high, xhigh)` and, for Carbon, `available: low, medium, high`. The three offered are the ones every family that has an effort shares. A model whose id or label already names a level — every id `agy models` lists does (`gemini-4-hydrogen-low`, `Gemini 4 Neon (XHigh)`) — is refused a second one (`--model gemini-4-hydrogen-low --effort high` → "conflicts with --effort=high"; a label with `--effort` → "--effort is not supported for model"), so beside such a model the effort is **dropped and the model's own level stands** (`agyEffort`). It is sent beside a family (`--model gemini-4-hydrogen --effort low`, measured to run) and beside no model at all. Unlike the other two engines this applies to every agy run, not only agent turns: the flag is built from `Invocation.Effort`, which only agent turns set.
 
 ### AI-065 An agent turn can be started on MCP servers of its own
 **Implementation**: `backend/ai/agentturn.go` (`AgentTurn.MCPConfig`, `AgentTurn.MCPServers`, `agentInvocation`, `withServers`, `mcpEngine`) · `backend/ai/engine_claude.go` (`--mcp-config`, `--strict-mcp-config`)

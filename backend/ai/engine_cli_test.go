@@ -152,14 +152,102 @@ func TestAgyAndOpenCodeDeclareTheyReadNoStdin(t *testing.T) {
 	assert.Empty(t, ai.OpenCodeCommands{}.StdinPayload(inv))
 }
 
-// It identifies nothing: agy cannot resume a specific conversation from print mode, so the string
-// exists only to keep the app's chat state at "there is a session" (DIVERGENCE-AI-b).
-func TestAgyReportsItsFixedSessionSentinel(t *testing.T) {
-	result, err := ai.AgyInterpreter{Binary: "agy"}.Interpret("answer\n", "banner\n", 0)
+// agySuccess is stdout of `agy -p … --output-format json` as agy 1.5.25 printed it for a resumed
+// conversation: the cached part of the prompt is inside input_tokens.
+const agySuccess = `{"conversation_id":"d40186af-83ad-4683-bf2d-5f966fa24df7","status":"SUCCESS","response":"FIRST\n","duration_seconds":7.887076,"num_turns":2,"usage":{"input_tokens":19351,"output_tokens":42,"thinking_tokens":38,"cache_read_tokens":15023,"total_tokens":19393}}` + "\n"
+
+// A run names its own conversation and the next turn resumes that one. `--continue` resumes agy's
+// most recent conversation of any folder, which is how two chats read each other's context
+// (DIVERGENCE-AI-b).
+func TestAgyResumesTheConversationItWasGiven(t *testing.T) {
+	result, err := ai.AgyInterpreter{Binary: "agy"}.Interpret(agySuccess, "banner\n", 0)
 
 	require.NoError(t, err)
-	assert.Equal(t, "agy-last", result.SessionID)
+	assert.Equal(t, "FIRST", result.Text, "the reply, not the object around it")
+	assert.Equal(t, "d40186af-83ad-4683-bf2d-5f966fa24df7", result.SessionID)
+
+	args := argsOf(ai.AgyCommands{}, ai.Invocation{Prompt: "ask", SessionID: result.SessionID})
+	assert.Contains(t, args, "--conversation d40186af-83ad-4683-bf2d-5f966fa24df7")
+	assert.NotContains(t, args, "--continue")
+	assert.Contains(t, args, "--output-format json")
+
+	first := argsOf(ai.AgyCommands{}, ai.Invocation{Prompt: "ask"})
+	assert.NotContains(t, first, "--conversation")
+	assert.NotContains(t, first, "--continue")
+}
+
+// What a chat stored by a build before 3.43 carries, and what an agy without the JSON format gets.
+func TestAgyKeepsTheSentinelForWhatHasNoID(t *testing.T) {
 	assert.Contains(t, argsOf(ai.AgyCommands{}, ai.Invocation{SessionID: "agy-last"}), "--continue")
+
+	result, err := ai.AgyInterpreter{Binary: "agy"}.Interpret("answer\n", "banner\n", 0)
+	require.NoError(t, err)
+	assert.Equal(t, "answer", result.Text, "plain text is still the reply")
+	assert.Equal(t, "agy-last", result.SessionID)
+	assert.Nil(t, result.Usage, "nothing was counted, which is not the same as nothing spent")
+}
+
+func TestAgyReportsWhatTheRunSpent(t *testing.T) {
+	result, err := ai.AgyInterpreter{Binary: "agy"}.Interpret(agySuccess, "", 0)
+
+	require.NoError(t, err)
+	require.NotNil(t, result.Usage)
+	assert.Equal(t, int64(19393-15023), result.Usage.BilledTokens)
+	assert.Equal(t, int64(15023), result.Usage.CachedTokens)
+	assert.Zero(t, result.Usage.CostUSD, "agy names no price")
+}
+
+func TestAgyFailuresSayWhatAgySaid(t *testing.T) {
+	object := `{"conversation_id":"","status":"ERROR","response":"","error":"invalid model selection (--model \"\" --effort \"max\"): gemini-4-hydrogen has no \"max\" effort (available: low, medium, high, xhigh)","usage":{"total_tokens":0}}`
+	tests := []struct {
+		name           string
+		stdout, stderr string
+		exit           int
+		want, wantNot  string
+	}{
+		{"stderr is the sentence when there is one", object, "error: invalid model selection: no max\n", 1, "error: invalid model selection: no max", "conversation_id"},
+		{"the object's error when stderr is silent", object, "", 1, `gemini-4-hydrogen has no "max" effort`, "conversation_id"},
+		{"an error inside a run that exited 0", object, "", 0, `gemini-4-hydrogen has no "max" effort`, "conversation_id"},
+		{"an empty reply with nothing said", `{"conversation_id":"abc","status":"SUCCESS","response":" "}`, "", 0, "agy produced no output", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := ai.AgyInterpreter{Binary: "agy"}.Interpret(tt.stdout, tt.stderr, tt.exit)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+			if tt.wantNot != "" {
+				assert.NotContains(t, err.Error(), tt.wantNot)
+			}
+		})
+	}
+}
+
+// agy's models name their effort and it refuses a second one; a model that came from a listing
+// line kept whole is refused too.
+func TestAgyIsHandedAModelAndAnEffortItTakes(t *testing.T) {
+	tests := []struct {
+		name          string
+		model, effort string
+		want, wantNot string
+	}{
+		{"a family and an effort", "gemini-4-hydrogen", "low", "--model gemini-4-hydrogen --effort low", ""},
+		{"an effort alone", "", "high", "--effort high", "--model"},
+		{"an id that names its level keeps it", "gemini-4-hydrogen-low", "high", "--model gemini-4-hydrogen-low", "--effort"},
+		{"so does a label", "Gemini 4 Neon (XHigh)", "low", "--model Gemini 4 Neon (XHigh)", "--effort"},
+		{"a listing line is cut to its id", "gemini-4-neon-high\tGemini 4 Neon (High)", "", "--model gemini-4-neon-high --output-format", "Neon (High)"},
+		{"neither", "", "", "--output-format json", "--model"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := argsOf(ai.AgyCommands{}, ai.Invocation{Prompt: "ask", Model: tt.model, Effort: tt.effort})
+
+			assert.Contains(t, args, tt.want)
+			if tt.wantNot != "" {
+				assert.NotContains(t, args, tt.wantNot)
+			}
+		})
+	}
 }
 
 // A CLI that exits 0 without a reply has failed (AI-037, AI-033). agy does it when the model reaches

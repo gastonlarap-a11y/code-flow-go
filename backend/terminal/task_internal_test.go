@@ -34,7 +34,7 @@ func TestWithTask(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			_ = os.Remove(file) // absent is fine: each case starts without the previous one's file
 
-			assert.Equal(t, c.want, withTask(c.command, c.task, c.dir, c.shell))
+			assert.Equal(t, c.want, withTask(c.command, "", c.task, c.dir, c.shell))
 
 			written, err := os.ReadFile(file)
 			if !c.written {
@@ -52,5 +52,52 @@ func TestWithTaskFallsBackWhenTheFileCannotBeWritten(t *testing.T) {
 	blocked := filepath.Join(t.TempDir(), "a-file")
 	require.NoError(t, os.WriteFile(blocked, nil, 0o600))
 
-	assert.Equal(t, `claude -- 'go'`, withTask("claude", "go", blocked, "/bin/zsh"))
+	assert.Equal(t, `claude -- 'go'`, withTask("claude", "", "go", blocked, "/bin/zsh"))
+}
+
+// Antigravity takes no positional prompt and has no place for the workspace's instructions but its
+// first message (AGT-019, AGT-034).
+func TestAntigravityIsToldEverythingInItsOpening(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, taskFile)
+	line := `agy --prompt-interactive "$(cat '` + file + `')"`
+
+	cases := []struct {
+		name, command, preamble, task string
+		want, written                 string
+	}{
+		{name: "a task alone", command: "agy", task: " fix it \n", want: line, written: "fix it"},
+		{name: "the workspace speaks first, then the task", command: "agy", preamble: "Answer in Spanish.", task: "fix it", want: line,
+			written: "Answer in Spanish.\n\n" + agyTaskHeading + "\nfix it"},
+		{name: "with no task it is told to stand by", command: "agy ", preamble: "Answer in Spanish.", want: line,
+			written: "Answer in Spanish.\n\n" + agyStandBy},
+		{name: "nothing to say leaves the command alone", command: "agy --model x", want: "agy --model x"},
+		{name: "after its flags", command: "agy --model 'x' --add-dir '/docs'", task: "go",
+			want: `agy --model 'x' --add-dir '/docs' --prompt-interactive "$(cat '` + file + `')"`, written: "go"},
+		{name: "a conversation picked up is told nothing again", command: "agy --conversation abc12345", preamble: "Answer in Spanish.", task: "go",
+			want: "agy --conversation abc12345"},
+		{name: "nor one continued", command: "agy -c", preamble: "Answer in Spanish.", want: "agy -c"},
+		{name: "nor one that brings its own prompt", command: "agy -i hello", task: "go", want: "agy -i hello"},
+		{name: "nor a subcommand", command: "agy models", preamble: "Answer in Spanish.", want: "agy models"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_ = os.Remove(file) // absent is fine: each case starts without the previous one's file
+
+			assert.Equal(t, c.want, withTask(c.command, c.preamble, c.task, dir, "/bin/zsh"))
+
+			written, err := os.ReadFile(file)
+			if c.written == "" {
+				assert.ErrorIs(t, err, os.ErrNotExist)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, c.written, string(written))
+		})
+	}
+
+	t.Run("the two that are handed a file are not typed the preamble", func(t *testing.T) {
+		assert.Equal(t, "claude", withTask("claude", "Answer in Spanish.", "", "", "/bin/zsh"))
+		assert.Equal(t, `codex -- 'go'`, withTask("codex", "Answer in Spanish.", "go", "", "/bin/zsh"))
+	})
 }

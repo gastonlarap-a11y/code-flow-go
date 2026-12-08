@@ -218,6 +218,8 @@ func TestContextFoldersReachEachCLIInItsOwnWay(t *testing.T) {
 		{"codex is granted only what it may write to", "codex resume --last", ConsoleExtras{Folders: folders},
 			`codex --add-dir '/work/it'\''s notes' resume --last`},
 		{"codex with nothing writable gets no flag", "codex", ConsoleExtras{Folders: folders[:1]}, "codex"},
+		{"agy gets one flag a folder, the ones to read included", "agy --model x", ConsoleExtras{Folders: folders},
+			`agy --add-dir '/work/docs' --add-dir '/work/it'\''s notes' --model x`},
 		{"anything else is left alone", "opencode", ConsoleExtras{Folders: folders}, "opencode"},
 	}
 	for _, tt := range tests {
@@ -355,6 +357,63 @@ func TestInstructionsAndSkillsReachEachCLIInItsOwnWay(t *testing.T) {
 			assert.Nil(t, plan.File, "no servers, no MCP file")
 		})
 	}
+}
+
+// AGT-018, AGT-019: Antigravity has no flag for a server or for instructions. What the workspace
+// says — its instructions, the agent's role, the folders' and the protected commands' notes — is
+// kept for its first message, and the preview does not promise what it is not handed.
+func TestAntigravityIsHandedItsContextItsOwnWay(t *testing.T) {
+	source := fakeSource{
+		dir: t.TempDir(), instructions: "Be brief.", agents: map[string]string{"a-1": "Plan first."},
+		folders: FolderGrant{Dirs: []extradirs.Dir{{Path: "/work/docs"}}, Note: "CONTEXT FOLDERS\n/work/docs"},
+	}
+
+	command, extras, err := withContext(t.Context(), source, "agy", "/w", "ws-1", "a-1")
+
+	require.NoError(t, err)
+	assert.Equal(t, "agy --add-dir '/work/docs'", command, "no server and no instructions on the line")
+	assert.Empty(t, extras.InstructionsFile)
+	assert.Empty(t, extras.CodexInstructionsFile)
+	for _, said := range []string{"Be brief.", AgentRoleHeading + "\nPlan first.", "CONTEXT FOLDERS", "PROTECTED COMMANDS", "git commit *"} {
+		assert.Contains(t, extras.Opening, said)
+	}
+	entries, err := os.ReadDir(source.dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "nothing is written for it before the session has a folder")
+
+	t.Run("the preview says what it gets and what it does not", func(t *testing.T) {
+		preview, err := previewContext(t.Context(), source, "agy", "/w", "ws-1", true)
+
+		require.NoError(t, err)
+		assert.Equal(t, "agy --add-dir '/work/docs'", preview.Command)
+		assert.Empty(t, preview.Servers)
+		assert.Equal(t, []string{secretServer.Name}, preview.SkippedServers)
+		assert.True(t, preview.Instructions)
+		assert.False(t, preview.InstructionsSkipped)
+		assert.True(t, preview.ProtectedEnforced)
+		assert.True(t, preview.ContextFolders[0].Protected)
+	})
+
+	// A message costs a turn of the person's plan.
+	t.Run("with nothing of the workspace's to say, the protected commands wait for a task", func(t *testing.T) {
+		assert.False(t, extras.OpeningWaitsForTask)
+		assert.Equal(t, extras.Opening, extras.openingFor(""), "instructions are worth a message of their own")
+
+		_, bare, err := withContext(t.Context(), fakeSource{dir: t.TempDir()}, "agy", "/w", "ws-1", "")
+		require.NoError(t, err)
+		assert.Contains(t, bare.Opening, "PROTECTED COMMANDS")
+		assert.True(t, bare.OpeningWaitsForTask)
+		assert.Empty(t, bare.openingFor("  "), "its settings hold it to them anyway")
+		assert.Equal(t, bare.Opening, bare.openingFor("fix it"), "with a task the turn is spent either way")
+	})
+
+	t.Run("a conversation picked up is not told again", func(t *testing.T) {
+		preview, err := previewContext(t.Context(), source, "agy --conversation abc12345", "/w", "ws-1", true)
+
+		require.NoError(t, err)
+		assert.True(t, preview.InstructionsSkipped)
+		assert.False(t, preview.Instructions)
+	})
 }
 
 func TestTheInstructionsNeverReachTheCommandLine(t *testing.T) {

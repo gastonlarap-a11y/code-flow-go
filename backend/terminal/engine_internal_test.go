@@ -78,6 +78,13 @@ func TestAConsoleIsStartedOnTheModelAndEffortChosenForIt(t *testing.T) {
 		{"codex's own configuration wins", `codex -c model_reasoning_effort="low"`, "", "high", `codex -c model_reasoning_effort="low"`},
 		{"an effort that is not a word is not typed", "claude", "", "high; rm -rf ~", "claude"},
 		{"nor one in capitals", "claude", "", "HIGH", "claude"},
+		{"agy, a family and an effort", "agy", "gemini-4-hydrogen", "low", "agy --model 'gemini-4-hydrogen' --effort low"},
+		{"agy, the effort alone", "agy", "", "high", "agy --effort high"},
+		{"agy, a model that names its effort keeps it", "agy", "gemini-4-hydrogen-low", "high", "agy --model 'gemini-4-hydrogen-low'"},
+		{"agy, a label that names it too", "agy", "Gemini 4 Neon (XHigh)", "low", "agy --model 'Gemini 4 Neon (XHigh)'"},
+		{"agy, a listing line is cut to its id", "agy", "gemini-4-neon-high\tGemini 4 Neon (High)", "", "agy --model 'gemini-4-neon-high'"},
+		{"agy's own model wins, and is handed no effort", "agy --model gemini-4-carbon", "gemini-4-neon", "high", "agy --model gemini-4-carbon"},
+		{"agy, before what it goes on with", "agy --conversation abc12345", "gemini-4-neon", "", "agy --model 'gemini-4-neon' --conversation abc12345"},
 		{"a program this package does not know is left as written", "opencode", "opus", "high", "opencode"},
 		{"a shell too", "", "opus", "high", ""},
 	}

@@ -21,16 +21,28 @@ const taskFile = "task.md"
 // prompt after them was read as one more of those (Claude Code 2.1.336). Both CLIs read the word
 // after it as their prompt (Claude Code 2.1.336, Codex 0.153.2).
 //
+// Antigravity takes no positional prompt: its opening goes with `--prompt-interactive` — "Run an
+// initial prompt interactively and continue the session" (agy 1.5.25) — and is more than the task.
+// preamble is what the workspace tells its consoles, which agy has no other place for
+// (agyOpening); the two CLIs above are handed it in a file and it is not typed for them. A session
+// that picks up a conversation is told nothing again.
+//
 // A shell that does not read `"$(cat file)"` as one word, a session with no folder, or a file
 // that could not be written gets the task quoted on the line itself — whole, since the line is no
 // longer written by the loop that reads its echo. The console starts either way.
-func withTask(command, task, dir, shellPath string) string {
-	text := strings.TrimSpace(task)
+func withTask(command, preamble, task, dir, shellPath string) string {
+	flag, text := "--", strings.TrimSpace(task)
+	if agentCLI(command) == agyCLI {
+		if !agyTakesOpening(command) {
+			return command
+		}
+		flag, text = "--prompt-interactive", agyOpening(preamble, task)
+	}
 	if text == "" {
 		return command
 	}
-	line := strings.TrimRight(command, " \t")
-	quoted := line + " -- " + shellQuote(text)
+	line := strings.TrimRight(command, " \t") + " " + flag + " "
+	quoted := line + shellQuote(text)
 	if dir == "" || !substitutesCommands(shellPath) {
 		return quoted
 	}
@@ -38,7 +50,7 @@ func withTask(command, task, dir, shellPath string) string {
 	if err := writePrivate(path, []byte(text)); err != nil {
 		return quoted
 	}
-	return line + ` -- "$(cat ` + shellQuote(path) + `)"`
+	return line + `"$(cat ` + shellQuote(path) + `)"`
 }
 
 // substitutesCommands reports whether the shell at path expands `"$(command)"` to one word with

@@ -9,7 +9,7 @@ import (
 //
 // A preset says which program runs; these say what it thinks with, chosen per console. They are
 // flags on the command the console types, like the workspace's context (planContext), and for the
-// same two programs: a command this package does not know is left exactly as it was written.
+// same three programs: a command this package does not know is left exactly as it was written.
 
 // effortWord is what an effort may be: one lower-case word. The line is typed into a shell, and an
 // effort is never anything else — `low`, `xhigh`, `max`.
@@ -21,7 +21,8 @@ var effortWord = regexp.MustCompile(`^[a-z]{1,16}$`)
 //
 // Claude Code takes `--model` and `--effort`. Codex takes both as configuration overrides — `-c
 // model=…`, `-c model_reasoning_effort=…` — because `-c` is the one form its every subcommand
-// reads (measured: codex-cli 0.153.2, `codex --help` and `codex resume --help`).
+// reads (measured: codex-cli 0.153.2, `codex --help` and `codex resume --help`). Antigravity takes
+// `--model` and, beside a model that does not already name one, `--effort` (agyEngineFlags).
 //
 // What the command already says wins: a preset written as `claude --model opus` keeps its model,
 // and is not handed a second one for the program to choose between.
@@ -52,6 +53,8 @@ func withEngine(command, model, effort string) string {
 		if effort != "" && !strings.Contains(rest, "model_reasoning_effort") {
 			flags = append(flags, "-c "+shellQuote("model_reasoning_effort="+tomlString(effort)))
 		}
+	case agyCLI:
+		flags = agyEngineFlags(rest, model, effort)
 	}
 	if len(flags) == 0 {
 		return command

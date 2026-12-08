@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -239,6 +240,18 @@ func (p projectPaths) ProjectPrompt(ctx context.Context, projectID, kind string)
 		return "", err
 	}
 	return p.store.GetWorkspacePrompt(ctx, project.WorkspaceID, kind)
+}
+
+// aiCatalogue is what Settings asks about a provider: its models and whether it can be used
+// (AI-008). It knows how to tell that Antigravity signed in on this machine, which is what a Mac
+// with the CLI installed and never opened lacks; a home that cannot be resolved tells it nothing.
+func aiCatalogue(client *http.Client, secrets ai.SecretReader) ai.Catalogue {
+	catalogue := ai.NewCatalogue(client, secrets)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return catalogue
+	}
+	return catalogue.WithSession("gemini", func() bool { return usage.AntigravitySignedIn(home) })
 }
 
 /*
@@ -546,7 +559,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 	agentwork.Register(registry, agentWork)
 	ai.Register(registry, ai.Deps{
 		Router:       aiRouter,
-		Catalogue:    ai.NewCatalogue(httpClient, credentials),
+		Catalogue:    aiCatalogue(httpClient, credentials),
 		Runs:         runs,
 		Operations:   ai.NewOperations(aiRouter, runs, httpClient, credentials),
 		Conflicts:    gitConflicts{},

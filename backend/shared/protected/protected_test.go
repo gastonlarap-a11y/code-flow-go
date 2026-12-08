@@ -76,6 +76,30 @@ func TestClaudeRules(t *testing.T) {
 	assert.NotNil(t, protected.ClaudeRules(nil))
 }
 
+// agy matches a rule's words against a command's first words and takes no wildcard inside one.
+func TestAntigravityRules(t *testing.T) {
+	tests := []struct {
+		name     string
+		patterns []string
+		want     []string
+	}{
+		{"a commit and a push", protected.RecordAndSend(), []string{"command(git commit)", "command(git push)"}},
+		{"a bare command", []string{"terraform"}, []string{"command(terraform)"}},
+		{"a wildcard in the middle asks about everything before it", []string{"kubectl * --context prod*"}, []string{"command(kubectl)"}},
+		{"a word that ends in one is not a word to match", []string{"az deploy* now"}, []string{"command(az)"}},
+		{"nothing before the first wildcard is left to the note", []string{"* --force", "*"}, []string{}},
+		{"two patterns that come to the same rule are one", []string{"az *", "az * --yes"}, []string{"command(az)"}},
+		{"none", nil, []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rules := protected.AntigravityRules(tt.patterns)
+			assert.Equal(t, tt.want, rules)
+			assert.NotNil(t, rules)
+		})
+	}
+}
+
 func TestNote(t *testing.T) {
 	assert.Empty(t, protected.Note(nil))
 

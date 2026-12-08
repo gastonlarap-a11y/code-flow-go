@@ -1,4 +1,4 @@
-import { PROVIDER_MODELS, type AiModelOption } from "../../lib/aiProviders";
+import { modelIdOf, PROVIDER_MODELS, type AiModelOption } from "../../lib/aiProviders";
 
 // What a model picker offers and how a stored id maps onto it. Kept apart from `ModelField` so the
 // component file exports only components, which is what lets Vite hot-swap it in place.
@@ -14,7 +14,8 @@ export function parseModel(
   raw: string | null | undefined,
   knownIds: string[],
 ): { choice: string; custom: string } {
-  const trimmed = (raw ?? "").trim();
+  // As its id: a model stored whole from a line of `agy models` is offered as the id it names.
+  const trimmed = modelIdOf(raw);
   if (!trimmed) return { choice: "", custom: "" };
   if (knownIds.includes(trimmed)) return { choice: trimmed, custom: "" };
   return { choice: CUSTOM_MODEL, custom: trimmed };
@@ -47,7 +48,7 @@ export function modelOptionsFor(providerId: string, dynamicModels?: string[]): A
 export function customModelPlaceholder(providerId: string, fallback: string): string {
   switch (providerId) {
     case "gemini":
-      return "e.g. gemini-3.6-flash-high";
+      return "e.g. gemini-4-hydrogen";
     case "opencode":
       return "e.g. anthropic/claude-opus-5";
     case "claude":

@@ -91,3 +91,27 @@ func TestClaudeDeny(t *testing.T) {
 		})
 	}
 }
+
+// agy names the folder and the rule holds for what is under it.
+func TestAntigravityDeny(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		assert.Empty(t, extradirs.AntigravityDeny([]extradirs.Dir{{Path: `C:\docs`}}))
+		return
+	}
+	tests := []struct {
+		name string
+		dirs []extradirs.Dir
+		want []string
+	}{
+		{"no folder, no rule", nil, []string{}},
+		{"a folder to read cannot be written to", []extradirs.Dir{{Path: "/Users/me/docs/"}}, []string{"write_file(/Users/me/docs)"}},
+		{"a writable folder has no rule", []extradirs.Dir{{Path: "/Users/me/notes", Writable: true}, {Path: "/Users/me/specs"}}, []string{"write_file(/Users/me/specs)"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			rules := extradirs.AntigravityDeny(test.dirs)
+			assert.Equal(t, test.want, rules)
+			assert.NotNil(t, rules)
+		})
+	}
+}

@@ -180,10 +180,12 @@ export const PROVIDER_MODELS: Record<string, AiModelOption[]> = {
   ],
   // Fallback only — shown when `agy models` can't be queried (agy not installed / not signed in).
   // When it can, the Settings picker is populated live from the CLI, so these need not stay current.
+  // These are families, which agy takes though `agy models` lists none (measured, 1.5.25): a
+  // family runs at the effort chosen beside it, where a listed id (`gemini-4-hydrogen-low`)
+  // carries its own and is handed no other.
   gemini: [
-    { id: "gemini-3.6-flash-high", label: "Gemini 3.6 Flash (High)" },
-    { id: "gemini-3.1-pro-high", label: "Gemini 3.1 Pro (High)" },
-    { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6" },
+    { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
+    { id: "gemini-4-carbon", label: "Gemini 4 Carbon" },
   ],
   // Fallback only — the real list is read from the catalog Codex caches at
   // `~/.codex/models_cache.json`, which the CLI keeps current on its own. These are only shown
@@ -245,7 +247,20 @@ export interface TaskModelInputs {
  */
 export function resolveTaskModel({ task, provider, override, base }: TaskModelInputs): string {
   const fast = task === "commit" ? (COMMIT_MESSAGE_MODELS[provider] ?? "") : "";
-  return override?.trim() || fast || base?.trim() || "";
+  return modelIdOf(override) || fast || modelIdOf(base);
+}
+
+/**
+ * A stored model as the id an engine takes: trimmed, and cut at a tab.
+ *
+ * `agy models` prints `id<TAB>label` since agy 1.5, and before 3.43 the whole line was listed,
+ * offered and stored — `gemini-4-neon-high\tGemini 4 Neon (High)` — which agy then refused on
+ * every run. Such a value is read as its id wherever a stored model is read, here and in Go
+ * (`ai.ModelID`), so an install that has one works without re-picking anything.
+ */
+export function modelIdOf(stored: string | null | undefined): string {
+  const [id = ""] = (stored ?? "").split("\t");
+  return id.trim();
 }
 
 /** Display name for a provider id — its own label, its translated one, or the raw id for a

@@ -128,7 +128,7 @@ func (r Router) Resolve(ctx context.Context, task Task) Config {
 // is what `analyze_working_changes` and `send_chat_message` do when the renderer sends an agent
 // override: the user picked an engine for this one run, not a new default.
 func (r Router) ResolveWith(ctx context.Context, provider, model string, task Task) Config {
-	provider, model = strings.TrimSpace(provider), strings.TrimSpace(model)
+	provider, model = strings.TrimSpace(provider), ModelID(model)
 	if provider == "" {
 		return r.Resolve(ctx, task)
 	}
@@ -162,8 +162,11 @@ func (r Router) resolveFor(ctx context.Context, provider string, task Task, mode
 // does not need it. The renderer mirrors all three steps (`resolveTaskModel` in
 // `frontend/src/lib/aiProviders.ts`) so Settings names the model that runs; until 3.10 its copy
 // omitted this one (BUG-XLANG-a, closed).
+//
+// A stored model goes through ModelID: a listing line kept whole (`id<TAB>label`, saved from
+// `agy models` before 3.43) is mended here on every read rather than by a migration.
 func (r Router) modelFor(ctx context.Context, provider string, task Task, engine Engine) string {
-	if model := r.setting(ctx, provider+"_"+string(task)+"_model"); model != "" {
+	if model := ModelID(r.setting(ctx, provider+"_"+string(task)+"_model")); model != "" {
 		return model
 	}
 	if task == TaskCommit {
@@ -171,7 +174,7 @@ func (r Router) modelFor(ctx context.Context, provider string, task Task, engine
 			return model
 		}
 	}
-	return r.setting(ctx, provider+"_model")
+	return ModelID(r.setting(ctx, provider+"_model"))
 }
 
 // toolsFor is the allowed-tool list for a task.

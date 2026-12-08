@@ -9,7 +9,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { branchChoices, type BranchChoices } from "../../lib/agents/branches";
-import { acceptsInitialTask, contextCliOf } from "../../lib/agents/context";
+import { acceptsInitialTask, CONTEXT_HINT, contextCliOf } from "../../lib/agents/context";
 import { agentLabel, useWorkspaceAgents } from "../../lib/agents/useWorkspaceAgents";
 import { listBranches, listContextFolders } from "../../lib/ipc/commands";
 import { CommandPreview } from "./CommandPreview";
@@ -219,7 +219,7 @@ export function NewAgentDialog({
               {t("agents.repoContext")}
             </label>
             <span className="text-badge text-[var(--cf-text-muted)]">
-              {t(contextCli === "codex" ? "agents.repoContextHintCodex" : "agents.repoContextHint")}
+              {t(CONTEXT_HINT[contextCli])}
             </span>
           </div>
         )}

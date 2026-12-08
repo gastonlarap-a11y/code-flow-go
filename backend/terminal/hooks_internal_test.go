@@ -161,6 +161,7 @@ func TestHookEventsAreReadInTheOrderTheyHappened(t *testing.T) {
 	require.NoError(t, writeHookEvent(dir, hookEvent{Name: "UserPromptSubmit"}, at.Add(time.Second), 70))
 	// What is not an event is left alone or skipped.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, hookSettingsFile), []byte(`{"hooks":{}}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, agySettingsFile), []byte(`{"permissions":{}}`), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "0001-1.tmp"), []byte(`{"hook_event_name":"Half"}`), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "0002-1.json"), []byte(`{broken`), 0o600))
 
@@ -172,6 +173,9 @@ func TestHookEventsAreReadInTheOrderTheyHappened(t *testing.T) {
 
 	_, err := os.Stat(filepath.Join(dir, hookSettingsFile))
 	require.NoError(t, err, "the settings file is the agent's, not an event")
+	// Read as an event it was removed before agy opened it, and agy did not start.
+	_, err = os.Stat(filepath.Join(dir, agySettingsFile))
+	require.NoError(t, err, "nor are Antigravity's")
 	_, err = os.Stat(filepath.Join(dir, "0002-1.json"))
 	assert.True(t, os.IsNotExist(err), "an unreadable event is not read again on every poll")
 }

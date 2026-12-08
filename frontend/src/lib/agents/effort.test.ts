@@ -6,7 +6,8 @@ describe("a model's effort", () => {
     expect(effortLevels("claude")).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(effortLevels(" Codex ")).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(effortLevels("opencode")).toEqual([]);
-    expect(effortLevels("gemini")).toEqual([]);
+    // The three every Antigravity family that has an effort shares: Carbon stops at high.
+    expect(effortLevels("gemini")).toEqual(["low", "medium", "high"]);
     expect(effortLevels("")).toEqual([]);
   });
 
@@ -14,6 +15,8 @@ describe("a model's effort", () => {
     expect(effortFor("claude", "xhigh")).toBe("xhigh");
     expect(effortFor("opencode", "xhigh")).toBe("");
     expect(effortFor("claude", "ultra")).toBe("");
+    expect(effortFor("gemini", "max")).toBe("");
+    expect(effortFor("gemini", "high")).toBe("high");
     expect(effortFor("opencode", "")).toBe("");
     expect(takesEffort("opencode", "")).toBe(true);
     expect(takesEffort("opencode", "high")).toBe(false);

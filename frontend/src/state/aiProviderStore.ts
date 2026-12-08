@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { getSetting, setSetting } from "../lib/ipc/commands";
-import { AI_PROVIDERS, DEFAULT_AI_PROVIDER, resolveTaskModel } from "../lib/aiProviders";
+import { AI_PROVIDERS, DEFAULT_AI_PROVIDER, modelIdOf, resolveTaskModel } from "../lib/aiProviders";
 import { AI_TASKS, effectiveTaskProvider } from "../lib/aiTasks";
 
 const KEY = "ai_provider";
@@ -19,8 +19,8 @@ const read = (key: string) => getSetting(key).catch(() => null);
 interface AiProviderState {
   /** Global default provider — used by any task without its own routing override. */
   providerId: string;
-  /** Raw stored model id for the default provider; empty means no `--model` is passed and the
-   * CLI picks its own. */
+  /** The default provider's stored model, as its id (`modelIdOf`); empty means no `--model` is
+   * passed and the CLI picks its own. */
   model: string;
   /** Raw per-task provider overrides, keyed by task. Absent/blank = inherit `providerId`. */
   taskProviders: Record<string, string>;
@@ -80,14 +80,14 @@ export const useAiProviderStore = create<AiProviderState>((set, get) => ({
     const providerId = valid ? raw! : DEFAULT_AI_PROVIDER;
     const model = await read(modelKey(providerId));
     const routing = await loadRouting(providerId);
-    set({ providerId, model: model ?? "", ...routing });
+    set({ providerId, model: modelIdOf(model), ...routing });
   },
 
   refresh: async () => {
     const { providerId } = get();
     const model = await read(modelKey(providerId));
     const routing = await loadRouting(providerId);
-    set({ model: model ?? "", ...routing });
+    set({ model: modelIdOf(model), ...routing });
   },
 
   // Settings persists `${providerId}_model` itself when the user saves; this only mirrors the new
@@ -99,7 +99,7 @@ export const useAiProviderStore = create<AiProviderState>((set, get) => ({
     if (!provider || !provider.available) return;
     // Load the newly-active provider's own model so the chip reflects it immediately.
     const model = await read(modelKey(id));
-    set({ providerId: id, model: model ?? "" });
+    set({ providerId: id, model: modelIdOf(model) });
     await setSetting(KEY, id);
     // Tasks that inherit the default now resolve to a different provider.
     await get().refresh();
