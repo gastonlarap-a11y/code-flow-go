@@ -663,7 +663,11 @@ describe("a task's work, read and brought in (TASK-027)", () => {
   it("brings the work into the branch as uncommitted changes and finishes the task", async () => {
     changes();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Bring in" }));
+    // The button is drawn disabled until the target's checkout is known, and a click on a disabled
+    // button is ignored: clicking as soon as it was found lost the race on a busy machine.
+    const bring = await screen.findByRole("button", { name: "Bring in" });
+    await waitFor(() => expect(bring).toHaveProperty("disabled", false));
+    fireEvent.click(bring);
     await waitFor(() => expect(useConfirmStore.getState().request).not.toBeNull());
     useConfirmStore.getState().respond("confirm");
 

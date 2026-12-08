@@ -493,11 +493,26 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
   };
 });
 
-/** How many agent consoles want the user right now — the rail's badge (AGT-012). */
+/** How many agent consoles want the user right now — the badge on Agents in the navigation (AGT-012). */
 export function attentionCount(state: Pick<AgentsState, "sessions" | "statuses">): number {
   let count = 0;
   for (const session of state.sessions) {
     if (session.sessionId && needsUser(state.statuses[session.sessionId])) count++;
+  }
+  return count;
+}
+
+/**
+ * The same count for one project's consoles — the chip beside that repository in the navigation
+ * (AGT-012). A console opened in a context folder belongs to no project and counts toward none.
+ *
+ * A number per project rather than one map of all of them: a selector that builds an object hands
+ * the store a new one on every read, and each row only needs its own.
+ */
+export function projectAttentionCount(state: Pick<AgentsState, "sessions" | "statuses">, projectId: string): number {
+  let count = 0;
+  for (const session of state.sessions) {
+    if (session.projectId === projectId && session.sessionId && needsUser(state.statuses[session.sessionId])) count++;
   }
   return count;
 }

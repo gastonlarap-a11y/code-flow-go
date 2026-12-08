@@ -36,8 +36,9 @@ export interface AppModule {
    *  the commit history is a graph; `Database` is a database, so the schema designer is a table. */
   icon: LucideIcon;
   labelKey: TranslationKey;
-  /** The word under the icon on the navigation rail, one short word in either language — the full
-   *  `labelKey` is the button's accessible name and its tooltip. */
+  /** The word in the module's tab above the view (`ModuleTabs`), one short word in either language
+   *  — the full `labelKey` is the button's accessible name and its tooltip, and what the navigation
+   *  column spells out for the modules it lists. */
   shortLabelKey: TranslationKey;
   /**
    * What the module follows. `repo` modules reload when a different project is selected; `workspace`
@@ -95,7 +96,8 @@ export type NavGroup = (typeof NAV_GROUPS)[number];
 
 /**
  * Registry order is navigation order: grouped, then within a group as listed. `MODULE_ORDER` — the
- * next/previous-view cycle — is derived from it, so `Mod+Alt+←/→` walks the sidebar top to bottom.
+ * next/previous-view cycle — is derived from it, so `Mod+Alt+←/→` walks Home, the open repository's
+ * tabs left to right (Code, then Design), then the tools down the navigation column.
  * The numbered shortcuts are not: `Mod+0..5` are bound by id in `shortcuts.ts`, so reordering here
  * moves none of them. A test holds the array to that shape.
  */

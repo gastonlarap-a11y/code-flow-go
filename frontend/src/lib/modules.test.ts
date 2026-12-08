@@ -20,7 +20,7 @@ describe("module registry", () => {
     }
   });
 
-  it("keeps the registry in heading order, so the view cycle walks the sidebar top to bottom", () => {
+  it("keeps the registry in heading order, so the view cycle walks the navigation in the order it is drawn", () => {
     const rank = (id: (typeof MODULE_ORDER)[number]) => {
       const group = groupOf(moduleById(id));
       return group === null ? -1 : NAV_GROUPS.indexOf(group);
@@ -47,9 +47,9 @@ describe("module registry", () => {
     expect(availableInGroup("code", null).map((m) => m.id)).toContain("graph");
   });
 
-  // The rail is 72px wide and the word sits under a 18px icon at 11px: ten characters is what fits
-  // before it truncates, in the wider of the two languages.
-  it("keeps every rail label to one short word in both languages", () => {
+  // Eight tabs share one row above the view, beside an open AI panel on a laptop: ten characters a
+  // word is what lets them, in the wider of the two languages.
+  it("keeps every tab's word to one short word in both languages", () => {
     for (const module of APP_MODULES) {
       for (const [locale, strings] of [["en", en], ["es", es]] as const) {
         const word = strings[module.shortLabelKey];

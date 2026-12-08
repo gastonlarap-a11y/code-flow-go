@@ -6,6 +6,7 @@ import { useT } from "./state/languageStore";
 import { CommandHeader } from "./components/layout/CommandHeader";
 import { SidecarBanner } from "./components/layout/SidecarBanner";
 import { NavigationSidebar } from "./components/layout/NavigationSidebar";
+import { ModuleTabs } from "./components/layout/ModuleTabs";
 import { ContextPanel } from "./components/layout/ContextPanel";
 import { HomeView } from "./components/home/HomeView";
 import { GraphView } from "./components/git/GraphView";
@@ -266,7 +267,7 @@ export default function App() {
     };
   }, []);
 
-  // The agents' states feed the rail's badge and the attention toasts whichever view is open, so the
+  // The agents' states feed the navigation's badges and the attention toasts whichever view is open, so the
   // store subscribes at start-up rather than when the view first mounts (AGT-012). Outside the batch
   // above for the sidecar's reason: a failure here costs the restored consoles, nothing else.
   useEffect(() => {
@@ -411,41 +412,54 @@ export default function App() {
           is the canvas the whole app floats on — one layer, shared, rather than a wash per column
           that would have to be kept in step. `index.css` says the same thing from the token side. */}
       <div className="cf-ambient-bg flex min-h-0 flex-1 gap-1.5 overflow-hidden p-2">
+        {/* The column that is always there: Home, the repositories, the tools (UX-REDESIGN IV.8). */}
         <NavigationSidebar />
-        {/* One boundary per column, keyed on the active module: a view that throws takes its own
-            island down and leaves the rest of the app usable, and walking away from it clears the
-            fallback. Without these, one bad render blanked the entire window. */}
-        {/* Settings is a page in this area, not a modal over the window. While it is open the
-            context panel and the view are hidden rather than unmounted: an editor's buffers, a
-            graph's scroll and the PR list (which re-detects its host when Settings closes) are all
-            exactly as they were when it closes. `contents` keeps the wrapper out of the flex row. */}
-        <div className={settingsOpen ? "hidden" : "contents"}>
-          <ErrorBoundary area={t("nav.contextPanel")} resetKey={activeView}>
-            <ContextPanel visited={visited} />
-          </ErrorBoundary>
-        </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1.5 overflow-hidden">
-          <div className={settingsOpen ? "hidden" : "min-h-0 flex-1 overflow-hidden"}>
-            <ErrorBoundary area={t(moduleById(activeView).labelKey)} resetKey={activeView}>
-              <MainContent visited={visited} />
-            </ErrorBoundary>
+          {/* The open repository's sections, over its context panel and the view alike: the row
+              needs the width of both to fit eight of them beside an open AI panel. Hidden with
+              Settings open, like the two things under it. */}
+          <div className={settingsOpen ? "hidden" : "contents"}>
+            <ModuleTabs />
           </div>
-          {/* Mounted only while open, which is what makes its `lazy` worth anything: rendered
-              unconditionally, its chunk would be requested on the first frame. The boundary wraps
-              the `Suspense`, not the other way round: a `lazy` whose chunk fails to load throws into
-              the nearest boundary, and a settings panel that cannot be fetched should say so. */}
-          {settingsOpen && (
-            <div className="min-h-0 flex-1 overflow-hidden">
-              <ErrorBoundary area={t("statusbar.settings")} resetKey={settingsSection}>
-                <Suspense fallback={null}>
-                  <SettingsView />
-                </Suspense>
+          <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden">
+            {/* One boundary per column, keyed on the active module: a view that throws takes its
+                own island down and leaves the rest of the app usable, and walking away from it
+                clears the fallback. Without these, one bad render blanked the entire window. */}
+            {/* Settings is a page in this area, not a modal over the window. While it is open the
+                context panel and the view are hidden rather than unmounted: an editor's buffers, a
+                graph's scroll and the PR list (which re-detects its host when Settings closes) are
+                all exactly as they were when it closes. `contents` keeps the wrapper out of the
+                flex row. */}
+            <div className={settingsOpen ? "hidden" : "contents"}>
+              <ErrorBoundary area={t("nav.contextPanel")} resetKey={activeView}>
+                <ContextPanel visited={visited} />
               </ErrorBoundary>
             </div>
-          )}
-          <AnimatePresence initial={false}>
-            {terminalPanelOpen && <TerminalDock key="terminal-dock" />}
-          </AnimatePresence>
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 overflow-hidden">
+              <div className={settingsOpen ? "hidden" : "min-h-0 flex-1 overflow-hidden"}>
+                <ErrorBoundary area={t(moduleById(activeView).labelKey)} resetKey={activeView}>
+                  <MainContent visited={visited} />
+                </ErrorBoundary>
+              </div>
+              {/* Mounted only while open, which is what makes its `lazy` worth anything: rendered
+                  unconditionally, its chunk would be requested on the first frame. The boundary
+                  wraps the `Suspense`, not the other way round: a `lazy` whose chunk fails to load
+                  throws into the nearest boundary, and a settings panel that cannot be fetched
+                  should say so. */}
+              {settingsOpen && (
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  <ErrorBoundary area={t("statusbar.settings")} resetKey={settingsSection}>
+                    <Suspense fallback={null}>
+                      <SettingsView />
+                    </Suspense>
+                  </ErrorBoundary>
+                </div>
+              )}
+              <AnimatePresence initial={false}>
+                {terminalPanelOpen && <TerminalDock key="terminal-dock" />}
+              </AnimatePresence>
+            </div>
+          </div>
         </div>
         <AnimatePresence initial={false}>{aiPanelOpen && <AiPanel key="ai-panel" />}</AnimatePresence>
       </div>

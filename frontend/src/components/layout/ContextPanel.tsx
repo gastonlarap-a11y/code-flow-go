@@ -12,9 +12,11 @@ type PanelId = "repo" | "api";
 /**
  * Which column each module reads.
  *
- * The three repo modules share one panel because they share one context — which project, which
- * branch, which pull requests. That is not three panels that happen to look alike; it is one panel
- * three modules read, and saying so here is what stops it from being copied into three.
+ * The four history modules share one panel because they share one context — the open project's
+ * branches, stashes and pull requests. That is not four panels that happen to look alike; it is one
+ * panel four modules read, and saying so here is what stops it from being copied into four. Which
+ * project is open is not this panel's to say any more: the list is in the navigation column, on
+ * screen in every view (UX-REDESIGN IV.8).
  *
  * `Record<ModuleId, …>` is the coupling worth having, same as `MODULE_VIEWS` in `App.tsx`: register
  * a module in `lib/modules.ts` without deciding what its context column shows and this stops
@@ -85,8 +87,8 @@ const MODULES_BY_PANEL: Record<PanelId, ModuleId[]> = PANEL_IDS.reduce(
  * views mounted in the first place. A column appears the first time a module it serves is opened,
  * and then stays.
  *
- * `contextPanelOpen` hides the whole thing. Its control is in `NavigationSidebar`, which is where a
- * control that brings a hidden panel back has to be.
+ * `contextPanelOpen` hides the whole thing. Its control is in the status bar: a control that brings
+ * a hidden panel back cannot live inside the panel it hides.
  */
 export function ContextPanel({ visited }: { visited: ReadonlySet<MainView> }) {
   const activeView = useUiStore((s) => s.activeView);
