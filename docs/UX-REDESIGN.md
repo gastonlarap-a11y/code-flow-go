@@ -891,3 +891,10 @@ window (WKWebView may hand ⌥ combinations to the menu first), Windows.
 
 **Not checked**: a task in progress on Home, which only a running turn makes (the tests cover the
 button); the dark theme; the native window; Windows.
+
+### IV.12 A repository is removed from its own row (2026-12-08, against 3.47.0)
+
+A repository whose folder was deleted stayed in the navigation column, and its row's "⋯" menu could
+not remove it: only Settings → Projects could. The row's menu now ends, below a separator and in the
+danger colour, with **Remove project**. It asks the same question Settings does ("nothing is deleted
+from disk") and runs the same `delete_project`; removing the open repository leaves none open.

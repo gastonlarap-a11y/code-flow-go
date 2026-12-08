@@ -1,4 +1,4 @@
-import { Check, Code2, Folder, FolderInput, FolderOpen, RefreshCw } from "lucide-react";
+import { Check, Code2, Folder, FolderInput, FolderOpen, RefreshCw, Trash2 } from "lucide-react";
 import { FETCH_ON_OPEN_CHOICES } from "../../../lib/lastFetch";
 import { useWorkspaceStore } from "../../../state/workspaceStore";
 import { useUiStore } from "../../../state/uiStore";
@@ -9,6 +9,7 @@ import type { Project } from "../../../types/domain";
 import { RowActions } from "../../common/RowActions";
 import { Tooltip } from "../../common/Tooltip";
 import { pushErrorToast } from "../../../state/toastStore";
+import { confirmAction } from "../../../state/confirmStore";
 import { useT } from "../../../state/languageStore";
 import { NAV_BADGE, RAIL_DOT, badgeText } from "../navGroups";
 
@@ -33,6 +34,7 @@ export function ProjectRow({
   const workspaces = useWorkspaceStore((s) => s.workspaces);
   const moveProject = useWorkspaceStore((s) => s.moveProject);
   const setProjectFetchOnOpen = useWorkspaceStore((s) => s.setProjectFetchOnOpen);
+  const removeProject = useWorkspaceStore((s) => s.removeProject);
   const waiting = useAgentsStore((s) => projectAttentionCount(s, project.id));
   // The open repository says which branch it is on, under its name: the repo store holds the open
   // one's branches only, which is the one row that can show it.
@@ -53,6 +55,16 @@ export function ProjectRow({
 
   const otherWorkspaces = workspaces.filter((w) => w.id !== project.workspace_id);
   const report = (err: unknown) => pushErrorToast(String(err));
+
+  /**
+   * The same removal Settings → Projects offers, here because a repository whose folder is gone is
+   * noticed in this list. It stops tracking the repository; nothing on disk is touched.
+   */
+  const remove = async () => {
+    if (await confirmAction(t("settings.removeProjectConfirm", { name: project.name }))) {
+      await removeProject(project.id, project.workspace_id);
+    }
+  };
 
   return (
     <div
@@ -133,6 +145,13 @@ export function ProjectRow({
                 onSelect: () => void setProjectFetchOnOpen(project.id, project.workspace_id, mode).catch(report),
               };
             }),
+            {
+              id: "remove",
+              labelKey: "settings.removeProject",
+              icon: Trash2,
+              danger: true,
+              onSelect: () => void remove().catch(report),
+            },
           ]}
         />
       )}
