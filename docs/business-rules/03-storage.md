@@ -71,13 +71,9 @@ CREATE TABLE IF NOT EXISTS workspaces (
     -- Commit-identity override, both null = use the global identity (WS-008). Added by
     -- AddGitIdentityToWorkspaces for pre-existing databases.
     git_name    TEXT,
-    git_email   TEXT,
-    -- Which Azure DevOps organisation and board project this workspace's tickets come from; null =
-    -- not chosen, and the resolution falls through to the project's own link (WI-005). The project
-    -- needs its own column because a repository hosted on GitHub has no projects.ado_project at
-    -- all. Both added by AddAdoOrgToWorkspaces for pre-existing databases.
-    ado_org     TEXT,
-    ado_project TEXT
+    git_email   TEXT
+    -- ado_org and ado_project, where a workspace's tickets came from, were dropped in 3.46.0
+    -- with the work items (STORE-025).
 );
 `
 
@@ -452,74 +448,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_api_cookies_key
     ON api_cookies (workspace_id, domain, path, name);
 `
 
-### The work-item tables
+### The work-item tables: dropped in 3.46.0
 
-```sql
-CREATE TABLE IF NOT EXISTS tickets (
-    id             TEXT PRIMARY KEY,           -- {provider}:{org}:{project}:{external_id}
-    provider       TEXT NOT NULL DEFAULT 'azure',
-    org            TEXT NOT NULL,
-    project        TEXT NOT NULL,
-    external_id    TEXT NOT NULL,              -- TEXT: Azure numbers work items, Jira names them
-    title          TEXT NOT NULL,
-    state          TEXT NOT NULL,
-    work_item_type TEXT NOT NULL,
-    assigned_to    TEXT,
-    web_url        TEXT NOT NULL,
-    rev            INTEGER NOT NULL DEFAULT 0,
-    raw_json       TEXT NOT NULL DEFAULT '{}', -- what the mirror is rewritten from, with no fetch
-    mirror_path    TEXT NOT NULL,
-    synced_at      TEXT NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_identity
-    ON tickets (provider, org, project, external_id);
-
-CREATE TABLE IF NOT EXISTS ticket_links (
-    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    branch      TEXT NOT NULL,
-    ticket_id   TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    linked_at   TEXT NOT NULL,
-    PRIMARY KEY (project_id, branch)
-);
-
-CREATE TABLE IF NOT EXISTS ticket_review_runs (
-    id               TEXT PRIMARY KEY,
-    project_id       TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    workspace_id     TEXT NOT NULL,
-    ticket_id        TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    branch           TEXT NOT NULL,
-    base_ref         TEXT NOT NULL,
-    head_sha         TEXT NOT NULL,
-    level            TEXT NOT NULL,
-    meta             TEXT NOT NULL DEFAULT '{}',
-    review_md        TEXT NOT NULL,
-    diff             TEXT NOT NULL DEFAULT '',
-    findings         TEXT NOT NULL DEFAULT '[]',  -- same JSON shape as review_runs.findings
-    criteria         TEXT NOT NULL DEFAULT '[]',
-    coverage_verdict TEXT NOT NULL DEFAULT '',
-    created_at       TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_ticket_review_runs_branch
-    ON ticket_review_runs (project_id, branch, created_at);
-```
-
-**`ticket_review_runs` is deliberately not `review_runs`.** That table's `pr_id` is
-`INTEGER NOT NULL` and its index and reconciliation machinery are keyed on a pull request that
-iterates. A pre-commit review has no pull request; a fake `pr_id` would corrupt
-`idx_review_runs_pr` for every reader treating the column as real, and making it nullable would be
-a schema change to a heavily loaded table. `findings` keeps `review_runs`' JSON shape on purpose,
-so the renderer's finding cards render either without knowing which table a run came from.
-
-**Where each parsed piece lands.** `criteria` holds the `AC-n` table as JSON — stored parsed rather
-than re-derived on read, because it came from a model's answer and re-parsing it later with a changed
-parser would silently rewrite history. `coverage_verdict` holds the single word (`completa` ·
-`incompleta` · `no verificable`), which is what a history list filters on; the sentences explaining
-it ride in `meta` beside the provider and the model that produced the run. `diff` is written and
-never selected by `TicketReviewStore.ForBranch` — it is the largest column in the table and it exists
-so a stored verdict is re-checkable, not so it can be listed. A row whose JSON will not parse still
-returns its `review_md`, so one bad row cannot take the list down. `WI-013`. Written and read in Go
-by `backend/tickets/store.go` (`AddReview`, `ReviewsForBranch`); the coverage **sentences** ride in
-`meta.coverage`, which is where `ReviewsForBranch` reads them back from.
+`tickets`, `ticket_links` and `ticket_review_runs` held the work items of `14-work-items.md`. They
+are gone with the feature; `STORE-025` is the step that drops them from an existing database.
 
 `dbml_layouts` holds where a person dragged each table of a schema document, one row per
 `(project_id, rel_path, table_key)`. The unique index `idx_dbml_layouts_key` is not an optimisation:
@@ -536,17 +468,16 @@ neither a project nor a workspace: a connection is a thing on the developer's ma
 staging database is read from whichever folder happens to be open. **No migration step**, and no
 index: it is read whole, and a developer has a handful of connections rather than thousands.
 
-That is 23 tables total (`workspaces`, `projects`, `review_contexts`, `workspace_prompts`,
+Those are 20 tables (`workspaces`, `projects`, `review_contexts`, `workspace_prompts`,
 `review_runs`, `workspace_skills`, `workspace_agents`, `workspace_mcps`, `app_settings`,
-`activity_log`, `job_history`, `conversation_titles`, `tickets`, `ticket_links`,
-`ticket_review_runs`, `api_collections`, `api_folders`,
+`activity_log`, `job_history`, `conversation_titles`, `api_collections`, `api_folders`,
 `api_requests`, `api_environments`, `api_history`, `api_cookies`, `dbml_layouts`,
-`db_connections`) and 10 indexes
+`db_connections`) and 8 indexes
 (`idx_review_runs_pr`, `idx_activity_log_project`, `idx_job_history_project`,
-`idx_tickets_identity`, `idx_ticket_review_runs_branch`,
 `idx_api_folders_parent`, `idx_api_requests_parent`,
-`idx_api_history_time`, `idx_api_cookies_key`, `idx_dbml_layouts_key` — the last two and
-`idx_tickets_identity` are `UNIQUE`).
+`idx_api_history_time`, `idx_api_cookies_key`, `idx_dbml_layouts_key` — the last two are
+`UNIQUE`). The tables written since — the agents', their tasks', the context folders — are in their
+own documents; `backend/storage/storage_test.go` counts all of them (27 tables, 12 indexes).
 
 `idx_activity_log_project` and `idx_job_history_project` are **not** 1.7.2's. Both tables are
 append-only and never purged, and every read of either filters by `project_id` and orders by
@@ -618,7 +549,8 @@ below.
 19. `add_enabled_to_workspace_skills`
 20. `add_provider_to_workspace_agents`
 21. `AddGitIdentityToWorkspaces` — adds `git_name` and `git_email` (WS-008).
-22. `AddAdoOrgToWorkspaces` — adds `ado_org` and `ado_project` (WI-005).
+22. `AddAdoOrgToWorkspaces` — added `ado_org` and `ado_project` for the work items. Removed in
+    3.46.0: the last step, `drop work items` (`STORE-025`), drops both columns instead.
 
 **Steps 21 and 22 were missing from this list** and were added in the Go port (Phase 2). They are
 named in the `workspaces` DDL comments above but never appeared in the call order, so an
@@ -1245,6 +1177,25 @@ booleans there and `0`/`1` here.
 **Edge cases**: nothing about the folder's contents is stored — only where it is and what the
 person said it is for.
 **Frontend dependency**: `ContextFoldersSettings.tsx`.
+**Markers**: none
+
+### STORE-025 The work items are dropped from a database that had them
+**Implementation**: `backend/storage/migrations.go` (`dropWorkItems`, the last step) ·
+`backend/storage/schema.sql`
+**Behaviour**: written here, not ported. 3.46.0 removed the work items (`14-work-items.md`), and on
+the next start the last migration step removes what they kept:
+- the tables `ticket_review_runs`, `ticket_links` and `tickets`, children first, with their indexes;
+- the columns `workspaces.ado_org` and `workspaces.ado_project`, each only when `has_column` finds it;
+- the `workspace_prompts` rows of kind `ticket_review_standard`;
+- the `app_settings` rows of the `ticket_review` task (`ai_provider_ticket_review`,
+  `{provider}_ticket_review_model`…) and `tickets_root_dir`;
+- the `job_history` rows of kind `ticket-review`, which the Activity list has no way left to show.
+
+Every statement is a no-op once done, so the step runs on every launch like the others.
+**Edge cases**: the mirror folder (`~/CodeFlow/tickets`, or wherever `tickets_root_dir` pointed) is
+**not** deleted. A migration that removes files on disk the person may have opened or kept is not
+one to run unasked. Nothing reads the folder any more.
+**Frontend dependency**: none.
 **Markers**: none
 
 ## Test coverage

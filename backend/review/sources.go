@@ -8,8 +8,8 @@ import (
 // GroundingSources turns a parsed diff into what a review's findings are checked against
 // (REVIEW-041).
 //
-// Exported for the analysis of local changes and the review against a work item, which hold their
-// findings to the code the same way and build their diff elsewhere (`backend/tickets`).
+// Exported for the analysis of local changes, which holds its findings to the code the same way and
+// builds its diff elsewhere (`backend/changereview`).
 //
 // The same function serves both routes of a pull-request review. A review against a clone hands it a diff with whole-file
 // context, so every line of every changed file can be searched; a review from a link hands it the

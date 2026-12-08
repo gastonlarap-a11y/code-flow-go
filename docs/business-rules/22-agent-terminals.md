@@ -640,10 +640,10 @@ a changed file opened the field; Enter saved the comment under the line; "With c
 
 ### AGT-025 The AI's review of an agent's work
 **Implementation**: `backend/agentwork/check.go` (`Review`, `RegisterReview`) ·
-`backend/tickets/review.go` (`ReviewWorktree`) · `frontend/src/components/agents/WorkReviewPanel.tsx`
+`backend/changereview/changereview.go` (`ReviewWorktree`) · `frontend/src/components/agents/WorkReviewPanel.tsx`
 · `frontend/src/lib/agents/workCheck.ts` (`reviewFindingsForAgent`)
 **Behaviour**: written here, not ported. `review_agent_work(repoPath, branch, target, projectId,
-runId)` has the AI review what the worktree of `branch` changed over `target` and answers the
+runId, storyUrl)` has the AI review what the worktree of `branch` changed over `target` and answers the
 review's markdown. It is the analysis of local changes (AI-024) pointed at another checkout, not a
 second pipeline: the same template (`analyze_template`), contexts, MCP servers, routing key
 (`analyze`), structured output and grounding (REVIEW-041). What differs:
@@ -654,7 +654,8 @@ second pipeline: the same template (`analyze_template`), contexts, MCP servers, 
 - **Nothing is stored.** No `job_history` row is written, done or failed: filed under the project,
   the answer would stand in for the last analysis of the project's own changes. It lives as long
   as the dialog, like the check's report, and is dropped when the target changes.
-- **No work item is judged**: an agent's branch has none linked.
+- **A user story is optional**: the person may paste the address of the story the agent's task was
+  written for, and the review reads it like any other (`24-user-story.md`, `STORY-004`).
 
 `runId` streams the run on `ai:output` and stops it with `cancel_ai_run`. The dialog shows the
 findings as cards without "Fix with AI" — that writes into the user's checkout, and these are about

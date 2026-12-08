@@ -501,63 +501,24 @@ enumerated exhaustively ("all encode it") and it is not in it.
 
 ## Azure Boards (work items)
 
-`src/CodeFlow.App/Providers/Azure/AzureWorkItemClient.cs`, a sibling of `AzureClient` rather than
-part of it: pull requests and work items are separate features that share a host. They share the
-transport (`AzureClient.GetAsync`, `SendJsonAsync`, `OrgSegment`, `GetBytesAsync`), so a refused PAT
-is reported here exactly as `DIVERGENCE-PROV-b` specifies and organisation normalisation cannot
-drift between the two.
+`backend/providers/azureworkitems.go`, a sibling of the pull-request client rather than part of it:
+the two share a host and a transport, so a refused PAT is reported here exactly as
+`DIVERGENCE-PROV-b` specifies and organisation normalisation cannot drift between them.
 
-**One write, and it is a comment.** Everything else reads. `AddCommentAsync` posts a review verdict
-onto a work item when somebody presses a button (`14-work-items.md`, `WI-022`); no transition verb
-exists here and its absence is asserted. This section described the client as read-only while
-`WI-022` already named its one writing method — the table below now carries it, so the two agree.
+**One read, and nothing else.** Since 3.46.0 the only caller is the user story a review reads
+(`24-user-story.md`, `STORY-001`), and it needs one work item:
 
 | Operation | Call |
 |---|---|
 | One work item | `GET {org}/{project}/_apis/wit/workitems/{id}?$expand=all&api-version=7.1` |
-| Batch, max **200** ids | `POST .../wit/workitemsbatch?api-version=7.1`, `errorPolicy: omit` |
-| Query | `POST .../wit/wiql?$top=N&api-version=7.1` → **ids only** |
-| Teams | `GET {org}/_apis/projects/{project}/teams?api-version=7.1` |
-| Iterations | `GET .../{team}/_apis/work/teamsettings/iterations?api-version=7.1` |
-| Sprint contents | `GET .../iterations/{id}/workitems?api-version=**7.1-preview.1**` |
-| Work item types | `GET .../wit/workitemtypes?api-version=7.1` |
-| A type's fields | `GET .../wit/workitemtypes/{type}/fields?api-version=7.1` |
-| Comments (read) | `GET .../wit/workItems/{id}/comments?api-version=**7.1-preview.4**` |
-| Comment (write) | `POST .../wit/workItems/{id}/comments?api-version=**7.1-preview.4**`, `{ text: html }` |
-| Attachment | `GET {relation.url}?fileName=…&download=true&api-version=7.1` |
-| Web URL | `https://dev.azure.com/{org}/{project}/_workitems/edit/{id}` |
 
-### PROV-045 WIQL must name the project in its `WHERE` clause
-
-**Implementation**: `AzureWorkItemClient.QueryIdsAsync` · `backend/providers/azureworkitems.go` (`QueryIDs`)
-**Behaviour**: the method takes an optional *condition*, never a whole query, and composes
-`SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '{project}' [AND (…)]`. No caller
-can send a query without the project clause.
-**Why it is a rule and not a preference**: the project segment in the URL does not reliably filter
-the query, and what happens without the clause **differs by organisation**. Measured on 2026-08-10
-against two real ones:
-
-| Organisation | Clause-less query on the project-scoped URL |
-|---|---|
-| A (5 projects) | `HTTP 200`, correct `queryType: flat` and columns, **zero rows on every project** |
-| B | `HTTP 200`, **every work item the project had** |
-
-Neither is an error, and that is the trap: the first is indistinguishable from "this board is
-empty", and nothing announces which behaviour an organisation has. A rule that cannot be forgotten
-beats one that only bites on somebody else's tenant, so the client cannot express the clause-less
-form at all.
-**Edge cases**: a project name containing `'` is escaped by doubling, as WIQL requires; unescaped
-it is a syntax error surfacing as an opaque 400. The response carries ids whatever the `SELECT`
-names, so every query is followed by a batch read.
-
-### PROV-046 Two endpoints are preview-only, at different suffixes
-
-**Implementation**: `AzureWorkItemClient.CommentsApiVersion`, `IterationWorkItemsApiVersion` · `backend/providers/azureworkitems.go` (`azureCommentsAPIVersion`, `azureIterationItemsAPIVersion`)
-**Behaviour**: comments are pinned to `7.1-preview.4` and an iteration's work items to
-`7.1-preview.1`. A plain `7.1` is rejected on both with a 400 demanding the suffix — the same trap
-`connectionData` documents above.
-**Edge cases**: these are the two literals in the file most likely to be "tidied" into consistency
-with their neighbours. `AzureWorkItemClientTests` asserts both strings exactly.
+The rest of the client was removed with the work items (`14-work-items.md`): the 200-id batch, WIQL
+queries, teams, iterations and sprint contents, work-item types and their fields, comments (read and
+write) and attachments. So were the rules only they needed: `PROV-045` (a WIQL query must name its
+project in the `WHERE` clause, because a clause-less one answers `200` with no rows on some
+organisations and every work item on others) and `PROV-046` (comments and an iteration's work items
+are preview-only, at `7.1-preview.4` and `7.1-preview.1`). Both are in this file's history before
+3.46.0; whoever brings either endpoint back should read them first.
 
 ### PROV-047 A work item's fields cannot be a record
 
@@ -570,9 +531,9 @@ name, and a fixed record would drop every custom field.
 **Edge cases**: values are not all strings — `System.AssignedTo` is an identity object and
 `System.CommentCount` a number — so reading one as the wrong type is a caller's decision where it
 matters rather than a deserialisation failure that loses the whole work item. The Go port makes that
-decision in two named readers, `Text` and `Identity`, each answering `""` for a field that is absent
-**or** of the wrong shape: every caller here wants "the title, or nothing", and a process that made
-`System.Title` an object would otherwise fail a sync rather than render a blank title.
+decision in a named reader, `Text`, answering `""` for a field that is absent **or** of the wrong
+shape: every caller here wants "the title, or nothing", and a process that made `System.Title` an
+object would otherwise fail a story's read rather than leave its title blank.
 
 ### PROV-048 Work-item addresses are parsed apart from PR links
 

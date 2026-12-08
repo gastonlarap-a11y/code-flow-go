@@ -101,11 +101,11 @@ func TestWorkspaceFieldNamesMatchTheRenderer(t *testing.T) {
 	require.NoError(t, json.Unmarshal(out, &fields))
 	for _, name := range []string{
 		"id", "name", "icon", "color", "sort_order", "created_at",
-		"git_name", "git_email", "ado_org", "ado_project",
+		"git_name", "git_email",
 	} {
 		assert.Contains(t, fields, name)
 	}
-	assert.Len(t, fields, 10, "an extra field is one the renderer's type does not declare")
+	assert.Len(t, fields, 8, "an extra field is one the renderer's type does not declare")
 }
 
 // Nullable columns must arrive as `null`, never omitted: the renderer types them as `T | null` and
@@ -116,7 +116,7 @@ func TestNullableFieldsArriveAsNullRatherThanOmitted(t *testing.T) {
 	out := call(t, svc, "create_workspace", `{"name":"Work"}`)
 
 	assert.Contains(t, string(out), `"git_name":null`)
-	assert.Contains(t, string(out), `"ado_org":null`)
+	assert.Contains(t, string(out), `"git_email":null`)
 }
 
 func TestProjectFieldNamesMatchTheRenderer(t *testing.T) {
@@ -272,39 +272,6 @@ func TestClearingTheGitIdentityStoresNullRatherThanEmpty(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, got.GitName, "empty means 'use the global identity', which is stored as NULL")
 	assert.Nil(t, got.GitEmail)
-}
-
-// `WI-005`: the two ticket-account columns are written and cleared as a pair, because a board
-// project name without the organisation it was listed from addresses nothing.
-func TestTheTicketAccountColumnsAreWrittenTogether(t *testing.T) {
-	store := newStore(t)
-	w := seedWorkspace(t, store)
-	org, project := "contoso", "Payments"
-
-	require.NoError(t, store.SetWorkspaceTicketAccount(t.Context(), w.ID, &org, &project))
-	got, err := store.GetWorkspace(t.Context(), w.ID)
-	require.NoError(t, err)
-	require.NotNil(t, got.ADOOrg)
-	assert.Equal(t, "contoso", *got.ADOOrg)
-	require.NotNil(t, got.ADOProject)
-	assert.Equal(t, "Payments", *got.ADOProject)
-
-	// Changing the organisation clears the project in the same write, which is what the renderer
-	// sends: the previous board belonged to the previous organisation.
-	other := "acme"
-	require.NoError(t, store.SetWorkspaceTicketAccount(t.Context(), w.ID, &other, nil))
-	got, err = store.GetWorkspace(t.Context(), w.ID)
-	require.NoError(t, err)
-	assert.Equal(t, "acme", *got.ADOOrg)
-	assert.Nil(t, got.ADOProject)
-
-	// Blank is stored as NULL: an empty string here would read as a chosen board with no name.
-	blank := "   "
-	require.NoError(t, store.SetWorkspaceTicketAccount(t.Context(), w.ID, &blank, &blank))
-	got, err = store.GetWorkspace(t.Context(), w.ID)
-	require.NoError(t, err)
-	assert.Nil(t, got.ADOOrg)
-	assert.Nil(t, got.ADOProject)
 }
 
 // The lookup git makes before every commit: which identity does this directory commit under?
@@ -555,9 +522,6 @@ func TestUnknownPromptKindFallsBackRatherThanFailing(t *testing.T) {
 	assert.Equal(t, `""`, string(call(t, svc, "default_workspace_prompt", `{"kind":"sdd_stages"}`)))
 }
 
-// WI-011's guard. Every kind the Settings → Review editor offers resolves to its **own** built-in
-// default. The ticket standard used to fall through to the pull request one, so "restore default"
-// handed the user a prompt without the acceptance-criteria verdict its parser needs.
 func TestTheCodeMapsServerNameIsRefusedWhenSaved(t *testing.T) {
 	svc, store := newService(t)
 	w := seedWorkspace(t, store)
@@ -580,6 +544,7 @@ func TestConsoleInstructionsDefaultToNothing(t *testing.T) {
 	assert.JSONEq(t, `""`, string(got))
 }
 
+// Every kind the Settings → Review editor offers resolves to its **own** built-in default.
 func TestEveryEditablePromptKindHasItsOwnDefault(t *testing.T) {
 	svc, _ := newService(t)
 	cases := []struct {
@@ -587,7 +552,6 @@ func TestEveryEditablePromptKindHasItsOwnDefault(t *testing.T) {
 		prompt string
 	}{
 		{"review_standard", ai.PromptPRReviewStandard},
-		{"ticket_review_standard", ai.PromptTicketReviewStandard},
 		{"pr_description", ai.PromptPRDescription},
 	}
 	for _, c := range cases {

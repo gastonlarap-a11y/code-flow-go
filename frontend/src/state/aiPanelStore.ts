@@ -3,20 +3,12 @@ import { create } from "zustand";
 /** The three things the AI panel can be showing. */
 export type AiTab = "chat" | "analyze" | "pr";
 
-/**
- * Which code a review looks at. The wire spelling of the sidecar's `ReviewScope`.
- *
- * One of the two axes the review panel exposes; the other is `withTicket`. They used to be welded
- * together — one tab was always the working tree and never the ticket, the other always the whole
- * branch — so two of the four combinations did not exist. The one that was wanted and missing is
- * `branch` with no ticket: reviewing what you have before opening a pull request.
- */
+/** Which code a review looks at: the uncommitted tree, or the branch's whole contribution. */
 export type ReviewScope = "working" | "branch";
 
 /** What a caller wants the review controls set to before the panel appears. */
 export interface ReviewIntent {
   scope?: ReviewScope;
-  withTicket?: boolean;
 }
 
 interface AiPanelState {
@@ -26,20 +18,20 @@ interface AiPanelState {
    * Without this, every analyze activity resolved to the newest run and aliased onto one result. */
   selectedJobId: string | null;
   /**
-   * Which diff the review reads, and whether the branch's work item is judged too.
-   *
-   * <b>Shared state rather than the section's own, because three places set it.</b> The panel's
-   * controls, the "analyse" button in `ChangesPanel`, and the pre-commit ticket gate all open this
-   * tab meaning different things — and a gate that offers to review against your ticket has to
-   * arrive with the box ticked. `prStore.reviewLevel` is shared for exactly this reason.
+   * Which diff the review reads. Shared state rather than the section's own, because two places
+   * set it: the panel's controls and the buttons in `ChangesPanel`.
    */
   scope: ReviewScope;
-  withTicket: boolean;
+  /**
+   * The user story the next review reads, as typed (STORY-004). Kept here rather than in the
+   * section so switching tabs does not lose what was pasted; blank means none.
+   */
+  storyUrl: string;
 
   /** The user picked a tab. Only moves the tab — a pinned analysis stays pinned. */
   setTab: (tab: AiTab) => void;
   setScope: (scope: ReviewScope) => void;
-  setWithTicket: (withTicket: boolean) => void;
+  setStoryUrl: (storyUrl: string) => void;
   /**
    * Show the review panel, optionally saying which combination is meant.
    *
@@ -84,19 +76,18 @@ interface AiPanelState {
 export const useAiPanelStore = create<AiPanelState>((set) => ({
   tab: "chat",
   selectedJobId: null,
-  // The cheapest combination, and the only one that starts by itself: the working tree, judged on
-  // its own. Anything else is a deliberate click.
+  // The cheapest combination, and the only one that starts by itself: the working tree, with no
+  // story. Anything else is a deliberate click.
   scope: "working",
-  withTicket: false,
+  storyUrl: "",
   setTab: (tab) => set({ tab }),
   setScope: (scope) => set({ scope }),
-  setWithTicket: (withTicket) => set({ withTicket }),
+  setStoryUrl: (storyUrl) => set({ storyUrl }),
   showAnalyze: (intent) =>
     set({
       tab: "analyze",
       selectedJobId: null,
       ...(intent?.scope === undefined ? {} : { scope: intent.scope }),
-      ...(intent?.withTicket === undefined ? {} : { withTicket: intent.withTicket }),
     }),
   showAnalyzeJob: (jobId) => set({ tab: "analyze", selectedJobId: jobId }),
   showChat: () => set({ tab: "chat", selectedJobId: null }),

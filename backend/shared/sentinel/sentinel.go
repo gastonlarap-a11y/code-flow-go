@@ -22,7 +22,7 @@
 package sentinel
 
 // The startsWith family. Each is matched at position 0 of the error message by the renderer, so
-// the whole "never wrap" rule above exists to protect these eight strings.
+// the whole "never wrap" rule above exists to protect these six strings.
 const (
 	// CheckoutConflict prefixes a checkout blocked by local changes (XLANG-002).
 	// renderer: src/state/repoStore.ts
@@ -48,13 +48,6 @@ const (
 
 	// NothingToAnalyze prefixes a refusal to analyse an empty working tree (XLANG-015).
 	NothingToAnalyze = "NOTHING_TO_ANALYZE: "
-
-	// TicketNotLinked and TicketSyncFailed prefix the two ticket-review refusals (XLANG-017).
-	// The renderer treats them differently on purpose: it renders a calm empty state for
-	// TicketNotLinked and a real error for TicketSyncFailed, because hiding a sync failure behind
-	// an empty state is how a review silently stops running.
-	TicketNotLinked  = "TICKET_NOT_LINKED: "
-	TicketSyncFailed = "TICKET_SYNC_FAILED: "
 )
 
 // The AI run markers (XLANG-003). The renderer matches these with `includes`, not `startsWith`,

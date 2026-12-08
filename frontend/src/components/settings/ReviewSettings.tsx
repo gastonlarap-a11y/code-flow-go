@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Database, MessageSquareText, ShieldCheck, SquarePen, Ticket, type LucideIcon } from "lucide-react";
+import { Database, MessageSquareText, ShieldCheck, SquarePen, type LucideIcon } from "lucide-react";
 import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
 import { ReviewContextEditor } from "./ReviewContextEditor";
 import { ReviewMemoriesSettings } from "./ReviewMemoriesSettings";
@@ -13,11 +13,10 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import type { TranslationKey } from "../../lib/i18n/translations";
 
-type TabId = "standard" | "ticket" | "context" | "prDesc" | "memories";
+type TabId = "standard" | "context" | "prDesc" | "memories";
 
 const TABS: { id: TabId; labelKey: TranslationKey; icon: LucideIcon }[] = [
   { id: "standard", labelKey: "settings.reviewTabStandard", icon: ShieldCheck },
-  { id: "ticket", labelKey: "settings.reviewTabTicket", icon: Ticket },
   { id: "context", labelKey: "settings.reviewTabContext", icon: MessageSquareText },
   { id: "prDesc", labelKey: "settings.reviewTabPrDesc", icon: SquarePen },
   { id: "memories", labelKey: "settings.reviewTabMemories", icon: Database },
@@ -55,9 +54,9 @@ export function ReviewSettings() {
       />
 
       <div {...tabPanelProps("cf-review-tab", tab)}>
-      {(tab === "standard" || tab === "ticket") && <ReviewOutputModeSetting />}
-      {/* Every judging run answers in it — a pull request's, a ticket's (REVIEW-053). */}
-      {(tab === "standard" || tab === "ticket") && <ReviewLanguageSetting />}
+      {tab === "standard" && <ReviewOutputModeSetting />}
+      {/* Every judging run answers in it (REVIEW-053). */}
+      {tab === "standard" && <ReviewLanguageSetting />}
       {/* Only a pull-request review is verified (REVIEW-042), so the switch sits with its standard. */}
       {tab === "standard" && <ReviewVerificationSetting />}
       {/* What a fix for one of those findings is checked with (AI-062). */}
@@ -68,15 +67,6 @@ export function ReviewSettings() {
           hintKey="settings.reviewStandardHint"
           placeholderKey="settings.reviewStandardPlaceholder"
           resetConfirmKey="settings.reviewStandardResetConfirm"
-          warnOwnOutputFormat
-        />
-      )}
-      {tab === "ticket" && (
-        <WorkspacePromptEditor
-          kind="ticket_review_standard"
-          hintKey="settings.ticketStandardHint"
-          placeholderKey="settings.ticketStandardPlaceholder"
-          resetConfirmKey="settings.ticketStandardResetConfirm"
           warnOwnOutputFormat
         />
       )}

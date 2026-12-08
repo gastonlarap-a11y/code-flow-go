@@ -6,10 +6,12 @@ import { ThinkingOrb } from "../common/ThinkingOrb";
 import { AiErrorBanner } from "../ai/AiErrorBanner";
 import { AiRunLog } from "../ai/AiRunLog";
 import { FindingCard } from "../ai/FindingCard";
+import { StoryUrlField } from "../ai/StoryUrlField";
 import { reviewAgentWork } from "../../lib/ipc/commands";
 import { NOTHING_TO_ANALYZE_PREFIX } from "../../lib/analyzeRefusal";
 import { parseClaudeError, type ClaudeErrorInfo } from "../../lib/claudeError";
 import { renderMarkdown } from "../../lib/markdown";
+import { isStoryUrl } from "../../lib/storyUrl";
 import { parseAnalysis, type ParsedAnalysis } from "../../lib/parseAnalysis";
 import { isCancellation, newRunId, useAiRunStore } from "../../state/aiRunStore";
 import { useT } from "../../state/languageStore";
@@ -45,6 +47,8 @@ export function WorkReviewPanel({
   const projectId = session.projectId;
   const [run, setRun] = useState<Run>({ kind: "idle" });
   const [logExpanded, setLogExpanded] = useState(false);
+  // The user story the agent's task was written for, when the person attaches one (STORY-004).
+  const [storyUrl, setStoryUrl] = useState("");
 
   // A review reads its methodology and its engine from the project's workspace: no project, no
   // review to offer.
@@ -57,7 +61,14 @@ export function WorkReviewPanel({
     // Before the call: the listener has to be attached before the engine prints its first line.
     useAiRunStore.getState().start(runId);
     try {
-      const answer = await reviewAgentWork({ repoPath: worktree.repoPath, branch: worktree.branch, target, projectId, runId });
+      const answer = await reviewAgentWork({
+        repoPath: worktree.repoPath,
+        branch: worktree.branch,
+        target,
+        projectId,
+        runId,
+        storyUrl,
+      });
       onReview(parseAnalysis(answer));
       setRun({ kind: "idle" });
     } catch (e) {
@@ -72,16 +83,18 @@ export function WorkReviewPanel({
   };
 
   const running = run.kind === "running";
+  const storyUrlUsable = !storyUrl.trim() || isStoryUrl(storyUrl);
   const findings = review?.findings ?? [];
 
   return (
     <section className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-3">
       <div className="flex items-center gap-2">
         <h3 className="flex-1 font-semibold">{t("agents.review.title")}</h3>
-        <Button size="sm" icon={Sparkles} disabled={running} onClick={() => void start()}>
+        <Button size="sm" icon={Sparkles} disabled={running || !storyUrlUsable} onClick={() => void start()}>
           {t(review ? "agents.review.again" : "agents.review.run")}
         </Button>
       </div>
+      <StoryUrlField value={storyUrl} onChange={setStoryUrl} disabled={running} />
       {run.kind === "idle" && !review && <p className="text-badge text-[var(--cf-text-muted)]">{t("agents.review.hint", { target })}</p>}
 
       {run.kind === "running" && (

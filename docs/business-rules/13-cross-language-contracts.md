@@ -38,19 +38,18 @@ sentence above warns about, arriving through the one door the fixture does not c
 `backend/review/promptcontract_test.go` closes it: every literal the parser matches is asserted
 present in both standards, an answer shaped the way the standard demonstrates is run through
 `ParseFindings`, and the 58-line finding-format block the two standards share is asserted
-byte-identical — which it must be, because `ReviewMemory` reconciles a ticket review and a
-pull-request review with one parser, and two dialects would make re-review report every finding as
-new. Found by the Phase 9 inventory audit (`tools/inventory`), as `Ai/PromptsTests`.
+byte-identical — which it must be, because `ReviewMemory` reconciled a ticket review and a
+pull-request review with one parser (until 3.46.0 removed the ticket review), and two dialects would
+make re-review report every finding as new. Found by the Phase 9 inventory audit (`tools/inventory`), as `Ai/PromptsTests`.
 
 A structured answer's `evidence` field (`REVIEW-041`) is not part of this contract: it is consumed
 in Go before the markdown exists and no parser on either side ever sees it.
 
 **Since 3.15 the producer is code, not a prompt** (AI-060). A structured run's markdown is written by
 `backend/findings.Render`; its golden files (`backend/findings/testdata/*.golden.md`) are asserted
-byte-for-byte in Go, parsed by `ParseFindings` and `ParseVerdict` there, and by `parseAnalysis` and
-`parseTicketVerdict` in `frontend/src/lib/findingsRender.crosslang.test.ts`. The prompt half now lives
-in one code-owned file per format (`OUTPUT_FORMAT_FINDINGS_MARKDOWN.txt`,
-`OUTPUT_FORMAT_TICKET_MARKDOWN.txt`), used in legacy mode by all three judging runs, so the
+byte-for-byte in Go, parsed by `ParseFindings` there, and by `parseAnalysis` in
+`frontend/src/lib/findingsRender.crosslang.test.ts`. The prompt half now lives in one code-owned file,
+`OUTPUT_FORMAT_FINDINGS_MARKDOWN.txt`, used in legacy mode by every judging run, so the
 byte-identity check between the two standards is gone — there is one copy left to drift.
 `promptcontract_test.go` now pins those files' literals and that no built-in standard carries a
 format of its own again.
@@ -204,13 +203,13 @@ it is not a duplicated literal, but it is a downstream dependency on the untagge
 
 ### XLANG-004 The AI task keys and the settings-key templates
 **Implementation**: `src/CodeFlow.App/Ai/AiRouting.cs` (`Tasks`) · `backend/ai/routing.go` · `frontend/src/lib/aiTasks.ts`, whose own comment says "Must match the sidecar's `AiTask` keys — these strings are the contract"
-**Behaviour**: Eleven task keys form the settings namespace for per-task AI routing. The
+**Behaviour**: Ten task keys form the settings namespace (eleven until `ticket_review` left with the work items in 3.46.0) for per-task AI routing. The
 frontend declares them independently and its own comment states they "must match the sidecar's
 `AiTask` keys". `diagram` was added after the port (AI-057, `20-archify-diagrams.md`); it has no
 C# counterpart, and `frontend/src/lib/aiTasks.test.ts` pins the frontend half of the list.
 
 `
-chat  commit  analyze  review  pr_description  fix  conflict  inline  ticket_review  dbml  diagram
+chat  commit  analyze  review  pr_description  fix  conflict  inline  dbml  diagram
 `
 
 `AiRoutingTests.The_ten_task_keys_are_verbatim` spells the list out rather than reading it from the
@@ -518,7 +517,7 @@ half is tested against a fake server only: there is no organisation here to meas
 ---
 
 ### XLANG-015 The nothing-to-analyse error prefix
-**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` (`NothingToAnalyzePrefix`) · `src/CodeFlow.App/Ai/AiTurn.cs` · `frontend/src/lib/analyzeRefusal.ts` · `frontend/src/state/jobsStore.ts` · `backend/ai/changes.go` (`ErrNothingToAnalyze`), `backend/tickets/commands.go` (`reviewSentinels`)
+**Implementation**: `src/CodeFlow.App/Ai/AiOperations.cs` (`NothingToAnalyzePrefix`) · `src/CodeFlow.App/Ai/AiTurn.cs` · `frontend/src/lib/analyzeRefusal.ts` · `frontend/src/state/jobsStore.ts` · `backend/ai/changes.go` (`ErrNothingToAnalyze`), `backend/changereview/changereview.go` (`reviewSentinels`)
 **Behaviour**: A pre-commit analysis of a clean working tree is refused before the model is invoked,
 and the error carries a sentinel so the frontend shows an empty state rather than a failure banner.
 
@@ -556,91 +555,22 @@ that is stripped at the bridge (`frontend/src/lib/bridge/host.ts`) and is not pa
 
 ---
 
-### XLANG-016 The acceptance-criteria verdict block
-**Implementation**: `src/CodeFlow.App/Ai/Prompts/DEFAULT_TICKET_REVIEW_STANDARD.txt` · `src/CodeFlow.App/Tickets/TicketVerdict.cs` · `frontend/src/lib/parseTicketVerdict.ts` · `backend/tickets/verdict.go` (`ParseVerdict`, `SplitReview`)
-**Behaviour**: a ticket review closes with two sections whose headers and field labels are payload,
-not prose. Two parsers match on them, one per language, and the prompt is what makes the model emit
-them.
-
-**The prompt is the third party, and since Phase 9 it is pinned like the other two.**
-`backend/tickets/promptcontract_test.go` asserts that every literal `verdict.go` matches — both `##`
-headers, `### AC-1:`, and all seven field labels — is present in
-`DEFAULT_TICKET_REVIEW_STANDARD.txt`, and runs the prompt's own worked example through
-`ParseVerdict`. (Since 3.15 those literals live in `OUTPUT_FORMAT_TICKET_MARKDOWN.txt`, used in
-legacy mode, and a structured run's block is written by `findings.Render` — AI-060, whose golden
-file both parsers read.) Without it, renaming a header in the prompt is a change no test can see: the
-fixtures keep parsing, the renderer keeps rendering, and the coverage section is silently empty for
-every ticket from then on. Found by the Phase 9 inventory audit (`tools/inventory`).
-
-```
-## VERIFICACIÓN DE CRITERIOS DE ACEPTACIÓN
-
-### AC-{n}: {texto del criterio}
-Veredicto: cumple | no cumple | parcial | no verificable
-Evidencia: {ruta}:{líneas} — {por qué} | sin evidencia en el diff
-🎯 Confianza: {0-100}/100
-
-## VEREDICTO DE COBERTURA
-
-Cobertura: completa | incompleta | no verificable
-Faltante: …
-Fuera de alcance: …
-Resumen: …
-```
-
-**Inputs / outputs**: `TicketVerdict.Parse` returns the criteria table and the coverage block, or
-`null`; `parseTicketVerdict` does the same in the renderer. Both are **tolerant**: a missing or
-malformed section loses the verdict, never the answer, and the review renders as an ordinary
-analysis.
-
-**It cannot collide with `XLANG-001`, twice over.** `ReviewMemory.ParseFindings` and
-`parseAnalysis.ts` only recognise a `###` header carrying one of three emoji, a bracketed severity
-and an `F-NNN` id — `### AC-1:` has none of them, so it reads as prose to both. On top of that,
-`TicketVerdict.Split` / `splitTicketReview` cut the text at the criteria heading and hand the finding
-parsers the head only, which also keeps the criteria table out of `parseAnalysis`'s `summary`
-fallback on an answer with no findings.
-`TicketVerdictTests.ParseFindings_reads_the_same_findings_with_or_without_the_verdict_section`
-asserts the first defence on the *unsplit* text, so it proves the second one is belt and braces.
-
-**Four verdicts, and the unreadable one is `no verificable`.** Both normalisers map anything they
-cannot read onto `no verificable` rather than onto `cumple`: the prompt's own standing order is to
-prefer a false alarm to approving incomplete work, and a verdict that would not parse is not
-evidence that a criterion was met.
-
-**Markers**: `VERBATIM` (both headers, the four verdict words, the three coverage words and the
-labels `Veredicto:` / `Evidencia:` / `Cobertura:` / `Faltante:` / `Fuera de alcance:` / `Resumen:`).
-The accents are part of them; both parsers accept a dropped one on the two `##` headers only, the
-same allowance `parseAnalysis.ts` makes for `Ubicacion`.
-
-**Go port**: the two parsers read **one file**, `backend/tickets/testdata/crosslang-verdict.md`, from
-`backend/tickets/verdict_test.go` and `frontend/src/lib/parseTicketVerdict.crosslang.test.ts`. A
-fixture copied to each side would drift in exactly the way this contract exists to prevent, and the
-drift is silent: two parsers that disagree do not fail, they answer different things about whether a
-criterion was met. The same file also carries two ordinary findings, which is what proves the
-`XLANG-001` collision defence on the **unsplit** text.
+### XLANG-016 The acceptance-criteria verdict block — retired in 3.46.0
+A ticket review closed with two sections, the criteria table and the coverage verdict, whose headers
+and labels both a Go and a TypeScript parser read. They went with the work items
+(`14-work-items.md`), and with them `ParseVerdict`, `parseTicketVerdict`, the ticket output contract
+and schema, and the golden file both parsers read. The full contract is in this file's history
+before 3.46.0.
 
 ---
 
-### XLANG-017 The ticket-review refusal prefixes
-**Implementation**: `src/CodeFlow.App/Tickets/TicketReview.cs` (`NotLinkedPrefix`, `SyncFailedPrefix`) · `frontend/src/lib/analyzeRefusal.ts` · `backend/tickets/review.go` (`ErrNoTicketLinked`, `ErrTicketUnreadable`), `backend/tickets/commands.go` (`reviewSentinels`)
-**Behaviour**: two sentinels in the family of `NOTHING_TO_ANALYZE: `, both with a trailing space.
-
-`TICKET_NOT_LINKED: ` — the branch has no ticket. A **state**, not a failure: the section shows how
-to link one, and the row does not stand in for the branch's last real review
-(`analyzeRefusal.isTicketRefusal`).
-
-`TICKET_SYNC_FAILED: ` — the work item could not be read **and** nothing usable was cached. This one
-is a genuine failure and is reported as one. It is raised only when both halves are true: a fetch
-that fails over a cache holding the work item runs the review anyway and says how old the copy is,
-because refusing would also withhold the finding half of the answer, which never needed the network.
-
-**Inputs / outputs**: `TicketReview.RunAsync` throws `AiRunFailedException` with the prefix in front
-of a Spanish sentence. `isTicketRefusal` matches `TICKET_NOT_LINKED: ` and `NOTHING_TO_ANALYZE: `
-with `startsWith` and deliberately **not** `TICKET_SYNC_FAILED: ` — hiding a sync failure behind a
-calm empty state is how a review silently stops running.
-
-**Markers**: `VERBATIM` (both prefixes). They depend on the same `jobsStore.run` normalisation
-`XLANG-015` documents.
+### XLANG-017 The ticket-review refusal prefixes — retired in 3.46.0
+`TICKET_NOT_LINKED: ` (the branch has no ticket; a state, not a failure) and `TICKET_SYNC_FAILED: `
+(the work item could not be read and nothing was cached). Both went with the work items; nothing
+produces or matches them any more, and `backend/shared/sentinel` and `frontend/src/lib/bridge/host.test.ts`
+no longer list them. A user story that cannot be read fails with a plain message instead
+(`24-user-story.md`, `STORY-004`): there is no state to tell apart from a failure, because nobody
+attaches a story by accident.
 
 ---
 

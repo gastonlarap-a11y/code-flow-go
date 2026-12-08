@@ -48,6 +48,7 @@ vi.mock("../lib/prTarget", async (importOriginal) => {
     postFindings: vi.fn(),
     reviewDecision: vi.fn(() => Promise.resolve("none")),
     listCommentThreads: vi.fn(() => Promise.resolve([])),
+    review: vi.fn(() => Promise.resolve("Se ve bien")),
   };
 });
 
@@ -184,5 +185,23 @@ describe("STALE_REVIEW — the prefix is stripped and the message kept", () => {
     await usePrStore.getState().postReview(target, 7, "run-1", [], false, null);
 
     expect(usePrStore.getState().posted).toBe(true);
+  });
+});
+
+describe("the user story a review reads (STORY-004)", () => {
+  const link: PrTarget = { kind: "link", url: "https://github.com/acme/api/pull/7", workspaceId: "w1" };
+
+  test("reaches the review when the panel holds one", async () => {
+    usePrStore.getState().reviewPr(link, 7, undefined, "https://example.com/hu/42");
+
+    await vi.waitFor(() => expect(prTarget.review).toHaveBeenCalledOnce());
+    expect(prTarget.review.mock.lastCall?.[5]).toBe("https://example.com/hu/42");
+  });
+
+  test("is absent from a review started anywhere else", async () => {
+    usePrStore.getState().reviewPr(link, 7);
+
+    await vi.waitFor(() => expect(prTarget.review).toHaveBeenCalledOnce());
+    expect(prTarget.review.mock.lastCall?.[5]).toBe("");
   });
 });

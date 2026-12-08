@@ -73,13 +73,11 @@ func Migrate(ctx context.Context, db *DB) error {
 		{"workspace_skills.enabled", addEnabledToWorkspaceSkills},
 		{"workspace_agents.provider", addProviderToWorkspaceAgents},
 
-		// Not in `03-storage.md`'s numbered call order. Its own schema DDL names both steps in
-		// comments ("Added by AddGitIdentityToWorkspaces", "Both added by AddAdoOrgToWorkspaces
-		// for pre-existing databases") but the list of steps never mentions them — a gap found by
-		// running this package against a real 2.7.1 database, where the four columns exist and
-		// nothing here would have created them. The document is corrected in the same change.
+		// Not in `03-storage.md`'s numbered call order. Its own schema DDL names the step in a
+		// comment ("Added by AddGitIdentityToWorkspaces") but the list of steps never mentioned
+		// it — a gap found by running this package against a real 2.7.1 database, where the
+		// columns exist and nothing here would have created them.
 		{"workspaces git identity", addGitIdentityToWorkspaces},
-		{"workspaces ado columns", addAdoColumnsToWorkspaces},
 
 		// New since the port: `agent_tasks` shipped in 3.19 without what pipelines, races and
 		// teams keep on a task (23-agent-tasks.md).
@@ -97,6 +95,9 @@ func Migrate(ctx context.Context, db *DB) error {
 		{"agent effort columns", addAgentEffortColumns},
 		// New since the port: what the person said that began a turn, kept beside it (TASK-041).
 		{"agent run message", addMessageToAgentRuns},
+		// Removed since the port: the work items, replaced by a user story read for one review
+		// (STORE-025, 24-user-story.md).
+		{"drop work items", dropWorkItems},
 	}
 
 	for _, step := range steps {
@@ -594,15 +595,41 @@ func addGitIdentityToWorkspaces(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// addAdoColumnsToWorkspaces adds the Azure DevOps organisation and board project a workspace's
-// work items come from (WI-005). Null means "not chosen", and the resolution falls through to the
-// project's own link — a repository hosted on GitHub has no projects.ado_project at all, which is
-// why the workspace needs its own pair.
-func addAdoColumnsToWorkspaces(ctx context.Context, tx *sql.Tx) error {
+// dropWorkItems removes what the work items kept (STORE-025): their three tables, the board a
+// workspace's tickets came from, the ticket review's methodology, its settings and its runs in the
+// Activity list, which no longer has a way to show one. Each statement
+// is a no-op once done, so the step runs on every launch like the others.
+func dropWorkItems(ctx context.Context, tx *sql.Tx) error {
+	// Children first: both reference `tickets`.
+	for _, table := range []string{"ticket_review_runs", "ticket_links", "tickets"} {
+		if _, err := tx.ExecContext(ctx, "DROP TABLE IF EXISTS "+table); err != nil {
+			return fmt.Errorf("drop %s: %w", table, err)
+		}
+	}
 	for _, column := range []string{"ado_org", "ado_project"} {
-		if err := addColumn(ctx, tx, "workspaces", column, "TEXT"); err != nil {
+		present, err := hasColumn(ctx, tx, "workspaces", column)
+		if err != nil {
 			return err
 		}
+		if !present {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE workspaces DROP COLUMN "+column); err != nil {
+			return fmt.Errorf("drop workspaces.%s: %w", column, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM workspace_prompts WHERE kind = 'ticket_review_standard'`); err != nil {
+		return fmt.Errorf("drop the ticket review standard: %w", err)
+	}
+	// The ticket review's model, provider and tools (`ai_provider_ticket_review`,
+	// `{provider}_ticket_review_model`…) and where its mirrors were written.
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM app_settings WHERE key LIKE '%ticket\_review%' ESCAPE '\' OR key = 'tickets_root_dir'`); err != nil {
+		return fmt.Errorf("drop the ticket settings: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM job_history WHERE kind = 'ticket-review'`); err != nil {
+		return fmt.Errorf("drop the ticket review runs from history: %w", err)
 	}
 	return nil
 }

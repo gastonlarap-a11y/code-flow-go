@@ -28,6 +28,8 @@ type RunRequest struct {
 	JobID     string
 	Level     string
 	Agent     *ai.AgentOverride
+	// StoryURL is the user story the person attached; blank for none (STORY-004).
+	StoryURL string
 }
 
 // ErrPullRequestNotFound is what a pull request the host does not list answers.
@@ -83,6 +85,12 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 		return "", err
 	}
 
+	// Read before anything slow: a story that cannot be read stops the review here (STORY-004).
+	story, err := d.storyBriefing(ctx, request.StoryURL)
+	if err != nil {
+		return "", err
+	}
+
 	// Best-effort: offline, or an expired credential on a remote, must not block a review of what
 	// is already local.
 	if d.Fetcher != nil {
@@ -93,7 +101,8 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 	headSHA, _ := git.ResolveSHA(ctx, project.LocalPath, headRef)
 
 	previous, hasPrevious := d.previousRun(ctx, request.ProjectID, request.PRID)
-	if hasPrevious && headSHA != "" && AnalysedHead(previous.Meta) == headSHA {
+	// A story is new input even on an unchanged head, so a review that carries one always runs.
+	if hasPrevious && headSHA != "" && AnalysedHead(previous.Meta) == headSHA && story == nil {
 		// Nothing has been pushed since the last review. No model call, no rows: this path is a
 		// read and an early return, and saying so beats charging for the same answer twice.
 		return unchangedSince(headSHA), nil
@@ -118,6 +127,8 @@ func (d PipelineDeps) Run(ctx context.Context, request RunRequest) (string, erro
 	}
 	diff, coverage := git.ShapeForPrompt(files, git.PromptBudgetChars, nil)
 	briefing, calibration := d.briefing(ctx, host, project.ID, project.LocalPath, headRef, request.PRID)
+	// First of the briefing: what the change was written for frames everything read after it.
+	briefing = append(story, briefing...)
 
 	// A large change is read in parts (REVIEW-050). The whole diff is still shaped above: it is
 	// what the run stores, and what one reviewer reads when the answers cannot be joined.

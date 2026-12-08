@@ -30,12 +30,6 @@ type Workspace struct {
 	// conceivably make, and "not chosen" has to stay distinguishable from it.
 	GitName  *string `json:"git_name"`
 	GitEmail *string `json:"git_email"`
-
-	// Which Azure DevOps organisation and board project this workspace's work items come from
-	// (WI-005). Null falls through to the linked project's own — which a GitHub-hosted repository
-	// does not have, so the workspace is the only place it can be said.
-	ADOOrg     *string `json:"ado_org"`
-	ADOProject *string `json:"ado_project"`
 }
 
 // Project is one repository inside a workspace.

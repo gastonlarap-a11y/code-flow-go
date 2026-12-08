@@ -1,20 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw, ShieldCheck, Ticket as TicketIcon } from "lucide-react";
+import { RefreshCw, ShieldCheck } from "lucide-react";
 import { Button } from "../common/Button";
 import { IconButton } from "../common/IconButton";
 import { Select } from "../common/Select";
 import { StopSquare } from "../../lib/ui/icons";
 import { listBranches, reviewChanges } from "../../lib/ipc/commands";
 import { parseAnalysis, SHORT_SUMMARY_MAX } from "../../lib/parseAnalysis";
-import { parseTicketVerdict, splitTicketReview, ticketVerdictFromStored } from "../../lib/parseTicketVerdict";
 import { preferredBaseBranch } from "../../lib/branches";
-import { isRefusal, isTicketRefusal } from "../../lib/analyzeRefusal";
+import { isStoryUrl } from "../../lib/storyUrl";
+import { isRefusal } from "../../lib/analyzeRefusal";
 import { useJobsStore, EMPTY_JOBS } from "../../state/jobsStore";
 import { useAiPanelStore } from "../../state/aiPanelStore";
 import { useChatStore } from "../../state/chatStore";
-import { usePrStore } from "../../state/prStore";
 import { useRepoStore } from "../../state/repoStore";
-import { useTicketStore } from "../../state/ticketStore";
 import { uncommittedCount } from "../../lib/fileStatus";
 import { ChatAgentPicker } from "./ChatAgentPicker";
 import { useT } from "../../state/languageStore";
@@ -24,19 +22,15 @@ import { RunStats } from "../common/RunStats";
 import { CopyAnswer } from "../common/CopyAnswer";
 import { renderMarkdown } from "../../lib/markdown";
 import { FindingCard, QualityGateBadges, ReviewAfterword, SeverityCountBadges } from "./FindingCard";
-import { ReviewLevelSelector } from "./ReviewLevelSelector";
-import { PublishVerdict, TicketVerdictPanel, VerdictSummary } from "./TicketVerdictPanel";
+import { StoryUrlField } from "./StoryUrlField";
 import { AiErrorBanner } from "./AiErrorBanner";
 import { AiRunLog } from "./AiRunLog";
 import type { Project } from "../../types/domain";
 
 /**
- * The review of local changes, over the two axes it always had.
- *
- * <b>What is reviewed</b> — the uncommitted diff, or everything the branch contributes over a base —
- * and <b>what it is judged against</b> — code quality alone, or the branch's work item too. Those
- * were welded together into two tabs, so two of the four combinations did not exist; the one that
- * was wanted and missing is a whole-branch review with no ticket, before opening a pull request.
+ * The review of local changes: the uncommitted diff, or everything the branch contributes over a
+ * base (STORY-005). The person may attach the user story the change was written for; the review
+ * reads it and judges the change against it too (STORY-004).
  *
  * <b>The state machine below is older than the controls and survives them.</b> Its rules came out of
  * real failures: a refusal is not an analysis and must not stand in for one, a clean tree shows an
@@ -48,23 +42,15 @@ export function AnalyzeSection({ project }: { project: Project }) {
   const projectId = project.id;
   const selectedJobId = useAiPanelStore((s) => s.selectedJobId);
   const scope = useAiPanelStore((s) => s.scope);
-  const withTicket = useAiPanelStore((s) => s.withTicket);
+  const storyUrl = useAiPanelStore((s) => s.storyUrl);
   const setScope = useAiPanelStore((s) => s.setScope);
-  const setWithTicket = useAiPanelStore((s) => s.setWithTicket);
+  const setStoryUrl = useAiPanelStore((s) => s.setStoryUrl);
   const jobs = useJobsStore((s) => s.byProject[projectId] ?? EMPTY_JOBS);
 
   const branch = useRepoStore((s) => s.status?.current_branch ?? "");
-  const linked = useTicketStore((s) => s.linked);
-  const lastReview = useTicketStore((s) => s.lastReview);
-  const level = usePrStore((s) => s.reviewLevel);
-  const setLevel = usePrStore((s) => s.setReviewLevel);
 
   const [baseRef, setBaseRef] = useState("");
   const [branches, setBranches] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (branch) void useTicketStore.getState().loadBranchReview(projectId, branch);
-  }, [projectId, branch]);
 
   // The base is a guess the user can change, never a silent default: reviewing against the wrong
   // branch produces a diff that is not the branch's contribution, and nothing about the answer
@@ -86,7 +72,7 @@ export function AnalyzeSection({ project }: { project: Project }) {
   }, [project.local_path, branch]);
 
   // A specific past run is pinned by id when opened from the Activity list; otherwise show the
-  // project's most recent review of either kind. Selecting by id is what stops every entry from
+  // project's most recent review. Selecting by id is what stops every entry from
   // aliasing onto the newest run.
   //
   // A refusal is not a review, so it does not count as "the most recent" one — otherwise it stands
@@ -96,12 +82,7 @@ export function AnalyzeSection({ project }: { project: Project }) {
     () =>
       (selectedJobId
         ? jobs.find((j) => j.id === selectedJobId)
-        : jobs.find(
-            (j) =>
-              (j.kind === "analyze-changes" || j.kind === "ticket-review") &&
-              !isRefusal(j) &&
-              !isTicketRefusal(j),
-          )) ?? null,
+        : jobs.find((j) => j.kind === "analyze-changes" && !isRefusal(j))) ?? null,
     [jobs, selectedJobId],
   );
 
@@ -116,6 +97,7 @@ export function AnalyzeSection({ project }: { project: Project }) {
     // created on this side. The sidecar refuses too, for the tree committed between the two.
     if (nothingToAnalyze) return;
     if (scope === "branch" && !baseRef) return;
+    if (storyUrl.trim() && !isStoryUrl(storyUrl)) return;
 
     // The workspace's active SDD/Harness agent (if any) reviews as that role.
     const agent = useChatStore.getState().agentByProject[projectId] ?? null;
@@ -123,12 +105,11 @@ export function AnalyzeSection({ project }: { project: Project }) {
 
     const id = useJobsStore.getState().run({
       projectId,
-      kind: withTicket ? "ticket-review" : "analyze-changes",
+      kind: "analyze-changes",
       // A per-run time stamp in the label so each review is identifiable in the Activity list
-      // instead of every entry reading the same title.
-      label: withTicket && linked ? `${linked.external_id} · ${stamp}` : `${t("analyze.title")} · ${stamp}`,
-      task: (jobId) =>
-        reviewChanges({ projectId, jobId, branch, scope, withTicket, baseRef, level, agent }),
+      // instead of every entry reading the same title; a review that read a story says so.
+      label: `${t(storyUrl.trim() ? "analyze.titleWithStory" : "analyze.title")} · ${stamp}`,
+      task: (jobId) => reviewChanges({ projectId, jobId, branch, scope, baseRef, storyUrl, agent }),
     });
 
     // Pin this section to the run it just started, so its own result shows here and the Activity
@@ -142,9 +123,10 @@ export function AnalyzeSection({ project }: { project: Project }) {
    * <b>This names a premise that used to be silent.</b> `loading` treated "no job" as "one is on
    * its way", which was true only because a run always was — the section auto-started on open. The
    * moment a combination exists that does not auto-start, that reading leaves the panel spinning
-   * for ever. Only the cheapest combination starts by itself, and only on a fresh open.
+   * for ever. Only the cheapest combination starts by itself, and only on a fresh open: the working
+   * tree, with no story — a story is something the person pastes first, so they press the button.
    */
-  const autoStartEligible = scope === "working" && !withTicket && !nothingToAnalyze && !selectedJobId;
+  const autoStartEligible = scope === "working" && !storyUrl.trim() && !nothingToAnalyze && !selectedJobId;
 
   // Guarded with a ref rather than just checking `job`: React StrictMode double-invokes effects in
   // dev, and both invocations would otherwise see the same (still-null) `job` and each start their
@@ -162,8 +144,7 @@ export function AnalyzeSection({ project }: { project: Project }) {
 
   // A pinned refusal (opened from Activity) reads as the empty state — it is what it says. Unpinned
   // ones never reach here: they are filtered out of `job` above.
-  const idle =
-    (job !== null && (isRefusal(job) || isTicketRefusal(job))) || (nothingToAnalyze && !selectedJobId);
+  const idle = (job !== null && isRefusal(job)) || (nothingToAnalyze && !selectedJobId);
   const loading = !idle && (job?.status === "running" || (!job && autoStartEligible));
   // Everything below reads from the shown job, and when `idle` wins there is no job worth showing —
   // otherwise a stale run's banner or stop-notice renders underneath the empty state.
@@ -172,24 +153,10 @@ export function AnalyzeSection({ project }: { project: Project }) {
 
   // The live answer wins over the stored one: while a run is finishing, the last review is history.
   const answer = !idle && job?.status === "done" ? job.result : null;
-  const parsed = useMemo(() => {
-    if (answer) {
-      const { findings } = splitTicketReview(answer);
-      return { verdict: parseTicketVerdict(answer), analysis: parseAnalysis(findings), answer };
-    }
-    // Only when a ticket is in the question: the stored review is a ticket review, and showing it
-    // under an analysis nobody asked for would misreport what is on screen.
-    if (withTicket && lastReview && !job) {
-      const { findings } = splitTicketReview(lastReview.review_md);
-      return {
-        verdict: ticketVerdictFromStored(lastReview),
-        analysis: parseAnalysis(findings),
-        answer: lastReview.review_md,
-      };
-    }
-    return null;
-  }, [answer, withTicket, lastReview, job]);
+  const parsed = useMemo(() => (answer ? { analysis: parseAnalysis(answer), answer } : null), [answer]);
 
+  // An address that is not one is refused here, before a job exists, rather than by the run.
+  const storyUrlUsable = !storyUrl.trim() || isStoryUrl(storyUrl);
   const findings = parsed?.analysis.findings ?? [];
   const summary = parsed?.analysis.summary ?? "";
   return (
@@ -207,10 +174,9 @@ export function AnalyzeSection({ project }: { project: Project }) {
                   selfReportedGate={parsed.analysis.selfReportedGate}
                 />
               )}
-              {!loading && !error && (findings.length > 0 || parsed?.verdict) && (
+              {!loading && !error && findings.length > 0 && (
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-badge">
                   <SeverityCountBadges findings={findings} />
-                  {parsed?.verdict && <VerdictSummary verdict={parsed.verdict} />}
                 </div>
               )}
             </div>
@@ -221,7 +187,7 @@ export function AnalyzeSection({ project }: { project: Project }) {
               pending={loading}
               // Nothing to review is not something re-running fixes, so the button says so by being
               // unavailable rather than starting a run that fails.
-              disabled={nothingToAnalyze || (scope === "branch" && !baseRef)}
+              disabled={nothingToAnalyze || (scope === "branch" && !baseRef) || !storyUrlUsable}
               className="shrink-0"
               onClick={runReview}
             />
@@ -235,22 +201,13 @@ export function AnalyzeSection({ project }: { project: Project }) {
                 onChange={setBaseRef}
                 disabled={loading || branches.length === 0}
                 options={branches.map((name) => ({ value: name, label: name }))}
-                ariaLabel={t("ticketReview.against")}
+                ariaLabel={t("analyze.against")}
                 size="sm"
               />
             )}
-            {/* Only with a ticket: the depth directive is part of the ticket standard, and the
-                analysis template never reads it — offering it there would promise a control that
-                does nothing. */}
-            {withTicket && <ReviewLevelSelector value={level} onChange={setLevel} disabled={loading} />}
           </div>
 
-          <TicketChoice
-            checked={withTicket}
-            onChange={setWithTicket}
-            disabled={loading}
-            ticket={linked}
-          />
+          <StoryUrlField value={storyUrl} onChange={setStoryUrl} disabled={loading} className="mt-2" />
         </div>
 
         {idle && (
@@ -295,40 +252,26 @@ export function AnalyzeSection({ project }: { project: Project }) {
           </div>
         )}
 
-        {/* The two tasks route independently, so which engine to name follows the same flag the
-            run itself was started under. */}
-        {!loading && error && (
-          <AiErrorBanner error={error} task={withTicket ? "ticket_review" : "analyze"} />
-        )}
+        {!loading && error && <AiErrorBanner error={error} task="analyze" />}
 
         {/* Nothing has run and nothing is coming — the combinations that do not auto-start. */}
         {!idle && !loading && !cancelled && !error && !parsed && (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
             <ShieldCheck size={28} className="text-[var(--cf-text-muted)]" aria-hidden />
-            <p className="max-w-xs text-body text-[var(--cf-text-muted)]">{t("ticketReview.neverRun")}</p>
+            <p className="max-w-xs text-body text-[var(--cf-text-muted)]">{t("analyze.neverRun")}</p>
             <Button
               variant="primary"
               size="sm"
-              disabled={scope === "branch" && !baseRef}
+              disabled={(scope === "branch" && !baseRef) || !storyUrlUsable}
               onClick={runReview}
             >
-              {t("ticketReview.run")}
+              {t("analyze.run")}
             </Button>
           </div>
         )}
 
         {!loading && !cancelled && !error && parsed && (
           <div className="space-y-4">
-            {parsed.verdict && (
-              <>
-                <TicketVerdictPanel verdict={parsed.verdict} />
-                {/* Under the verdict, not above it: the button is offered after the thing it
-                    publishes has been read. It sends `parsed.answer` — the same text rendered
-                    above — so what was approved is what lands on the board (`WI-022`). */}
-                <PublishVerdict body={parsed.answer} />
-              </>
-            )}
-
             {findings.length === 0 ? (
               summary.length > 0 && summary.length > SHORT_SUMMARY_MAX ? (
                 // Nothing matched the expected "### finding" format at all — rather than lose the
@@ -421,46 +364,5 @@ function ScopeChoice({
         </button>
       ))}
     </div>
-  );
-}
-
-/**
- * Whether the branch's work item is judged too.
- *
- * Shown even with no ticket linked, saying where one is linked: a control that appears only once
- * you already know about the feature is a control nobody finds.
- */
-function TicketChoice({
-  checked,
-  onChange,
-  disabled,
-  ticket,
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  disabled: boolean;
-  ticket: { external_id: string; title: string } | null;
-}) {
-  const t = useT();
-
-  return (
-    <label className="mt-2 flex cursor-pointer items-start gap-2">
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled || !ticket}
-        onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 size-3.5 shrink-0 accent-[var(--cf-accent-solid)]"
-      />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 text-ui">
-          <TicketIcon size={13} className="shrink-0 text-[var(--cf-text-muted)]" aria-hidden />
-          {t("analyze.withTicket")}
-        </span>
-        <span className="mt-0.5 block truncate text-badge text-[var(--cf-text-muted)]">
-          {ticket ? `${ticket.external_id} · ${ticket.title}` : t("ticketReview.notLinkedHint")}
-        </span>
-      </span>
-    </label>
   );
 }

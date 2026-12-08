@@ -25,8 +25,8 @@ import (
 
 // Since 3.15 the format is no longer written into each standard. The standards are the user's
 // (lenses, taxonomy, criteria) and the format is CodeFlow's: one markdown file appended in legacy
-// mode, and `findings.Render` writing the same markdown from a structured answer. So all three
-// judging prompts — pull request, ticket and analysis — are held to one format by construction,
+// mode, and `findings.Render` writing the same markdown from a structured answer. So both
+// judging prompts — pull request and analysis — are held to one format by construction,
 // and the drift the old byte-comparison guarded against has nowhere left to happen.
 //
 // What remains to guard is that no built-in standard brings a format of its own again: one that
@@ -34,7 +34,6 @@ import (
 func TestNoBuiltInStandardCarriesItsOwnOutputFormat(t *testing.T) {
 	for name, standard := range map[string]string{
 		"pull request": ai.Prompt(ai.PromptPRReviewStandard),
-		"ticket":       ai.Prompt(ai.PromptTicketReviewStandard),
 		"analysis":     ai.Prompt(ai.PromptAnalyze),
 	} {
 		t.Run(name, func(t *testing.T) {

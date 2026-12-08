@@ -42,7 +42,6 @@ export const AI_TASKS: AiTaskDef[] = [
   // The second pass of a review (REVIEW-042). Not in the backend's `AllTasks`: it falls back to the
   // review's engine and model (`Router.VerifierConfig`), which is what `inherits` says.
   { key: "review_verify", labelKey: "task.reviewVerify", hintKey: "task.reviewVerifyHint", inherits: "review" },
-  { key: "ticket_review", labelKey: "task.ticketReview", hintKey: "task.ticketReviewHint" },
   { key: "pr_description", labelKey: "task.prDescription", hintKey: "task.prDescriptionHint" },
   { key: "fix", labelKey: "task.fix", hintKey: "task.fixHint", agenticOnly: true },
   { key: "conflict", labelKey: "task.conflict", hintKey: "task.conflictHint" },

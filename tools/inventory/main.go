@@ -64,9 +64,10 @@ var goPackagesFor = map[string][]string{
 	"Storage":     {"backend/storage"},
 	"Terminal":    {"backend/terminal"},
 	"TestVectors": {"backend/shared/testvectors"},
-	"Tickets":     {"backend/tickets"},
-	"Update":      {"backend/update"},
-	"Workspaces":  {"backend/workspaces"},
+	// The work items were removed in 3.46.0 (14-work-items.md); what survived of them lives here.
+	"Tickets":    {"backend/userstory", "backend/changereview"},
+	"Update":     {"backend/update"},
+	"Workspaces": {"backend/workspaces"},
 }
 
 // resembles is the score above which two names are taken to be about the same subject — enough to

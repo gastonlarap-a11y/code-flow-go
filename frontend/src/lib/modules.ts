@@ -8,7 +8,6 @@ import {
   Network,
   Send,
   ShieldCheck,
-  SquareKanban,
   TableProperties,
   Workflow,
   type LucideIcon,
@@ -133,14 +132,6 @@ export const APP_MODULES = [
     requiresGit: true,
   },
   { id: "editor", icon: Code2, labelKey: "nav.module.editor", shortLabelKey: "nav.module.editor", scope: "repo", group: "code" },
-  {
-    id: "workitems",
-    icon: SquareKanban,
-    labelKey: "nav.module.workitems",
-    shortLabelKey: "nav.short.workitems",
-    scope: "repo",
-    group: "code",
-  },
   // No `requiresGit`: a schema document is a file in the folder, and reading one needs no history.
   { id: "dbml", icon: TableProperties, labelKey: "nav.module.dbml", shortLabelKey: "nav.module.dbml", scope: "repo", group: "design" },
   // Diagrams are files in the folder too, for the same reason and with the same consequence: they

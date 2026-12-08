@@ -1,14 +1,14 @@
-package tickets_test
+package userstory_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/tickets"
+	"github.com/gastonlarap-a11y/code-flow/backend/userstory"
 )
 
-// The substance floor (`WI-007`), which is the measurement that keeps an empty box from being read
+// The substance floor (`STORY-003`), which is the measurement that keeps an empty box from being read
 // as a requirement.
 func TestSubstanceLength(t *testing.T) {
 	tests := []struct {
@@ -47,8 +47,8 @@ func TestSubstanceLength(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			assert.Equal(t, test.length, tickets.SubstanceLength(test.fragment))
-			assert.Equal(t, test.enough, tickets.HasSubstance(test.fragment))
+			assert.Equal(t, test.length, userstory.SubstanceLength(test.fragment))
+			assert.Equal(t, test.enough, userstory.HasSubstance(test.fragment))
 		})
 	}
 }
@@ -140,7 +140,7 @@ func TestToMarkdown(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			assert.Equal(t, test.expected, tickets.ToMarkdown(test.html))
+			assert.Equal(t, test.expected, userstory.ToMarkdown(test.html))
 		})
 	}
 }
@@ -148,7 +148,7 @@ func TestToMarkdown(t *testing.T) {
 func TestToMarkdownCollapsesTheEditorsBlankLines(t *testing.T) {
 	// `<div><br></div>` is what a pressed Enter produces, and a description written with generous
 	// spacing turns into a page of blank lines without this.
-	converted := tickets.ToMarkdown(
+	converted := userstory.ToMarkdown(
 		"<div>Uno</div><div><br></div><div><br></div><div><br></div><div>Dos</div>")
 
 	assert.Equal(t, "Uno\n\nDos", converted)

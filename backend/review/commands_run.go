@@ -37,9 +37,13 @@ func RegisterPipeline(r *bridge.Registry, deps PipelineDeps) {
 		if err != nil {
 			return nil, err
 		}
+		storyURL, err := bridge.ArgOr(p, "storyUrl", "")
+		if err != nil {
+			return nil, err
+		}
 
 		return deps.Run(ctx, RunRequest{
-			ProjectID: projectID, PRID: prID, JobID: jobID, Level: level, Agent: agent,
+			ProjectID: projectID, PRID: prID, JobID: jobID, Level: level, Agent: agent, StoryURL: storyURL,
 		})
 	})
 
@@ -95,9 +99,13 @@ func RegisterPipeline(r *bridge.Registry, deps PipelineDeps) {
 		if err != nil {
 			return nil, err
 		}
+		storyURL, err := bridge.ArgOr(p, "storyUrl", "")
+		if err != nil {
+			return nil, err
+		}
 
 		return deps.RunFromLink(ctx, LinkRunRequest{
-			URL: url, JobID: jobID, Level: level, WorkspaceID: workspaceID, Agent: agent,
+			URL: url, JobID: jobID, Level: level, WorkspaceID: workspaceID, Agent: agent, StoryURL: storyURL,
 		})
 	})
 }
@@ -141,6 +149,8 @@ type LinkRunRequest struct {
 	// decides which methodology, contexts and MCP servers the run uses.
 	WorkspaceID string
 	Agent       *ai.AgentOverride
+	// StoryURL is the user story the person attached; blank for none (STORY-004).
+	StoryURL string
 }
 
 // RunFromLink reviews a pull request with no clone and no project (REVIEW-010).
@@ -161,6 +171,11 @@ func (d PipelineDeps) RunFromLink(ctx context.Context, request LinkRunRequest) (
 
 	// No project: a context limited to one project stays out (REVIEW-057).
 	config, err := d.reviewConfig(ctx, request.WorkspaceID, "")
+	if err != nil {
+		return "", err
+	}
+
+	story, err := d.storyBriefing(ctx, request.StoryURL)
 	if err != nil {
 		return "", err
 	}
@@ -203,7 +218,7 @@ func (d PipelineDeps) RunFromLink(ctx context.Context, request LinkRunRequest) (
 		Detected: Prescan(parsed),
 		// The conversation is the one part of the briefing a host can give with no clone and no
 		// project: there is no head to read the conventions from and no record of dismissals.
-		Briefing:  linkBriefing(ctx, host, link.Number),
+		Briefing:  append(story, linkBriefing(ctx, host, link.Number)...),
 		MCPConfig: d.mcpConfig(request.WorkspaceID, config.MCPs),
 		Agent:     request.Agent,
 	})

@@ -50,6 +50,8 @@ import { CopyAnswer } from "../common/CopyAnswer";
 import { AiRunLog } from "./AiRunLog";
 import { ChatAgentPicker } from "./ChatAgentPicker";
 import { ReviewLevelSelector } from "./ReviewLevelSelector";
+import { StoryUrlField } from "./StoryUrlField";
+import { isStoryUrl } from "../../lib/storyUrl";
 import { AiErrorBanner } from "./AiErrorBanner";
 import { useCopy } from "../../lib/ui/useCopy";
 import type { PrDecision, PullRequestSummary, PrCommentThread } from "../../types/domain";
@@ -173,7 +175,18 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
     />
   );
   const [fixpackCopied, copyFixpack] = useCopy();
-  const runReview = () => reviewPr(target, pr.id);
+  // The user story this pull request was written for (STORY-004). The panel's own, and cleared when
+  // another pull request is shown — during render, keyed on it — because a story belongs to one.
+  const [storyUrl, setStoryUrl] = useState("");
+  const [storyFor, setStoryFor] = useState(pr.id);
+  if (storyFor !== pr.id) {
+    setStoryFor(pr.id);
+    setStoryUrl("");
+  }
+  const storyUrlUsable = !storyUrl.trim() || isStoryUrl(storyUrl);
+  const runReview = () => {
+    if (storyUrlUsable) reviewPr(target, pr.id, undefined, storyUrl);
+  };
   const publish = async () => {
     if (!parsed || !job) return;
     const chosen = postable(findings, selectedIds, marks.states);
@@ -350,7 +363,7 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
             {t("ai.runStopped")}
             {/* No re-run offered on a settled PR — same rule as the footer. */}
             {!prClosed && (
-              <Button variant="ghost" size="sm" className="ml-auto" onClick={runReview}>
+              <Button variant="ghost" size="sm" className="ml-auto" disabled={!storyUrlUsable} onClick={runReview}>
                 {t("pr.reviewAgain")}
               </Button>
             )}
@@ -527,6 +540,7 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
                 </>
               )}
             </div>
+            <StoryUrlField value={storyUrl} onChange={setStoryUrl} disabled={loading || planning} />
             <div className="flex items-center gap-1.5">
               {reviewText && !loading && (
                 <Button
@@ -546,6 +560,7 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
                 size="sm"
                 icon={Sparkles}
                 pending={loading || planning}
+                disabled={!storyUrlUsable}
                 className="min-w-0 flex-1"
                 onClick={runReview}
               >

@@ -11,8 +11,9 @@ performance record a headless run cannot measure).
 Features written since — the diagram editor, the code map (`backend/codemap/`, `backend/repomap/`),
 Archify diagrams (`backend/archify/`), Settings → Requirements, the agents view (`backend/terminal/`,
 `frontend/src/components/agents/`), its task board with background runs, pipelines, races and teams (`backend/agenttasks/`), the check of an agent's work (`backend/agentwork/`) and a workspace's context folders
-(`backend/workspaces/contextfolders.go`, `backend/shared/extradirs/`) and its configuration as a file
-(`backend/workspaceconfig/`) — have no C# original; each is
+(`backend/workspaces/contextfolders.go`, `backend/shared/extradirs/`), its configuration as a file
+(`backend/workspaceconfig/`) and the user story a review reads (`backend/userstory/`, which replaced
+the ported work items in 3.46.0) — have no C# original; each is
 specified in its own `docs/business-rules/` document.
 
 `docs/` is the authoritative specification (~11 000 lines) and outranks any assumption about
@@ -82,7 +83,7 @@ does not include.
   `newSincePort` in `backend/app/contract_test.go`. The two rules above govern ported behaviour only.
 - **`VERBATIM` is byte-level**: sentinel prefixes, prompts, regexes, keychain key formats, and the
   Spanish field names in review findings (`tipo`, `categoria`, `archivo`…). Never translate them.
-- **Never wrap a sentinel-bearing error.** The renderer matches eight of them with `startsWith`.
+- **Never wrap a sentinel-bearing error.** The renderer matches six of them with `startsWith`.
 - **No credential ever reaches a child process's environment** (SEC-007). `proc.Environment` is the
   only way to build one and cannot add a variable.
 - **Goroutines start through `shared/safego.Go` only.** An unrecovered panic anywhere ends the whole

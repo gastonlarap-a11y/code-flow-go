@@ -61,7 +61,7 @@ describe("ModuleTabs", () => {
     const code = screen.getByRole("group", { name: new RegExp(t("nav.groupCode")) });
     const design = screen.getByRole("group", { name: new RegExp(t("nav.groupDesign")) });
     expect(within(code).getByRole("button", { name: t("nav.module.graph") })).toBeTruthy();
-    expect(within(code).getByRole("button", { name: t("nav.module.workitems") })).toBeTruthy();
+    expect(within(code).getByRole("button", { name: t("nav.module.review") })).toBeTruthy();
     expect(within(design).getByRole("button", { name: t("nav.module.codemap") })).toBeTruthy();
 
     const follows = t("nav.groupFollows", { project: "api-core" });
@@ -77,8 +77,8 @@ describe("ModuleTabs", () => {
     openProject(true);
     render(<ModuleTabs />);
 
-    const workItems = screen.getByRole("button", { name: t("nav.module.workitems") });
-    expect(within(workItems).getByText(t("nav.short.workitems"))).toBeTruthy();
+    const codemap = screen.getByRole("button", { name: t("nav.module.codemap") });
+    expect(within(codemap).getByText(t("nav.short.codemap"))).toBeTruthy();
   });
 
   it("marks the tab that is on screen, and none while the view is not one of the repository's", () => {

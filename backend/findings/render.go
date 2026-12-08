@@ -70,7 +70,7 @@ func grade(findings []Finding, types ...string) string {
 	}
 }
 
-// Render writes the markdown every reader of a review understands (XLANG-001, XLANG-016).
+// Render writes the markdown every reader of a review understands (XLANG-001).
 //
 // Ratings, gate, the level's bar, order and numbering are computed here — rules, not judgements —
 // so a model can no longer number in one order and sort in another, or pass a gate its own
@@ -119,9 +119,6 @@ func Render(report Report, level Level, kind Kind) string {
 	renderList(out, "## 👍 Lo que está bien", report.Good)
 	renderList(out, "## 🗒️ Notas", notes)
 
-	if kind == KindTicket {
-		renderTicket(out, report)
-	}
 	return strings.TrimRight(out.String(), "\n") + "\n"
 }
 
@@ -164,68 +161,6 @@ func renderList(out *strings.Builder, heading string, items []string) {
 	}
 }
 
-// renderTicket writes the two acceptance-criteria sections, always and always last (XLANG-016).
-func renderTicket(out *strings.Builder, report Report) {
-	relevant := report.Relevance == nil || report.Relevance.Relevant
-
-	out.WriteString("## VERIFICACIÓN DE CRITERIOS DE ACEPTACIÓN\n\n")
-	// A ticket that does not describe this change is not graded criterion by criterion (WI-026):
-	// `cumple` would claim work never aimed at it, `no cumple` would blame someone for another
-	// project's requirement.
-	if relevant {
-		for _, c := range report.Criteria {
-			fmt.Fprintf(out, "### %s: %s\n", c.ID, oneLine(c.Text))
-			fmt.Fprintf(out, "Veredicto: %s\n", c.Verdict)
-			if c.Evidence == nil {
-				out.WriteString("Evidencia: sin evidencia en el diff\n")
-			} else {
-				fmt.Fprintf(out, "Evidencia: %s — %s\n",
-					location(c.Evidence.File, c.Evidence.LineStart, c.Evidence.LineEnd), oneLine(c.Evidence.Explanation))
-			}
-			fmt.Fprintf(out, "🎯 Confianza: %d/100\n\n", c.Confidence)
-		}
-	}
-
-	out.WriteString("## VEREDICTO DE COBERTURA\n\n")
-	relevance, reason := "corresponde", ""
-	if report.Relevance != nil {
-		reason = oneLine(report.Relevance.Reason)
-		if !report.Relevance.Relevant {
-			relevance = "no corresponde"
-		}
-	}
-	fmt.Fprintf(out, "Relevancia: %s — %s\n", relevance, reason)
-	fmt.Fprintf(out, "Cobertura: %s\n", coverageOf(relevant, report.Criteria))
-	notes := CoverageNotes{}
-	if report.Coverage != nil {
-		notes = *report.Coverage
-	}
-	fmt.Fprintf(out, "Faltante: %s\n", orNada(notes.Missing))
-	fmt.Fprintf(out, "Fuera de alcance: %s\n", orNada(notes.OutOfScope))
-	fmt.Fprintf(out, "Resumen: %s\n", oneLine(notes.Summary))
-}
-
-// coverageOf is the branch's coverage, computed from the criteria: `completa` only when every one
-// is met, `no verificable` when none can be checked or the ticket is not about this change.
-func coverageOf(relevant bool, criteria []Criterion) string {
-	if !relevant || len(criteria) == 0 {
-		return "no verificable"
-	}
-	allMet, allUnverifiable := true, true
-	for _, c := range criteria {
-		allMet = allMet && c.Verdict == "cumple"
-		allUnverifiable = allUnverifiable && c.Verdict == "no verificable"
-	}
-	switch {
-	case allMet:
-		return "completa"
-	case allUnverifiable:
-		return "no verificable"
-	default:
-		return "incompleta"
-	}
-}
-
 // location is `file:start-end`, `file:start` or `file` — plain text, parsed literally.
 func location(file string, start, end *int) string {
 	file = strings.TrimSpace(file)
@@ -265,11 +200,4 @@ func fenceFor(code string) string {
 // a parser reads as something else.
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
-}
-
-func orNada(s string) string {
-	if s = oneLine(s); s == "" {
-		return "nada"
-	}
-	return s
 }

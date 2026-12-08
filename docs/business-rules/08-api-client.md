@@ -38,7 +38,7 @@ write:
 - **`api_read_file_base64` guesses its MIME type from an explicit table, not from the host's
   registry.** `mime.TypeByExtension` reads whatever the machine has registered, so the same file
   attached from two machines would go out under two `Content-Type` values. The table is the same
-  bet on determinism the ticket slug's fold table makes (`WI-002`). An unknown extension is
+  bet on determinism the work items' slug fold table made (`WI-002`, removed in 3.46.0). An unknown extension is
   `application/octet-stream`, which is the honest answer rather than a guess.
 
 ## Commands

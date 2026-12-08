@@ -30,7 +30,6 @@ const (
 	TaskFix           Task = "fix"
 	TaskConflict      Task = "conflict"
 	TaskInline        Task = "inline"
-	TaskTicketReview  Task = "ticket_review"
 	TaskDBML          Task = "dbml"
 	TaskDiagram       Task = "diagram"
 )
@@ -39,7 +38,7 @@ const (
 // screen's rows.
 var AllTasks = []Task{
 	TaskCommit, TaskAnalyze, TaskReview, TaskPRDescription, TaskChat,
-	TaskFix, TaskConflict, TaskInline, TaskTicketReview, TaskDBML, TaskDiagram,
+	TaskFix, TaskConflict, TaskInline, TaskDBML, TaskDiagram,
 }
 
 // DefaultProvider is where every unset or unrecognised provider lands (AI-001).
@@ -53,7 +52,7 @@ const DefaultProvider = "claude"
 // judge a diff it had already been given. A chat turn is a conversation with the repository and a
 // fix is an edit to it — bounding either would take away what the user asked for.
 var judgingTasks = map[Task]bool{
-	TaskAnalyze: true, TaskReview: true, TaskTicketReview: true,
+	TaskAnalyze: true, TaskReview: true,
 }
 
 // defaultJudgingTools is that fallback. VERBATIM, and only for an **unset** setting: a blank stored

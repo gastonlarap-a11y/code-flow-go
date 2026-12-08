@@ -10,8 +10,7 @@ import (
 
 // Structured review answers (AI-060).
 //
-// The three judging operations — a pull-request review, an analysis of local changes, a ticket
-// review — used to ask the model to write the review's markdown itself: ratings, gate, emoji,
+// The judging operations — a pull-request review, an analysis of local changes — used to ask the model to write the review's markdown itself: ratings, gate, emoji,
 // numbering, order, labels with accents. A model drifts on exactly those, and every drift
 // degraded silently to "no findings" in a parser. Now the model answers JSON held to a schema, the
 // answer is validated, a broken one is sent back with the list of what broke (twice at most), and
@@ -43,7 +42,7 @@ func (r Router) StructuredReviews(ctx context.Context) bool {
 // two contradictory formats. Detected by structure rather than by digest, so a standard whose
 // lenses someone edited is recognised as well as one nobody touched.
 func CarriesOwnOutputFormat(template string) bool {
-	return strings.Contains(template, "📈 CALIDAD") || strings.Contains(template, "VEREDICTO DE COBERTURA")
+	return strings.Contains(template, "📈 CALIDAD")
 }
 
 // judgingPrompt composes the prompt of a judging run: the standard, the level directive when there
@@ -67,20 +66,13 @@ func (o Operations) judgingPrompt(ctx context.Context, template, directive strin
 		}
 	case !o.router.StructuredReviews(ctx):
 		parts = append(parts, Prompt(PromptOutputFindingsMarkdown))
-		if kind == findings.KindTicket {
-			parts = append(parts, Prompt(PromptOutputTicketMarkdown))
-		}
 		if language != "" {
 			parts = append(parts, language)
 		}
 	default:
 		contract := Prompt(PromptOutputFindingsJSON)
-		switch kind {
-		case findings.KindTicket:
-			contract += Prompt(PromptOutputTicketJSON)
-		case findings.KindRereview:
+		if kind == findings.KindRereview {
 			contract += Prompt(PromptOutputPreviousJSON)
-		case findings.KindReview:
 		}
 		parts = append(parts, contract)
 		if language != "" {
@@ -189,7 +181,7 @@ func (o Operations) answer(ctx context.Context, runID string, config Config, inv
 // it came. Never an error — the model did review the change, and a person can still read what it
 // said.
 func (o Operations) giveUp(runID string, report findings.Report, problems []string) (salvaged findings.Report, readable bool) {
-	if strings.TrimSpace(report.Reviewed) == "" && len(report.Findings) == 0 && len(report.Criteria) == 0 {
+	if strings.TrimSpace(report.Reviewed) == "" && len(report.Findings) == 0 {
 		o.runs.Note(runID, fmt.Sprintf(
 			"CodeFlow: la respuesta no es JSON válido tras %d reparaciones; se muestra tal cual.", maxRepairRounds))
 		return findings.Report{}, false

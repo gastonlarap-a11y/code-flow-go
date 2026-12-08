@@ -64,6 +64,14 @@ var retiredSincePort = []string{
 	// Returned DEFAULT_REVIEW_PROMPT, a fourth copy of the finding format that no review ever sent
 	// and no screen ever called — it could only drift from the three that are used.
 	"default_review_template",
+
+	// The work items (14-work-items.md), removed in 3.46.0: linking a branch to a board's ticket,
+	// caching and mirroring it, judging the branch against its criteria and commenting the verdict
+	// back. Nobody used it; a review now reads the user story it is given (24-user-story.md).
+	"update_workspace_ticket_account", "resolve_ticket_account", "sync_ticket", "get_ticket",
+	"list_tickets", "get_ticket_criteria", "link_branch_ticket", "unlink_branch_ticket",
+	"ticket_for_branch", "resolve_ticket_link", "suggest_ticket_for_branch", "list_sprint_tickets",
+	"list_my_tickets", "preview_ticket", "list_ticket_reviews", "comment_ticket",
 }
 
 // newSincePort are the commands this repository grew after the port: features the 2.x core never
@@ -281,9 +289,8 @@ var notYetPorted = map[string][]string{
 	// Phase 5 — providers, PR review pipeline, work items.
 	//
 	// Phase 5 is complete: both provider clients, everything that reads or writes a pull request
-	// through them, the review memory, running and publishing a review, and the work items —
-	// accounts, the cache, the mirror, the criteria, both halves of `review_changes` and the one
-	// command that writes to a board. Its block is empty and stays as the marker that it is done.
+	// through them, the review memory, running and publishing a review, and the work items (since
+	// removed, see `retiredSincePort`). Its block is empty and stays as the marker that it is done.
 	"phase 5": {},
 	// Phase 6 — API client (HTTP, GraphQL, WebSocket, Socket.IO, MQTT) and its stores.
 	//
