@@ -35,7 +35,14 @@ behind it, goes out at once: a keystroke's echo is never delayed.
 **Why**: each event crosses the bridge, wakes the renderer and costs xterm a parse. An agent
 streaming a diff produces hundreds of reads a second; batched, that is a few dozen events.
 **Edge cases**: order is preserved, and so is back-pressure: the read loop still blocks when the
-queue is full. Each read is decoded on its own before joining, as before (AMBIGUOUS-FILE-c).
+queue is full. A character landing across two reads arrives whole (`wholeRunes`, 3.45.0): its first
+bytes wait for the next read, which already holds the rest — at most three bytes, never a wait on
+the shell. Decoded a read at a time, as 2.x did (AMBIGUOUS-FILE-c, now closed), a box-drawing
+character cut at the boundary became two or three replacement characters; the line grew wider than
+the CLI had counted, wrapped, and Ink's erase-and-redraw left a copy of Claude Code's permission
+prompt behind with the lines under it shifted. Measured 2026-12-08: 60 lines of 100 `─` printed in
+one write came out with 36 replacement characters; none since. Bytes that can never complete a
+character are still replaced.
 **Measured** (2026-12-03, Chrome on the server build): four sessions each printing 28 MB at once
 finished in 2.3–3.0 s, with no long task, frames p50 8 ms / p99 10 ms, and `list_terminals` at
 15 ms. Every session shares one event stream, so a keystroke's echo in a quiet session waits behind
@@ -52,7 +59,12 @@ after creation). `terminal_snapshot(id)` returns it with `end`, the stream offse
 events whose `offset` is below `end` — those are already in it. The snapshot also carries `cols`
 and `rows`, the PTY's size: the pane replays at that size and fits itself afterwards, so xterm
 reflows the lines instead of the replay breaking every full-width line at a narrower width (zsh's
-end-of-line mark showed as a stray `%` after each command before this).
+end-of-line mark showed as a stray `%` after each command before this). **The pane fits and tells
+the PTY its size only after the replay is parsed** (`lib/agents/refit.ts`, 3.45.0): a resize sent
+from the ResizeObserver's first callback was undone a moment later when the snapshot resized xterm
+back, and every extra reflow under an agent threw off its redraws. After that, fits are coalesced
+to one per frame and the PTY is told only of a size that changed — each resize is a SIGWINCH and a
+full redraw for the program in it.
 **Why**: a pane nobody is looking at does not need a live xterm. The renderer unmounts it and
 rebuilds it from the snapshot when it is shown again, so twenty sessions cost twenty buffers, not
 twenty terminals.
@@ -135,6 +147,11 @@ shell, sized from the start when `cols` and `rows` are given, and types `command
 line. With the shell integration it waits for the first prompt mark (OSC 133;A) and then for the
 output to stay quiet 100 ms — the mark comes from precmd, before the prompt is drawn and the line
 editor reads — or 5 s if no mark comes; without the integration, it types at once. `open_terminal` is unchanged.
+**It also waits for the session's size** (3.45.0): given with `cols`/`rows`, or the pane's first
+`resize_terminal`. The renderer opens a console before its pane exists, so every console starts at
+100×30; typed then, an agent drew its first screen for that width and xterm reflowed it under the
+agent once the pane was measured. The 5 s fallback still types the line when no pane ever sizes the
+session.
 **The line is written from a goroutine of its own** (`terminal-type`), never from the call that
 opens the session nor from the loop that reads it. The shell echoes what it is typed and that loop
 is what drains the echo: written from it, a line longer than the PTY holds waited for a reader
@@ -150,7 +167,15 @@ terminal driver echoes it and the shell's line editor then draws it again.
 Colour libraries (supports-color, termenv, crossterm) read `COLORTERM` to offer 24-bit colour; an
 app opened from the Dock has none to inherit, and without it agents drew in 256 colours. Started
 from iTerm, CodeFlow would pass on `TERM_PROGRAM=iTerm.app`, and a CLI would send iTerm's private
-sequences to xterm.js. The dock terminal (`open_terminal`) keeps the environment it was ported with.
+sequences to xterm.js. The dock terminal (`open_terminal`) keeps the environment it was ported with,
+except for the locale below.
+**Locale** (3.45.0, every terminal, agent or dock): when CodeFlow inherits none of `LC_ALL`,
+`LC_CTYPE` or `LANG` — an app opened from the Dock inherits none, and the login shell's
+environment contributes only `PATH` — the session gets `LC_CTYPE=UTF-8` on macOS (`C.UTF-8` on
+Linux, nothing on Windows). In the C locale zsh padded Powerlevel10k's prompt gap of `·` byte by
+byte, invalid UTF-8 that a new console drew as a line of `?` (measured 2026-12-08: `267 302 267 302
+267` for five `·`). Only the encoding: the language of messages, dates and numbers stays the
+user's, and an inherited locale is never replaced.
 
 ### AGT-007 Flow control
 **Implementation**: `backend/terminal/registry.go` (`emitLoop`, `Ack`) · `terminal_ack` ·

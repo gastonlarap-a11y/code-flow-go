@@ -441,9 +441,15 @@ from a cloned PTY reader in a loop with a fixed **4096-byte** buffer:
 **Since the agents view (`22-agent-terminals.md`):** what the port emits is no longer one event per
 read. The emitter joins whatever reads are already queued — and, after a read that filled the whole
 buffer, waits up to 4 ms for the rest — into one `terminal:output` of at most 64 KiB (AGT-001), and
-the payload carries an additive `offset` (AGT-002). The decoding is unchanged: each read is still
-decoded on its own, before joining. The renderer cannot tell the difference except by counting
-events.
+the payload carries an additive `offset` (AGT-002). The renderer cannot tell the difference except
+by counting events.
+
+**Since 3.45.0 a character is never cut between reads**, closing `AMBIGUOUS-FILE-c` as a named
+change: the start of a character whose remaining bytes are still in the PTY (at most three bytes) is
+held and put in front of the next read, and bytes that can never complete a character are still
+replaced. It was not masked by the emulator — the replacement characters reached xterm and widened
+the line (AGT-001 has the measurement). The same release gives every terminal `LC_CTYPE` when
+CodeFlow inherits no locale (AGT-006, **Locale**).
 
 After the loop exits by any of the three paths above, the thread emits `"terminal:exit"` with
 payload `{ id }` exactly once. This is the **only** way the frontend learns a shell process
@@ -674,13 +680,12 @@ spawn).
 **Inputs / outputs**: `"terminal:exit"` payload `{ id }`; output data is emitted per read as
 `"terminal:output"` `{ id, data }`, decoded with lossy UTF-8 decoding per 4096-byte chunk
 with no cross-chunk decoding state.
-**Edge cases**: a multi-byte UTF-8 character split across a 4096-byte read boundary is decoded
-as replacement character(s) in each half rather than reassembled.
+**Edge cases**: in 2.x a multi-byte UTF-8 character split across a 4096-byte read boundary is
+decoded as replacement character(s) in each half rather than reassembled. Since 3.45.0 the port
+reassembles it (see "Read loop" above).
 **Frontend dependency**: `TerminalPane.tsx`, `state/terminalStore.ts`, `frontend/src/lib/ipc/events.ts`.
-**Markers**: `AMBIGUOUS-FILE-c` — whether the observed replacement-character artefacting on a
-split multi-byte character is acceptable/expected product behaviour, or something the frontend
-happens to paper over (e.g. via a terminal emulator library that itself buffers), is not
-determinable from this file alone.
+**Markers**: ~~`AMBIGUOUS-FILE-c`~~ — closed in 3.45.0: the artefacting was neither acceptable nor
+masked (xterm drew the replacement characters), and reads now keep characters whole.
 
 ### FILE-016 `resize_terminal`'s parameter names and the `PtySize` field assignment
 **Implementation**: `backend/terminal/registry.go`
@@ -766,7 +771,7 @@ beyond what's listed here.
 | ~~`BUG-FILE-a`~~ **CLOSED** | `src/CodeFlow.App/Files/PathGuards.cs` | The containment check degraded to comparing the raw joined path when the candidate did not exist yet, so `..` segments survived. Closed: the fallback is a lexical `Path.GetFullPath`, and a write through `../` to a brand-new file is refused before touching disk. See `91-known-bugs.md`. |
 | `AMBIGUOUS-FILE-a` | `src/CodeFlow.App/Files/RepoWatcher.cs` (`FileSystemWatcher`) | The exact per-OS native watcher backend is a `notify` library compile-time choice not pinned in this source file. |
 | ~~`AMBIGUOUS-FILE-b`~~ | `src/CodeFlow.App/Terminal/TerminalRegistry.cs` (`resize_terminal`) | **Resolved in the merge pass** — the `(cols, rows)` order is correct end to end; `PtySize` is initialised by field name, so declaration order cannot matter. Kept here so the id is not reused. |
-| `AMBIGUOUS-FILE-c` | `src/CodeFlow.App/Terminal/TerminalRegistry.cs` | Whether replacement-character artefacting on a UTF-8 sequence split across a 4096-byte read boundary is acceptable product behaviour, or masked by a frontend terminal emulator library, is undeterminable from this file. |
+| ~~`AMBIGUOUS-FILE-c`~~ | `src/CodeFlow.App/Terminal/TerminalRegistry.cs` | **Closed in 3.45.0 by a named change** — the replacement characters were not masked by xterm: they widened the line and left copies of an agent's redraws behind. A character cut between reads is now reassembled. Kept here so the id is not reused. |
 | `DIVERGENCE-FILE-a` | `src/CodeFlow.App/Files/Search.cs` | Gitignore is honoured by pruning directories during the walk, not filtering results afterward — do not reimplement as walk-then-filter. |
 | `DIVERGENCE-FILE-b` | `src/CodeFlow.App/Files/RepoWatcher.cs` | The watcher's poll-loop-plus-pending-flag design is deliberately not a plain debounce; a naive debounce reintroduces a fixed dropped-multi-file-write bug. |
 | `DIVERGENCE-FILE-c` | `src/CodeFlow.App/Terminal/TerminalRegistry.cs` | Windows terminals deliberately refuse to fall back to PowerShell/`cmd` when Git Bash can't be resolved. |

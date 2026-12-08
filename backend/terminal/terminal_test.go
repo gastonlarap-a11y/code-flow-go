@@ -290,7 +290,7 @@ func TestASessionOpenedWithACommandRunsIt(t *testing.T) {
 func TestAnIntegratedSessionTypesItsCommandAtTheFirstPrompt(t *testing.T) {
 	for _, shell := range []string{"/bin/zsh", "/bin/bash"} {
 		t.Run(shell, func(t *testing.T) {
-			_, recorder, _ := openWith(t, shell, terminal.Options{ShellIntegration: true, Command: "echo started-$((6*7))"})
+			_, recorder, _ := openWith(t, shell, terminal.Options{ShellIntegration: true, Command: "echo started-$((6*7))", Cols: 100, Rows: 30})
 
 			require.True(t, waitFor(t, 10*time.Second, func() bool {
 				return strings.Contains(recorder.text(), "started-42")
@@ -574,4 +574,73 @@ func TestFlowControlHoldsAFloodToWhatThePaneHasDrawn(t *testing.T) {
 	// And a pane that says it unmounts turns it off at once; an unknown id is the usual error.
 	require.NoError(t, registry.Ack(id, -1))
 	assert.EqualError(t, registry.Ack("00000000-0000-0000-0000-000000000000", 0), "no such terminal session")
+}
+
+// A terminal reads as UTF-8 even when CodeFlow inherits no locale, which is what an app opened from
+// the Dock gets: in the C locale zsh pads a prompt line of `·` byte by byte and the pane drew a row
+// of replacement characters. An inherited locale is the user's, and is left alone.
+func TestATerminalReadsAsUTF8(t *testing.T) {
+	want := map[string]string{"darwin": "UTF-8", "linux": "C.UTF-8"}[runtime.GOOS]
+	if want == "" {
+		t.Skipf("no locale is set on %s", runtime.GOOS)
+	}
+
+	for _, agent := range []bool{true, false} {
+		t.Run(map[bool]string{true: "agent console", false: "dock terminal"}[agent], func(t *testing.T) {
+			t.Setenv("LANG", "")
+			t.Setenv("LC_ALL", "")
+			t.Setenv("LC_CTYPE", "")
+			registry, recorder, id := openWith(t, "/bin/sh", terminal.Options{Agent: agent})
+			require.NoError(t, registry.Write(id, "echo loc-$LC_CTYPE-$(locale charmap)\n"))
+			assert.True(t, waitFor(t, 10*time.Second, func() bool {
+				return strings.Contains(recorder.text(), "loc-"+want+"-UTF-8")
+			}), "got %q", recorder.text())
+		})
+	}
+
+	t.Run("an inherited locale is kept", func(t *testing.T) {
+		t.Setenv("LANG", "en_US.UTF-8")
+		t.Setenv("LC_ALL", "")
+		t.Setenv("LC_CTYPE", "")
+		registry, recorder, id := openWith(t, "/bin/sh", terminal.Options{Agent: true})
+		require.NoError(t, registry.Write(id, "echo kept-$LANG-[$LC_CTYPE]\n"))
+		assert.True(t, waitFor(t, 10*time.Second, func() bool {
+			return strings.Contains(recorder.text(), "kept-en_US.UTF-8-[]")
+		}), "got %q", recorder.text())
+	})
+}
+
+// A multi-byte character that lands across two reads of the PTY arrives whole. Decoded a read at a
+// time, its pieces became two or three replacement characters, the line grew wider than the program
+// that drew it had counted, and a CLI's redraw left copies of its prompt behind.
+func TestACharacterIsNeverCutBetweenReads(t *testing.T) {
+	// One write of the whole file, so the PTY hands it over in reads cut wherever its buffer ends
+	// rather than at the end of each character, as a program writing a character at a time would.
+	lines := filepath.Join(t.TempDir(), "lines.txt")
+	require.NoError(t, os.WriteFile(lines, []byte(strings.Repeat(strings.Repeat("─", 100)+"\n", 60)), 0o600))
+	registry, recorder, id := openWith(t, "/bin/sh", terminal.Options{})
+
+	require.NoError(t, registry.Write(id, "cat '"+lines+"'; echo done-$((6*7))\n"))
+	require.True(t, waitFor(t, 20*time.Second, func() bool {
+		return strings.Contains(recorder.text(), "done-42")
+	}), "got %q", recorder.text())
+
+	text := recorder.text()
+	assert.Equal(t, 0, strings.Count(text, "�"), "no character may be cut into replacement characters")
+	assert.GreaterOrEqual(t, strings.Count(text, "─"), 6000)
+}
+
+// AGT-006: a console's command is typed once its pane has given it a size, so the agent's first
+// screen is drawn at the pane's width instead of at the default and reflowed under it.
+func TestAnAgentConsoleTypesItsCommandOnceItHasASize(t *testing.T) {
+	registry, recorder, id := openWith(t, "/bin/zsh", terminal.Options{ShellIntegration: true, Command: "echo started-$((6*7))"})
+
+	// Well past the first prompt and its settle, well short of the fallback.
+	time.Sleep(1500 * time.Millisecond)
+	require.NotContains(t, recorder.text(), "started-42", "typed before the pane gave a size")
+
+	require.NoError(t, registry.Resize(id, 90, 28))
+	assert.True(t, waitFor(t, 3*time.Second, func() bool {
+		return strings.Contains(recorder.text(), "started-42")
+	}), "got %q", recorder.text())
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/xpty"
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
@@ -42,11 +43,10 @@ const (
 
 	// readBufferBytes is one read from the PTY.
 	//
-	// Each chunk is decoded on its own with no state carried between them, so a multi-byte
-	// character landing across a boundary becomes a replacement character rather than being
-	// reassembled. That is 2.x's behaviour (AMBIGUOUS-FILE-c) and it is preserved: buffering a
-	// partial sequence would hold back output that the user is waiting to see, and the case is
-	// rare enough that nobody has reported it in two years.
+	// A character landing across two reads is reassembled (wholeRunes): its first bytes wait for
+	// the next read, which already holds the rest. 2.x decoded each read on its own
+	// (AMBIGUOUS-FILE-c); measured here, a burst of box-drawing lines came out with a replacement
+	// character in every few hundred, and Claude Code's permission prompts were redrawn twice.
 	readBufferBytes = 4096
 
 	// outputBuffer is how many chunks may wait to be emitted.
@@ -208,6 +208,10 @@ type session struct {
 	status     Status
 	// cols and rows are the PTY's size, which is the width the retained output was laid out at.
 	cols, rows int
+	// sized is closed once the session has the size of a pane: given when it was opened, or by its
+	// first resize. A command waits for it (AGT-006).
+	sized     chan struct{}
+	sizedOnce sync.Once
 	// flowControl is on while a pane acknowledges what it drew, and acked is the offset of the last
 	// batch it acknowledged (AGT-007). acks is poked, without blocking, on every acknowledgement.
 	flowControl bool
@@ -250,7 +254,7 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 
 	// TERM is what makes the shell emit colour and the editor keys work at all. Not a credential,
 	// so proc's environment rule is untouched by adding it here.
-	env := []string{"TERM=xterm-256color"}
+	env := append([]string{"TERM=xterm-256color"}, localeEnvironment()...)
 	if opts.Agent {
 		env = append(env, agentEnvironment...)
 	}
@@ -334,6 +338,10 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 	current := &session{
 		pty: pty, cmd: cmd, done: make(chan struct{}), typed: make(chan struct{}, 1), acks: make(chan struct{}, 1),
 		scrollback: newRing(scrollbackBytes), status: states.status, cols: cols, rows: rows,
+		sized: make(chan struct{}),
+	}
+	if opts.Cols > 0 && opts.Rows > 0 {
+		current.markSized()
 	}
 
 	r.mu.Lock()
@@ -356,16 +364,24 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 
 	safego.Go("terminal-read", func() {
 		defer close(output)
-		buffer := make([]byte, readBufferBytes)
+		// The buffer has room for a held tail in front of a full read.
+		buffer := make([]byte, utf8.UTFMax+readBufferBytes)
+		held := 0
 		for {
-			n, err := pty.Read(buffer)
+			n, err := pty.Read(buffer[held : held+readBufferBytes])
 			if n > 0 {
+				complete, tail := wholeRunes(buffer[:held+n])
 				// Blocks when the consumer is behind, which is the back-pressure above.
-				output <- chunk{data: proc.DecodeLossyUTF8(buffer[:n]), full: n == len(buffer)}
+				output <- chunk{data: proc.DecodeLossyUTF8(complete), full: n == readBufferBytes}
+				held = copy(buffer, tail)
 			}
 			if err != nil {
 				// EOF on Unix, "The handle is invalid." on Windows once the PTY is closed. Both
-				// are the normal end of a session, not a failure worth reporting.
+				// are the normal end of a session, not a failure worth reporting. A character the
+				// program never finished is shown as what it is.
+				if held > 0 {
+					output <- chunk{data: proc.DecodeLossyUTF8(buffer[:held])}
+				}
 				return
 			}
 		}
@@ -422,6 +438,12 @@ func (r *Registry) emitLoop(id string, current *session, states *tracker, output
 	settle := time.NewTimer(commandSettle)
 	settle.Stop()
 	defer settle.Stop()
+	// The command also waits for the pane's size: typed at the default size, an agent draws its
+	// first screen for a width the pane does not have, and xterm reflowing it under the agent left
+	// lines out of place. sized is nil once the size came; prompted records a prompt that settled
+	// before it did. The fallback above still types it when no pane ever sizes the session.
+	sized := current.sized
+	prompted := false
 	typeCommand := func() {
 		if command == "" {
 			return
@@ -526,7 +548,16 @@ loop:
 		case <-fallback:
 			typeCommand()
 		case <-settle.C:
-			typeCommand()
+			if sized == nil {
+				typeCommand()
+			} else {
+				prompted = true
+			}
+		case <-sized:
+			sized = nil
+			if prompted {
+				typeCommand()
+			}
 		case <-current.typed:
 			if states.input() {
 				publish()
@@ -612,8 +643,12 @@ func (r *Registry) Resize(id string, cols, rows int) error {
 	current.mu.Lock()
 	current.cols, current.rows = cols, rows
 	current.mu.Unlock()
+	current.markSized()
 	return nil
 }
+
+// markSized records that the session has a pane's size.
+func (s *session) markSized() { s.sizedOnce.Do(func() { close(s.sized) }) }
 
 // Snapshot is a session's retained output, the stream offset it ends at, and the size the PTY has
 // (AGT-002). A pane replays the output at that size and only then fits itself: the output was laid
