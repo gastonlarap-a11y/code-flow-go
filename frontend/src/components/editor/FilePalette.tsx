@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PickerModal } from "../common/PickerModal";
 import { listRepoFiles } from "../../lib/ipc/commands";
 import { fileIconFor } from "../../lib/fileIcon";
 import { useT } from "../../state/languageStore";
+import { useListNavigation } from "../../lib/ui/useListNavigation";
 
 /** How many rows the list renders. Filtering happens over the whole repo; only the top slice is
  * drawn, because nobody scrolls a thousand results — they type two more letters. */
@@ -46,8 +47,6 @@ export function FilePalette({
   const t = useT();
   const [files, setFiles] = useState<string[] | null>(null);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
-  const listRef = useRef<HTMLDivElement>(null);
 
   // Re-read on every open rather than caching: files appear and vanish between opens, and one
   // walk of a repo is fast enough that a stale list is the worse trade.
@@ -77,35 +76,18 @@ export function FilePalette({
     return scored.slice(0, MAX_ROWS).map((s) => s.path);
   }, [files, query]);
 
-  // A new query is a new list, so the highlight goes back to its best match — set where the query
-  // changes rather than in an effect, which would paint one frame with the old index first.
+  const { active, setActive, reset, listRef, onKeyDown } = useListNavigation(matches.length, (index) => {
+    const picked = matches[index];
+    if (picked) {
+      onPick(picked);
+      onClose();
+    }
+  });
+
+  // A new query is a new list, so the highlight goes back to its best match.
   const changeQuery = (next: string) => {
     setQuery(next);
-    setActive(0);
-  };
-
-  useEffect(() => {
-    listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [active]);
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onClose();
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActive((i) => Math.min(i + 1, matches.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive((i) => Math.max(i - 1, 0));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      const picked = matches[active];
-      if (picked) {
-        onPick(picked);
-        onClose();
-      }
-    }
+    reset();
   };
 
   return (
@@ -126,7 +108,9 @@ export function FilePalette({
         matches.map((path, index) => {
           const { Icon, color } = fileIconFor(path);
           const name = path.slice(path.lastIndexOf("/") + 1);
-          const dir = path.slice(0, path.length - name.length - 1);
+          // A file at the root has no directory; without the floor, `slice(0, -1)` showed its own
+          // name less a letter.
+          const dir = path.slice(0, Math.max(0, path.length - name.length - 1));
           return (
             <button
               key={path}

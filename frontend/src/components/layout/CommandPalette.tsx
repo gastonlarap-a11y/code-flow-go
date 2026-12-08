@@ -26,7 +26,12 @@ import { listRepoFiles } from "../../lib/ipc/commands";
 import { fileIconFor } from "../../lib/fileIcon";
 import { REACHABLE_MODULES } from "../../lib/modules";
 import { SETTINGS_SECTIONS } from "../../lib/settingsSections";
-import { parseQuery, queryForScope } from "../../lib/ui/commandScope";
+import { SCOPE_PREFIXES, parseQuery, queryForScope } from "../../lib/ui/commandScope";
+import { useListNavigation } from "../../lib/ui/useListNavigation";
+import { bindingFor, useShortcutsStore } from "../../state/shortcutsStore";
+import { SHORTCUT_COMMANDS, type ShortcutId } from "../../lib/shortcuts";
+import { chordKeycaps } from "../../lib/keys";
+import { Keycap } from "./ShortcutsModal";
 import { rankByFuzzy } from "../../lib/ui/fuzzyScore";
 import type { TranslationKey } from "../../lib/i18n/translations";
 import type { Project } from "../../types/domain";
@@ -52,6 +57,8 @@ interface PaletteItem {
    * for everything else, which keeps the muted token this list is built on.
    */
   tint?: string;
+  /** The shortcut that does the same thing, shown at the row's end so the palette teaches it. */
+  shortcut?: ShortcutId;
   group: PaletteGroup;
   onSelect: () => void;
 }
@@ -99,6 +106,26 @@ const GROUP_LABEL_KEY: Record<PaletteGroup, TranslationKey> = {
   api: "api.title",
   settings: "statusbar.settings",
 };
+
+/** The scopes a prefix reaches, named for their chip. */
+const SCOPE_LABEL_KEY: Record<PaletteScope, TranslationKey> = {
+  all: "commandbar.scopeAll",
+  commands: "commandbar.scopeCommands",
+  files: "commandbar.files",
+  branches: "commandbar.scopeBranches",
+  workspaces: "sidebar.workspaces",
+  projects: "sidebar.projects",
+};
+
+/** How many rows "Recent" lists. */
+const RECENT_ROWS = 5;
+
+/** A view's own shortcut (`view.graph` → `Mod+1`), when it has one. Spread into the row, because
+ * `exactOptionalPropertyTypes` refuses `shortcut: undefined`. */
+function viewShortcut(id: string): { shortcut?: ShortcutId } {
+  const command = SHORTCUT_COMMANDS.find((c) => c.id === `view.${id}`);
+  return command ? { shortcut: command.id } : {};
+}
 
 /** How many file rows are drawn. Matching runs over the whole repo; nobody scrolls a thousand
  * results, they type two more letters. */
@@ -204,6 +231,7 @@ export function CommandPalette({
         key: `view:${id}`,
         icon,
         label: t(labelKey),
+        ...viewShortcut(id),
         group: "views" as const,
         onSelect: () => setActiveView(id),
       })),
@@ -211,6 +239,7 @@ export function CommandPalette({
         key: "view:ai-panel",
         icon: MessageCircle,
         label: t("chat.title"),
+        shortcut: "panel.ai",
         group: "views" as const,
         onSelect: () => toggleAiPanel(),
       },
@@ -218,6 +247,7 @@ export function CommandPalette({
         key: "view:terminal",
         icon: TerminalSquare,
         label: t("tabbar.terminal"),
+        shortcut: "panel.terminal",
         group: "views" as const,
         onSelect: () => toggleTerminalPanel(),
       },
@@ -229,6 +259,7 @@ export function CommandPalette({
         key: "action:pr-from-link",
         icon: Link2,
         label: t("prLink.menuItem"),
+        shortcut: "pr.fromLink",
         group: "actions",
         onSelect: () => openPrLinkModal(),
       },
@@ -332,52 +363,151 @@ export function CommandPalette({
     return [...matched, ...fileItems];
   }, [items, groups, term, fileItems]);
 
+  // An empty field opens on what was just used. Those rows leave their own group while they are
+  // listed here, so the arrows never pass the same row twice.
+  const recentKeys = useUiStore((s) => s.paletteRecent);
+  const rememberPaletteItem = useUiStore((s) => s.rememberPaletteItem);
+  const sections = useMemo(() => {
+    const byKey = new Map(filtered.map((item) => [item.key, item]));
+    const recent =
+      scope === "all" && term.trim() === ""
+        ? recentKeys.flatMap((key) => byKey.get(key) ?? []).slice(0, RECENT_ROWS)
+        : [];
+    const listed = new Set(recent.map((item) => item.key));
+    const out: { id: PaletteGroup | "recent"; items: PaletteItem[] }[] = [];
+    if (recent.length > 0) out.push({ id: "recent", items: recent });
+    for (const group of groups) {
+      const groupItems = filtered.filter((item) => item.group === group && !listed.has(item.key));
+      if (groupItems.length > 0) out.push({ id: group, items: groupItems });
+    }
+    return out;
+  }, [filtered, groups, scope, term, recentKeys]);
+  const rows = useMemo(() => sections.flatMap((section) => section.items), [sections]);
+
   const choose = (item: PaletteItem) => {
+    rememberPaletteItem(item.key);
     item.onSelect();
     onClose();
   };
+
+  const { active, setActive, reset, listRef, onKeyDown } = useListNavigation(rows.length, (index) => {
+    const item = rows[index];
+    if (item) choose(item);
+  });
+
+  // A new query is a new list: the highlight goes back to its best match.
+  const changeQuery = (next: string) => {
+    setQuery(next);
+    reset();
+  };
+
+  // The binding in force, so a shortcut rebound in Settings shows its new keys here at once.
+  const overrides = useShortcutsStore((s) => s.overrides);
+
+  // The scopes a prefix reaches, as chips: the one in force is marked, and a click swaps the prefix
+  // and keeps what was typed after it. A scope only a shortcut opens (workspaces, projects) has no
+  // prefix to type, so it gets a chip only while it is the one in force.
+  const chips: { scope: PaletteScope; prefix: string | null; label: string }[] = [
+    { scope: "all", prefix: null, label: t("commandbar.scopeAll") },
+    ...SCOPE_PREFIXES.map(({ prefix, scope: chipScope }) => ({
+      scope: chipScope,
+      prefix,
+      label: t(SCOPE_LABEL_KEY[chipScope]),
+    })),
+  ];
+  if (!chips.some((chip) => chip.scope === scope)) {
+    chips.push({ scope, prefix: null, label: t(GROUP_LABEL_KEY[groups[0]!]) });
+  }
+
+  let rowIndex = -1;
 
   return (
     <PickerModal
       placeholder={scope === "all" ? t("commandbar.placeholder") : t(GROUP_LABEL_KEY[groups[0]!])}
       value={query}
-      onValueChange={setQuery}
+      onValueChange={changeQuery}
       size="lg"
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && filtered[0]) choose(filtered[0]);
-      }}
+      listRef={listRef}
+      onKeyDown={onKeyDown}
       onClose={onClose}
+      header={
+        <div role="group" aria-label={t("commandbar.scopes")} className="flex flex-wrap items-center gap-1">
+          {chips.map((chip) => (
+            <button
+              key={chip.scope}
+              type="button"
+              aria-pressed={chip.scope === scope}
+              // The field keeps the focus, so the arrows and Enter still work after a click.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => changeQuery(queryForScope(chip.scope, term))}
+              className="cf-focusable flex h-6 items-center gap-1 rounded-full border border-[var(--cf-border)] px-2 text-badge text-[var(--cf-text-muted)] transition-colors hover:bg-overlay-hover hover:text-[var(--cf-text)] aria-pressed:border-[var(--cf-accent)] aria-pressed:bg-[var(--cf-accent-soft)] aria-pressed:text-[var(--cf-text)]"
+            >
+              {chip.prefix && <span className="font-mono font-semibold">{chip.prefix}</span>}
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      }
+      footer={
+        <div className="flex items-center gap-3 text-badge text-[var(--cf-text-muted)]">
+          <span className="flex items-center gap-1">
+            <Keycap>↑</Keycap>
+            <Keycap>↓</Keycap>
+            {t("commandbar.hintMove")}
+          </span>
+          <span className="flex items-center gap-1">
+            <Keycap>↵</Keycap>
+            {t("commandbar.hintOpen")}
+          </span>
+          <span className="flex items-center gap-1">
+            <Keycap>esc</Keycap>
+            {t("commandbar.hintClose")}
+          </span>
+        </div>
+      }
     >
-      {groups.map((group) => {
-        const groupItems = filtered.filter((item) => item.group === group);
-        if (groupItems.length === 0) return null;
-        return (
-          <div key={group} className="mb-1">
-            <PickerGroupLabel>{t(GROUP_LABEL_KEY[group])}</PickerGroupLabel>
-            {groupItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.key}
-                  onClick={() => choose(item)}
-                  className="cf-focusable cf-interactive flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body hover:bg-overlay-hover"
-                >
-                  <Icon
-                    size={14}
-                    className={item.tint ? "shrink-0" : "shrink-0 text-[var(--cf-text-muted)]"}
-                    style={item.tint ? { color: item.tint } : undefined}
-                    aria-hidden
-                  />
-                  <span className="shrink-0 truncate">{item.label}</span>
-                  {item.detail && (
-                    <span className="truncate text-badge text-[var(--cf-text-muted)]">{item.detail}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        );
-      })}
+      {sections.map((section) => (
+        <div key={section.id} className="mb-1">
+          <PickerGroupLabel>
+            {t(section.id === "recent" ? "commandbar.recent" : GROUP_LABEL_KEY[section.id])}
+          </PickerGroupLabel>
+          {section.items.map((item) => {
+            const Icon = item.icon;
+            rowIndex += 1;
+            const index = rowIndex;
+            const chord = item.shortcut ? bindingFor(item.shortcut, overrides) : null;
+            return (
+              <button
+                key={item.key}
+                data-active={index === active}
+                onMouseMove={() => setActive(index)}
+                onClick={() => choose(item)}
+                className={`cf-focusable cf-interactive flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body ${
+                  index === active ? "bg-[var(--cf-accent-soft)]" : "hover:bg-overlay-hover"
+                }`}
+              >
+                <Icon
+                  size={14}
+                  className={item.tint ? "shrink-0" : "shrink-0 text-[var(--cf-text-muted)]"}
+                  style={item.tint ? { color: item.tint } : undefined}
+                  aria-hidden
+                />
+                <span className="shrink-0 truncate">{item.label}</span>
+                {item.detail && (
+                  <span className="truncate text-badge text-[var(--cf-text-muted)]">{item.detail}</span>
+                )}
+                {chord && (
+                  <span aria-hidden className="ml-auto flex shrink-0 items-center gap-0.5">
+                    {chordKeycaps(chord).map((key, i) => (
+                      <Keycap key={`${key}-${i}`}>{key}</Keycap>
+                    ))}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      ))}
       {/* Three different empty states, because they mean three different things: still walking the
           tree, no repository to walk, and nothing matched. */}
       {wantsFiles && !repoPath ? (

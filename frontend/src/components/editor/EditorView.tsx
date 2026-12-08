@@ -39,6 +39,7 @@ import { ResizeHandle } from "../common/ResizeHandle";
 import { CARD } from "../common/panelChrome";
 import { EmptyState } from "../common/EmptyState";
 import { useT } from "../../state/languageStore";
+import { pressRailButton, type SidePanel } from "./sidePanel";
 
 const TREE_MIN = 200;
 const TREE_MAX = 480;
@@ -58,7 +59,6 @@ const HANDLE_WIDTH = 6;
 const GROUP_MIN = 320;
 
 /** Which panel the activity rail is showing. */
-type SidePanel = "files" | "search" | "anchors" | "debug";
 
 /** The activity rail's four panels, in the order they sit in the column. */
 const RAIL_PANELS: { id: SidePanel; icon: LucideIcon; labelKey: TranslationKey }[] = [
@@ -116,6 +116,14 @@ export function EditorView() {
   const [saving, setSaving] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sidePanel, setSidePanel] = useState<SidePanel>("files");
+  /** The side column folded away, giving its width to the editor. It remembers which panel it
+   * held, so the same rail button opens it as it was. Session-only, like the split. */
+  const [sidePanelOpen, setSidePanelOpen] = useState(true);
+  const pickSidePanel = (id: SidePanel) => {
+    const next = pressRailButton({ panel: sidePanel, open: sidePanelOpen }, id);
+    setSidePanel(next.panel);
+    setSidePanelOpen(next.open);
+  };
   /** The snapshot being composed, or `null` when the dialog is closed. */
   const [codeSnap, setCodeSnap] = useState<CodeSnapTarget | null>(null);
   /** Which group should jump where. Scoped to a group because "go to this search hit" means the
@@ -427,9 +435,11 @@ export function EditorView() {
       } else if (key === "f" && e.shiftKey) {
         e.preventDefault();
         setSidePanel("search");
+        setSidePanelOpen(true);
       } else if (key === "m" && e.shiftKey) {
         e.preventDefault();
         setSidePanel("anchors");
+        setSidePanelOpen(true);
       } else if (key === "\\") {
         // VS Code's own split binding, so muscle memory carries over.
         e.preventDefault();
@@ -546,17 +556,17 @@ export function EditorView() {
             // The pill and the running-session dot are positioned against this span rather than the
             // button, so `IconButton` stays the plain primitive it is everywhere else.
             <span key={id} className="relative flex">
-              {sidePanel === id && <ActivePill layoutId="cf-editor-rail-pill" />}
+              {sidePanelOpen && sidePanel === id && <ActivePill layoutId="cf-editor-rail-pill" />}
               <IconButton
                 label={labelKey}
                 icon={icon}
                 size="md"
-                active={sidePanel === id}
+                active={sidePanelOpen && sidePanel === id}
                 // Read, not typed: these chords belong to Monaco, and the rail used to carry them
                 // as a hardcoded suffix that a rebind would have left lying.
                 {...(railChord(labelKey) ? { shortcutLabel: railChord(labelKey)! } : {})}
                 className="relative"
-                onClick={() => setSidePanel(id)}
+                onClick={() => pickSidePanel(id)}
               />
               {/* A live session is worth seeing from any panel — it's a running process. */}
               {id === "debug" && debugStatus !== "idle" && (
@@ -586,53 +596,58 @@ export function EditorView() {
             onClick={() => useUiStore.getState().toggleShortcutsModal()}
           />
         </div>
-        <div
-          style={{ width: treeWidth }}
-          // The tree owns its own scroll area now (below its toolbar), so this wrapper only
-          // clips — scrolling it too would carry the toolbar out of view.
-          className="flex shrink-0 flex-col overflow-hidden rounded-xl border border-[var(--cf-border)] bg-[var(--cf-surface)] shadow-[var(--cf-shadow)]"
-        >
-          {/* Explorer, find-in-project, anchors or the debugger — same column VS Code uses for
-              all of them, since each wants the width more than a file tree does. */}
-          {sidePanel === "search" ? (
-            <SearchPanel repoPath={project.local_path} onOpenHit={openHit} onClose={() => setSidePanel("files")} />
-          ) : sidePanel === "anchors" ? (
-            <AnchorsPanel
-              repoPath={project.local_path}
-              activePath={activePath}
-              activeContent={activeContent}
-              onOpenAnchor={openHit}
+        {/* Folded by pressing the rail button of the panel on screen, as in VS Code. */}
+        {sidePanelOpen && (
+          <>
+            <div
+              style={{ width: treeWidth }}
+              // The tree owns its own scroll area now (below its toolbar), so this wrapper only
+              // clips — scrolling it too would carry the toolbar out of view.
+              className="flex shrink-0 flex-col overflow-hidden rounded-xl border border-[var(--cf-border)] bg-[var(--cf-surface)] shadow-[var(--cf-shadow)]"
+            >
+              {/* Explorer, find-in-project, anchors or the debugger — same column VS Code uses for
+                  all of them, since each wants the width more than a file tree does. */}
+              {sidePanel === "search" ? (
+                <SearchPanel repoPath={project.local_path} onOpenHit={openHit} onClose={() => setSidePanel("files")} />
+              ) : sidePanel === "anchors" ? (
+                <AnchorsPanel
+                  repoPath={project.local_path}
+                  activePath={activePath}
+                  activeContent={activeContent}
+                  onOpenAnchor={openHit}
+                />
+              ) : sidePanel === "debug" ? (
+                <DebugPanel
+                  repoPath={project.local_path}
+                  suggestedProgram={activeAbsolutePath}
+                  onOpenFrame={(file, line) => {
+                    // Frames carry absolute paths; the editor opens repo-relative ones.
+                    const root = normalizePath(`${project.local_path}/`);
+                    const normalized = normalizePath(file);
+                    if (normalized.startsWith(root)) openHit(normalized.slice(root.length), line);
+                  }}
+                />
+              ) : (
+                <FileTree
+                  repoPath={project.local_path}
+                  selectedPath={activePath}
+                  onSelectFile={(path) => void openFile(path)}
+                  onOpenFile={(path) => void openFile(path, { pin: true })}
+                  onPathMoved={handlePathMoved}
+                  changedPaths={changedPaths}
+                />
+              )}
+            </div>
+            <ResizeHandle
+              axis="x"
+              value={treeWidth}
+              min={TREE_MIN}
+              max={TREE_MAX}
+              onChange={(w) => setSize("editorTreeWidth", w)}
+              onCommit={(w) => commitSize("editorTreeWidth", w)}
             />
-          ) : sidePanel === "debug" ? (
-            <DebugPanel
-              repoPath={project.local_path}
-              suggestedProgram={activeAbsolutePath}
-              onOpenFrame={(file, line) => {
-                // Frames carry absolute paths; the editor opens repo-relative ones.
-                const root = normalizePath(`${project.local_path}/`);
-                const normalized = normalizePath(file);
-                if (normalized.startsWith(root)) openHit(normalized.slice(root.length), line);
-              }}
-            />
-          ) : (
-            <FileTree
-              repoPath={project.local_path}
-              selectedPath={activePath}
-              onSelectFile={(path) => void openFile(path)}
-              onOpenFile={(path) => void openFile(path, { pin: true })}
-              onPathMoved={handlePathMoved}
-              changedPaths={changedPaths}
-            />
-          )}
-        </div>
-        <ResizeHandle
-          axis="x"
-          value={treeWidth}
-          min={TREE_MIN}
-          max={TREE_MAX}
-          onChange={(w) => setSize("editorTreeWidth", w)}
-          onCommit={(w) => commitSize("editorTreeWidth", w)}
-        />
+          </>
+        )}
         {/* Every group but the last carries an explicit width; the last takes the remainder, so
             the row fills exactly and a drag only ever moves one boundary. `GROUP_MIN` is a real
             floor — past the point where the panes stop fitting, the row scrolls rather than

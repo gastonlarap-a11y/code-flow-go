@@ -6,6 +6,7 @@ import { translate } from "../../state/languageStore";
 import { useUiStore } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useAgentsStore, type AgentSession } from "../../state/agentsStore";
+import { useLayoutStore } from "../../state/layoutStore";
 import type { Project, TerminalStatus } from "../../types/domain";
 import { NavigationSidebar } from "./NavigationSidebar";
 
@@ -68,6 +69,7 @@ function waitingConsole(key: string, projectId: string | null) {
 beforeEach(() => {
   useUiStore.setState({ activeView: "home" });
   useAgentsStore.setState({ sessions: [], statuses: {} });
+  useLayoutStore.setState({ navCollapsed: false });
   // jsdom has no Popover API; the tooltips and the row menus call it.
   HTMLElement.prototype.showPopover = () => {};
   HTMLElement.prototype.hidePopover = () => {};
@@ -165,5 +167,56 @@ describe("NavigationSidebar", () => {
     expect(button("sidebar.addProject").disabled).toBe(true);
     expect(button("sidebar.cloneRepo").disabled).toBe(true);
     expect(screen.getByText(t("sidebar.noProjects"))).toBeTruthy();
+  });
+
+  it("folds to a rail that still picks repositories and tools, by name, and unfolds again", async () => {
+    openWorkspace("p1");
+    waitingConsole("a", "p2");
+    render(<NavigationSidebar />);
+    await userEvent.click(screen.getByRole("button", { name: t("nav.collapse") }));
+    expect(useLayoutStore.getState().navCollapsed).toBe(true);
+
+    // The names leave the screen and stay in the accessible names, the count included.
+    expect(screen.queryByText("api-core")).toBeNull();
+    expect(screen.queryByText(t("nav.groupTools"))).toBeNull();
+    expect(screen.queryByRole("button", { name: t("sidebar.addProject") })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: t("nav.projectWaiting", { project: "web-portal", count: 1 }) }));
+    expect(useWorkspaceStore.getState().activeProjectId).toBe("p2");
+    await userEvent.click(screen.getByRole("button", { name: t("nav.module.dbconnections") }));
+    expect(useUiStore.getState().activeView).toBe("dbconnections");
+
+    await userEvent.click(screen.getByRole("button", { name: t("nav.expand") }));
+    expect(screen.getByText("api-core")).toBeTruthy();
+  });
+
+  it("names the workspace above its repositories, and switches workspace from there", async () => {
+    openWorkspace("p1");
+    useWorkspaceStore.setState({
+      workspaces: [{ id: "w1", name: "Personal", icon: "", color: "#123456", sort_order: 0, created_at: "", git_name: null, git_email: null }],
+    });
+    useUiStore.setState({ commandPaletteOpen: false });
+    render(<NavigationSidebar />);
+    // Reviewing a pull request from its link is in the AI actions, the command bar and Home.
+    expect(screen.queryByRole("button", { name: t("prLink.menuItem") })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: t("nav.projectsOf", { workspace: "Personal" }) }));
+    expect(useUiStore.getState().commandPaletteScope).toBe("workspaces");
+  });
+
+  it("filters a long list of repositories by name, and only a long one", async () => {
+    openWorkspace("p1");
+    render(<NavigationSidebar />);
+    expect(screen.queryByRole("textbox", { name: t("nav.filterProjects") })).toBeNull();
+    cleanup();
+
+    const many = ["a", "b", "c", "d", "e", "f"].map((n) => project(`q${n}`, `repo-${n}`));
+    useWorkspaceStore.setState({ projectsByWorkspace: { w1: [project("p1", "api-core"), ...many] } });
+    render(<NavigationSidebar />);
+    await userEvent.type(screen.getByRole("textbox", { name: t("nav.filterProjects") }), "repo-c");
+    expect(screen.getByRole("button", { name: "repo-c" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "api-core" })).toBeNull();
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "api-core" })).toBeTruthy();
   });
 });

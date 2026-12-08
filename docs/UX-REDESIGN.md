@@ -791,3 +791,66 @@ workspace:
 
 **Not checked**: Reduce Motion (Chrome under automation cannot emulate it; it rests on motion's
 source), the native `WKWebView` window (the scrollbars, the blur, `@starting-style`), Windows.
+
+### IV.10 Navigation, the second phase of that review (2026-12-08, against 3.46.0)
+
+- **The command palette is walked from the keyboard** (`lib/ui/listKeys.ts`,
+  `lib/ui/useListNavigation.ts`).
+  - ↑ and ↓ move a highlighted row and wrap round the ends; ⌘↑ and ⌘↓ (Ctrl elsewhere) go to the
+    first and last rows. Enter opens the highlighted row: it used to open the first match whatever
+    the arrows had reached, because the arrows did nothing.
+  - Home and End stay with the field: the caret is in it, and that is what those keys do there.
+  - "Go to file" had the same keys written inline; both now share the one copy.
+  - The pointer moves the highlight too, so the mouse and the keys never disagree on the row.
+- **The scopes are chips under the field**: All, `>` Commands, `@` Files, `#` Branches. The scope in
+  force is marked, and a click swaps the prefix and keeps what was typed after it. A scope only a
+  shortcut opens (workspaces, repositories) gets a chip while it is in force. The chips keep the
+  focus in the field, so the arrows still work after a click.
+- **A row shows its shortcut** at its end: the views (`⌘0`–`⌘6`), the AI panel, the terminal and
+  reviewing a pull request from its link. It reads the binding in force, so a rebind shows at once.
+- **An empty field opens on "Recent"**: the last five rows picked, for this session only
+  (`uiStore.paletteRecent`). A row listed there leaves its own group, so the arrows never pass it
+  twice. A footer names the keys.
+- **The navigation column folds to a 52px rail** (`layoutStore.navCollapsed`, the setting
+  `layout_nav_collapsed`). The fold is a button at the foot of the column, or `⌘⌥B`
+  (`panel.nav`, rebindable).
+  - Folded, the rail keeps Home, the repositories and the tools as icons. Each repository keeps its
+    colour, and its name is in its tooltip and accessible name.
+  - A count becomes a dot; the number stays in the accessible name.
+  - The rail drops the list's heading, its actions, its row menus and the resize handle. Those are
+    in the command bar, on Home and in the unfolded column.
+- **The list's heading is the workspace's name**, in its colour, and a click opens the palette on
+  the workspaces. Creating a workspace stays in the status bar's menu, the one place for it. That
+  menu stays there because it opens upwards, and a second copy at the top of the column would be
+  two controls for one thing.
+- **Past six repositories the list gets a filter** by name. Escape clears it, and it only applies
+  while it shows.
+- **The open repository shows its branch** under its name.
+- **The two marks of IV.8 stand.** The review proposed giving the open repository the views' pill.
+  That would merge the two meanings IV.8 separated: the accent wash for the repository, the pill for
+  the view on screen.
+- **"Review a pull request from its link" left the list's heading.** It is in the AI actions menu,
+  the command bar, Home's quick actions and a shortcut. IV.8's "above the list" is superseded.
+- **The sections row starts with the open repository's name**, in its folder colour. A click lists
+  the workspace's other repositories; the full path is in its tooltip. With the column folded it is
+  the one place on screen the name is written in full. Under 760px of row it keeps only the folder.
+- **The editor's rail folds its side column** (`components/editor/sidePanel.ts`). Pressing the
+  button of the panel on screen folds it, as in VS Code; pressing any button opens it on that panel.
+  The column remembers what it held, for the session.
+- **A fix found on the way.** "Go to file" gave a file at the repository's root its own name less a
+  letter as its directory (`README.m` beside `README.md`). The slice had no floor at zero.
+
+**Checked** in the server-mode build in Chrome, light theme, against a throwaway workspace of seven
+repositories:
+- the heading, the filter narrowing to one repository and Escape restoring the list;
+- the branch under the open repository;
+- the fold to 52px, with tooltips naming each repository, and the unfold back to 200px;
+- the repository's name at the start of the sections row;
+- the palette's chips, its shortcuts and footer, the arrows, Enter on the third row opening Changes,
+  Changes listed under Recent on the next opening, and ⌘↓ reaching the last row;
+- the editor's column folded and unfolded from its rail;
+- "Go to file" moved with the arrows;
+- Monaco open with no CSP violation.
+
+**Not checked**: the dark theme (Phase 1 checked the tokens these reuse), `⌘⌥B` in the native
+window (WKWebView may hand ⌥ combinations to the menu first), Windows.

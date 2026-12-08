@@ -141,4 +141,13 @@ describe("ModuleTabs", () => {
     const { container } = render(<ModuleTabs />);
     expect(container.firstChild).toBeNull();
   });
+
+  it("starts with the open repository's name, which lists the others", async () => {
+    openProject(true);
+    useUiStore.setState({ commandPaletteOpen: false });
+    render(<ModuleTabs />);
+    await userEvent.click(screen.getByRole("button", { name: t("nav.switchProject", { project: "api-core" }) }));
+    expect(useUiStore.getState().commandPaletteOpen).toBe(true);
+    expect(useUiStore.getState().commandPaletteScope).toBe("projects");
+  });
 });

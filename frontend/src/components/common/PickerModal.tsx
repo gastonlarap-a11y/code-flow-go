@@ -23,6 +23,8 @@ export function PickerModal({
   onKeyDown,
   size = "md",
   listRef,
+  header,
+  footer,
   onClose,
   children,
 }: {
@@ -38,6 +40,10 @@ export function PickerModal({
    * it in view. Any keyboard-navigable list needs it; only "go to file" is one today.
    */
   listRef?: Ref<HTMLDivElement>;
+  /** A row under the field — the command palette's scope chips. */
+  header?: ReactNode;
+  /** A strip under the list — the command palette's key hints. */
+  footer?: ReactNode;
   onClose: () => void;
   /** The result list. Scrolls inside the panel; the panel does not grow past 60vh. */
   children: ReactNode;
@@ -64,9 +70,11 @@ export function PickerModal({
             className="flex-1 bg-transparent text-body outline-none"
           />
         </div>
+        {header && <div className="shrink-0 border-b border-[var(--cf-border)] px-3 py-1.5">{header}</div>}
         <div ref={listRef} className="min-h-0 flex-1 overflow-auto p-1.5">
           {children}
         </div>
+        {footer && <div className="shrink-0 border-t border-[var(--cf-border)] px-3 py-1.5">{footer}</div>}
       </div>
     </div>
   );

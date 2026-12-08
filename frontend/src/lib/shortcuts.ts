@@ -3,6 +3,7 @@ import { useWorkspaceStore } from "../state/workspaceStore";
 import { useTerminalStore } from "../state/terminalStore";
 import { useNavigationStore } from "../state/navigationStore";
 import { useRepoStore } from "../state/repoStore";
+import { useLayoutStore } from "../state/layoutStore";
 import { availableModules } from "./modules";
 import { fetchNow, pullNow, pushNow } from "./gitActions";
 import type { Chord } from "./keys";
@@ -15,6 +16,7 @@ export type ShortcutId =
   | "app.settings"
   | "app.shortcuts"
   | "panel.sidebar"
+  | "panel.nav"
   | "panel.ai"
   | "panel.terminal"
   | "view.home"
@@ -144,6 +146,17 @@ export const SHORTCUT_COMMANDS: ShortcutCommand[] = [
     // longer takes the module switcher with it, because that moved into its own column. The id
     // stays `panel.sidebar` so a user's rebind survives the split.
     run: () => useUiStore.getState().toggleContextPanel(),
+  },
+  {
+    id: "panel.nav",
+    group: "panels",
+    labelKey: "shortcuts.cmdNav",
+    // B for the column beside `Mod+B`'s, with Alt because it is the outer one.
+    defaultChord: "Mod+Alt+B",
+    run: () => {
+      const layout = useLayoutStore.getState();
+      layout.setNavCollapsed(!layout.navCollapsed);
+    },
   },
   {
     id: "panel.ai",
