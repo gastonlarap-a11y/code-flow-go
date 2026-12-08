@@ -1235,6 +1235,7 @@ are, each thing the way agy takes it:
 | A commit, a push and the workspace's protected commands | `permissions.ask: ["command(git commit)", …]` in the session's settings | AGT-030, AGT-039 |
 | Skills | copied to `<repo>/.agents/skills`, excluded from `git status`, exactly as for Codex | AGT-019 |
 | Resuming | `--conversation <id>`, the folder's own last conversation | AGT-010, AGT-013 |
+| The normal screen | `altScreenMode: "never"` in the session's settings, unless the person saved an `altScreenMode` of their own (3.47.0) | AGT-002 |
 
 **The session's settings** are `<session folder>/agy-settings.json`, handed with `--settings`, which
 agy reads "for this session only, never saved": nothing is written into the repository or into
@@ -1250,6 +1251,19 @@ CodeFlow's, each rule once: agy does not say whether a session's lists are added
 or replace them, and carried along they hold either way. A command that brings its own
 `--settings` is left as written, and so is held by nothing of CodeFlow's — the preview says so
 (`protected_enforced`), as for Claude.
+
+**The normal screen (3.47.0).** agy draws in the alternate screen by default: its first bytes
+switch to it (`ESC[?1049h`, measured on 1.5.26 under the console's `TERM`). The alternate screen
+has no scrollback, so a console scrolled up showed only agy's last screen, never what it printed
+before — which a Claude console, drawn in the normal screen, keeps. With `altScreenMode: "never"`
+it draws in the normal screen, and a resize redraws only its live region (`ESC[nA ESC[J`, no
+`ESC[3J`): everything printed stays in the scrollback and in Go's buffer (AGT-002). Of the values
+tried, only `"never"` is taken; `"inline"`, `"off"`, `"auto"` and `false` are refused and agy
+exits. The session's settings are laid over the saved ones, not instead of them (a folder trusted
+in the saved settings stayed trusted), so the file carries only what CodeFlow sets. It is written
+for every Antigravity console whose hooks folder could be prepared, with rules to hold or without;
+the person's own saved `altScreenMode` is left to stand, and agy's full-screen features (click to
+expand, its own scrolling) are theirs to choose there.
 
 **Resuming.** `agy --continue` resumes agy's most recent conversation **of any folder**. So where a
 console's command carries `--continue` (`-c`) — the built-in preset's resume command does — it is
