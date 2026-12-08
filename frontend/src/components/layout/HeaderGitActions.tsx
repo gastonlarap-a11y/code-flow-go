@@ -41,8 +41,8 @@ const RING_STROKE = 1.5;
  * happened to hover the one button it describes — a timer nobody can see is a timer that surprises
  * people when it fires. The ring fills as the interval elapses.
  *
- * `IconButton` has no slot for decoration, so the ring is a sibling behind it, the same way the
- * navigation rail hangs its badge dot off a positioned wrapper. It is `aria-hidden`: the seconds are
+ * `IconButton` has no slot for decoration, so the ring is a sibling behind it, hung off a
+ * positioned wrapper. It is `aria-hidden`: the seconds are
  * already in the button's accessible name, and a second announcement of the same number is noise.
  */
 function FetchCountdown({

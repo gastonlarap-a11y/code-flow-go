@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { getSetting, setSetting } from "../lib/ipc/commands";
 
 export type LayoutKey =
+  | "navWidth"
   | "sidebarWidth"
   | "graphDiffWidth"
   | "changesListWidth"
@@ -20,6 +21,7 @@ export type LayoutKey =
   | "dbmlEditorWidth";
 
 const STORAGE_KEYS: Record<LayoutKey, string> = {
+  navWidth: "layout_nav_width",
   sidebarWidth: "layout_sidebar_width",
   graphDiffWidth: "layout_graph_diff_width",
   changesListWidth: "layout_changes_list_width",
@@ -39,6 +41,9 @@ const STORAGE_KEYS: Record<LayoutKey, string> = {
 };
 
 export const LAYOUT_DEFAULTS: Record<LayoutKey, number> = {
+  // The navigation column. Wide enough for a repository's name beside its folder, which is what
+  // the column is for now that it lists them (UX-REDESIGN IV.8).
+  navWidth: 200,
   sidebarWidth: 256,
   graphDiffWidth: 440,
   changesListWidth: 288,

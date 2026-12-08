@@ -31,8 +31,8 @@ export function ActivePill({
   layoutId: string;
   inset?: string;
   radius?: string;
-  /** A colour to fill with instead of the accent — the navigation rail tints the pill with the
-   *  active module's group colour. Any CSS colour, typically a `var(--cf-…)`. */
+  /** A colour to fill with instead of the accent — the navigation tints the pill with the active
+   *  module's group colour. Any CSS colour, typically a `var(--cf-…)`. */
   tint?: string;
 }) {
   const reduceMotion = useReducedMotion();

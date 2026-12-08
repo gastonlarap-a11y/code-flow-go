@@ -679,3 +679,53 @@ lay theirs out (VS Code's 2026 modern UI, Zed's docks and status bar).
 
 The Changes panel gained folder and multi-selection staging in the same change (04-git.md
 GIT-040/041).
+
+### IV.8 The shell after 3.41.1: the repositories in the column, the sections above the view
+
+At the operator's request. The list of repositories lived in the context panel, which four views
+have (graph, changes, reviews, editor); from the agents view, the diagram, the code map or the API
+client, switching repository meant the status bar's pill or leaving the view. With agent consoles
+open on several repositories at once that switch became the most frequent move in the app, and the
+one place it was awkward.
+
+Three arrangements were drawn for the operator, who chose the third: one labelled column holding
+the repositories with the open one's sections under them; a column of repositories beside the rail
+of IV.7; and **the repositories in the column, the open one's sections as a row above the view**.
+
+- **The column lists what does not change with the repository** (`NavigationSidebar.tsx`): Home,
+  the active workspace's repositories, and the tools — agents, API client, database connections —
+  pinned to the bottom, with the list scrolling by itself so no entry moves when a repository is
+  added. It is on screen in every view, Settings included, 200px wide and resizable from 168 to 320
+  (`navWidth`): the workspaces it was sized against hold ten and seven repositories with names of
+  up to 31 characters, which initials or a word under an icon cannot tell apart. It reverses the
+  72px rail of IV.7 on purpose — that rail said in a word what its icons already did; this column
+  carries names, which need the width.
+- **A repository's sections are a row above the view** (`ModuleTabs.tsx`): Code, then Design, with
+  the group colours of IV.7 and the short word of `shortLabelKey`. Drawn in every view while a
+  project is open, with none marked when the view is Home or a tool, so "from a console to the
+  changes of the repository it worked in" is two clicks: the repository, then Changes. Under 760px
+  of row the tabs that are not open fall back to their icon and the open one keeps its word (a
+  container query; the eight measure 688px in English and 712px in Spanish), and a row narrower
+  than its icons scrolls. The row spans the context panel and the
+  view, which is what lets it fit beside an open AI panel on a laptop.
+- **Picking a repository does not change the view** (`ProjectRow.tsx`) — except on Home, the screen
+  for choosing one, where it opens the repository's graph as Home's own cards do.
+- **Two marks, two meanings.** The open repository wears the accent wash; the view on screen wears
+  the sliding pill in its group's colour, in the column for Home and the tools and in the row for
+  a section. The column and the row each have their own `layoutId`.
+- **The context panel is the open repository's contents only** (`RepoNavigator.tsx`,
+  `RepoDetails.tsx`): branches, remotes, stashes, unpushed commits, pull requests, under the
+  repository's name, with the local branches open from the start. The row's actions — reveal in
+  the file manager, VS Code, move to a workspace, fetch on opening — are the menu of its row in
+  the column; adding, cloning and reviewing a pull request from its link sit above the list.
+- **A repository says when an agent is waiting in it**: the count of its consoles that want the
+  person, beside its name and in its accessible name (`22-agent-terminals.md` AGT-012).
+
+Unchanged: the registry (`lib/modules.ts`) and its order, which is still the order
+`Mod+Alt+←/→` walks; every shortcut; the status bar's pills; Home; the command bar.
+**Checked** in the server-mode build, in Chrome, with a throwaway workspace of eleven projects: a
+switch from the agents view that stays there, the row with and without a marked tab, a plain
+folder's row without the history sections, Settings hiding the row, the row's menu, the column
+resized, and the row in both languages either side of 760px. The same build in a `WKWebView`, the
+engine the application runs on: the column, the row, its collapse under 760px and the row's menu
+draw and answer the same. **Not checked**: Windows.

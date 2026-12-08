@@ -46,7 +46,7 @@ const toasts: string[] = [];
 vi.mock("./toastStore", () => ({ useToastStore: { getState: () => ({ pushToast: (m: string) => toasts.push(m) }) } }));
 
 const api = vi.mocked(await import("../lib/ipc/commands"));
-const { useAgentsStore, attentionCount } = await import("./agentsStore");
+const { useAgentsStore, attentionCount, projectAttentionCount } = await import("./agentsStore");
 const { useUiStore } = await import("./uiStore");
 const { BUILTIN_PRESETS } = await import("../lib/agents/presets");
 const { parseAgents, serializeAgents } = await import("../lib/agents/persist");
@@ -352,6 +352,24 @@ describe("agentsStore", () => {
 
     handlers.state?.(status("go-1", "waiting_input"));
     expect(attentionCount(useAgentsStore.getState())).toBe(1);
+  });
+
+  it("counts one project's waiting consoles apart, and a console in a context folder toward none", async () => {
+    api.openAgentTerminal.mockResolvedValueOnce("go-1").mockResolvedValueOnce("go-2").mockResolvedValueOnce("go-3");
+    await useAgentsStore.getState().launch({ preset: claude, cwd: "/a", projectId: "p1" });
+    await useAgentsStore.getState().launch({ preset: claude, cwd: "/b", projectId: "p2" });
+    await useAgentsStore.getState().launch({ preset: claude, cwd: "/docs", projectId: null });
+    useUiStore.setState({ activeView: "agents" });
+
+    handlers.state?.(status("go-1", "waiting_input"));
+    handlers.state?.(status("go-2", "running"));
+    handlers.state?.(status("go-3", "attention"));
+
+    const state = useAgentsStore.getState();
+    expect(projectAttentionCount(state, "p1")).toBe(1);
+    expect(projectAttentionCount(state, "p2")).toBe(0);
+    // The folder's console still counts toward the whole, which is the badge on Agents.
+    expect(attentionCount(state)).toBe(2);
   });
 
   it("notifies the system only with the window in the back, and shows that console when it returns", async () => {

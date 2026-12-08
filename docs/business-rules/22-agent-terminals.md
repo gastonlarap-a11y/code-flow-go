@@ -200,12 +200,19 @@ its retained output (AGT-002) when shown again. The list on the left is every co
 what needs the user first (attention, waiting, running, idle, stopped).
 
 ### AGT-012 Attention
-**Implementation**: `frontend/src/state/agentsStore.ts` (`attentionCount`, `announceAttention`,
-`notifySystem`) · `frontend/src/lib/agents/attention.ts` · `backend/desktop/notify.go`
+**Implementation**: `frontend/src/state/agentsStore.ts` (`attentionCount`, `projectAttentionCount`,
+`announceAttention`, `notifySystem`) · `frontend/src/lib/agents/attention.ts` ·
+`frontend/src/components/layout/sidebar/ProjectRow.tsx` · `backend/desktop/notify.go`
 (`HostService.Notify`) · setting `agents_notify`
-**Behaviour**: a console in `attention` or `waiting_input` counts toward the rail's badge on
-*Agents* and the "Next waiting (n)" button, which cycles focus through them. The *transition* into
+**Behaviour**: a console in `attention` or `waiting_input` counts toward the badge on *Agents* in
+the navigation column and the "Next waiting (n)" button, which cycles focus through them. The *transition* into
 `attention` — not its repetition — raises a toast, and only while the user is on another view.
+**Per repository** (UX-REDESIGN IV.8): the same console also counts beside its project in the
+navigation column's list of repositories, and in that row's accessible name, so the list says which
+repository is waiting without the agents view being open. A console opened in a context folder
+(AGT-029) belongs to no project: it counts on *Agents* and beside no repository. Picking a
+repository there changes the project the app follows and nothing in the agents view — the list of
+consoles is still every console.
 **System notification**: while the window does not have focus, a console that starts asking
 (`attention`, from any other state) or finishes a turn (`running` → `waiting_input`) raises a
 system notification, "«title» needs you". Clicking it brings the window back, and the window's
