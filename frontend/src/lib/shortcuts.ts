@@ -4,6 +4,7 @@ import { useTerminalStore } from "../state/terminalStore";
 import { useNavigationStore } from "../state/navigationStore";
 import { useRepoStore } from "../state/repoStore";
 import { useLayoutStore } from "../state/layoutStore";
+import { useAgentsStore } from "../state/agentsStore";
 import { availableModules } from "./modules";
 import { fetchNow, pullNow, pushNow } from "./gitActions";
 import type { Chord } from "./keys";
@@ -80,8 +81,12 @@ function cycleView(delta: number): void {
 export function goHistory(direction: "back" | "forward"): void {
   const entry = useNavigationStore.getState()[direction]();
   if (!entry) return;
-  useUiStore.getState().setActiveView(entry.view);
+  const ui = useUiStore.getState();
+  // `setActiveView` closes Settings, so an entry that had it open reopens it afterwards.
+  ui.setActiveView(entry.view);
   if (entry.projectId) useWorkspaceStore.getState().setActiveProject(entry.projectId);
+  if (entry.agentsMode) useAgentsStore.getState().setMode(entry.agentsMode);
+  if (entry.settingsSection) ui.openSettings(entry.settingsSection);
 }
 
 function cycleProject(delta: number): void {

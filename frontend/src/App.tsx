@@ -225,6 +225,7 @@ export default function App() {
   const closeCommandPalette = useUiStore((s) => s.closeCommandPalette);
   const settingsOpen = useUiStore((s) => s.settingsOpen);
   const settingsSection = useUiStore((s) => s.settingsSection);
+  const agentsMode = useAgentsStore((s) => s.mode);
   const t = useT();
   const shortcutsModalOpen = useUiStore((s) => s.shortcutsModalOpen);
   const closeShortcutsModal = useUiStore((s) => s.closeShortcutsModal);
@@ -347,8 +348,13 @@ export default function App() {
   // Records every view/project change onto the back/forward history — TitleBar's
   // chevrons just replay entries from this stack.
   useEffect(() => {
-    useNavigationStore.getState().push({ view: activeView, projectId: project?.id ?? null });
-  }, [activeView, project?.id]);
+    useNavigationStore.getState().push({
+      view: activeView,
+      projectId: project?.id ?? null,
+      settingsSection: settingsOpen ? settingsSection : null,
+      agentsMode: activeView === "agents" ? agentsMode : null,
+    });
+  }, [activeView, project?.id, settingsOpen, settingsSection, agentsMode]);
 
   // Watch the active project's working tree so external changes — an edit made in the
   // embedded Editor, in VS Code, from a terminal `git` command, anything — show up in

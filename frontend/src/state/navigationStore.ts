@@ -1,9 +1,20 @@
 import { create } from "zustand";
 import type { MainView } from "./uiStore";
+import type { SettingsSectionId } from "../lib/settingsSections";
 
-interface NavEntry {
+/**
+ * A place back and forward return to: the view and the repository, and the two places inside a
+ * view that are worth returning to — the Settings section that was open over it, and whether the
+ * agents view showed its consoles or its board. Without those, ◀ from the board went to the view
+ * before the agents, past the consoles the person had just left.
+ */
+export interface NavEntry {
   view: MainView;
   projectId: string | null;
+  /** The section of Settings open over the view; null with Settings closed. */
+  settingsSection: SettingsSectionId | null;
+  /** The agents view's mode; null in any other view, so switching it elsewhere is no step. */
+  agentsMode: "consoles" | "board" | null;
 }
 
 interface NavigationState {
@@ -20,7 +31,13 @@ interface NavigationState {
 }
 
 function sameEntry(a: NavEntry | undefined, b: NavEntry): boolean {
-  return !!a && a.view === b.view && a.projectId === b.projectId;
+  return (
+    !!a &&
+    a.view === b.view &&
+    a.projectId === b.projectId &&
+    a.settingsSection === b.settingsSection &&
+    a.agentsMode === b.agentsMode
+  );
 }
 
 export const useNavigationStore = create<NavigationState>((set, get) => ({
