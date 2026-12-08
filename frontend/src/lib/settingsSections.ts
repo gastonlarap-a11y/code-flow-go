@@ -121,7 +121,6 @@ export const SETTINGS_SECTIONS = [
       "settings.organization",
       "settings.editConnection",
       "settings.githubHostLabel",
-      "settings.ticketAccountTitle",
     ],
   },
   {
@@ -188,7 +187,6 @@ export const SETTINGS_SECTIONS = [
     group: "workspace",
     keywords: [
       "settings.reviewTabStandard",
-      "settings.reviewTabTicket",
       "settings.reviewTabContext",
       "settings.contextSource",
       "settings.contextScope",

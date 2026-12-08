@@ -13,7 +13,6 @@ import (
 
 	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 	"github.com/gastonlarap-a11y/code-flow/backend/review"
-	"github.com/gastonlarap-a11y/code-flow/backend/tickets"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden markdown files")
@@ -71,30 +70,6 @@ func TestTheRenderedReviewIsWhatTheFindingParserReads(t *testing.T) {
 	assert.Contains(t, markdown, "2 hallazgo(s) quedaron por debajo del umbral")
 	// A newline inside a one-line field would start a line a parser reads as something else.
 	assert.Contains(t, markdown, "sin parametrizar. Cualquiera puede")
-}
-
-func TestTheRenderedTicketReviewIsWhatTheVerdictParserReads(t *testing.T) {
-	report := readReport(t, "ticket.json", findings.KindTicket)
-	markdown := findings.Render(report, findings.LevelCompleto, findings.KindTicket)
-	golden(t, "ticket.golden.md", markdown)
-
-	findingsPart, _, hasVerdict := tickets.SplitReview(markdown)
-	require.True(t, hasVerdict)
-	require.Len(t, review.ParseFindings(findingsPart), 1)
-
-	verdict := tickets.ParseVerdict(markdown)
-	require.NotNil(t, verdict)
-	require.Len(t, verdict.Criteria, 2)
-	assert.Equal(t, "AC-1", verdict.Criteria[0].ID)
-	assert.Equal(t, "cumple", verdict.Criteria[0].Verdict)
-	assert.Equal(t, "src/export/csv.ts:5-30 — toCsv arma el archivo y el botón lo descarga.", verdict.Criteria[0].Evidence)
-	assert.Equal(t, "no verificable", verdict.Criteria[1].Verdict)
-	assert.Equal(t, "sin evidencia en el diff", verdict.Criteria[1].Evidence)
-
-	require.NotNil(t, verdict.Coverage)
-	assert.True(t, verdict.Coverage.Relevant)
-	assert.Equal(t, "incompleta", verdict.Coverage.Coverage, "computed from the criteria, not asked of the model")
-	assert.Equal(t, "nada", verdict.Coverage.Missing)
 }
 
 func TestRatingsAndGateFollowTheWorstFindingPerDimension(t *testing.T) {
@@ -158,16 +133,6 @@ func TestNoFindingsStillSaysWhatWasReviewed(t *testing.T) {
 	assert.Empty(t, review.ParseFindings(markdown))
 }
 
-func TestAnUnrelatedTicketIsNotGradedCriterionByCriterion(t *testing.T) {
-	report := readReport(t, "ticket.json", findings.KindTicket)
-	report.Relevance = &findings.Relevance{Relevant: false, Reason: "El ticket es de otro sistema."}
-	verdict := tickets.ParseVerdict(findings.Render(report, findings.LevelCompleto, findings.KindTicket))
-	require.NotNil(t, verdict)
-	assert.Empty(t, verdict.Criteria)
-	assert.False(t, verdict.Coverage.Relevant)
-	assert.Equal(t, "no verificable", verdict.Coverage.Coverage)
-}
-
 func TestAnExampleHoldingAFenceCannotCloseTheBlock(t *testing.T) {
 	line := 3
 	report := findings.Report{Reviewed: "r", Findings: []findings.Finding{{
@@ -195,10 +160,10 @@ func TestDecodeNamesEveryBrokenRule(t *testing.T) {
 			[]string{"reviewed:", "findings[0].severity", "findings[0].category", "findings[0].file", "findings[0].line_end comes before", "findings[0].confidence"},
 		},
 		{
-			"ticket without its parts",
-			`{"reviewed":"r","findings":[],"good":[],"notes":[],"criteria":[{"id":"AC-1","text":"t","verdict":"cumple","evidence":null,"confidence":80},{"id":"AC-1","text":"t","verdict":"sí","evidence":null,"confidence":80}]}`,
-			findings.KindTicket,
-			[]string{"relevance is missing", "coverage is missing", "never met without evidence", "criteria[1].id: AC-1 appears twice", "criteria[1].verdict"},
+			"a ticket verdict is no longer part of the answer",
+			`{"reviewed":"r","findings":[],"good":[],"notes":[],"criteria":[]}`,
+			findings.KindReview,
+			[]string{"does not match the schema"},
 		},
 	}
 	for _, tt := range tests {
@@ -213,7 +178,7 @@ func TestDecodeNamesEveryBrokenRule(t *testing.T) {
 }
 
 func TestTheSchemasAreValidJSONInTheStrictDialect(t *testing.T) {
-	for _, kind := range []findings.Kind{findings.KindReview, findings.KindTicket} {
+	for _, kind := range []findings.Kind{findings.KindReview, findings.KindRereview} {
 		var schema map[string]any
 		require.NoError(t, json.Unmarshal([]byte(findings.Schema(kind)), &schema))
 		assertStrict(t, "$", schema)

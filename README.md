@@ -184,7 +184,8 @@ CodeFlow reads and writes exactly where 2.7.x did. Both are literal and neither 
 | macOS | `~/CodeFlow` |
 | Windows | `C:\CodeFlow` |
 
-Inside it: `codeflow.db` (SQLite), `logs/`, `repos/`, `workspaces/`, `tickets/`. Credentials live in
+Inside it: `codeflow.db` (SQLite), `logs/`, `repos/`, `workspaces/`. A `tickets/` folder left by a
+version before 3.46.0 is no longer read and can be deleted. Credentials live in
 the macOS keychain or Windows Credential Manager under `com.codeflow.app`, never in the database.
 
 ## Known gaps

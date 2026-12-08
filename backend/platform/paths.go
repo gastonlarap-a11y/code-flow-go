@@ -85,9 +85,6 @@ func (p Paths) WorkspaceMCPConfig(id string) string {
 	return filepath.Join(p.Workspace(id), "mcp.json")
 }
 
-// Tickets is the default work-item mirror root, unless the tickets_root_dir setting overrides it.
-func (p Paths) Tickets() string { return filepath.Join(p.base, "tickets") }
-
 // PRLinkReviews holds PULL_REQUEST.md and changes.diff per reviewed link.
 func (p Paths) PRLinkReviews() string { return filepath.Join(p.base, "pr-link-reviews") }
 

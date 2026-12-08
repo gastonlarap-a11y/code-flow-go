@@ -55,7 +55,7 @@ func TestTheTaskKeysAreVerbatim(t *testing.T) {
 
 	assert.Equal(t, []string{
 		"commit", "analyze", "review", "pr_description", "chat",
-		"fix", "conflict", "inline", "ticket_review", "dbml", "diagram",
+		"fix", "conflict", "inline", "dbml", "diagram",
 	}, keys)
 }
 
@@ -163,7 +163,7 @@ func TestTheBinaryCascade(t *testing.T) {
 // The one place where unset and blank differ, and the difference is a decision the user made.
 func TestTheToolListDistinguishesUnsetFromBlank(t *testing.T) {
 	t.Run("unset on a judging task falls back to read-only tools", func(t *testing.T) {
-		for _, task := range []ai.Task{ai.TaskAnalyze, ai.TaskReview, ai.TaskTicketReview} {
+		for _, task := range []ai.Task{ai.TaskAnalyze, ai.TaskReview} {
 			t.Run(string(task), func(t *testing.T) {
 				assert.Equal(t, []string{"Read", "Grep", "Glob"}, resolve(t, settings{}, task).AllowedTools)
 			})

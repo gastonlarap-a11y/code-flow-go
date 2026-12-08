@@ -250,7 +250,7 @@ func TestInvokePassesParametersThrough(t *testing.T) {
 	assert.Equal(t, `"/x"`, string(out))
 }
 
-// Every sentinel has to survive at position 0, because the renderer matches the eight ": " ones
+// Every sentinel has to survive at position 0, because the renderer matches the six ": " ones
 // with startsWith. This is the test that fails the day somebody wraps an error "for context".
 func TestInvokeKeepsEverySentinelAtPositionZero(t *testing.T) {
 	for _, prefix := range []string{
@@ -260,8 +260,6 @@ func TestInvokeKeepsEverySentinelAtPositionZero(t *testing.T) {
 		sentinel.SelfApproval,
 		sentinel.StaleReview,
 		sentinel.NothingToAnalyze,
-		sentinel.TicketNotLinked,
-		sentinel.TicketSyncFailed,
 	} {
 		t.Run(strings.TrimSuffix(prefix, ": "), func(t *testing.T) {
 			svc, _ := serviceWith(func(r *bridge.Registry) {

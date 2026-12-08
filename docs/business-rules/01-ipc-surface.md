@@ -142,7 +142,6 @@ exactly one non-test file under `backend/`, with zero ambiguity, and the total r
 | `backend/apiclient/commands.go` | 29 | `08-api-client.md` |
 | `backend/workspaces/commands.go` | 27 | `09-workspace-scoped.md` |
 | `backend/providers/commands.go` | 18 | `06-providers.md`, `07-review-pipeline.md` |
-| `backend/tickets/commands.go` | 17 | `14-work-items.md` |
 | `backend/files/commands.go` | 15 | `11-files-search-terminal.md` |
 | `backend/ai/commands.go` | 14 | `05-ai-engines.md` |
 | `backend/workspaces/skills.go` | 10 | `09-workspace-scoped.md` |
@@ -163,11 +162,14 @@ exactly one non-test file under `backend/`, with zero ambiguity, and the total r
 | `backend/requirements/commands.go` | 1 | `21-requirements.md` |
 | `backend/platform/commands.go` | 1 | `02-bootstrap-platform.md` |
 | `backend/diagram/commands.go` | 1 | `16-diagrams.md` |
-| **registered** | **269** | |
+| `backend/changereview/commands.go` | 1 | `24-user-story.md` |
+| **registered** | **300** | |
 | deferred — never registered, answer `unknown command` | 11 | `12-debugging.md`, `08-api-client.md` |
-| **called by the renderer** | **280** | |
+| **called by the renderer** | **311** | |
 
-Recounted from `bridge.Registry.Names()` after the agent-terminal commands landed; the nine secret
+The totals were recounted from `bridge.Registry.Len()` in 3.46.0, when the 16 work-item commands
+left (`14-work-items.md`); the rows above predate the agent-task commands and do not add up to
+them. Earlier, recounted after the agent-terminal commands landed; the nine secret
 commands (`security`) and the five `default_*_template` (`ai`) are registered in a loop, so a grep
 for literal names misses them.
 
@@ -394,7 +396,7 @@ and were never tabulated.
 | `default_analyze_template`<br><sub>`src/CodeFlow.App/Ai/AiCommands.cs`</sub> | — | `string` | — | `defaultAnalyzeTemplate` |
 | `default_pr_description_template`<br><sub>`src/CodeFlow.App/Ai/AiCommands.cs`</sub> | — | `string` | — | `defaultPrDescriptionTemplate` |
 | `default_resolve_conflict_template`<br><sub>`src/CodeFlow.App/Ai/AiCommands.cs`</sub> | — | `string` | — | `defaultResolveConflictTemplate` |
-| ~~`analyze_working_changes`~~ | — | — | — | Superseded by `review_changes` (`Tickets/TicketCommands.cs`), which carries the scope and the ticket axes together. Its body still lives in `AiTurn.AnalyzeChangesAsync`. |
+| ~~`analyze_working_changes`~~ | — | — | — | Superseded by `review_changes` (`backend/changereview/commands.go`), which carries the scope. |
 | `resolve_finding_with_ai`<br><sub>`src/CodeFlow.App/Ai/AiCommands.cs` · async</sub> | `project_id: string`<br>`finding_prompt: string`<br>`run_id: Option&lt;string&gt;` | `Result&lt;string, string&gt;` | AppHandle, State | `resolveFindingWithAi` |
 | `send_chat_message`<br><sub>`src/CodeFlow.App/Ai/AiCommands.cs` · async</sub> | `project_id: string`<br>`message: string`<br>`session_id: Option&lt;string&gt;`<br>`conversation_id: Option&lt;string&gt;`<br>`run_id: Option&lt;string&gt;`<br>`agent_provider: Option&lt;string&gt;`<br>`agent_model: Option&lt;string&gt;`<br>`agent_prompt: Option&lt;string&gt;` | `Result&lt;ChatReply, string&gt;` | AppHandle, State | `sendChatMessage` |
 | `inline_edit_with_ai`<br><sub>`src/CodeFlow.App/Ai/AiCommands.cs` · async</sub> | `rel_path: string`<br>`file_content: string`<br>`selection: string`<br>`instruction: string`<br>`run_id: Option&lt;string&gt;` | `Result&lt;string, string&gt;` | AppHandle, State | `inlineEditWithAi` |
@@ -413,7 +415,7 @@ and were never tabulated.
 | `open_external_url` **`HOST`**<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` → `HostService.OpenExternal`</sub> | `url: string` | `Result&lt;(), string&gt;` | — | `host.openExternal(url)`; a capture-phase listener in `main.tsx` routes every external link there, because WKWebView ignores `target="_blank"` |
 | `list_pull_requests`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `project_id: string` | `Result&lt;Vec&lt;`PullRequestSummary`&gt;, string&gt;` | State | `listPullRequests` |
 | `resolve_pr_link`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `url: string` | `Result&lt;PrLinkResolution, string&gt;` | State | `resolvePrLink` |
-| `review_pr_from_link`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `url: string`<br>`job_id: string`<br>`level: string`<br>`workspace_id: string`<br>`agent_provider: Option&lt;string&gt;`<br>`agent_model: Option&lt;string&gt;`<br>`agent_prompt: Option&lt;string&gt;` | `Result&lt;string, string&gt;` | AppHandle, State | `reviewPrFromLink` |
+| `review_pr_from_link`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `url: string`<br>`job_id: string`<br>`level: string`<br>`workspace_id: string`<br>`storyUrl: Option&lt;string&gt;` (STORY-004, spelt so on the wire)<br>`agent_provider: Option&lt;string&gt;`<br>`agent_model: Option&lt;string&gt;`<br>`agent_prompt: Option&lt;string&gt;` | `Result&lt;string, string&gt;` | AppHandle, State | `reviewPrFromLink` |
 | `pr_link_pull_request`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `url: string` | `Result&lt;`PullRequestSummary`, string&gt;` | State | `prLinkPullRequest` |
 | `pr_link_comment_threads`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `url: string` | `Result&lt;Vec&lt;`PrCommentThread`&gt;, string&gt;` | State | `prLinkCommentThreads` |
 | `pr_link_decision`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `url: string` | `Result&lt;string, string&gt;` | State | `prLinkDecision` |
@@ -422,7 +424,7 @@ and were never tabulated.
 | `generate_pr_description`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `project_id: string`<br>`source_branch: string`<br>`target_branch: string`<br>`run_id: Option&lt;string&gt;` | `Result&lt;PrDescriptionDraft, string&gt;` | AppHandle, State | `generatePrDescription` |
 | `create_pull_request`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `project_id: string`<br>`title: string`<br>`description: string`<br>`source_branch: string`<br>`target_branch: string`<br>`draft: bool` | `Result&lt;`PullRequestSummary`, string&gt;` | State | `createPullRequest` |
 | `list_pr_comment_threads`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `project_id: string`<br>`pr_id: long` | `Result&lt;Vec&lt;`PrCommentThread`&gt;, string&gt;` | State | `listPrCommentThreads` |
-| `review_pull_request`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `project_id: string`<br>`pr_id: long`<br>`job_id: string`<br>`level: string`<br>`// When an SDD/Harness agent runs this review`<br>`its provider + model + prompt for this run. agent_provider: Option&lt;string&gt;`<br>`agent_model: Option&lt;string&gt;`<br>`agent_prompt: Option&lt;string&gt;` | `Result&lt;string, string&gt;` | AppHandle, State | `reviewPullRequest` |
+| `review_pull_request`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `project_id: string`<br>`pr_id: long`<br>`job_id: string`<br>`level: string`<br>`storyUrl: Option&lt;string&gt;` (STORY-004, spelt so on the wire)<br>`// When an SDD/Harness agent runs this review`<br>`its provider + model + prompt for this run. agent_provider: Option&lt;string&gt;`<br>`agent_model: Option&lt;string&gt;`<br>`agent_prompt: Option&lt;string&gt;` | `Result&lt;string, string&gt;` | AppHandle, State | `reviewPullRequest` |
 | `post_pr_review_comment`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `project_id: string`<br>`pr_id: long`<br>`run_id: string`<br>`items: Vec&lt;PostFindingItem&gt;`<br>`post_summary: bool`<br>`summary: Option&lt;string&gt;` | `Result&lt;(), string&gt;` | State | `postPrReviewComment` |
 | `pr_review_decision`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `project_id: string`<br>`pr_id: long` | `Result&lt;string, string&gt;` | State | `prReviewDecision` |
 | `act_on_pull_request`<br><sub>`src/CodeFlow.App/Review/ReviewCommands.cs` · async</sub> | `project_id: string`<br>`pr_id: long`<br>`action: string`<br>`body: Option&lt;string&gt;` | `Result&lt;PrActionOutcome, string&gt;` | State | `actOnPullRequest` |
@@ -594,7 +596,7 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `preview_pr_review` | `projectId: string, prId: number, level: string` | `Result&lt;ReviewPreview, string&gt;` — `07-review-pipeline.md` REVIEW-052 | — | `previewPrReview` |
 | `resolve_finding_in_worktree` | `projectId: string, findingPrompt: string, branch: string, label?: string, runId?: string` | `Result&lt;WorktreeFix, string&gt;` — `05-ai-engines.md` AI-062 | — | `resolveFindingInWorktree` |
 | `check_agent_work` | `repoPath: string, branch: string, target: string, projectId?: string` | `Result&lt;AgentWorkReport, string&gt;` — `22-agent-terminals.md` AGT-023 | — | `checkAgentWork` |
-| `review_agent_work` | `repoPath: string, branch: string, target: string, projectId: string, runId: string` | `Result&lt;string, string&gt;` — the review markdown; `22-agent-terminals.md` AGT-025 | — | `reviewAgentWork` |
+| `review_agent_work` | `repoPath: string, branch: string, target: string, projectId: string, runId: string, storyUrl: Option<string>` (STORY-004) | `Result&lt;string, string&gt;` — the review markdown; `22-agent-terminals.md` AGT-025 | — | `reviewAgentWork` |
 | `start_agent_task_run` | `request: AgentTaskRunRequest` (`approve_plan`, `approve`: TASK-028; `effort`: TASK-034) | `Result&lt;AgentTask, string&gt;` — `23-agent-tasks.md` TASK-006 | `agent-task:changed` | `startAgentTaskRun` |
 | `stop_agent_task_run` | `taskId: string` | `Result&lt;(), string&gt;` — `23-agent-tasks.md` TASK-006 | — | `stopAgentTaskRun` |
 | `list_agent_pipelines` | `workspaceId: string` | `Result&lt;AgentPipeline[], string&gt;` — `23-agent-tasks.md` TASK-009, TASK-017 | — | `listAgentPipelines` |
@@ -714,31 +716,13 @@ Merging an agent's branch back is the ordinary `merge_branch`, conflicts include
 | `api_save_file` **`HOST`**<br><sub>`src/CodeFlow.App/ApiClient/ApiCommands.cs` → `HostService.SaveFile`</sub> | `default_name: string`<br>`contents: string` | `Result&lt;Option&lt;string&gt;, string&gt;` | AppHandle | `host.dialog().save(…)`; the bytes are written by `write_file_bytes` |
 | `api_read_text_file`<br><sub>`src/CodeFlow.App/ApiClient/ApiCommands.cs`</sub> | `path: string` | `Result&lt;string, string&gt;` | — | `apiReadTextFile` |
 
-### `backend/tickets/commands.go` — 17 commands → [14-work-items](14-work-items.md)
-<sub>2.x: `src/CodeFlow.App/Tickets/TicketCommands.cs`, whose heading said 13 and listed 17.</sub>
-
-Every command here reads. Commenting and state transitions are a later, separately requested step,
-so nothing on this surface can alter a board.
+### `backend/changereview/commands.go` — 1 command → [24-user-story](24-user-story.md)
+<sub>2.x: `review_changes` lived in `src/CodeFlow.App/Tickets/TicketCommands.cs`. The other 16
+commands there were removed with the work items in 3.46.0 (`14-work-items.md`).</sub>
 
 | Command | Caller parameters | Returns | Injected | TS wrapper |
 |---|---|---|---|---|
-| `update_workspace_ticket_account`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs`</sub> | `workspaceId: string`<br>`org: Option&lt;string&gt;`<br>`project: Option&lt;string&gt;` | `()` | State | `updateWorkspaceTicketAccount` |
-| `resolve_ticket_account`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs`</sub> | `projectId: string` | `TicketAccount` | State | `resolveTicketAccount` |
-| `resolve_ticket_link`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs`</sub> | `text: string` | `Option&lt;TicketLinkRef&gt;` | — | `resolveTicketLink` |
-| `suggest_ticket_for_branch`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs`</sub> | `branch: string` | `Option&lt;TicketSuggestion&gt;` | — | `suggestTicketForBranch` |
-| `sync_ticket`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs` · async</sub> | `org: string`<br>`project: string`<br>`externalId: string` | `Result&lt;Ticket, string&gt;` | State, HttpClient | `syncTicket` |
-| `get_ticket`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs`</sub> | `ticketId: string` | `Option&lt;Ticket&gt;` | State | `getTicket` |
-| `list_tickets`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs`</sub> | `projectId: string` | `Vec&lt;TicketWithLinks&gt;` | State | `listTickets` |
-| `get_ticket_criteria`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs`</sub> | `ticketId: string` | `TicketCriteria` | State | `getTicketCriteria` |
-| `link_branch_ticket`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs`</sub> | `projectId: string`<br>`branch: string`<br>`ticketId: string` | `()` | State | `linkBranchTicket` |
-| `unlink_branch_ticket`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs`</sub> | `projectId: string`<br>`branch: string` | `()` | State | `unlinkBranchTicket` |
-| `ticket_for_branch`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs`</sub> | `projectId: string`<br>`branch: string` | `Option&lt;Ticket&gt;` | State | `ticketForBranch` |
-| `list_sprint_tickets`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs` · async</sub> | `org: string`<br>`project: string`<br>`team: Option&lt;string&gt;` | `Result&lt;Vec&lt;TicketSummary&gt;, string&gt;` | HttpClient | `listSprintTickets` |
-| `list_my_tickets`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs` · async</sub> | `org: string`<br>`project: string` | `Result&lt;Vec&lt;TicketSummary&gt;, string&gt;` | HttpClient | `listMyTickets` |
-| `preview_ticket`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs` · async</sub> | `org: string`<br>`project: string`<br>`externalId: string` | `Result&lt;Option&lt;TicketSummary&gt;, string&gt;` | HttpClient | `previewTicket` |
-| `list_ticket_reviews`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs`</sub> | `projectId: string`<br>`branch: string` | `Result&lt;Vec&lt;TicketReviewResult&gt;, string&gt;` | Database | `listTicketReviews` |
-| `review_changes`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs` · async</sub> | `projectId: string`<br>`jobId: string`<br>`branch: string`<br>`scope: "working" \| "branch"`<br>`withTicket: bool`<br>`baseRef: Option&lt;string&gt;`<br>`level: string`<br>`agentProvider: Option&lt;string&gt;`<br>`agentModel: Option&lt;string&gt;`<br>`agentPrompt: Option&lt;string&gt;` | `Result&lt;string, string&gt;` | Database, AiRunRegistry, HttpClient | `reviewChanges` |
-| `comment_ticket`<br><sub>`src/CodeFlow.App/Tickets/TicketCommands.cs` · async</sub> | `ticketId: string`<br>`body: string` | `Result&lt;string, string&gt;` — the work item's URL | Database, HttpClient | `commentTicket` |
+| `review_changes` | `projectId: string`<br>`jobId: string`<br>`branch: string`<br>`scope: "working" \| "branch"`<br>`baseRef: Option&lt;string&gt;`<br>`storyUrl: Option&lt;string&gt;`<br>`agentProvider: Option&lt;string&gt;`<br>`agentModel: Option&lt;string&gt;`<br>`agentPrompt: Option&lt;string&gt;` | `Result&lt;string, string&gt;` — the review markdown | Database, AiRunRegistry, HttpClient | `reviewChanges` |
 
 ### `backend/update/commands.go` — 3 commands → [02-bootstrap-platform](02-bootstrap-platform.md)
 

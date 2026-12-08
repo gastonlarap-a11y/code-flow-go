@@ -5,27 +5,25 @@ import (
 	"strings"
 )
 
-// WorkItemAddress is a work item parsed out of pasted text — the renderer's `TicketLinkRef`.
+// WorkItemAddress is a work item parsed out of pasted text: a user story's address (STORY-001).
 //
-// Org and Project are pointers because a bare id has neither: the caller fills them from the
-// workspace's own account (WI-005), and a link that names a board must be able to override it.
+// Org and Project are pointers because a bare id has neither, and a story needs both to be read:
+// the reader refuses an address that does not name its board rather than guess one.
 type WorkItemAddress struct {
 	ID      int64   `json:"id"`
 	Org     *string `json:"org"`
 	Project *string `json:"project"`
 }
 
-// ParseWorkItemLink reads a work-item address in any of the four shapes a user pastes (PROV-048,
-// WI-010): the work-item page on either Azure host, any board URL carrying `?workitem=`, a bare id,
+// ParseWorkItemLink reads a work-item address in any of the four shapes a user pastes (PROV-048): the work-item page on either Azure host, any board URL carrying `?workitem=`, a bare id,
 // and `AB#1234`.
 //
 // It deliberately does **not** reuse the pull-request link splitter, which throws the query string
 // away. Every board and taskboard URL carries the id there, and that is the URL most likely to be
-// in a clipboard — a taskboard is what a person is looking at when they decide to link a ticket.
+// in a clipboard — a taskboard is what a person is looking at when they copy a story's address.
 //
-// A Jira key is refused rather than read as a number: Jira is recognised in branch names (WI-006)
-// and nowhere else, and silently turning `PROJ-45` into work item 45 would mirror a real Azure
-// ticket under a Jira one's name.
+// A Jira key is refused rather than read as a number: silently turning `PROJ-45` into work item 45
+// would read a real Azure work item in place of a Jira one.
 func ParseWorkItemLink(text string) (WorkItemAddress, bool) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
@@ -97,8 +95,8 @@ func parseWorkItemURL(text string) (WorkItemAddress, bool) {
 		org = host[:len(host)-len(azureLegacySuffix)]
 
 	default:
-		// Any other host: there is no organisation to report, and guessing one would mirror the
-		// ticket under the wrong board.
+		// Any other host: there is no organisation to report, and guessing one would read a work
+		// item from the wrong board.
 		return WorkItemAddress{}, false
 	}
 

@@ -26,8 +26,6 @@ describe("errorMessage", () => {
       "SELF_APPROVAL: you opened this pull request",
       "CHECKOUT_CONFLICT: uncommitted changes",
       "NOTHING_TO_ANALYZE: the working tree is clean",
-      "TICKET_NOT_LINKED: no work item is linked",
-      "TICKET_SYNC_FAILED: the remote refused",
       "DB_CONNECTION_REFUSED: password authentication failed",
     ]) {
       const message = errorMessage(new Error(sentinel));

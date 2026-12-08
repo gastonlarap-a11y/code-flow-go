@@ -516,8 +516,8 @@ include, so they are rendered separately, exactly as `WorkingDiff` already does 
 Both failure modes are errors rather than an empty diff: a repository with no commits and two
 branches with no common ancestor each produce a comparison that would read as "this branch changed
 everything", which is the most misleading answer a review could be handed.
-**Frontend dependency**: `review_changes` with `scope: "branch"` (`14-work-items.md`, `WI-014`,
-`WI-023`) — the only caller, on either side of its ticket axis.
+**Frontend dependency**: `review_changes` with `scope: "branch"` (`24-user-story.md`, `STORY-005`)
+— the only caller.
 **Markers**: none
 
 ### GIT-031 Two IPC surfaces never emit any equivalent of `CHECKOUT_CONFLICT_PREFIX`

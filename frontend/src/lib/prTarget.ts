@@ -85,7 +85,8 @@ export function postFindings(
 /**
  * Runs the review. The project-backed one diffs the local clone and remembers the run; the
  * link-backed one reads the diff from the host's API and doesn't — a weaker review, on purpose,
- * and the panel says so.
+ * and the panel says so. Both read `storyUrl`, the user story the person attached, when there is
+ * one (STORY-004).
  */
 export function review(
   target: PrTarget,
@@ -93,8 +94,9 @@ export function review(
   jobId: string,
   level: string,
   agent: ChatAgentOverride | null,
+  storyUrl = "",
 ): Promise<string> {
   return target.kind === "project"
-    ? api.reviewPullRequest(target.projectId, prId, jobId, level, agent)
-    : api.reviewPrFromLink(target.url, jobId, level, target.workspaceId);
+    ? api.reviewPullRequest(target.projectId, prId, jobId, level, agent, storyUrl)
+    : api.reviewPrFromLink(target.url, jobId, level, target.workspaceId, storyUrl);
 }

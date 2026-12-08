@@ -1857,6 +1857,10 @@ compare case-insensitively.
 
 ### 8.12 Work items (tickets)
 
+> **Removed in 3.46.0.** The record below is how they were ported. What survived — the HTML →
+> Markdown converter and the review of local changes — lives in `backend/userstory` and
+> `backend/changereview`; see `14-work-items.md` and `24-user-story.md`.
+
 - **Spec**: `14-work-items.md`, `XLANG-016/017`.
 - **Source size**: 3 145 LOC; 17 commands (all read-only except `comment_ticket`).
 - **Go**: `backend/tickets` — `sync.go`, `mirror.go`, `html.go` (HTML → Markdown), `review.go`,

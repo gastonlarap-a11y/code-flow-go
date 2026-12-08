@@ -11,11 +11,10 @@ import (
 // The prompt files, embedded byte-for-byte.
 //
 // Since 3.15 they are this repository's own text rather than VERBATIM copies of 2.x: the port is
-// long finished, and they are improved like any other code. Two things still bind them: two parsers
-// match on what they make the model emit (XLANG-001 pins the finding format, XLANG-016 the
-// acceptance-criteria verdict block), and a stored user prompt is recognised as "still the
-// default" by the SHA-256 of its bytes — so a changed seeded prompt appends its outgoing digest to
-// formerDefaults below. A trailing newline added by an editor changes that digest and silently turns every
+// long finished, and they are improved like any other code. Two things still bind them: the parsers
+// match on what they make the model emit (XLANG-001 pins the finding format), and a stored user
+// prompt is recognised as "still the default" by the SHA-256 of its bytes — so a changed seeded
+// prompt appends its outgoing digest to formerDefaults below. A trailing newline added by an editor changes that digest and silently turns every
 // unedited prompt in every existing install into "the user customised this".
 //
 // Embedded rather than read from disk for the same reason the tray icon is: a file that can go
@@ -28,7 +27,6 @@ var promptFS embed.FS
 // pipeline and the DBML assistant all reach for specific ones.
 const (
 	PromptPRReviewStandard        = "DEFAULT_PR_REVIEW_STANDARD"
-	PromptTicketReviewStandard    = "DEFAULT_TICKET_REVIEW_STANDARD"
 	PromptPRDescription           = "DEFAULT_PR_DESCRIPTION_TEMPLATE"
 	PromptAnalyze                 = "DEFAULT_ANALYZE_TEMPLATE"
 	PromptCommit                  = "DEFAULT_COMMIT_TEMPLATE"
@@ -47,9 +45,7 @@ const (
 	// The output contracts are CodeFlow's, not the user's: appended after an editable standard and
 	// never seeded into a row, so a parser and the text that feeds it always change together.
 	PromptOutputFindingsJSON     = "OUTPUT_CONTRACT_FINDINGS"
-	PromptOutputTicketJSON       = "OUTPUT_CONTRACT_TICKET"
 	PromptOutputFindingsMarkdown = "OUTPUT_FORMAT_FINDINGS_MARKDOWN"
-	PromptOutputTicketMarkdown   = "OUTPUT_FORMAT_TICKET_MARKDOWN"
 	// PromptOutputPreviousJSON is added to the findings contract on a re-review (REVIEW-045).
 	PromptOutputPreviousJSON = "OUTPUT_CONTRACT_PREVIOUS"
 
@@ -71,25 +67,22 @@ const (
 
 // WorkspacePromptKinds maps each `workspace_prompts.kind` that has a built-in default to the prompt
 // that backs it. The one list both the storage backfill (which seeds and refreshes the rows) and
-// the Settings editor (which shows "the default") read, so the two cannot drift again: they were
-// two copies, and both forgot `ticket_review_standard`, which made the editor offer the pull
-// request standard as the ticket one's default.
+// the Settings editor (which shows "the default") read, so the two cannot drift again.
 var WorkspacePromptKinds = map[string]string{
-	"review_standard":        PromptPRReviewStandard,
-	"ticket_review_standard": PromptTicketReviewStandard,
-	"pr_description":         PromptPRDescription,
+	"review_standard": PromptPRReviewStandard,
+	"pr_description":  PromptPRDescription,
 }
 
 // AllPrompts is every embedded name, for the test that proves none went missing in the move from
 // docs/verbatim/.
 func AllPrompts() []string {
 	return []string{
-		PromptPRReviewStandard, PromptTicketReviewStandard, PromptPRDescription,
+		PromptPRReviewStandard, PromptPRDescription,
 		PromptAnalyze, PromptCommit, PromptResolveConflict, PromptChatSystem, PromptInlineEdit,
 		PromptFixFinding, PromptDBMLEdit, PromptDBMLExplain, PromptDBMLReview,
 		PromptReviewLevelBasico, PromptReviewLevelCompleto, PromptReviewLevelUltra,
 		PromptReviewLevelUltraNoClone,
-		PromptOutputFindingsJSON, PromptOutputTicketJSON, PromptOutputFindingsMarkdown, PromptOutputTicketMarkdown,
+		PromptOutputFindingsJSON, PromptOutputFindingsMarkdown,
 		PromptReviewVerifier, PromptOutputPreviousJSON,
 		PromptReviewWorker, PromptReviewCrossFile, PromptReviewLanguage,
 		PromptCIFailure, PromptThreadReply,
@@ -131,11 +124,6 @@ var formerDefaults = map[string][]string{
 		"6b8bdda6da739ae4f60809830e7854a91278d0a32862a8e80385ac76d1f3d0c4", // v2.5.1
 		"c8d89419c291a6e6b84bdff0e73c85a7ba6dd98b751651fb023d2d70d80751c8", // v3.14.0, the last with its own output format
 		"9dcb3b8f18e04468f4f7442ce5d14bacb6eafd6b75ae71a040a7b51e24bf74d9", // v3.15.0–v3.23.0, before "what makes a finding"
-	},
-	PromptTicketReviewStandard: {
-		"a5cb429d5f7e034aec95e3e381164cc8198293f339b6b6c606653ebc6cc1756c", // v2.5.1
-		"d3e2d4d7249f76266e1227ba97cfbaa91c177097a49f91b1087b793c6b0d8041", // v3.14.0, the last with its own output format
-		"b21d08f5676eead6eb6cf8cc3eb579f5791d66a508c837de2db0499022528134", // v3.15.0–v3.36.0, before reading existing code and judging it were told apart
 	},
 	PromptPRDescription: {
 		"77fb806db72a4cc1937cb5a305663f975636ffdafeb86a8548ccf04484eb325a", // v3.14.0

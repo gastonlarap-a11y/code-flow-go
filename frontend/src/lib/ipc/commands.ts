@@ -78,14 +78,6 @@ import type {
   StashInfo,
   ReviewRunDetail,
   ReviewRunSummary,
-  Ticket,
-  TicketAccount,
-  TicketCriteria,
-  TicketLinkRef,
-  TicketReviewResult,
-  TicketSuggestion,
-  TicketSummary,
-  TicketWithLinks,
   Workspace,
   WorkspaceAgent,
   WorkspaceMcp,
@@ -94,6 +86,7 @@ import type {
   WorkspaceSkill,
 } from "../../types/domain";
 import type { FindingLocation } from "../parseAnalysis";
+import { storyUrlParam } from "../storyUrl";
 
 // ---------- app lifecycle ----------
 
@@ -929,24 +922,19 @@ export const defaultPrDescriptionTemplate = () => invoke<string>("default_pr_des
 export const defaultResolveConflictTemplate = () => invoke<string>("default_resolve_conflict_template");
 
 /**
- * Reviews local changes, over the two axes the panel exposes.
+ * Reviews local changes (STORY-005): what is not committed yet, or everything the branch
+ * contributes over `baseRef`. `storyUrl` is the user story the person attached, read by the backend
+ * and handed to the model (STORY-004); blank sends none.
  *
- * `scope` picks the diff — what is not committed yet, or everything the branch contributes over
- * `baseRef`. `withTicket` decides whether the branch's work item is judged too, which also decides
- * the prompt, the routing key and where the run is stored. It replaced `analyze_working_changes` and
- * `review_branch_ticket`, which were the same two axes welded into two of their four combinations.
- *
- * Returns the review markdown, which is what `jobsStore` keeps. A ticket run's parsed verdict is
- * stored server-side and read back through `listTicketReviews`.
+ * Returns the review markdown, which is what `jobsStore` keeps.
  */
 export const reviewChanges = (args: {
   projectId: string;
   jobId: string;
   branch: string;
   scope: "working" | "branch";
-  withTicket: boolean;
   baseRef: string;
-  level: string;
+  storyUrl: string;
   agent?: ChatAgentOverride | null;
 }) =>
   invoke<string>("review_changes", {
@@ -954,9 +942,8 @@ export const reviewChanges = (args: {
     jobId: args.jobId,
     branch: args.branch,
     scope: args.scope,
-    withTicket: args.withTicket,
     baseRef: args.baseRef,
-    level: args.level,
+    storyUrl: storyUrlParam(args.storyUrl),
     agentProvider: args.agent?.provider ?? null,
     agentModel: args.agent?.model ?? null,
     agentPrompt: args.agent?.prompt ?? null,
@@ -967,8 +954,14 @@ export const reviewChanges = (args: {
  * local changes, pointed at the agent's checkout. Returns the review markdown; nothing is stored.
  * `runId` streams the run on `ai:output` and makes it stoppable with `cancel_ai_run`.
  */
-export const reviewAgentWork = (args: { repoPath: string; branch: string; target: string; projectId: string; runId: string }) =>
-  invoke<string>("review_agent_work", args);
+export const reviewAgentWork = (args: {
+  repoPath: string;
+  branch: string;
+  target: string;
+  projectId: string;
+  runId: string;
+  storyUrl: string;
+}) => invoke<string>("review_agent_work", { ...args, storyUrl: storyUrlParam(args.storyUrl) });
 
 export const resolveFindingWithAi = (projectId: string, findingPrompt: string, runId?: string) =>
   invoke<string>("resolve_finding_with_ai", { projectId, findingPrompt, runId });
@@ -1116,12 +1109,14 @@ export const reviewPullRequest = (
   jobId: string,
   level: string,
   agent?: ChatAgentOverride | null,
+  storyUrl = "",
 ) =>
   invoke<string>("review_pull_request", {
     projectId,
     prId,
     jobId,
     level,
+    storyUrl: storyUrlParam(storyUrl),
     agentProvider: agent?.provider ?? null,
     agentModel: agent?.model ?? null,
     agentPrompt: agent?.prompt ?? null,
@@ -1132,12 +1127,13 @@ export const reviewPullRequest = (
  * but not the surrounding codebase — and nothing is written to job history, since a run with no
  * project has no project to file itself under. `jobId` doubles as the run id the CLI streams on,
  * which is what makes the live log and the stop button work. */
-export const reviewPrFromLink = (url: string, jobId: string, level: string, workspaceId: string) =>
+export const reviewPrFromLink = (url: string, jobId: string, level: string, workspaceId: string, storyUrl = "") =>
   invoke<string>("review_pr_from_link", {
     url,
     jobId,
     level,
     workspaceId,
+    storyUrl: storyUrlParam(storyUrl),
     agentProvider: null,
     agentModel: null,
     agentPrompt: null,
@@ -1613,95 +1609,3 @@ export const prLinkDecision = (url: string) => invoke<PrDecision>("pr_link_decis
 /** Approve / request changes / close the PR behind a link. Returns it as the host now reports it. */
 export const actOnPrLink = (url: string, action: PrAction, body?: string) =>
   invoke<PullRequestSummary>("act_on_pr_link", { url, action, body });
-
-// ---------- work items (tickets) ----------
-// Every wrapper here reads. Commenting and state transitions are a later, separately requested
-// step, so nothing in this section can alter a board.
-
-/**
- * Sets or clears which Azure organisation and board project this workspace's tickets come from.
- *
- * Sent as a pair because they are only meaningful together, and both are clearable: a null falls
- * the resolution back to the repository's own link rather than to nothing.
- */
-export const updateWorkspaceTicketAccount = (
-  workspaceId: string,
-  org: string | null,
-  project: string | null,
-) => invoke<null>("update_workspace_ticket_account", { workspaceId, org, project });
-
-/** Which account a project's tickets come from, and how that was decided. `source: "none"` means
- * it was not — show a picker rather than proceeding. */
-export const resolveTicketAccount = (projectId: string) =>
-  invoke<TicketAccount>("resolve_ticket_account", { projectId });
-
-/** What a pasted work-item URL or a typed id addresses. Null for anything that is not one. */
-export const resolveTicketLink = (text: string) =>
-  invoke<TicketLinkRef | null>("resolve_ticket_link", { text });
-
-/** The ticket a branch name looks like it belongs to. A suggestion to confirm, never a link. */
-export const suggestTicketForBranch = (branch: string) =>
-  invoke<TicketSuggestion | null>("suggest_ticket_for_branch", { branch });
-
-/** Fetches a work item, caches it and rewrites its mirror on disk. */
-export const syncTicket = (org: string, project: string, externalId: string) =>
-  invoke<Ticket>("sync_ticket", { org, project, externalId });
-
-export const getTicket = (ticketId: string) => invoke<Ticket | null>("get_ticket", { ticketId });
-
-/**
- * Every ticket this repository has linked, most recently synced first, each with the branches it is
- * work for.
- *
- * A link outlives the branch: deleting a branch in git never removes it, so this is also the record
- * of what the branches you have already merged and deleted were work for.
- */
-export const listTickets = (projectId: string) =>
-  invoke<TicketWithLinks[]>("list_tickets", { projectId });
-
-/** What the ticket asks for, recomputed from the cached payload — no network. */
-export const getTicketCriteria = (ticketId: string) =>
-  invoke<TicketCriteria>("get_ticket_criteria", { ticketId });
-
-export const linkBranchTicket = (projectId: string, branch: string, ticketId: string) =>
-  invoke<null>("link_branch_ticket", { projectId, branch, ticketId });
-
-export const unlinkBranchTicket = (projectId: string, branch: string) =>
-  invoke<null>("unlink_branch_ticket", { projectId, branch });
-
-/** The ticket explicitly linked to a branch. The name heuristic never answers here. */
-export const ticketForBranch = (projectId: string, branch: string) =>
-  invoke<Ticket | null>("ticket_for_branch", { projectId, branch });
-
-/** The current sprint's work items — the picker's default list, because it is what the taskboard
- * shows. Omit `team` to use the first one with a current iteration. */
-export const listSprintTickets = (org: string, project: string, team?: string) =>
-  invoke<TicketSummary[]>("list_sprint_tickets", { org, project, team });
-
-export const listMyTickets = (org: string, project: string) =>
-  invoke<TicketSummary[]>("list_my_tickets", { org, project });
-
-/**
- * One work item's row, without caching or mirroring it.
- *
- * What the link dialog shows the moment a pasted address parses. Deliberately not `syncTicket`,
- * which writes the cache, rewrites the mirror and downloads attachments — this runs while somebody
- * is still typing. `null` means no such work item, which a half-typed id is.
- */
-export const previewTicket = (org: string, project: string, externalId: string) =>
-  invoke<TicketSummary | null>("preview_ticket", { org, project, externalId });
-
-/** This branch's stored ticket reviews, newest first. */
-export const listTicketReviews = (projectId: string, branch: string) =>
-  invoke<TicketReviewResult[]>("list_ticket_reviews", { projectId, branch });
-
-/**
- * Publishes text as a comment on the work item. The only call in this app that writes to a board.
- *
- * `body` is the markdown the user just read on screen, not a review id: the button publishes what
- * was shown, and letting the sidecar re-derive it would let the two drift. It converts to the HTML
- * an Azure comment renders, and answers with the work item's URL. `WI-022`.
- */
-export const commentTicket = (ticketId: string, body: string) =>
-  invoke<string>("comment_ticket", { ticketId, body });
-

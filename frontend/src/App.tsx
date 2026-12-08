@@ -11,7 +11,6 @@ import { ContextPanel } from "./components/layout/ContextPanel";
 import { HomeView } from "./components/home/HomeView";
 import { GraphView } from "./components/git/GraphView";
 import { ChangesPanel } from "./components/git/ChangesPanel";
-import { WorkItemsView } from "./components/workitems/WorkItemsView";
 import { AiPanel } from "./components/ai/AiPanel";
 import { TerminalDock } from "./components/terminal/TerminalDock";
 import { CommandPalette } from "./components/layout/CommandPalette";
@@ -103,7 +102,6 @@ const MODULE_VIEWS: Record<ModuleId, () => ReactElement> = {
   changes: () => <ChangesPanel />,
   review: () => <ReviewsView />,
   editor: () => <EditorView />,
-  workitems: () => <WorkItemsView />,
   dbml: () => <DbmlView />,
   diagram: () => <DiagramView />,
   codemap: () => <CodemapView />,

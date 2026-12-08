@@ -51,8 +51,7 @@ export function AiPanel() {
   const tabs = useMemo<TabOption<AiTab>[]>(
     () => [
       { id: "chat", labelKey: "chat.title", icon: MessageSquare },
-      // One tab for both axes of a review: which diff, and whether the ticket is judged too. They
-      // were two tabs, which made two of the four combinations unreachable.
+      // One tab for the review of local changes, whichever diff it reads.
       { id: "analyze", labelKey: "analyze.title", icon: ShieldCheck },
       { id: "pr", labelKey: "ai.prReview", icon: GitPullRequest, disabled: !selectedPr },
     ],

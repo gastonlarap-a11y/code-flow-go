@@ -55,6 +55,8 @@ type Work struct {
 	Target string
 	// Worktree is the branch's checkout, resolved here and never taken from the caller.
 	Worktree string
+	// StoryURL is the user story the person attached; blank for none (STORY-004).
+	StoryURL string
 }
 
 // worktreeOf finds the checkout of an agent's branch.
@@ -180,7 +182,13 @@ func RegisterReview(r *bridge.Registry, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		storyURL, err := bridge.ArgOr(p, "storyUrl", "")
+		if err != nil {
+			return nil, err
+		}
 		// Unwrapped: a refusal carries its sentinel at position 0.
-		return Review(ctx, deps, repo, Work{ProjectID: projectID, RunID: runID, Branch: branch, Target: target})
+		return Review(ctx, deps, repo, Work{
+			ProjectID: projectID, RunID: runID, Branch: branch, Target: target, StoryURL: storyURL,
+		})
 	})
 }

@@ -4,10 +4,8 @@ import { describe, expect, it } from "vitest";
 // own testdata — the Go half (`backend/findings/findings_test.go`) asserts the same file
 // byte-for-byte and parses it with the two Go parsers, so all four readers agree on one text.
 import reviewGolden from "../../../backend/findings/testdata/review.golden.md?raw";
-import ticketGolden from "../../../backend/findings/testdata/ticket.golden.md?raw";
 
 import { parseAnalysis } from "./parseAnalysis";
-import { parseTicketVerdict, splitTicketReview } from "./parseTicketVerdict";
 
 describe("the markdown rendered from structured findings", () => {
   it("parses as the review the Go parser reads", () => {
@@ -28,18 +26,5 @@ describe("the markdown rendered from structured findings", () => {
     expect(first?.confidence).toBe(95);
     expect(parsed.strengths).toEqual(["Los tests nuevos cubren el caso del usuario borrado."]);
     expect(parsed.notes).toHaveLength(1);
-  });
-
-  it("parses as the ticket verdict the Go parser reads", () => {
-    const { findings } = splitTicketReview(ticketGolden);
-    expect(parseAnalysis(findings).findings).toHaveLength(1);
-
-    const verdict = parseTicketVerdict(ticketGolden);
-    expect(verdict?.criteria.map((c) => [c.id, c.verdict])).toEqual([
-      ["AC-1", "cumple"],
-      ["AC-2", "no verificable"],
-    ]);
-    expect(verdict?.coverage?.coverage).toBe("incompleta");
-    expect(verdict?.coverage?.relevant).toBe(true);
   });
 });

@@ -39,8 +39,6 @@ const MODULE_PANEL: Record<ModuleId, PanelId | null> = {
   // The code map carries its own search column, and its flows need the width the repo panel would
   // take.
   codemap: null,
-  // The view carries its own list and detail; a second list beside it would be the same list twice.
-  workitems: null,
   // Its session list is part of the view, beside the grid it controls.
   agents: null,
   api: "api",

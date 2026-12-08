@@ -31,7 +31,7 @@ Contract (parameters, return types, injected state) is `01-ipc-surface.md`'s
 - `default_analyze_template` — returns `DEFAULT_ANALYZE_TEMPLATE` verbatim.
 - `default_pr_description_template` — returns `DEFAULT_PR_DESCRIPTION_TEMPLATE` verbatim.
 - `default_resolve_conflict_template` — returns `DEFAULT_RESOLVE_CONFLICT_TEMPLATE` verbatim.
-- `review_changes` — reviews local changes over two axes: the diff (uncommitted, or the branch's whole contribution) and whether the branch's work item is judged too. The job id doubles as the run id. It replaced `analyze_working_changes`, whose body it still calls (`AiTurn.AnalyzeChangesAsync`) for the no-ticket half; every rule below written about `analyze_working_changes` describes that half and still holds. See `14-work-items.md` `WI-023`.
+- `review_changes` — reviews local changes: the uncommitted tree, or the branch's whole contribution, optionally with the user story the person attached (`24-user-story.md`, `STORY-004`, `STORY-005`). The job id doubles as the run id. It replaced `analyze_working_changes`; every rule below written about `analyze_working_changes` describes it and still holds.
 - `resolve_finding_with_ai` — applies one review/analysis finding's fix directly to the working tree.
 - `send_chat_message` — one turn of the open-ended repo chat; resumes the engine's session when possible.
 - `inline_edit_with_ai` — rewrites an editor selection per a natural-language instruction; text in, text out, no tools.
@@ -420,7 +420,7 @@ Ollama model, review PRs on Opus, and fix findings through opencode:
 | `Fix` | `fix` | "Fix with AI" on a finding | The only task that always needs an agentic, write-capable engine |
 | `Conflict` | `conflict` | AI merge-conflict resolution | Text-only (no tool use) — can route to a local model `Fix` can't use |
 | `Inline` | `inline` | Editor inline edit (Ctrl+I) | Text-only, runs while typing — a fast local model is the point |
-| — | `ticket_review` | Branch judged against its work item's acceptance criteria | Ninth key, added after the port. Call site is `src/CodeFlow.App/Tickets/TicketReview.cs` (`14-work-items.md`, `WI-011`); it is in `Judging`, so it inherits the `Read,Grep,Glob` default |
+| — | ~~`ticket_review`~~ | Branch judged against its work item's acceptance criteria | Ninth key, added after the port; **removed in 3.46.0** with the work items (`14-work-items.md`), and its settings rows with it (`03-storage.md`, `STORE-025`) |
 | — | `dbml` | Schema designer: change, review or explain a `.dbml` document | Tenth key. Call site is `src/CodeFlow.App/Dbml/DbmlAssistant.cs` (`15-dbml.md`, `DBML-016`). The one task bound to the **empty** toolset: it is handed the whole document and needs no repository, so a small or local model fits |
 | — | `diagram` | The code map's repository diagrams: an AI reads the repository and answers an Archify document | Eleventh key, the first written here rather than ported (`backend/archify`, `20-archify-diagrams.md`). It must only read, so it runs only on an engine that can be held to that (AI-057) — Claude or Codex; the settings row and the code map's model chip offer no other |
 
@@ -609,9 +609,8 @@ cancelled) a job-history row is written (`"done"`/`text` or `"error"`/message).
 **The authoritative text is the files under `backend/ai/prompts/`, not the transcriptions below.**
 Since 3.15 those files are this repository's own and are improved like any other code; they are no
 longer `VERBATIM`. What still binds them is not their wording but two contracts: the finding format
-and the acceptance-criteria verdict block that two parsers read (XLANG-001, XLANG-016), and the
-digest identity of a seeded prompt — a change to `DEFAULT_PR_REVIEW_STANDARD`,
-`DEFAULT_TICKET_REVIEW_STANDARD` or `DEFAULT_PR_DESCRIPTION_TEMPLATE` appends the outgoing SHA-256 to
+that the parsers read (XLANG-001), and the digest identity of a seeded prompt — a change to
+`DEFAULT_PR_REVIEW_STANDARD` or `DEFAULT_PR_DESCRIPTION_TEMPLATE` appends the outgoing SHA-256 to
 `formerDefaults` (`backend/ai/prompts.go`) so unedited workspace rows are refreshed. Changes since
 the port:
 
@@ -1268,7 +1267,7 @@ the callers when a signature, a type or a contract changes.
 five lenses" pointed at a numbered list that the editable standard owns and a user may renumber; the
 directives now name them (`completo`: Correctness, Security, Performance, Contract / data integrity,
 Tests). `ultra` mentions `CODE AROUND THE CHANGES` conditionally ("when stdin carries it"), because a
-ticket review is explorable but never sends that section. On a structured run (AI-060) the same
+ticket review (removed in 3.46.0) was explorable but never sent that section. On a structured run (AI-060) the same
 confidence bar is applied by `findings.Level.keeps` after the answer is validated, so it holds
 whatever the model did; findings it drops are counted in the review's notes.
 
@@ -1329,10 +1328,10 @@ review — is known there and not here. See `REVIEW-038`.
 
 ### AI-024 `analyze_changes`
 **Implementation**: `backend/ai/changes.go` (`AnalyzeChanges`)
-**Behaviour**: Errors on an empty diff (Spanish message). stdin payload: optional `PROJECT CONTEXT` block, the `SCOPE:` line (`WI-023`), then `DIFF:`. Prompt = custom template or `DEFAULT_ANALYZE_TEMPLATE`. Result is `stamp_footer`'d with `kind = "análisis pre-commit"`.
+**Behaviour**: Errors on an empty diff (Spanish message). stdin payload: optional `PROJECT CONTEXT` block, the optional `USER STORY:` section (`STORY-004`), the `SCOPE:` line (`STORY-005`), then `DIFF:`. Prompt = custom template or `DEFAULT_ANALYZE_TEMPLATE`. Result is `stamp_footer`'d with `kind = "análisis pre-commit"`.
 **Inputs / outputs**: `(engine, binary, model, contexts, diff, allowed_tools, cwd, template, mcp_config_path) -> string`; error `"NOTHING_TO_ANALYZE: No hay cambios sin commitear para analizar"`.
 **Edge cases**: none beyond what `GIT-031` leaves out, which it names in the payload.
-**Frontend dependency**: `analyze_working_changes` command.
+**Frontend dependency**: `review_changes` command (`analyze_working_changes` before 3.x).
 **Markers**: none
 
 **Changed in 1.9.x — the refusal is no longer filed.** The message gained the `NOTHING_TO_ANALYZE: `
@@ -1669,7 +1668,7 @@ theirs, CodeFlow's included. That is their configuration and the engine does not
 **Markers**: none
 
 ### AI-051 `analyze_working_changes`: job id doubles as run id, history persisted
-**Implementation**: `backend/tickets/review.go` (`analyze`, `fileJob`)
+**Implementation**: `backend/changereview/changereview.go` (`analyze`, `fileJob`)
 **Behaviour**: `job_id` is passed as the `AiRunRegistry` run id, so the pre-existing job-list row shows this run's live output and stop button with no separate id to plumb. On completion, unless cancelled, one job-history row is written (`"done"` + text, or `"error"` + message); a cancelled run writes nothing, mirroring AI-050's chat behaviour.
 **Inputs / outputs**: n/a (persistence side effect).
 **Edge cases**: An agent override (`agent_provider`+`agent_model`, both non-blank) uses `load_ai_config_for` (AI-047) instead of the normal `Analyze` task routing; the agent's own prompt, when present, is inserted as the first enabled context under the name `"Agent"`.
@@ -1694,14 +1693,14 @@ theirs, CodeFlow's included. That is their configuration and the engine does not
 
 ### AI-060 Judging runs answer structured JSON; CodeFlow writes the markdown
 **Implementation**: `backend/ai/structured.go` (`judgingPrompt`, `runJudging`, `CarriesOwnOutputFormat`) · `backend/findings/` (`Decode`, `Validate`, `Salvage`, `Render`, `schema/*.json`) · `backend/ai/prompts/OUTPUT_CONTRACT_*.txt`, `OUTPUT_FORMAT_*_MARKDOWN.txt` · `frontend/src/components/settings/ReviewOutputModeSetting.tsx`, `OwnOutputFormatNotice.tsx`
-**Behaviour**: written here, not ported. The three judging operations — `Review` (AI-023), `AnalyzeChanges` (AI-024) and `ReviewAgainstTicket` (WI-017) — compose their prompt as **the editable standard** (lenses, taxonomy, what to discard; the user's) + **the level directive** (none for the analysis) + **an output contract** (CodeFlow's, never seeded into a row):
-- `structured` (default): `OUTPUT_CONTRACT_FINDINGS` (+ `OUTPUT_CONTRACT_TICKET` for a ticket) and the JSON Schema. The answer is decoded with unknown fields refused and validated rule by rule (enumerations, kebab-case English slug, line range, confidence 0–100; for a ticket: relevance, coverage, unique `AC-n` ids, no `cumple` without evidence). A broken answer is sent back as a **fresh run** — the same prompt, the original payload plus `YOUR PREVIOUS ANSWER WAS REJECTED` with every broken rule and the answer quoted (≤ 30 000 chars) — at most twice. A pull-request review's findings are then held against the code they name (`REVIEW-041`: `findings.Ground`, fed by each finding's `evidence` line, which is read and never rendered), and the serious ones are put to a second reviewer told to refute them (`REVIEW-042`: one more run, on the engine `VerifierConfig` resolves). `findings.Render` then writes the XLANG-001/XLANG-016 markdown, computing what used to be asked of the model: A–E ratings, Quality Gate, coverage verdict, the level's confidence bar (AI-022; the analysis has none and keeps everything), the order (severity → confidence → file → line) and the `F-NNN` numbering. Findings the bar dropped are counted in a `🗒️ Notas` line.
-- After the last failed repair: an answer that decoded keeps its valid findings and criteria (`Salvage`) with a note saying how many were dropped; one that never decoded is stored **as it came**. Never an error — the model did review the change.
-- `legacy` (`review_output_mode` setting): `OUTPUT_FORMAT_FINDINGS_MARKDOWN` (+ `OUTPUT_FORMAT_TICKET_MARKDOWN`) is appended and the answer is stored as it comes, as before 3.15. The kill switch, without a release.
-- A stored standard that still spells out its own format (`📈 CALIDAD` or `VEREDICTO DE COBERTURA` in it — every customised standard written before 3.15) gets **nothing appended** and takes the markdown path: appending a JSON contract would hand the model two formats. Detected by structure rather than digest, so an edited standard is recognised too; Settings shows `settings.legacyFormatTitle` above it. Unedited seeded rows were refreshed by their `formerDefaults` digests (v3.14.0).
+**Behaviour**: written here, not ported. The judging operations — `Review` (AI-023) and `AnalyzeChanges` (AI-024); `ReviewAgainstTicket` was the third until 3.46.0 — compose their prompt as **the editable standard** (lenses, taxonomy, what to discard; the user's) + **the level directive** (none for the analysis) + **an output contract** (CodeFlow's, never seeded into a row):
+- `structured` (default): `OUTPUT_CONTRACT_FINDINGS` and the JSON Schema. The answer is decoded with unknown fields refused and validated rule by rule (enumerations, kebab-case English slug, line range, confidence 0–100). A broken answer is sent back as a **fresh run** — the same prompt, the original payload plus `YOUR PREVIOUS ANSWER WAS REJECTED` with every broken rule and the answer quoted (≤ 30 000 chars) — at most twice. A pull-request review's findings are then held against the code they name (`REVIEW-041`: `findings.Ground`, fed by each finding's `evidence` line, which is read and never rendered), and the serious ones are put to a second reviewer told to refute them (`REVIEW-042`: one more run, on the engine `VerifierConfig` resolves). `findings.Render` then writes the XLANG-001/XLANG-016 markdown, computing what used to be asked of the model: A–E ratings, Quality Gate, coverage verdict, the level's confidence bar (AI-022; the analysis has none and keeps everything), the order (severity → confidence → file → line) and the `F-NNN` numbering. Findings the bar dropped are counted in a `🗒️ Notas` line.
+- After the last failed repair: an answer that decoded keeps its valid findings (`Salvage`) with a note saying how many were dropped; one that never decoded is stored **as it came**. Never an error — the model did review the change.
+- `legacy` (`review_output_mode` setting): `OUTPUT_FORMAT_FINDINGS_MARKDOWN` is appended and the answer is stored as it comes, as before 3.15. The kill switch, without a release.
+- A stored standard that still spells out its own format (`📈 CALIDAD` in it — every customised standard written before 3.15) gets **nothing appended** and takes the markdown path: appending a JSON contract would hand the model two formats. Detected by structure rather than digest, so an edited standard is recognised too; Settings shows `settings.legacyFormatTitle` above it. Unedited seeded rows were refreshed by their `formerDefaults` digests (v3.14.0).
 **Inputs / outputs**: no wire change: `Result.Text` is markdown in every mode, so storage, history, reconciliation, posting and the renderer are untouched. The activity log (`ai:output`) gains `CodeFlow: …` lines for each repair round and for the give-up.
 **Edge cases**: a cancellation during a run ends the operation; between runs the context is checked before a repair starts. Repair rounds re-run the whole review, so `ultra` with tools can cost up to three times a run — the price of an answer that parses. The analysis template is a global setting with no seeding, so a pre-3.15 customised one simply stays on the markdown path.
-**Frontend dependency**: `ReviewSettings` (output-mode select on the Standard and Ticket tabs; notice on both editors), `PromptTemplates` (notice on the analysis template). `settings.reviewOutputMode` is in the section's search keywords.
+**Frontend dependency**: `ReviewSettings` (output-mode select on the Standard tab; notice on its editor), `PromptTemplates` (notice on the analysis template). `settings.reviewOutputMode` is in the section's search keywords.
 **Markers**: none. Golden files `backend/findings/testdata/*.golden.md` are asserted byte-for-byte in Go and parsed by both Go parsers there and by both TypeScript parsers in `frontend/src/lib/findingsRender.crosslang.test.ts`.
 
 ### AI-061 The schema reaches each engine in its own dialect, and refusing it never refuses the run

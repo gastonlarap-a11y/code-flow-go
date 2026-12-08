@@ -57,6 +57,9 @@ type PipelineDeps struct {
 	// Verifies says whether reviews are verified, for the preview's estimate (REVIEW-052). Nil
 	// counts the verifier in.
 	Verifies func(ctx context.Context) bool
+	// Stories reads the user story a person attached to a review (STORY-001, STORY-002). Nil
+	// refuses a review that carries one rather than running it without.
+	Stories Stories
 
 	// Today is the date a reply carries, in the posting machine's own local time. A seam rather
 	// than a call to time.Now, so a test can pin what the comment says.

@@ -12,7 +12,7 @@ describe("AI tasks", () => {
   it("has the eleven keys the backend routes (`AllTasks` in backend/ai/routing.go), and the verifier's", () => {
     expect([...AI_TASK_KEYS].sort()).toEqual(
       // `review_verify` is `TaskReviewVerify` in backend/ai/verify.go, kept out of `AllTasks`.
-      ["analyze", "chat", "commit", "conflict", "dbml", "diagram", "fix", "inline", "pr_description", "review", "review_verify", "ticket_review"],
+      ["analyze", "chat", "commit", "conflict", "dbml", "diagram", "fix", "inline", "pr_description", "review", "review_verify"],
     );
   });
 

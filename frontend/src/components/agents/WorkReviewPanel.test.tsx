@@ -38,7 +38,7 @@ describe("WorkReviewPanel", () => {
     await run();
 
     expect(review).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ repoPath: "/repo", branch: "agent/task", target: "main", projectId: "p1" }),
+      expect.objectContaining({ repoPath: "/repo", branch: "agent/task", target: "main", projectId: "p1", storyUrl: "" }),
     );
     const parsed = onReview.mock.lastCall?.[0] as ParsedAnalysis;
     expect(parsed.findings).toEqual([]);
@@ -64,6 +64,27 @@ describe("WorkReviewPanel", () => {
     review.mockRejectedValueOnce(new Error("RUN_CANCELLED::stopped"));
     await run();
     expect(screen.getByText(translate("ai.runStopped"))).toBeTruthy();
+  });
+
+  it("sends the user story the person attached (STORY-004)", async () => {
+    review.mockResolvedValue("Se ve bien ✅");
+    render(<WorkReviewPanel session={session()} target="main" review={null} onReview={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText(translate("story.label")), "https://example.com/hu/42");
+    await run();
+
+    expect(review).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ storyUrl: "https://example.com/hu/42" }));
+  });
+
+  it("does not start a review with an address that is not one", async () => {
+    render(<WorkReviewPanel session={session()} target="main" review={null} onReview={vi.fn()} />);
+
+    await userEvent.type(screen.getByLabelText(translate("story.label")), "AB#1234");
+
+    expect(screen.getByText(translate("story.invalid"))).toBeTruthy();
+    const button = screen.getByRole("button", { name: translate("agents.review.run") });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(review).not.toHaveBeenCalled();
   });
 
   it("offers nothing for a console with no project", () => {

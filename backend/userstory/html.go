@@ -1,4 +1,4 @@
-package tickets
+package userstory
 
 import (
 	"fmt"
@@ -15,7 +15,7 @@ import (
 // something it did not know, and the failure of *that* is a requirement rendered as an empty box.
 
 // substanceFloor is how much tag-stripped text a field needs before it counts as a requirement
-// (WI-007).
+// (STORY-003).
 //
 // 25 characters, and it is measured after the markup is gone for a reason worth naming:
 // `<div><b>-</b> </div>` is twenty characters of markup and one of content, and counting the former
@@ -37,8 +37,8 @@ func HasSubstance(fragment string) bool { return SubstanceLength(fragment) >= su
 
 // StripTags removes every tag and resolves entities, leaving the text a reader would see.
 //
-// Used for measuring and for comparing two fields (`WI-008`), never for what reaches the model —
-// that goes through `ToMarkdown`, which keeps the structure.
+// Used for measuring, never for what reaches the model — that goes through `ToMarkdown`, which
+// keeps the structure.
 func StripTags(fragment string) string {
 	out := &strings.Builder{}
 	out.Grow(len(fragment))
@@ -63,9 +63,8 @@ func StripTags(fragment string) string {
 
 // ToMarkdown converts a work item's HTML into Markdown.
 //
-// Hand-written rather than pulled in as a dependency, and the reason is the same one that keeps the
-// fold table in `paths.go`: what arrives here is not arbitrary HTML, it is what one editor emits,
-// and the whole of it is headings, emphasis, lists, links, images, code and tables. A general
+// Hand-written rather than pulled in as a dependency: what it was written for is not arbitrary HTML,
+// it is what one editor emits, and the whole of it is headings, emphasis, lists, links, images, code and tables. A general
 // converter would bring a transitive tree to this process for a job whose entire surface fits on one
 // screen — and would still have to be told what to do with the `<div>`-per-line shape that editor
 // actually produces.
@@ -414,8 +413,7 @@ func (w *markdownWriter) anchor(t token) {
 	w.write("[")
 }
 
-// image keeps the source as it stands. A mirrored attachment's `src` is rewritten later, by
-// `Relink`, once the file it points at exists on disk (`WI-004`).
+// image keeps the source as it stands.
 func (w *markdownWriter) image(t token) {
 	src := strings.TrimSpace(t.attrs["src"])
 	if src == "" {

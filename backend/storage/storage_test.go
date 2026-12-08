@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -85,8 +86,8 @@ func columns(t *testing.T, db *storage.DB, table string) []string {
 func TestSchemaHasTwentySevenTablesAndTwelveIndexes(t *testing.T) {
 	db := open(t)
 
-	assert.Len(t, objects(t, db, "table"), 30)
-	assert.Len(t, objects(t, db, "index"), 14)
+	assert.Len(t, objects(t, db, "table"), 27)
+	assert.Len(t, objects(t, db, "index"), 12)
 }
 
 func TestSchemaCreatesTheExpectedTables(t *testing.T) {
@@ -96,7 +97,7 @@ func TestSchemaCreatesTheExpectedTables(t *testing.T) {
 		"activity_log", "agent_launch_templates", "agent_pipelines", "agent_task_groups", "agent_task_runs", "agent_tasks", "ai_usage_ceiling", "api_collections", "api_cookies", "api_environments",
 		"api_folders", "api_history", "api_requests", "app_settings", "conversation_titles",
 		"db_connections", "dbml_layouts", "job_history", "projects", "review_contexts",
-		"review_runs", "ticket_links", "ticket_review_runs", "tickets", "workspace_agents",
+		"review_runs", "workspace_agents",
 		"workspace_context_folders", "workspace_mcps", "workspace_prompts", "workspace_skills", "workspaces",
 	}, objects(t, db, "table"))
 }
@@ -107,8 +108,7 @@ func TestSchemaCreatesTheExpectedIndexes(t *testing.T) {
 	assert.Equal(t, []string{
 		"idx_activity_log_project", "idx_agent_launch_templates_workspace", "idx_agent_pipelines_workspace", "idx_agent_task_runs_task", "idx_agent_tasks_workspace", "idx_api_cookies_key", "idx_api_folders_parent",
 		"idx_api_history_time", "idx_api_requests_parent", "idx_dbml_layouts_key",
-		"idx_job_history_project", "idx_review_runs_pr", "idx_ticket_review_runs_branch",
-		"idx_tickets_identity",
+		"idx_job_history_project", "idx_review_runs_pr",
 	}, objects(t, db, "index"))
 }
 
@@ -148,7 +148,7 @@ func TestMigrationsAreIdempotent(t *testing.T) {
 	t.Cleanup(func() { _ = second.Close() })
 
 	assert.Equal(t, before, objects(t, second, "table"))
-	assert.Len(t, objects(t, second, "index"), 14)
+	assert.Len(t, objects(t, second, "index"), 12)
 
 	// The step that converts the 2.x table drops a `review_contexts.project_id` whenever it finds
 	// one, which is every start. The project a context is for (REVIEW-057) is therefore kept under
@@ -333,8 +333,6 @@ func TestBackfillSeedsBothPromptsForEveryWorkspace(t *testing.T) {
 
 	assert.Equal(t, ai.Prompt(ai.PromptPRReviewStandard), promptOf(t, reopened, "w1", "review_standard"))
 	assert.Equal(t, ai.Prompt(ai.PromptPRDescription), promptOf(t, reopened, "w1", "pr_description"))
-	assert.Equal(t, ai.Prompt(ai.PromptTicketReviewStandard), promptOf(t, reopened, "w1", "ticket_review_standard"),
-		"seeded too, so its former defaults are refreshed like the others'")
 }
 
 // The point of SeededPromptHistory: an improvement to a built-in default must reach the people who
@@ -561,6 +559,90 @@ func TestOpeningARealTwoSevenOneDatabaseChangesNothing(t *testing.T) {
 		var result string
 		require.NoError(t, sqlDB.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&result))
 		assert.Equal(t, "ok", result)
+		return nil
+	}))
+}
+
+// STORE-025: what the work items kept is gone after the next launch — their three tables, the
+// board a workspace's tickets came from, the ticket review's methodology and its settings — and
+// nothing else is touched.
+func TestTheWorkItemsAreDroppedFromADatabaseThatHadThem(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codeflow.db")
+	db, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+
+	// A database as 3.45 left it.
+	require.NoError(t, db.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		for _, statement := range []string{
+			`ALTER TABLE workspaces ADD COLUMN ado_org TEXT`,
+			`ALTER TABLE workspaces ADD COLUMN ado_project TEXT`,
+			`INSERT INTO workspaces (id, name, created_at, ado_org, ado_project) VALUES ('w1', 'Work', 'now', 'acme', 'Pagos')`,
+			`INSERT INTO projects (id, workspace_id, name, local_path, created_at) VALUES ('p1', 'w1', 'repo', '/tmp/repo', 'now')`,
+			`CREATE TABLE tickets (id TEXT PRIMARY KEY, title TEXT NOT NULL)`,
+			`CREATE UNIQUE INDEX idx_tickets_identity ON tickets (title)`,
+			`CREATE TABLE ticket_links (project_id TEXT NOT NULL, branch TEXT NOT NULL,
+				ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE, PRIMARY KEY (project_id, branch))`,
+			`CREATE TABLE ticket_review_runs (id TEXT PRIMARY KEY,
+				ticket_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE)`,
+			`INSERT INTO tickets (id, title) VALUES ('t1', 'Exportar')`,
+			`INSERT INTO ticket_links (project_id, branch, ticket_id) VALUES ('p1', 'main', 't1')`,
+			`INSERT INTO ticket_review_runs (id, ticket_id) VALUES ('r1', 't1')`,
+			`INSERT INTO workspace_prompts (workspace_id, kind, content, updated_at) VALUES ('w1', 'ticket_review_standard', 'x', 'now')`,
+			`INSERT INTO app_settings (key, value) VALUES ('tickets_root_dir', '/tmp/t'),
+				('ai_provider_ticket_review', 'claude'), ('claude_ticket_review_model', 'opus'),
+				('ai_provider_review', 'claude')`,
+			`INSERT INTO job_history (id, project_id, kind, label, status, created_at) VALUES
+				('j1', 'p1', 'ticket-review', 'AB#1', 'done', 'now'),
+				('j2', 'p1', 'analyze-changes', 'Análisis', 'done', 'now')`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("%s: %w", statement, err)
+			}
+		}
+		return nil
+	}))
+	require.NoError(t, db.Close())
+
+	reopened, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = reopened.Close() })
+
+	tables := objects(t, reopened, "table")
+	for _, table := range []string{"tickets", "ticket_links", "ticket_review_runs"} {
+		assert.NotContains(t, tables, table)
+	}
+	assert.NotContains(t, objects(t, reopened, "index"), "idx_tickets_identity")
+
+	require.NoError(t, reopened.Read(t.Context(), func(ctx context.Context, sqlDB *sql.DB) error {
+		var columns, prompts, settings, projects int
+		var jobs []string
+		require.NoError(t, sqlDB.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM pragma_table_info('workspaces') WHERE name IN ('ado_org', 'ado_project')`).Scan(&columns))
+		require.NoError(t, sqlDB.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM workspace_prompts WHERE kind = 'ticket_review_standard'`).Scan(&prompts))
+		require.NoError(t, sqlDB.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM app_settings WHERE key IN ('tickets_root_dir', 'ai_provider_ticket_review', 'claude_ticket_review_model')`).Scan(&settings))
+		require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects WHERE id = 'p1'`).Scan(&projects))
+		assert.Zero(t, columns)
+		assert.Zero(t, prompts)
+		assert.Zero(t, settings)
+		assert.Equal(t, 1, projects, "the project the link pointed at stays")
+
+		rows, err := sqlDB.QueryContext(ctx, `SELECT id FROM job_history ORDER BY id`)
+		require.NoError(t, err)
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var id string
+			require.NoError(t, rows.Scan(&id))
+			jobs = append(jobs, id)
+		}
+		require.NoError(t, rows.Err())
+		assert.Equal(t, []string{"j2"}, jobs, "a ticket review leaves the history; an analysis stays")
+
+		var review string
+		require.NoError(t, sqlDB.QueryRowContext(ctx,
+			`SELECT value FROM app_settings WHERE key = 'ai_provider_review'`).Scan(&review))
+		assert.Equal(t, "claude", review, "a setting of another task stays")
 		return nil
 	}))
 }

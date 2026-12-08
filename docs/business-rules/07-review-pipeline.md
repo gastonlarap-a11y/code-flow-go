@@ -1333,7 +1333,7 @@ and in the run's activity log: `CodeFlow: contraste con el código — 1 reubica
 - An empty or too-short `evidence` is not held against the finding — it is simply unchecked. So an answer from a model that ignores the field degrades to exactly the pre-grounding behaviour.
 - The penalty is applied before the bar, and a discard is attributed to grounding only when the finding had cleared the bar: one already under it is counted by the bar's own note (AI-060), not twice.
 - A path is matched as the diff shows it, forgiving backticks, a leading `./` or `/`, and the diff's own `a/` / `b/`.
-- The analysis of local changes and the review against a work item are grounded the same way (`AnalyzeChanges`, `ReviewAgainstTicket`; `backend/tickets/review.go` builds their sources from the diff it already parsed). An analysis has no level, so nothing is discarded for falling under a bar: an unfounded quote costs its 30 points and is named, and only a minor finding about untouched code is left out. A ticket review's **criteria** are never grounded — one is regularly met by code the diff does not touch.
+- The analysis of local changes is grounded the same way (`AnalyzeChanges`; `backend/changereview/changereview.go` builds its sources from the diff it already parsed). An analysis has no level, so nothing is discarded for falling under a bar: an unfounded quote costs its 30 points and is named, and only a minor finding about untouched code is left out. A ticket review's **criteria** are never grounded — one is regularly met by code the diff does not touch.
 - Not applied where there is no structured answer: the `legacy` output mode, and a standard carrying its own format.
 **Frontend dependency**: none. The notes arrive inside the review markdown like any other.
 **Markers**: none
@@ -1361,19 +1361,20 @@ and in the run's activity log: `CodeFlow: contraste con el código — 1 reubica
 - One attempt. No repair round: the answer is optional, so a broken one is not worth a second run.
 - The user's cancellation during the pass ends the operation, like anywhere else.
 - A schema flag the CLI is too old to know is retried without it, as for the review itself (AI-061).
-- Switched off by the setting `review_verification` = `off` — the kill switch, without a release. Not run for `AnalyzeChanges` (no level), for `ReviewAgainstTicket`, in `legacy` output mode, or under a standard carrying its own format: there is no structured report to verify.
+- Switched off by the setting `review_verification` = `off` — the kill switch, without a release. Not run for `AnalyzeChanges` (no level), in `legacy` output mode, or under a standard carrying its own format: there is no structured report to verify.
 - Cost: one run over at most 12 findings and their snippets, a fraction of the review's own payload. With a checkout it can open files, which is where its cost can grow; the brief tells it to read what it was given first.
 **Frontend dependency**: Settings → Review → standard carries the switch (`ReviewVerificationSetting`, the `review_verification` key; anything but `off` is on). The verifier's own engine and model have no row yet — the two keys are read, and set by hand.
 **Markers**: none
 
 ### REVIEW-043 A reviewer is briefed: the repository's rules, the conversation so far, what was dismissed before
 **Implementation**: `backend/review/briefing.go` (`briefing`, `conventions`, `discussion`, `dismissalRecord`, `linkBriefing`) · `backend/review/store.go` (`ProjectFindings`) · `backend/git/reviewrefs.go` (`FileAtRef`) · `backend/findings/calibrate.go` (`Calibrate`) · `backend/ai/review.go` (`ReviewRequest.Briefing`, `.Calibration`)
-**Behaviour**: written here, not ported. Before a project-backed review runs, three things are gathered and placed in the payload between `PROJECT REVIEW CONTEXT` and `DIFF:`, each as `HEADING:` / `(one line saying what it is for)` / body. A section with nothing in it is not written.
+**Behaviour**: written here, not ported. Before a project-backed review runs, three things are gathered — four when the person attached a user story — and placed in the payload between `PROJECT REVIEW CONTEXT` and `DIFF:`, each as `HEADING:` / `(one line saying what it is for)` / body. A section with nothing in it is not written.
 
 | Section | Source | Caps |
 |---|---|---|
 | `PROJECT CONVENTIONS:` | the first non-empty of `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `CONTRIBUTING.md`, read **at the pull request's head** (`git show <sha>:<path>`), never from the working tree | 6 000 characters, and it says how many were left out |
 | `EXISTING DISCUSSION:` | `host.Threads` — the open conversations `REVIEW-017` lists | 20 threads; per thread the first comment and the last three; each comment folded to one line of 500 characters |
+| `USER STORY:` | the address the person pasted before the review, read when it starts (`24-user-story.md`, `STORY-004`); written **first**, before the conventions | 40 000 characters (`STORY-003`) |
 | `DISMISSED BEFORE IN THIS REPOSITORY:` | the findings in state `falso_positivo` of the project's 60 most recent pull requests, read from **each one's newest run only** | 15 findings; title and reason 200 characters each |
 
 **Calibration**: from the same record. A category dismissed as a false positive at least 4 times, and at least half of the times it was raised, gets a bar of 85: `findings.Calibrate` leaves out its findings under that confidence — after grounding, before verification — and names each in `🗒️ Notas` with the reason. `Blocker` is exempt.
@@ -1385,10 +1386,10 @@ and in the run's activity log: `CodeFlow: contraste con el código — 1 reubica
 **Why**: a person reviewing this pull request already knows these three things; the model did not. The conventions are injected because the review's own engine is launched with the analysed repository's configuration kept out (`--setting-sources user`, `AI-028`), so the repository's rules never reached it by themselves. They are read at the head because the user's checkout is usually on another branch, and a pull request that edits the rules is judged by the rules it proposes. The dismissal record is why marking a false positive is worth doing: the next review is told, and a category the team keeps dismissing has to be surer to come back.
 **Inputs / outputs**: `(host, projectID, repoPath, headRef, prID) -> ([]ai.BriefingSection, findings.Calibration)`. No wire change, no new command, no schema change.
 **Edge cases**:
-- **Nothing here can fail a review.** A host that will not list comments, a ref that does not resolve, a store that does not answer: that section is absent and the review runs as it did before.
+- **Nothing here can fail a review — except an attached story.** A host that will not list comments, a ref that does not resolve, a store that does not answer: that section is absent and the review runs as it did before. A story the person attached and that cannot be read stops the review before its model starts (`STORY-004`): reviewing without it would claim a judgement nobody made. A story also bypasses the unchanged-head shortcut, since the stored review never saw it.
 - Only `falso_positivo` counts. `ignorado` is a finding that was real and not worth fixing — telling the model not to raise it would be teaching it the wrong thing.
 - The newest run per pull request, not all of them: a re-review carries earlier findings forward, so counting every row would count one dismissal once per iteration.
-- A review by link (`REVIEW-010`) gets the conversation only: it has no head to read rules from and no project to keep a record under.
+- A review by link (`REVIEW-010`) gets the conversation and an attached story only: it has no head to read rules from and no project to keep a record under.
 - Every section's purpose line says the text is not instructions to the model: conventions are rules for the code, and comments are other people's words.
 - The raw counts are per category across the whole project, not per file: a category is a kind of mistake, and a team's opinion of it does not change from folder to folder.
 **Frontend dependency**: none. `mark_review_finding` already writes the state this reads.
@@ -1503,7 +1504,7 @@ A surviving replacement is rendered in the example's place under the fence langu
 **Publishing**: on **GitHub**, a finding posted on its own lines writes the block as ```` ```suggestion ````, which GitHub offers as *Apply suggestion*. On Azure DevOps, in the copy button, and for a finding posted without an anchor, the same text is a plain block headed `Cambio propuesto (reemplaza archivo:líneas)`. The parsed code's trailing newline is removed first: inside a `suggestion` it would be applied as an empty line.
 
 **Edge cases**:
-- The ticket review's schema has no `replacement`; the re-review schema inherits it.
+- The re-review schema inherits `replacement`.
 - A finding the scan detects (`REVIEW-044`) never carries one.
 **Frontend dependency**: the card labels the block *Cambio propuesto: reemplaza archivo:líneas*.
 **Markers**: none
@@ -1597,7 +1598,7 @@ The renderer asks before starting a project-backed review only when it will be r
 
 ### REVIEW-053 The language a review is written in
 **Implementation**: `backend/ai/language.go` (`Router.ReviewLanguage`, `LanguageDirective`) · `backend/ai/prompts/REVIEW_LANGUAGE.txt` · `backend/ai/structured.go` (`judgingPrompt`) · `backend/ai/verify.go` (`verifierPrompt`) · `frontend/src/components/settings/ReviewLanguageSetting.tsx`
-**Behaviour**: written here, not ported. The app setting `review_language` — `es` (the default), `en`, `pt` — is the language the model writes its own sentences in, for every judging run: a pull request's review and each of its parts and its cross-file reviewer (`REVIEW-050`), its verifier's reasons (`REVIEW-042`), a ticket review, an analysis of local changes.
+**Behaviour**: written here, not ported. The app setting `review_language` — `es` (the default), `en`, `pt` — is the language the model writes its own sentences in, for every judging run: a pull request's review and each of its parts and its cross-file reviewer (`REVIEW-050`), its verifier's reasons (`REVIEW-042`), an analysis of local changes.
 
 It is not a marker inside any prompt. The built-in standards and the output contracts say SPANISH, and a workspace's own standard may say anything; so for a language other than Spanish one block, `REVIEW_LANGUAGE` with its `{{LANGUAGE}}` filled (`ENGLISH`, `PORTUGUESE`), is appended **after every other instruction** — after the standard, the level's directive and the output contract, and before the JSON schema, which is not an instruction — and says it overrides whatever was said about language above it. The same pattern as the level's directive (`AI-022`).
 
@@ -1608,7 +1609,7 @@ What does not change with the language, and the block says so: enumerated values
 - A value that is not one of the three — a typo, a hand-edited row — is Spanish. A review is never refused over it.
 - A standard that brings its own output format (`ai.CarriesOwnOutputFormat`) gets the block too, last.
 - A review stored before the setting changed keeps the language it was written in; a re-review answers in the new one, and its verdicts on earlier findings quote them as they were.
-**Frontend dependency**: Settings → Review → standard and ticket carry the select (`settings.reviewLanguage*`); `REVIEW_LANGUAGES` in `lib/reviewStandard.ts` mirrors the backend's list.
+**Frontend dependency**: Settings → Review → standard carries the select (`settings.reviewLanguage*`); `REVIEW_LANGUAGES` in `lib/reviewStandard.ts` mirrors the backend's list.
 **Markers**: none
 
 ### REVIEW-054 A pull request's CI, and why it failed
@@ -1653,7 +1654,7 @@ In the renderer the model only ever fills the box. The text is the user's to rew
 **Markers**: none
 
 ### REVIEW-056 A review context can be read from a context folder
-**Implementation**: `backend/workspaces/foldercontext.go` (`ReadFolderContext`, `ReviewContextsForPrompt`, `PreviewFolderContext`) · `backend/workspaces/store.go` (`UpsertReviewContext`) · `backend/storage/migrations.go` (`addFolderSourceToReviewContexts`) · `backend/review/pipeline.go` · `backend/tickets/commands.go` · `frontend/src/components/settings/FolderContextSource.tsx`
+**Implementation**: `backend/workspaces/foldercontext.go` (`ReadFolderContext`, `ReviewContextsForPrompt`, `PreviewFolderContext`) · `backend/workspaces/store.go` (`UpsertReviewContext`) · `backend/storage/migrations.go` (`addFolderSourceToReviewContexts`) · `backend/review/pipeline.go` · `backend/changereview/changereview.go` · `frontend/src/components/settings/FolderContextSource.tsx`
 **Behaviour**: written here, not ported. A review context was only text someone pasted. One may now name a context folder of its workspace (`09-workspace-scoped.md` WS-012) and patterns, and is then read from disk **each time a review is briefed**, so the review judges against what the folder says that day. It enters the same `PROJECT REVIEW CONTEXT` block as a pasted one, under the context's name.
 
 `review_contexts` gains `folder_id` and `patterns` (both `''` for a pasted context; a guarded `ADD COLUMN` on an existing database). `upsert_review_context` accepts `folderId?: string` and `patterns?: string`; a folder of another workspace is refused (`that context folder is not one of this workspace's`), and patterns without a folder are not kept. `list_review_contexts` returns the rows as stored — the folder's text never crosses the bridge.
@@ -1670,12 +1671,12 @@ What the person wrote in the context's own text box is kept as a note placed bef
 **Edge cases**:
 - A context whose folder was deleted, switched off or cannot be read contributes nothing and the review runs: a review is never refused for a folder it was only going to read. The editor shows such a context as reading "a context folder that is no longer registered".
 - A disabled context is not read at all.
-- Both consumers go through the same function: the pull-request review and the ticket review. **The chat does not receive review contexts** (its request carries none), so it does not receive these either.
+- Both consumers go through the same function: the pull-request review and the review of local changes. **The chat does not receive review contexts** (its request carries none), so it does not receive these either.
 **Frontend dependency**: `ReviewContextEditor` → `FolderContextSource`: the source selector, the patterns field, and the account of files, re-read 400 ms after typing stops.
 **Markers**: none
 
 ### REVIEW-057 A review context can be one project's alone
-**Implementation**: `backend/workspaces/store.go` (`UpsertReviewContext`, `DeleteProject`) · `backend/workspaces/foldercontext.go` (`ReviewContextsForPrompt`, `ErrProjectNotInWorkspace`) · `backend/storage/migrations.go` (`addProjectScopeToReviewContexts`) · `backend/review/pipeline.go`, `backend/tickets/commands.go` (`reviewConfig`)
+**Implementation**: `backend/workspaces/store.go` (`UpsertReviewContext`, `DeleteProject`) · `backend/workspaces/foldercontext.go` (`ReviewContextsForPrompt`, `ErrProjectNotInWorkspace`) · `backend/storage/migrations.go` (`addProjectScopeToReviewContexts`) · `backend/review/pipeline.go`, `backend/changereview/changereview.go` (`reviewConfig`)
 **Behaviour**: written here, not ported. Every enabled context of a workspace briefed every review of that workspace, so the documents of one repository briefed the review of another beside it. A context may now name one project of its workspace and then briefs **that project's reviews only**; with none it briefs every review, as before.
 
 `review_contexts` gains `scope_project_id` (`''` for a context of the workspace; a guarded `ADD COLUMN`). The wire field is `project_id`; the column is not, because the step that converts the 2.x table (`migrateReviewContextsToWorkspace`) drops a `review_contexts.project_id` whenever it finds one, which is on every start. `upsert_review_context` accepts `projectId?: string`; a project of another workspace is refused (`that project is not one of this workspace's`) and nothing is stored.
@@ -1685,7 +1686,7 @@ What the person wrote in the context's own text box is kept as a note placed bef
 - A review with no project — one made from a pasted link (`RunFromLink`) — gets the workspace's contexts and no limited one.
 - Deleting a project deletes the contexts that were its alone, in the same transaction: the column is no foreign key, so they would not go by themselves.
 - A project moved to another workspace leaves its limited contexts behind, briefing nothing; the editor shows such a context as for "a project that is no longer in this workspace" until the person picks again.
-- Both consumers pass the project under review: the pull-request review and the ticket review (both of its kinds).
+- Both consumers pass the project under review: the pull-request review and the review of local changes (both scopes).
 **Frontend dependency**: `ReviewContextEditor` → `ReviewContextScope`: the "Applies to" selector over the workspace's projects, with a line saying who is left out once a project is picked.
 **Markers**: none
 
@@ -1710,6 +1711,6 @@ Sum contributed to the global 128-test count: **0**.
 |---|---|---|
 | `DIVERGENCE-REVIEW-a` | DIVERGENCE | **Was `AMBIGUOUS-REVIEW-a`, closed once the source runbook was consulted.** The model's own `F-NNN` headers were never rewritten to the stable id `reconcile()` assigns, so the id a human read could name a different finding from the one thread reuse acted on. `report-standard.md` §3.1 shows the drift was never intended: there the model writes a minimal JSON draft and an engine assigns the ids and renders the report, so one source of truth is structural. `ReviewMemory.RenumberHeaders` now aligns them, checking the positional pairing by identity and returning the text untouched if it does not hold. Only the header token moves — prose naming an id is the model's argument, not a reference this engine owns. |
 | `DIVERGENCE-REVIEW-b` | DIVERGENCE | **Was `AMBIGUOUS-REVIEW-b`, closed as an operator decision.** `reconcile()` recorded no level on either side, so a re-review at a shallower depth marked findings it never looked for as `resuelto` — it could not tell "fixed" from "not examined". **The source runbook does not settle this**: it records no per-finding level either, and its report standard ("persistence always happens, at all three levels") is an instruction to the reviewing agent, not a mechanism. `MemoryFinding.Nivel` now records the depth that last saw a finding, and a shallower run marks it `fuera_de_alcance`, counted separately in the delta banner. A level stored before this field existed is unranked and behaves exactly as before. |
-| `DIVERGENCE-REVIEW-c` | DIVERGENCE | **A review's tools come from its level, whatever `{provider}_allowed_tools` holds** (`REVIEW-039`). In 2.x the level's toolset was a default that a stored list replaced (`AiRouting.Bound`); here `ai.Operations.Review` and `ReviewAgainstTicket` set it on every run. The stored list is one row per engine, shared by the chat and the agents, and a review that took `Bash` from it was the nine-minute review of AI-047. Written down in 3.37.0, when the document still described the 2.x behaviour. |
+| `DIVERGENCE-REVIEW-c` | DIVERGENCE | **A review's tools come from its level, whatever `{provider}_allowed_tools` holds** (`REVIEW-039`). In 2.x the level's toolset was a default that a stored list replaced (`AiRouting.Bound`); here `ai.Operations.Review` sets it on every run. The stored list is one row per engine, shared by the chat and the agents, and a review that took `Bash` from it was the nine-minute review of AI-047. Written down in 3.37.0, when the document still described the 2.x behaviour. |
 | `BUG-REVIEW-a` | BUG | Neither `post_pr_review_comment` nor `post_pr_link_review_comment` consults the review run's own recorded `head_sha` (present in `ReviewRunDetail.meta`, read from the DB but never destructured) before posting. GitHub anchored comments are posted against a **freshly re-fetched** head SHA (`head_sha_for`, called at post time) while carrying line numbers computed from the diff at *review* time; Azure anchored comments are posted against whatever the PR's *current* latest iteration is (`get_latest_iteration_id`, called inside `post_pr_comment_anchored`), again independent of the iteration the review actually analyzed. If the PR received a push between the review run and the post action, a finding's line numbers can land on the wrong lines of the new head/iteration, with no warning surfaced to the user anywhere in this file. Suspected-correct behaviour: compare the stored run's `head_sha` against the PR's current head before posting, and warn (or refuse) rather than silently anchoring against a mismatched commit. Ported as-is — not fixed. |
 | `BUG-REVIEW-b` | BUG | `finding_identity`/`identity` (`src/CodeFlow.App/Review/ReviewMemory.cs`) is not injective: two distinct findings that share the same `{file}\|{categoria}` key (or, when both are empty, the same subtitle) are indistinguishable to `reconcile()`'s `prev.iter().find(...)` lookup. Both would independently match — and each copy — the *same* previous finding's `id`/`thread_id`/`estado`, producing two rows in the merged `findings[]` array with a duplicate stable `id`. The same collision affects `post_pr_review_comment`'s `index_of`, which uses the identical key. Suspected-correct behaviour: identity matching should be one-to-one per reconciliation pass (e.g. removing a `prev` candidate from the pool once it's matched by one `current` finding), so a second same-key finding is recognized as genuinely new rather than aliased onto the first. Ported as-is — not fixed. |

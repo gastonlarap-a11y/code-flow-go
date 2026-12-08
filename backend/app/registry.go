@@ -16,6 +16,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/apiclient"
 	"github.com/gastonlarap-a11y/code-flow/backend/archify"
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/code-flow/backend/changereview"
 	"github.com/gastonlarap-a11y/code-flow/backend/codemap"
 	"github.com/gastonlarap-a11y/code-flow/backend/dbml"
 	"github.com/gastonlarap-a11y/code-flow/backend/diagram"
@@ -30,9 +31,9 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
 	"github.com/gastonlarap-a11y/code-flow/backend/storage"
 	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
-	"github.com/gastonlarap-a11y/code-flow/backend/tickets"
 	"github.com/gastonlarap-a11y/code-flow/backend/update"
 	"github.com/gastonlarap-a11y/code-flow/backend/usage"
+	"github.com/gastonlarap-a11y/code-flow/backend/userstory"
 	"github.com/gastonlarap-a11y/code-flow/backend/workspaceconfig"
 	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
 )
@@ -720,6 +721,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		// listed from; and the run reads its methodology, contexts and MCP servers from the same
 		// workspace store Settings writes them to.
 		reviewOperations := ai.NewOperations(aiRouter, runs, httpClient, credentials)
+		stories := userstory.Reader{HTTP: httpClient, Credentials: adoCredentials}
 		pipeline := review.PipelineDeps{
 			Store:    review.NewStore(deps.DB, clock),
 			Hosts:    providerDeps,
@@ -733,32 +735,30 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 			// (REVIEW-051).
 			Maps:     maps,
 			Verifies: aiRouter.VerifiesReviews,
+			Stories:  stories,
 		}
 		review.RegisterPublishing(registry, pipeline)
 		review.RegisterPipeline(registry, pipeline)
 		review.RegisterAssistance(registry, pipeline)
 
-		// The work items. They share the HTTP client and the credential store with the providers —
-		// a board and a repository live on the same host and under the same PAT — and the same AI
-		// operations as the pull-request review, because `review_changes` is a dispatcher over two
-		// orchestrations rather than a third one.
-		ticketDeps := tickets.Deps{
-			Store:       tickets.NewStore(deps.DB, clock),
-			Workspaces:  workspaceStore,
-			Prompts:     workspaceStore,
-			Credentials: adoCredentials,
-			AI:          ai.NewOperations(aiRouter, runs, httpClient, credentials),
-			Activity:    activityStore,
-			Paths:       deps.Paths,
-			HTTP:        httpClient,
+		// The AI's review of local changes. It shares the AI operations with the pull-request review,
+		// and reads an attached user story with the same HTTP client and the same PATs the
+		// providers use: a board and a repository live on the same host (STORY-001).
+		changes := changereview.Deps{
+			Workspaces: workspaceStore,
+			Prompts:    workspaceStore,
+			AI:         reviewOperations,
+			Activity:   activityStore,
+			Stories:    stories,
+			Paths:      deps.Paths,
 		}
-		tickets.Register(registry, ticketDeps)
+		changereview.Register(registry, changes)
 
 		// The AI's review of an agent's worktree (AGT-025) is the analysis of local changes pointed
 		// at another checkout, so it is that orchestration and not a second one.
 		agentWork.Review = func(ctx context.Context, work agentwork.Work) (string, error) {
-			text, err := ticketDeps.ReviewWorktree(ctx, work.ProjectID, work.RunID, work.Branch, work.Target, work.Worktree)
-			return text, tickets.ReviewError(err)
+			text, err := changes.ReviewWorktree(ctx, work.ProjectID, work.RunID, work.Branch, work.Target, work.Worktree, work.StoryURL)
+			return text, changereview.ReviewError(err)
 		}
 		agentwork.RegisterReview(registry, agentWork)
 

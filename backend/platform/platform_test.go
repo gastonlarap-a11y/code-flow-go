@@ -37,7 +37,6 @@ func TestPathsLayout(t *testing.T) {
 	assert.Equal(t, filepath.Join(base, "repos"), p.Repos())
 	assert.Equal(t, filepath.Join(base, "codeflow.db"), p.Database())
 	assert.Equal(t, filepath.Join(base, ".reset-pending"), p.ResetMarker())
-	assert.Equal(t, filepath.Join(base, "tickets"), p.Tickets())
 	assert.Equal(t, filepath.Join(base, "pr-link-reviews"), p.PRLinkReviews())
 	assert.Equal(t, filepath.Join(base, "workspaces", "w1"), p.Workspace("w1"))
 	assert.Equal(t, filepath.Join(base, "workspaces", "w1", "skills"), p.WorkspaceSkills("w1"))

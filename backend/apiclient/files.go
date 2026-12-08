@@ -52,7 +52,7 @@ func ReadTextFile(path string) (string, error) {
 // MimeOf guesses a media type from a path's extension.
 //
 // A small explicit table rather than the standard library's, and the reason is the same one that
-// keeps the ticket slug's fold table explicit: `mime.TypeByExtension` reads the host's own registry,
+// kept the work items' slug fold table explicit: `mime.TypeByExtension` reads the host's own registry,
 // so the `Content-Type` a request carries would depend on which machine sent it. The types below are
 // the ones an API workbench actually attaches.
 //

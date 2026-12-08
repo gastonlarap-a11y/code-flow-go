@@ -49,12 +49,12 @@ func boolToInt(value bool) int {
 // ---- workspaces -------------------------------------------------------------------------------
 
 const workspaceColumns = `id, name, icon, color, sort_order, created_at,
-	git_name, git_email, ado_org, ado_project`
+	git_name, git_email`
 
 func scanWorkspace(scan func(...any) error) (Workspace, error) {
 	var w Workspace
 	err := scan(&w.ID, &w.Name, &w.Icon, &w.Color, &w.SortOrder, &w.CreatedAt,
-		&w.GitName, &w.GitEmail, &w.ADOOrg, &w.ADOProject)
+		&w.GitName, &w.GitEmail)
 	return w, err
 }
 
@@ -180,24 +180,6 @@ func (s *Store) SetWorkspaceGitIdentity(ctx context.Context, id string, name, em
 	}
 	return s.update(ctx, `UPDATE workspaces SET git_name = ?, git_email = ? WHERE id = ?`,
 		storage.NullString(name), storage.NullString(email), id)
-}
-
-// SetWorkspaceTicketAccount writes which Azure organisation and board project this workspace's work
-// items come from (WI-005).
-//
-// **Both columns in one write**, always, because a project name without the organisation it was
-// listed from addresses nothing: changing the organisation clears the project, and the renderer
-// sends the pair. Blank is stored as NULL — an empty string here would read as a chosen board with
-// no name and fall through the resolution order to nothing anyway.
-func (s *Store) SetWorkspaceTicketAccount(ctx context.Context, id string, org, project *string) error {
-	if org != nil && strings.TrimSpace(*org) == "" {
-		org = nil
-	}
-	if project != nil && strings.TrimSpace(*project) == "" {
-		project = nil
-	}
-	return s.update(ctx, `UPDATE workspaces SET ado_org = ?, ado_project = ? WHERE id = ?`,
-		storage.NullString(org), storage.NullString(project), id)
 }
 
 // ResolveGitIdentity answers the commit identity registered for a repository on disk (WS-008).
@@ -407,8 +389,8 @@ func (s *Store) MoveProjectToWorkspace(ctx context.Context, id, workspaceID stri
 	return s.update(ctx, `UPDATE projects SET workspace_id = ? WHERE id = ?`, workspaceID, id)
 }
 
-// DeleteProject removes it, and with it every activity row, job history entry, review run, DBML
-// layout and ticket link that referenced it.
+// DeleteProject removes it, and with it every activity row, job history entry, review run and DBML
+// layout that referenced it.
 func (s *Store) DeleteProject(ctx context.Context, id string) error {
 	return s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id)

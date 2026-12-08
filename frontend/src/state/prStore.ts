@@ -107,8 +107,9 @@ interface PrState {
   setReviewLevel: (level: ReviewLevel) => void;
   /** Fire-and-forget — the run is tracked in `jobsStore`, not here, precisely so it survives
    * switching away from this PR (or this project) before it finishes. Uses `reviewLevel` unless
-   * an explicit `level` is passed. */
-  reviewPr: (target: PrTarget, prId: number, level?: ReviewLevel) => void;
+   * an explicit `level` is passed. `storyUrl` is the user story the panel's field holds, if any
+   * (STORY-004); the other entry points start a review without one. */
+  reviewPr: (target: PrTarget, prId: number, level?: ReviewLevel, storyUrl?: string) => void;
   /** One comment thread per finding (anchored to its file/line when known) plus an optional
    * summary thread. On a project target these are reconciled against the saved run (`runId`) so a
    * finding keeps one thread across re-reviews; a link target has no saved run, so each finding
@@ -224,7 +225,7 @@ export const usePrStore = create<PrState>((set, get) => ({
 
   setReviewLevel: (level) => set({ reviewLevel: level }),
 
-  reviewPr: (target, prId, level) => {
+  reviewPr: (target, prId, level, storyUrl = "") => {
     const key = targetKey(target);
     // The current selection is a valid source for the label too: a review launched straight from
     // a pasted link starts before that project's PR list has finished loading.
@@ -242,7 +243,7 @@ export const usePrStore = create<PrState>((set, get) => ({
         kind: "pr-review",
         label: pr ? `#${pr.id} ${pr.title}` : `PR #${prId}`,
         meta: { prId, level: activeLevel },
-        task: (jobId) => prTarget.review(target, prId, jobId, activeLevel, agent),
+        task: (jobId) => prTarget.review(target, prId, jobId, activeLevel, agent, storyUrl),
       });
     // A link review has no clone to plan from, and is always one reviewer.
     if (target.kind !== "project") {

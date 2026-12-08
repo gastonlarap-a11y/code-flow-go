@@ -22,13 +22,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
     -- Commit-identity override, both null = use the global identity (WS-008). Added by
     -- AddGitIdentityToWorkspaces for pre-existing databases.
     git_name    TEXT,
-    git_email   TEXT,
-    -- Which Azure DevOps organisation and board project this workspace's tickets come from; null =
-    -- not chosen, and the resolution falls through to the project's own link (WI-005). The project
-    -- needs its own column because a repository hosted on GitHub has no projects.ado_project at
-    -- all. Both added by AddAdoOrgToWorkspaces for pre-existing databases.
-    ado_org     TEXT,
-    ado_project TEXT
+    git_email   TEXT
 );
 
 CREATE TABLE IF NOT EXISTS projects (
@@ -329,53 +323,6 @@ CREATE TABLE IF NOT EXISTS api_cookies (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_api_cookies_key
     ON api_cookies (workspace_id, domain, path, name);
-
-CREATE TABLE IF NOT EXISTS tickets (
-    id             TEXT PRIMARY KEY,           -- {provider}:{org}:{project}:{external_id}
-    provider       TEXT NOT NULL DEFAULT 'azure',
-    org            TEXT NOT NULL,
-    project        TEXT NOT NULL,
-    external_id    TEXT NOT NULL,              -- TEXT: Azure numbers work items, Jira names them
-    title          TEXT NOT NULL,
-    state          TEXT NOT NULL,
-    work_item_type TEXT NOT NULL,
-    assigned_to    TEXT,
-    web_url        TEXT NOT NULL,
-    rev            INTEGER NOT NULL DEFAULT 0,
-    raw_json       TEXT NOT NULL DEFAULT '{}', -- what the mirror is rewritten from, with no fetch
-    mirror_path    TEXT NOT NULL,
-    synced_at      TEXT NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_identity
-    ON tickets (provider, org, project, external_id);
-
-CREATE TABLE IF NOT EXISTS ticket_links (
-    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    branch      TEXT NOT NULL,
-    ticket_id   TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    linked_at   TEXT NOT NULL,
-    PRIMARY KEY (project_id, branch)
-);
-
-CREATE TABLE IF NOT EXISTS ticket_review_runs (
-    id               TEXT PRIMARY KEY,
-    project_id       TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    workspace_id     TEXT NOT NULL,
-    ticket_id        TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    branch           TEXT NOT NULL,
-    base_ref         TEXT NOT NULL,
-    head_sha         TEXT NOT NULL,
-    level            TEXT NOT NULL,
-    meta             TEXT NOT NULL DEFAULT '{}',
-    review_md        TEXT NOT NULL,
-    diff             TEXT NOT NULL DEFAULT '',
-    findings         TEXT NOT NULL DEFAULT '[]',  -- same JSON shape as review_runs.findings
-    criteria         TEXT NOT NULL DEFAULT '[]',
-    coverage_verdict TEXT NOT NULL DEFAULT '',
-    created_at       TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_ticket_review_runs_branch
-    ON ticket_review_runs (project_id, branch, created_at);
 
 -- ===================== Schema designer (DBML) =====================
 -- Read from a real 2.7.1 database rather than from `15-dbml.md`, which names these two tables

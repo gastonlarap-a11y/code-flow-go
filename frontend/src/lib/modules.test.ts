@@ -31,7 +31,7 @@ describe("module registry", () => {
 
   it("files each module under the heading its purpose names", () => {
     const ids = (group: (typeof NAV_GROUPS)[number]) => availableInGroup(group, true).map((m) => m.id);
-    expect(ids("code")).toEqual(["graph", "changes", "review", "editor", "workitems"]);
+    expect(ids("code")).toEqual(["graph", "changes", "review", "editor"]);
     expect(ids("design")).toEqual(["dbml", "diagram", "codemap"]);
     expect(ids("tools")).toEqual(["agents", "api", "dbconnections"]);
   });
@@ -42,7 +42,7 @@ describe("module registry", () => {
   });
 
   it("drops the history views from a folder that is not a git repository", () => {
-    expect(availableInGroup("code", false).map((m) => m.id)).toEqual(["editor", "workitems"]);
+    expect(availableInGroup("code", false).map((m) => m.id)).toEqual(["editor"]);
     // Still resolving keeps everything listed, so the navigation does not flicker.
     expect(availableInGroup("code", null).map((m) => m.id)).toContain("graph");
   });

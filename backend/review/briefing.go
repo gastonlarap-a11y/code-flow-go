@@ -3,6 +3,7 @@ package review
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/findings"
 	"github.com/gastonlarap-a11y/code-flow/backend/git"
 	"github.com/gastonlarap-a11y/code-flow/backend/providers"
+	"github.com/gastonlarap-a11y/code-flow/backend/userstory"
 )
 
 // What a reviewer is told before it reads the change (REVIEW-043).
@@ -233,4 +235,29 @@ func clip(text string, limit int) string {
 		return text
 	}
 	return string(runes[:limit]) + fmt.Sprintf(" … (%d characters left out)", len(runes)-limit)
+}
+
+// Stories reads the user story a person attached (STORY-001, STORY-002).
+type Stories interface {
+	Read(ctx context.Context, rawURL string) (*userstory.Story, error)
+}
+
+// errNoStoryReader is a story attached to a review in a build that cannot read one.
+var errNoStoryReader = errors.New("user story: this build cannot read one")
+
+// storyBriefing reads the attached story into the section the model is handed (STORY-004). A story
+// that cannot be read fails the review before the model runs: it was attached on purpose, and a
+// review that went ahead without it would read as one that had considered it.
+func (d PipelineDeps) storyBriefing(ctx context.Context, storyURL string) ([]ai.BriefingSection, error) {
+	if strings.TrimSpace(storyURL) == "" {
+		return nil, nil
+	}
+	if d.Stories == nil {
+		return nil, errNoStoryReader
+	}
+	story, err := d.Stories.Read(ctx, storyURL)
+	if err != nil || story == nil {
+		return nil, err
+	}
+	return []ai.BriefingSection{ai.StorySection(story.URL, story.Text)}, nil
 }

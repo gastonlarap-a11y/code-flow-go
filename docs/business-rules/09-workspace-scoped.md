@@ -367,7 +367,7 @@ task-routing half of this table against its TypeScript mirror in detail (includi
 | Key (VERBATIM) | Read by | Missing/blank falls back to |
 |---|---|---|
 | `ai_provider` | `src/CodeFlow.App/Ai/AiCommands.cs` (`active_provider`) | `"claude"` |
-| `ai_provider_{task}` — one per task key of XLANG-004, `task ∈ {commit, analyze, review, pr_description, chat, fix, conflict, inline, ticket_review, dbml, diagram}` (`AiRouting.Tasks`, `src/CodeFlow.App/Ai/AiRouting.cs`; `backend/ai/routing.go`) | `src/CodeFlow.App/Ai/AiCommands.cs` (`provider_for`) | the global `ai_provider` |
+| `ai_provider_{task}` — one per task key of XLANG-004, `task ∈ {commit, analyze, review, pr_description, chat, fix, conflict, inline, dbml, diagram}` (`ticket_review` until 3.46.0) (`AiRouting.Tasks`, `src/CodeFlow.App/Ai/AiRouting.cs`; `backend/ai/routing.go`) | `src/CodeFlow.App/Ai/AiCommands.cs` (`provider_for`) | the global `ai_provider` |
 | `{provider}_{task}_model` | `src/CodeFlow.App/Ai/AiCommands.cs` (`load_ai_config`) | for `task = commit`: the engine's `commit_message_model()` if non-empty, else `{provider}_model`; for every other task: `{provider}_model` |
 | `{provider}_model` | `src/CodeFlow.App/Ai/AiCommands.cs` | `""` |
 | `{provider}_binary_path` | `src/CodeFlow.App/Ai/AiCommands.cs` | `engine.default_binary()` |
@@ -426,7 +426,6 @@ actual cascade, verified against `src/CodeFlow.App/Activity/ActivityLogStore.cs`
    its `content` is non-blank after `.trim()`.
 2. Otherwise, **the hardcoded builtin constant** for `kind` — `workspace_prompt_default`
    (`src/CodeFlow.App/Activity/ActivityLogStore.cs`): `"pr_description"` → ai.DEFAULT_PR_DESCRIPTION_TEMPLATE;
-   `"ticket_review_standard"` → `Prompts.DefaultTicketReviewStandard`;
    `"sdd_stages"` → `""` (no builtin text exists for this kind — see the edge case below);
    the four kinds written in this repository, `"agent_instructions"` (AGT-019),
    `"protected_commands"` (AGT-030), `"agent_allowed"` (`23-agent-tasks.md` TASK-040) and
@@ -434,17 +433,16 @@ actual cascade, verified against `src/CodeFlow.App/Activity/ActivityLogStore.cs`
    person writes, with nothing to fall back to;
    anything else, including `"review_standard"`, → ai.DEFAULT_PR_REVIEW_STANDARD.
 
-**`ticket_review_standard` needs its own arm because the catch-all is not an error case.** A kind
-without an arm resolves to the PR methodology and nothing fails, so "restore default" on the ticket
-standard would have silently handed back a prompt that never mentions a work item — a review that
-quietly stops reporting acceptance criteria, which reads as the model refusing.
-`SettingsTests.The_ticket_review_standard_does_not_fall_through_to_the_pr_one` pins it (`WI-011`).
+**A kind with a builtin needs its own arm because the catch-all is not an error case.** A kind
+without an arm resolves to the PR methodology and nothing fails. `ticket_review_standard` had one
+until the work items were removed in 3.46.0; its stored rows went with them (`03-storage.md`,
+`STORE-025`).
 
 **In Go the kinds with a builtin are one map**, `ai.WorkspacePromptKinds` (`backend/ai/prompts.go`),
 read by `create_workspace`'s seeding, by `default_workspace_prompt` and by the storage backfill. The
 port first had two copies of it — one in `backend/workspaces/commands.go`, one in
-`backend/storage/migrations.go` — and both had dropped `ticket_review_standard`, so the editor offered
-the pull request standard as the ticket one's default and the ticket rows were never seeded. Pinned by
+`backend/storage/migrations.go` — and both had dropped the ticket review's standard, so the editor
+offered the pull request standard as its default and its rows were never seeded. Pinned by
 `TestEveryEditablePromptKindHasItsOwnDefault` (`backend/workspaces/workspaces_test.go`) and by the
 backfill assertion in `backend/storage/storage_test.go`.
 
@@ -454,10 +452,9 @@ blank save (`set_workspace_prompt(…, content: "")`) is how "restore default" w
 row's content back to blank, and step 2 kicks back in on the next read; the row itself is never
 deleted, `ON CONFLICT(workspace_id, kind) DO UPDATE` overwrites it in place.
 
-`create_workspace` (`src/CodeFlow.App/Activity/ActivityLogStore.cs`) seeds `review_standard`,
-`ticket_review_standard` and `pr_description` rows
+`create_workspace` (`src/CodeFlow.App/Activity/ActivityLogStore.cs`) seeds `review_standard` and `pr_description` rows
 with their builtin defaults at workspace creation, so a fresh workspace's `workspace_prompts` table
-already has real (non-blank) text for all three — the fallback in step 2 only actually fires for
+already has real (non-blank) text for both — the fallback in step 2 only actually fires for
 workspaces created before this seeding existed, backfilled by
 `backfill_workspace_prompts` (`src/CodeFlow.App/Storage/Migrations.cs`, an `INSERT OR IGNORE` per workspace that
 lacks a row for either kind), or if a save later blanks the row out again. `sdd_stages` is **never**
