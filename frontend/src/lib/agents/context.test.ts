@@ -11,6 +11,17 @@ describe("a console's opening task", () => {
     ["claude mcp list", false],
     ["claude -p", false],
     ["opencode", false],
+    // Antigravity: a new session takes one; one that picks a conversation up, or brings a prompt
+    // of its own, does not (`agyTakesOpening` in Go).
+    ["agy", true],
+    ["agy --model gemini-4-hydrogen --sandbox", true],
+    ["agy --continue", false],
+    ["agy -c", false],
+    ["agy --conversation abc12345", false],
+    ["agy --resume=abc12345", false],
+    ["agy -p hello", false],
+    ["agy -i hello", false],
+    ["agy models", false],
   ])("%j accepts a task: %s", (command, want) => {
     expect(acceptsInitialTask(command)).toBe(want);
   });
@@ -29,6 +40,11 @@ describe("a console's opening task", () => {
     expect(shownWithTask("claude --continue ", "a very long goal")).toBe('claude --continue -- "$(cat task.md)"');
     expect(shownWithTask("codex resume --last", "do it")).toBe("codex resume --last");
   });
+
+  it("shows Antigravity's with the flag it takes it by", () => {
+    expect(shownWithTask("agy --model x", "a goal")).toBe('agy --model x --prompt-interactive "$(cat task.md)"');
+    expect(shownWithTask("agy --continue", "a goal")).toBe("agy --continue");
+  });
 });
 
 describe("contextCliOf", () => {
@@ -38,7 +54,10 @@ describe("contextCliOf", () => {
     ["  /usr/local/bin/codex resume --last", "codex"],
     ["C:\\tools\\codex.exe", "codex"],
     ["opencode", null],
-    ["agy --continue", null],
+    // The engine, not the program: Antigravity's models and efforts are listed under `gemini`.
+    ["agy --continue", "gemini"],
+    ["/Users/me/.local/bin/agy", "gemini"],
+    ["agyx", null],
     ["", null],
     ["claudette", null],
   ])("%j starts %s", (command, want) => {

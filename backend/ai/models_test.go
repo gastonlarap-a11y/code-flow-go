@@ -228,6 +228,54 @@ func TestProbeForASubprocessEngine(t *testing.T) {
 	require.NoError(t, jsonwire.AssertNoNilSlices(status))
 }
 
+// A Mac where agy was installed and never opened: the binary is there and every run fails. The
+// badge stays "found" — where a CLI keeps its session is its own business — and says the rest.
+func TestProbeSaysWhenAnInstalledCLIHasNotSignedIn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a Unix executable bit")
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "agy"), []byte("#!/bin/sh\nexit 0\n"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nexit 0\n"), 0o700))
+	ai.IsolateSearch(t)
+	t.Setenv("PATH", dir)
+	signedIn := false
+	catalogue := ai.NewCatalogue(nil, nil).WithSession("gemini", func() bool { return signedIn })
+
+	tests := []struct {
+		name, provider string
+		signedIn       bool
+		want           string
+	}{
+		{"installed and not signed in", "gemini", false, ai.SessionMissing},
+		{"installed and signed in", "gemini", true, ""},
+		{"a provider nobody can tell it for", "claude", false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			signedIn = tt.signedIn
+
+			status := catalogue.Probe(t.Context(), tt.provider, "")
+
+			assert.True(t, status.Available, "not finding a session is a hint, never a refusal")
+			assert.Equal(t, tt.want, status.Session)
+		})
+	}
+
+	t.Run("a CLI that is not installed is only that", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+
+		status := catalogue.Probe(t.Context(), "gemini", "")
+
+		assert.False(t, status.Available)
+		assert.Empty(t, status.Session)
+	})
+
+	t.Run("a catalogue told nothing says nothing", func(t *testing.T) {
+		assert.Empty(t, ai.NewCatalogue(nil, nil).Probe(t.Context(), "gemini", "").Session)
+	})
+}
+
 func TestProbeForAMissingBinary(t *testing.T) {
 	ai.IsolateSearch(t)
 	t.Setenv("PATH", t.TempDir())
@@ -273,4 +321,42 @@ func TestClaudeListsNothingWithoutSpawningAnything(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, models)
 	assert.NotNil(t, models)
+}
+
+// `agy models` prints `id<TAB>label` since 1.5 and takes one or the other, never both. Kept whole,
+// the line was offered, stored and then refused by agy on every run that used it.
+func TestAListingLineNamesTheModelByItsID(t *testing.T) {
+	tests := []struct{ name, line, want string }{
+		{"agy's id and label", "gemini-4-neon-high\tGemini 4 Neon (High)", "gemini-4-neon-high"},
+		{"opencode's id alone", "anthropic/claude-opus-5-5", "anthropic/claude-opus-5-5"},
+		{"a value stored from such a line", " gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium) ", "gemini-4-hydrogen-medium"},
+		{"a label typed by hand has no tab and stays", "Gemini 4 Neon (High)", "Gemini 4 Neon (High)"},
+		{"a blank line", " \t ", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, ai.ModelID(tt.line))
+		})
+	}
+}
+
+// The listing as agy 1.5.25 really prints it, banner on stderr included, through the real spawn.
+func TestGeminiListsItsModelsByID(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in CLI is a shell script")
+	}
+	script := "#!/bin/sh\n" +
+		"echo 'Fetching available models...' >&2\n" +
+		"printf 'gemini-4-neon-high\\tGemini 4 Neon (High)\\n'\n" +
+		"printf 'gemini-pro-orchestrator\\tOrchestrator (Carbon)\\n'\n" +
+		"printf 'claude-opus-5-5-low\\tClaude Opus 5.5 (Low)\\n'\n" +
+		"printf 'gemini-4-neon-high\\tGemini 4 Neon (High)\\n'\n"
+	binary := filepath.Join(t.TempDir(), "agy")
+	require.NoError(t, os.WriteFile(binary, []byte(script), 0o700)) //nolint:gosec // a test's stand-in CLI has to be executable
+
+	models, err := ai.NewCatalogue(nil, nil).ListModels(t.Context(), "gemini", binary)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"gemini-4-neon-high", "gemini-pro-orchestrator", "claude-opus-5-5-low"}, models,
+		"ids only, in agy's order, each once")
 }

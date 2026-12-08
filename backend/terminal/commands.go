@@ -105,7 +105,7 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
-		command = withEngine(command, model, effort)
+		command = withEngine(registry.resumed(command, cwd), model, effort)
 
 		var extras ConsoleExtras
 		if repoContext && sources != nil && agentCLI(command) != "" {
@@ -114,7 +114,7 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 			}
 		}
 		return registry.OpenWith(ctx, Options{
-			Cwd: cwd, Command: command, Task: task, ShellIntegration: integration, Cols: cols, Rows: rows, Agent: true,
+			Cwd: cwd, Command: command, Task: task, Preamble: extras.openingFor(task), ShellIntegration: integration, Cols: cols, Rows: rows, Agent: true,
 			Folders: extras.Folders, Protected: extras.Protected,
 		})
 	})
@@ -143,7 +143,7 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
-		command = withEngine(command, model, effort)
+		command = withEngine(registry.resumed(command, cwd), model, effort)
 		// Without the context the line is still the one typed: the command on its model and effort.
 		// On for a caller that does not say — every one written before there was anything to preview
 		// without it.

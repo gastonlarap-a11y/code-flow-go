@@ -10,6 +10,8 @@ import type { TranslationKey } from "../i18n/translations";
 export const EFFORT_LEVELS: Record<string, readonly string[]> = {
   claude: ["low", "medium", "high", "xhigh", "max"],
   codex: ["low", "medium", "high", "xhigh", "max"],
+  // The three every Antigravity model family that has an effort shares.
+  gemini: ["low", "medium", "high"],
 };
 
 /** The efforts an engine takes, lowest first; none for one that takes none. */

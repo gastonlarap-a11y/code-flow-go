@@ -182,7 +182,7 @@ never paused.
 (`opencode`), Gemini (`agy`) and Shell (no command) — plus the user's own, stored as JSON in the
 `agent_presets` setting. A preset names a command, whether it starts in a worktree of its own by
 default, and optionally a *resume* command (`claude --continue`, `codex resume --last`,
-`opencode --continue`, `agy --continue` — each checked against its CLI's `--help`) used when a restored console is started again (AGT-013). A user preset
+`opencode --continue`, `agy --continue` — each checked against its CLI's `--help`) used when a restored console is started again (AGT-013). agy's `--continue` is typed as the console's own folder's conversation (AGT-040). A user preset
 whose id collides with a built-in or an earlier one is dropped, and so is a malformed entry —
 never fatal.
 **Editing** (3.15): a user preset can be edited in place (its id kept, so restored consoles still
@@ -315,7 +315,8 @@ to the process's environment.
 lets the agent ask "who calls this, what breaks" when it needs to, instead of paying for the whole
 map in every conversation.
 **Not done**: OpenCode and Antigravity — neither takes a server on its command line; OpenCode's
-`OPENCODE_CONFIG_CONTENT` would mean adding to the environment.
+`OPENCODE_CONFIG_CONTENT` would mean adding to the environment. Antigravity is handed the rest of
+the context since 3.43 (AGT-040), and the preview lists the servers as not handed over.
 **An unattended turn** is handed the same servers, from the same function and in the same encoding
 (`ClaudeMCPConfig`), since `23-agent-tasks.md` TASK-037 — with three differences that follow from
 nobody watching it: a file of its own that is deleted with the turn, `--strict-mcp-config`, and the
@@ -350,7 +351,8 @@ and never one the repository tracks (`git ls-files`) — that is the project's o
 **resumed** by Claude keeps the instructions of its first launch (`--system-prompt-snapshot`, on by
 default). Two consoles of one workspace launched at once each stage aside; the loser of the rename
 uses the winner's copy.
-**Not done (AGT-019)**: OpenCode and Antigravity, as in AGT-018. Skills for the review and chat runs (WS-006's
+**Not done (AGT-019)**: OpenCode, as in AGT-018 (Antigravity is told the instructions as its first
+message and finds the skills where Codex does: AGT-040). Skills for the review and chat runs (WS-006's
 original purpose) are not handed yet: those run with `--setting-sources user`, under which
 `--add-dir` loads no skills, and are left for a separate change.
 
@@ -790,7 +792,8 @@ by its instructions alone.
 - The deny covers Claude's file tools and the shell redirections it recognises, not a script that
   writes by itself: it is protection against edits, not a sandbox, and the interface says so.
 - Interactively, `--add-dir` on a folder Claude Code does not trust yet asks once; `-p` never asks.
-- OpenCode and Antigravity consoles get no context at all (AGT-019), so no folders either.
+- OpenCode consoles get no context at all (AGT-019), so no folders either. Antigravity's get every
+  folder, and a read-only one is held by a rule of agy's own (AGT-040).
 
 **Measured** (2026-12-05, macOS): Claude Code 2.1.337 `-p` with two folders on one `--add-dir` and
 an inline `--settings` deny read a file in the denied folder, was refused creating one there ("File
@@ -1028,6 +1031,7 @@ they reach it whatever follows (`claude --continue`, `codex resume --last`):
 |---|---|---|
 | `claude` | `--model '<model>'` | `--effort <level>` |
 | `codex` | `-c 'model="<model>"'` | `-c 'model_reasoning_effort="<level>"'` |
+| `agy` (3.43, AGT-040) | `--model '<id>'` | `--effort <level>`, unless the model names a level of its own |
 
 Codex takes both as configuration overrides because `-c` is the one form every one of its
 subcommands reads. They are inserted **with or without** the workspace's context: they are the
@@ -1180,3 +1184,90 @@ commit the person had not read.
   that is the person's `~/.claude/settings.json`.
 **Frontend dependency**: `CommandPreview`.
 **Markers**: none. What was measured of the `ask` rule is AGT-030's note.
+
+### AGT-040 An Antigravity console is told and held in agy's own ways
+**Implementation**: `backend/terminal/antigravity.go` (`agyResume`, `agyTakesOpening`, `agyOpening`,
+`agyEngineFlags`, `prepareAgySettings`) · `backend/terminal/task.go` (`withTask`) ·
+`backend/terminal/context.go` (`agentCLI`, `prepareExtras`, `planContext`) ·
+`backend/terminal/registry.go` (`UseAntigravityHome`, `resumed`, `protects`) ·
+`backend/shared/protected/protected.go` (`AntigravityRules`) ·
+`backend/shared/extradirs/extradirs.go` (`AntigravityDeny`) · `backend/app/agentcontext.go`
+(`Skills`) · `frontend/src/lib/agents/context.ts` (`contextCliOf`, `acceptsInitialTask`)
+**Behaviour**: New in 3.43.0; no command added. Until then an Antigravity console was `agy` typed
+into a shell and nothing else — AGT-018, AGT-019, AGT-028, AGT-034 and AGT-036 each listed it under
+"Not done". `agy` is now the third program a console knows (`agentCLI`; the renderer calls its
+engine `gemini`, the id its models and efforts are listed under), and is handed what the other two
+are, each thing the way agy takes it:
+
+| What | How | Rule it extends |
+|---|---|---|
+| Model and effort | `--model <id>`, and `--effort <level>` only beside a model that names no level of its own or beside none; a model stored as a line of `agy models` is cut to its id; the command's own `--model` wins and is handed no effort | AGT-036, `05-ai-engines.md` AI-064 |
+| Opening task | `--prompt-interactive "$(cat '<session>/task.md')"` — agy takes no positional prompt | AGT-034 |
+| The workspace's instructions, the agent's role, the notes on its folders and protected commands | agy has no flag for a system prompt, so they are **the first thing it is told**: the same text the other two get in a file opens the first message, followed by the task under `YOUR FIRST TASK`, or — with no task — by one line asking it to answer "Ready" and wait | AGT-019, AGT-031 |
+| Context folders | `--add-dir <path>`, one flag a folder, the ones to read included | AGT-028 |
+| Read-only folders | `permissions.deny: ["write_file(<path>)"]` in the session's settings | AGT-028 |
+| A commit, a push and the workspace's protected commands | `permissions.ask: ["command(git commit)", …]` in the session's settings | AGT-030, AGT-039 |
+| Skills | copied to `<repo>/.agents/skills`, excluded from `git status`, exactly as for Codex | AGT-019 |
+| Resuming | `--conversation <id>`, the folder's own last conversation | AGT-010, AGT-013 |
+
+**The session's settings** are `<session folder>/agy-settings.json`, handed with `--settings`, which
+agy reads "for this session only, never saved": nothing is written into the repository or into
+`~/.gemini`. The file shares its folder with the session's hook events, which are read and removed
+on every poll: it is told apart from them by name, as Claude's `settings.json` is — taken for an
+event it was gone before agy opened it, and the console ended on "reading --settings file: no such
+file or directory". A protected pattern becomes its words up to the first one holding a `*` — agy matches
+a rule's words against a command's first words and takes no wildcard inside one — so
+`kubectl * --context prod*` asks about every `kubectl`: more than the pattern, never less; a
+pattern that starts with a wildcard has no rule and is left to the note. The person's own saved
+`permissions` (`~/.gemini/antigravity-cli/settings.json`) are written into the file beside
+CodeFlow's, each rule once: agy does not say whether a session's lists are added to the saved ones
+or replace them, and carried along they hold either way. A command that brings its own
+`--settings` is left as written, and so is held by nothing of CodeFlow's — the preview says so
+(`protected_enforced`), as for Claude.
+
+**Resuming.** `agy --continue` resumes agy's most recent conversation **of any folder**. So where a
+console's command carries `--continue` (`-c`) — the built-in preset's resume command does — it is
+replaced by `--conversation <id>`, the last conversation agy recorded for the console's folder in
+`~/.gemini/antigravity-cli/history.jsonl` (`{"workspace", "conversationId"}` a line; the last 512
+KiB are read). A folder with none — a new worktree — starts a new session: the flag is dropped. A
+command that names its conversation is left alone; a history that cannot be read leaves the flag,
+and agy decides.
+
+**The first message** goes only to a session with nothing said in it yet: not to one that picks a
+conversation up (`--continue`, `--conversation`, `--resume`), nor to one that brings a prompt of
+its own (`-p`, `-i`) or runs a subcommand (`agy models`). A restored console is therefore not told
+the instructions again — they are in the conversation it resumes.
+**Not handed**: MCP servers and the code map (AGT-018) — agy reads servers only from its own saved
+configuration (`agy mcp add`), so the preview lists every one as not handed over; and the state
+hooks (AGT-021) — agy reads hooks only from a `hooks.json` in the repository or in
+`~/.gemini/config`, so an Antigravity console's state is still read from its output (AGT-004).
+**Edge cases**:
+- Telling the instructions costs one turn of the person's Antigravity plan each time a console is
+  opened with the workspace's context and no task. The launch dialog's hint says it is told as its
+  first message; without the context nothing is sent. A workspace with no instructions, no role
+  for the console and no context folders has only the protected commands to say, and those wait
+  for a task to ride with (`ConsoleExtras.OpeningWaitsForTask`): the session's settings hold the
+  console to them anyway, so no turn is spent to announce them.
+- The same first-line caveat as AGT-030: a rule compares a command's words, so a script that
+  commits gets past it.
+- No rule keeps a context folder's credential files from being read, as Claude's does: an agy rule
+  takes no pattern inside a path. agy asks by itself before it touches a `.env`.
+- A folder agy has not been told to trust shows agy's own "Do you trust this folder?" first — a new
+  worktree does, every time. That is agy's, and it is the person's to answer.
+- Windows: no settings are written (`protects` is false there), as for Claude.
+**Frontend dependency**: `NewAgentDialog` (the context checkbox with `agents.repoContextHintGemini`,
+the agent, model and effort, the task), `TaskDialog` (Antigravity among the presets a card can be
+launched in), `CommandPreview`.
+**Markers**: none. **Measured** with agy 1.5.25 on 2026-12-07, every prompt on the cheapest model of
+a subscription: `--prompt-interactive` with `--add-dir`, `--model gemini-4-hydrogen` and
+`--effort low` opened a session on "Gemini 4 Hydrogen · low", ran the prompt and stayed open;
+`--continue` in an empty folder resumed another repository's conversation; a skill under
+`.agents/skills/<name>/SKILL.md` was named with its description; with
+`--settings '{"permissions":{"ask":["command(touch)"]}}'` a console asked "1. Yes, run command … 4.
+No, cancel" before `touch` and ran nothing unanswered, and print mode did not run it; with
+`"deny":["command(touch)"]` it answered "Matches user-configured deny rule"; with
+`"deny":["write_file(<folder>)"]` and the folder granted, creating a file in it was refused the
+same way. **Not measured**: whether an `ask` rule holds under `--dangerously-skip-permissions`
+(agy's documentation says rules "always take precedence" over the execution mode;
+antigravity.google/docs/permissions); whether a session's `permissions` add to or replace the saved
+ones (which is why the saved ones are carried); Windows.

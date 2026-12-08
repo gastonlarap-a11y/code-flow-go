@@ -90,6 +90,40 @@ func ClaudeRules(patterns []string) []string {
 	return rules
 }
 
+// AntigravityRules are the patterns as Antigravity permission rules, for `permissions.ask` in the
+// settings a console's agy is started with. Never nil.
+//
+// agy matches a `command(…)` rule's words against the first words of a command, literally — its
+// documentation: "Matches command prefixes word-by-word literally by default on POSIX shells"
+// (antigravity.google/docs/permissions, 2026-12-07) — and has no wildcard inside a rule. So a
+// pattern becomes its words up to the first one holding a `*`: `git commit *` is
+// `command(git commit)`, and `kubectl * --context prod*` is `command(kubectl)`, which asks about
+// more than the pattern does and never about less. A pattern that starts with a wildcard has no
+// such words and is left to what the agent is told (Note).
+//
+// Measured with agy 1.5.25 the same day, the rule handed with `--settings`: in a console,
+// `command(touch)` asked — "1. Yes, run command … 4. No, cancel" — before `touch` ran; in print
+// mode, where nobody can answer, the command did not run.
+func AntigravityRules(patterns []string) []string {
+	rules := make([]string, 0, len(patterns))
+	for _, pattern := range patterns {
+		words := make([]string, 0, 4)
+		for word := range strings.FieldsSeq(pattern) {
+			if strings.Contains(word, "*") {
+				break
+			}
+			words = append(words, word)
+		}
+		if len(words) == 0 {
+			continue
+		}
+		if rule := "command(" + strings.Join(words, " ") + ")"; !slices.Contains(rules, rule) {
+			rules = append(rules, rule)
+		}
+	}
+	return rules
+}
+
 // Note is what an agent is told about the patterns, whichever engine it is and whether or not the
 // engine can be held to them; "" when there are none.
 func Note(patterns []string) string {

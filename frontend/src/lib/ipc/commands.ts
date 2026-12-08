@@ -616,6 +616,9 @@ export interface ProviderStatus {
   detail: string;
   /** What was actually checked — the configured binary path or endpoint. */
   binary: string;
+  /** `"missing"` when the CLI is installed and no sign-in of its was found on this machine; ""
+   * otherwise. A hint beside `available`, never a reason to refuse a run. */
+  session: string;
 }
 
 /** Whether a provider's CLI is installed (or Ollama's endpoint answers), for the Settings badge. */

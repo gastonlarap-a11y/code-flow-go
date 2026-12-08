@@ -157,7 +157,7 @@ func drainHookEvents(dir string) []hookEvent {
 	}
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if name := entry.Name(); !entry.IsDir() && name != hookSettingsFile && strings.HasSuffix(name, hookEventSuffix) {
+		if name := entry.Name(); !entry.IsDir() && !sessionSettings(name) && strings.HasSuffix(name, hookEventSuffix) {
 			names = append(names, name)
 		}
 	}
@@ -174,6 +174,14 @@ func drainHookEvents(dir string) []hookEvent {
 		}
 	}
 	return events
+}
+
+// sessionSettings reports whether name, a file of a session's folder, is the settings its program
+// was started with rather than an event to read and remove: both end in `.json`, and a program
+// that finds its settings gone does not start — agy answered "reading --settings file: no such
+// file or directory" the first time a console of its was opened.
+func sessionSettings(name string) bool {
+	return name == hookSettingsFile || name == agySettingsFile
 }
 
 // hookSettings is the settings file a console's Claude Code is started with: one `command` hook

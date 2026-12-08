@@ -108,6 +108,10 @@ with a zero, because a zero reads as "you have used nothing" and the truth is "n
 Antigravity logs no token counts at all, so there is nothing to measure — and its CLI reports its
 limits happily, so it appears with a percentage, a reset and no token figure. Codex is the mirror
 case: transcripts to count, no limits to ask for. The provider list is the union of the two.
+Since 3.43 a run CodeFlow starts on agy does report what it spent — the `usage` of its JSON answer
+(`05-ai-engines.md` AI-037) — and an agent turn's row keeps it like any engine's. That is the run's
+own figure, not a transcript: what the person does in agy outside CodeFlow is still not logged
+anywhere readable, so the indicator's state for Antigravity is unchanged.
 **Frontend dependency**: `components/usage/UsageIndicator.tsx` hides a provider with nothing to show.
 **Markers**: none.
 

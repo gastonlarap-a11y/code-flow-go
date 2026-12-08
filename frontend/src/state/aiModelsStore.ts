@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { getSetting, listAiModels, setSetting } from "../lib/ipc/commands";
-import { PROVIDER_MODELS } from "../lib/aiProviders";
+import { modelIdOf, PROVIDER_MODELS } from "../lib/aiProviders";
 
 /** Model ids the user has typed into a "Custom" field for this provider. Kept as CSV in settings.
  * This is what keeps Claude Code and Codex current: neither CLI can enumerate its models, so
@@ -27,10 +27,8 @@ interface AiModelsState {
 
 async function loadRemembered(providerId: string): Promise<string[]> {
   const raw = await getSetting(rememberedKey(providerId)).catch(() => null);
-  return (raw ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  // As ids, each once: a line of `agy models` remembered whole is the id it names.
+  return [...new Set((raw ?? "").split(",").map(modelIdOf).filter(Boolean))];
 }
 
 /** Live list first (it's authoritative), then any remembered id it didn't already include. */

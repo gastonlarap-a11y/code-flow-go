@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,7 +29,16 @@ type ProviderStatus struct {
 	Detail string `json:"detail"`
 	// Binary is what was actually checked, so the badge can show which path failed.
 	Binary string `json:"binary"`
+	// Session is SessionMissing when the CLI is installed and no sign-in of its was found on this
+	// machine (WithSession), "" otherwise — signed in, or a provider nobody can tell it for.
+	// Beside Available rather than instead of it: where a CLI keeps its session is not something
+	// it documents, so not finding one is a hint to show, never a reason to refuse a run.
+	Session string `json:"session"`
 }
+
+// SessionMissing is ProviderStatus.Session for a CLI that is installed and not signed in. A short
+// raw reason the renderer translates, like `missing-api-key`.
+const SessionMissing = "missing"
 
 // SecretReader reads one credential. Declared at the consumer, and the key never leaves this
 // package's request-building code — it is not returned, logged, or put in an environment.
@@ -39,6 +50,20 @@ type SecretReader interface {
 type Catalogue struct {
 	client  *http.Client
 	secrets SecretReader
+	// sessions tell, by engine id, whether a CLI that signs in by itself has done so here.
+	sessions map[string]func() bool
+}
+
+// WithSession answers the catalogue knowing how to tell that provider's CLI has signed in on this
+// machine: signedIn is asked on every probe and touches nothing. A CLI installed on a second Mac
+// and never opened there is the case — found on PATH, and every run of it fails until somebody
+// signs in.
+func (c Catalogue) WithSession(provider string, signedIn func() bool) Catalogue {
+	sessions := make(map[string]func() bool, len(c.sessions)+1)
+	maps.Copy(sessions, c.sessions)
+	sessions[EngineFor(provider).ID()] = signedIn
+	c.sessions = sessions
+	return c
 }
 
 // NewCatalogue binds the catalogue to an HTTP client and the credential store.
@@ -137,7 +162,11 @@ func (c Catalogue) Probe(ctx context.Context, provider, binary string) ProviderS
 	if !found {
 		return ProviderStatus{Detail: binary, Binary: binary}
 	}
-	return ProviderStatus{Available: true, Detail: resolved, Binary: binary}
+	status := ProviderStatus{Available: true, Detail: resolved, Binary: binary}
+	if signedIn, known := c.sessions[engine.ID()]; known && !signedIn() {
+		status.Session = SessionMissing
+	}
+	return status
 }
 
 // ---- subprocess listing ---------------------------------------------------------------------------
@@ -165,11 +194,25 @@ func listModelsByCommand(ctx context.Context, binary string, args []string) ([]s
 
 	models := make([]string, 0, 16)
 	for line := range proc.Lines(strings.NewReader(string(out))) {
-		if trimmed := strings.TrimSpace(line); trimmed != "" {
-			models = append(models, trimmed)
+		if id := ModelID(line); id != "" && !slices.Contains(models, id) {
+			models = append(models, id)
 		}
 	}
 	return models, nil
+}
+
+// ModelID is the model a line of a CLI's listing names: what its `--model` takes.
+//
+// `opencode models` prints one id a line. `agy models` prints `id<TAB>label` since 1.5 (measured:
+// agy 1.5.25, `gemini-4-neon-high\tGemini 4 Neon (High)`), and takes the id or the label but never
+// the two together — kept whole, the line was offered as a model, stored as one and refused by agy
+// on every run that used it. No model id carries a tab, so the first field is the id for both.
+//
+// It also mends a value stored from such a line, which is why the router runs every model through
+// it: an install that saved one keeps working without a migration.
+func ModelID(line string) string {
+	id, _, _ := strings.Cut(line, "\t")
+	return strings.TrimSpace(id)
 }
 
 // codexCachedModels reads the catalogue Codex's own desktop app maintains (AI-032).

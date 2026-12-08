@@ -117,6 +117,20 @@ func TestTheModelCascade(t *testing.T) {
 		rows := settings{"ai_provider": "codex", "codex_model": "base"}
 		assert.Equal(t, "base", resolve(t, rows, ai.TaskCommit).Model)
 	})
+
+	// What an install that picked a Gemini model before 3.43 has in its settings: the listing's
+	// whole line. Mended on every read, so it runs without a migration.
+	t.Run("a model stored as a listing line is read as its id", func(t *testing.T) {
+		line := "gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)"
+		rows := settings{"ai_provider_commit": "gemini", "gemini_commit_model": line, "gemini_model": line}
+		assert.Equal(t, "gemini-4-hydrogen-medium", resolve(t, rows, ai.TaskCommit).Model)
+
+		rows = settings{"ai_provider": "gemini", "gemini_model": line}
+		assert.Equal(t, "gemini-4-hydrogen-medium", resolve(t, rows, ai.TaskChat).Model)
+
+		chosen := ai.NewRouter(settings{}).ResolveWith(t.Context(), "gemini", line, ai.TaskChat)
+		assert.Equal(t, "gemini-4-hydrogen-medium", chosen.Model, "one the renderer sends for a single run, too")
+	})
 }
 
 func TestTheBinaryCascade(t *testing.T) {

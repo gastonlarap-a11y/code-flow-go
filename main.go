@@ -116,6 +116,10 @@ func main() {
 	} else {
 		shellLog.Error("[shell] agent hooks off: " + err.Error())
 	}
+	// Without the home an Antigravity console still opens; it is resumed and held as agy decides.
+	if home, err := os.UserHomeDir(); err == nil {
+		terminals.UseAntigravityHome(terminal.AntigravityHome(home))
+	}
 	aiRuns := ai.NewRunRegistry(emitter, 0)
 
 	// The feature wiring lives in app.BuildRegistry so the contract test can inspect the real

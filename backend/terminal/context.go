@@ -20,7 +20,8 @@ import (
 // code map, and the MCP servers the user configured for the workspace. The agent queries them when
 // it needs to instead of being handed the repository up front, which is what keeps this cheap.
 //
-// Only the two CLIs whose command line takes a server are covered. Everything else runs unchanged.
+// Only the two CLIs whose command line takes a server are handed one. Antigravity is handed the
+// rest of the context its own way (antigravity.go). Everything else runs unchanged.
 
 // MCPServer is one server an agent console is given.
 type MCPServer struct {
@@ -108,6 +109,20 @@ type ConsoleExtras struct {
 	CodexInstructionsFile string
 	// SkillsDir is granted to Claude with `--add-dir`, which loads its `.claude/skills`.
 	SkillsDir string
+	// Opening is the same text for Antigravity, which has no place for it but its first message.
+	Opening string
+	// OpeningWaitsForTask: Opening says nothing worth a message of its own, and is told only
+	// ahead of a task.
+	OpeningWaitsForTask bool
+}
+
+// openingFor is what an Antigravity console is told ahead of task: the opening, unless it waits
+// for a task and there is none.
+func (e ConsoleExtras) openingFor(task string) string {
+	if e.OpeningWaitsForTask && strings.TrimSpace(task) == "" {
+		return ""
+	}
+	return e.Opening
 }
 
 // withContext answers command with its context handed to it, writing every file first, and the
@@ -189,6 +204,13 @@ func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspa
 					return ConsoleExtras{}, err
 				}
 			}
+		case agyCLI:
+			// No file and no flag: agy is told as its first message (agyOpening), which the
+			// session writes beside its task. A message costs a turn, so with nothing of the
+			// workspace's to say — only the protected commands, which its settings hold it to
+			// anyway — it waits for a task to ride with.
+			extras.Opening = text
+			extras.OpeningWaitsForTask = withFolderNote(instructions, grant.Note) == ""
 		}
 	}
 
@@ -229,7 +251,7 @@ func agentCLI(command string) string {
 	}
 	name := strings.TrimSuffix(filepath.Base(fields[0]), ".exe")
 	switch name {
-	case "claude", "codex":
+	case "claude", "codex", agyCLI:
 		return name
 	}
 	return ""
@@ -292,6 +314,14 @@ func planContext(command string, servers []MCPServer, configPath string, extras 
 		// `codex sandbox`, 0.153.2): `--add-dir` is for the folders it may write to.
 		for _, path := range extradirs.Writable(extras.Folders) {
 			flags = append(flags, "--add-dir "+shellQuote(path))
+		}
+
+	case agyCLI:
+		// Every folder, one flag each (`--add-dir … (repeatable)`): outside its workspace agy asks
+		// before it reads in some modes and before it writes in all. The ones to read only are
+		// held by the session's settings (prepareAgySettings). No server: agy takes none here.
+		for _, folder := range extras.Folders {
+			flags = append(flags, "--add-dir "+shellQuote(folder.Path))
 		}
 	}
 

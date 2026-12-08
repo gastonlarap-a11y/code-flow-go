@@ -120,15 +120,18 @@ func NewAntigravityProbe(binary, home string) *LimitsProbe {
 		binary: orDefault(binary, "agy"),
 		args:   []string{"usage"},
 		parse:  parseAntigravityReport,
-		ready: func() bool {
-			if home == "" {
-				return false
-			}
-			// Whether it is there, never what it holds.
-			info, err := os.Stat(filepath.Join(home, filepath.FromSlash(AntigravitySessionFile)))
-			return err == nil && info.Mode().IsRegular()
-		},
+		ready:  func() bool { return AntigravitySignedIn(home) },
 	}
+}
+
+// AntigravitySignedIn reports whether the Antigravity CLI has a session under home, the user's
+// home folder; "" has none. Whether the file is there, never what it holds.
+func AntigravitySignedIn(home string) bool {
+	if home == "" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(home, filepath.FromSlash(AntigravitySessionFile)))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // AntigravitySessionFile is where the Antigravity CLI keeps the session it signed in with, under

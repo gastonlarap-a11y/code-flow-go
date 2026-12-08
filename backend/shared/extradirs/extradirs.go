@@ -103,3 +103,27 @@ func ClaudeDeny(dirs []Dir) []string {
 	}
 	return rules
 }
+
+// AntigravityDeny answers the `permissions.deny` rules agy is started with for dirs: no write in a
+// folder that is not writable. Never nil.
+//
+// A rule names the folder and holds for every file under it. Measured with agy 1.5.25
+// (2026-12-07), the rule handed with `--settings` and the folder granted with `--add-dir`:
+// creating a file in it was refused — "Permission denied for write_file(…/a.txt). Matches
+// user-configured deny rule."
+//
+// There is no rule for the credential files ClaudeDeny keeps from being read: an agy rule takes no
+// pattern inside a path, and agy asks by itself before it touches a `.env`. Like ClaudeDeny it is
+// what the CLI's own file tool is held to, not a sandbox, and Windows answers none.
+func AntigravityDeny(dirs []Dir) []string {
+	rules := make([]string, 0, len(dirs))
+	if runtime.GOOS == "windows" {
+		return rules
+	}
+	for _, dir := range dirs {
+		if !dir.Writable {
+			rules = append(rules, "write_file("+strings.TrimRight(dir.Path, "/")+")")
+		}
+	}
+	return rules
+}

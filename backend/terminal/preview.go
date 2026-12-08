@@ -62,7 +62,9 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 		return AgentPreview{}, err
 	}
 	for _, server := range servers {
-		if cli == "codex" && len(server.Env) > 0 {
+		// Codex takes a server only on its command line, where an environment would be in plain
+		// sight; Antigravity takes none there at all.
+		if cli == agyCLI || (cli == "codex" && len(server.Env) > 0) {
 			preview.SkippedServers = append(preview.SkippedServers, server.Name)
 			continue
 		}
@@ -97,6 +99,9 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 			switch {
 			case cli == "claude":
 				extras.InstructionsFile = stem + ".md"
+			case cli == agyCLI:
+				// Its first message, so there is none for a session that picks one up.
+				preview.InstructionsSkipped = !agyTakesOpening(command)
 			case shellSubstitutes(ctx):
 				extras.CodexInstructionsFile = stem + ".toml"
 			default:

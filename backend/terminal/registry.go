@@ -71,6 +71,10 @@ type Options struct {
 	// Task is the opening prompt Command is handed, "" for none (AGT-034). It reaches the program
 	// through a file of the session's, not as text typed into the shell.
 	Task string
+	// Preamble is what the workspace tells its consoles, for a program that can only be told it
+	// in its opening message — Antigravity (AGT-019). The others are handed it in a file, on
+	// Command, and are not typed it.
+	Preamble string
 	// ShellIntegration loads the scripts that mark prompts and commands (AGT-005).
 	ShellIntegration bool
 	// Cols and Rows size the PTY from the start; zero means the defaults.
@@ -118,6 +122,9 @@ type Registry struct {
 	hooks hookTransport
 	// onTurn is told the folder of a console whose agent began a turn (AGT-027); nil is off.
 	onTurn func(cwd string)
+	// antigravityHome is agy's own folder — its saved settings and its history — which an
+	// Antigravity console is resumed and held by; "" reads neither.
+	antigravityHome string
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -150,7 +157,26 @@ func (r *Registry) EnableAgentHooks(executable, root string) {
 // hooks are handed in, so there are none without it — hooks off, a CLI that takes none, or a
 // command that brings settings of its own.
 func (r *Registry) protects(command string) bool {
-	return r.hooks.enabled() && hookable(command) && runtime.GOOS != "windows"
+	return r.hooks.enabled() && (hookable(command) || agyHoldable(command)) && runtime.GOOS != "windows"
+}
+
+// UseAntigravityHome names agy's own folder (AntigravityHome). Call it once, before any session is
+// opened. Without it an Antigravity console is still started: `--continue` stays as it was typed,
+// and its settings carry CodeFlow's rules without the person's saved ones beside them.
+func (r *Registry) UseAntigravityHome(dir string) { r.antigravityHome = dir }
+
+// agyFile is the path of one of agy's own files, "" when its folder was not named.
+func (r *Registry) agyFile(name string) string {
+	if r.antigravityHome == "" {
+		return ""
+	}
+	return filepath.Join(r.antigravityHome, name)
+}
+
+// resumed is command as a console in cwd types it when it picks up where it left off: for
+// Antigravity, the conversation of that folder rather than agy's most recent one (AGT-010).
+func (r *Registry) resumed(command, cwd string) string {
+	return agyResume(command, cwd, r.agyFile(agyHistoryFile))
 }
 
 // OnAgentTurn has fn told each time an agent says a turn began in one of the consoles (AGT-027),
@@ -245,11 +271,17 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 			// Names a folder, not a credential (SEC-007): it is how the tools an agent is handed
 			// find the console they were called from.
 			env = append(env, SessionEnv+"="+dir)
+			// Antigravity reports no state, and is held to the same things by settings of its
+			// own. Failing to write them costs the rules, like the hooks above, never the console.
+			held := protected.AntigravityRules(protected.Held(opts.Protected))
+			if settled, settingsErr := prepareAgySettings(typed, dir, extradirs.AntigravityDeny(opts.Folders), held, r.agyFile(agyUserSettingsFile)); settingsErr == nil {
+				typed = settled
+			}
 		}
 	}
 	// After the hooks: their flag goes right behind the program, the task is its last word.
 	if typed != "" {
-		typed = withTask(typed, opts.Task, hookDir, shell.Path)
+		typed = withTask(typed, opts.Preamble, opts.Task, hookDir, shell.Path)
 	}
 	integrated := false
 	if opts.ShellIntegration {

@@ -392,6 +392,11 @@ function ProviderRow({ provider }: { provider: AiProviderOption }) {
                       : t("settings.providerMissingBinary", { binary: status.binary })}
                 </p>
               )}
+              {status?.available && status.session === "missing" && (
+                <p className="rounded-md border border-[color-mix(in_oklab,var(--cf-warning)_35%,transparent)] bg-[color-mix(in_oklab,var(--cf-warning)_10%,transparent)] px-2.5 py-2 text-body leading-snug text-[var(--cf-text)]">
+                  {t("settings.providerNotSignedIn", { binary: status.binary })}
+                </p>
+              )}
 
               {!agentic && (
                 <p className="rounded-md border border-[var(--cf-border)] bg-[color-mix(in_oklab,var(--cf-accent)_8%,transparent)] px-2.5 py-2 text-body leading-relaxed text-[var(--cf-text-muted)]">

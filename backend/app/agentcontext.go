@@ -118,7 +118,10 @@ func (a agentContext) Skills(ctx context.Context, root, workspaceID, cli string)
 	switch cli {
 	case "claude":
 		return a.stageForClaude(workspaceID, skills)
-	case "codex":
+	// Antigravity finds a workspace's skills where Codex does — measured with agy 1.5.25
+	// (2026-12-07): asked in a folder with `.agents/skills/<name>/SKILL.md`, it named the skill
+	// and its description.
+	case "codex", "agy":
 		return "", a.syncForCodex(ctx, root, workspaceID, skills)
 	}
 	return "", nil

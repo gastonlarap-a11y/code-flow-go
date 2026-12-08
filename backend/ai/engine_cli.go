@@ -188,15 +188,78 @@ func (c CodexInterpreter) Interpret(stdout, stderr string, exitCode int) (Result
 // limit the brief is inline, which is simpler and leaves no file to clean up.
 const inlineLimit = 12_000
 
-// agySessionSentinel is what this engine reports as a session id. VERBATIM.
+// agySessionSentinel is what this engine reported as a session id before 3.43. VERBATIM.
 //
-// It identifies nothing. `agy` cannot resume a specific conversation from print mode — the id is
-// printed on neither stream and there is no JSON output — so the engine keeps `--continue`, which
-// resumes agy's own idea of "the last run", and reports this string purely to keep the app's chat
-// state at "there is a session". **Two conversations open on the same project can silently resume
-// each other's context** (DIVERGENCE-AI-b): a known upstream limitation, accepted rather than
-// worked around, and replaced by `--conversation <id>` when that lands.
+// It identifies nothing: it was all there was while `agy -p` printed no id, and the engine resumed
+// with `--continue`. That flag resumes agy's most recent conversation **of any folder** (measured:
+// agy 1.5.25, run in an empty directory, it continued one started elsewhere), so two chats — or a
+// chat and the person's own terminal — read each other's context (DIVERGENCE-AI-b, closed). A run
+// now reports the conversation's own id (agyReply) and resumes it with `--conversation`; the
+// sentinel is still what a chat stored by an older build carries, and still means `--continue`,
+// and what an agy too old to answer in JSON is given.
 const agySessionSentinel = "agy-last"
+
+// agyReply is what `agy -p --output-format json` prints on stdout: one object, on success and on
+// failure alike (measured: agy 1.5.25).
+type agyReply struct {
+	ConversationID string `json:"conversation_id"`
+	Status         string `json:"status"`
+	Response       string `json:"response"`
+	Error          string `json:"error"`
+	Usage          struct {
+		// InputTokens counts the cached part too: with cache_read_tokens above zero, total_tokens
+		// was still input_tokens + output_tokens.
+		InputTokens     int64 `json:"input_tokens"`
+		OutputTokens    int64 `json:"output_tokens"`
+		CacheReadTokens int64 `json:"cache_read_tokens"`
+		TotalTokens     int64 `json:"total_tokens"`
+	} `json:"usage"`
+}
+
+// parseAgyReply reads stdout as agy's JSON object, answering false for anything else — the plain
+// text an agy that predates the format prints.
+func parseAgyReply(stdout string) (agyReply, bool) {
+	text := strings.TrimSpace(stdout)
+	if !strings.HasPrefix(text, "{") {
+		return agyReply{}, false
+	}
+	var reply agyReply
+	if err := json.Unmarshal([]byte(text), &reply); err != nil {
+		return agyReply{}, false
+	}
+	// Any object parses into a struct of optional fields; these two are what makes it agy's.
+	if reply.Status == "" && reply.ConversationID == "" {
+		return agyReply{}, false
+	}
+	return reply, true
+}
+
+// usage is the run's spend as agy counted it, nil when it counted nothing: an unmeasured run must
+// never read as a free one. agy names no price.
+func (r agyReply) usage() *Usage {
+	if r.Usage.TotalTokens <= 0 {
+		return nil
+	}
+	cached := min(max(r.Usage.CacheReadTokens, 0), r.Usage.TotalTokens)
+	return &Usage{BilledTokens: r.Usage.TotalTokens - cached, CachedTokens: cached}
+}
+
+// agyEffortInModel matches a model that already says how hard to think: `gemini-4-neon-high`, or
+// the label `Gemini 4 Neon (High)`.
+var agyEffortInModel = regexp.MustCompile(`(?i)(-|\()(low|medium|high|xhigh|max)\)?$`)
+
+// agyEffort is the `--effort` to send beside model, "" for none.
+//
+// agy's models carry their effort in their name, and it refuses the two together (measured:
+// `--model gemini-4-hydrogen-low --effort high` → "conflicts with --effort=high"; a family id,
+// `--model gemini-4-hydrogen --effort low`, runs). So a model that names a level keeps it and the
+// effort asked for is dropped, as an effort an engine does not take always is (AI-064).
+func agyEffort(model, effort string) string {
+	if effort == "" || agyEffortInModel.MatchString(model) {
+		return ""
+	}
+	return effort
+}
 
 // AgyCommands drives `agy`. The provider is labelled Gemini because that is the login the user
 // picks; the binary is not called gemini and that is deliberate (DIVERGENCE-AI-a).
@@ -243,8 +306,14 @@ func (a AgyCommands) BuildCommand(inv Invocation) []string {
 			"--add-dir", filepath.Dir(a.BriefPath))
 	}
 
-	if inv.Model != "" {
-		args = append(args, "--model", inv.Model)
+	// ModelID again, although the router already ran it: a model can also arrive from a task's
+	// template or a workspace's agent, and a listing line kept whole is refused by agy.
+	model := ModelID(inv.Model)
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	if effort := agyEffort(model, inv.Effort); effort != "" {
+		args = append(args, "--effort", effort)
 	}
 
 	// Permissions are all-or-nothing here: agy has no granular allow-list flag, so reading the
@@ -252,10 +321,15 @@ func (a AgyCommands) BuildCommand(inv Invocation) []string {
 	if inv.AutoApproveEdits || a.BriefPath != "" {
 		args = append(args, "--dangerously-skip-permissions")
 	}
-	if inv.SessionID != "" {
+	switch inv.SessionID {
+	case "":
+	case agySessionSentinel:
 		args = append(args, "--continue")
+	default:
+		args = append(args, "--conversation", inv.SessionID)
 	}
-	return args
+	// The one form that names the conversation and counts its tokens (agyReply).
+	return append(args, "--output-format", "json")
 }
 
 // StdinPayload is empty: `-p` does not read stdin. That is a **declaration** rather than an
@@ -265,19 +339,38 @@ func (AgyCommands) StdinPayload(Invocation) string { return "" }
 // AgyInterpreter reads stdout; any banner goes to stderr and is ignored on success.
 type AgyInterpreter struct{ Binary string }
 
-// Interpret answers the sentinel session id on success.
+// Interpret answers the reply, the conversation it belongs to and what it spent.
+//
+// stdout is agy's JSON object. Plain text is still read as the reply, under the sentinel: that is
+// what an agy without the format prints, and failing a run that answered would be the worse reading.
 func (a AgyInterpreter) Interpret(stdout, stderr string, exitCode int) (Result, error) {
+	reply, structured := parseAgyReply(stdout)
 	if exitCode != 0 {
+		// The object's own `error` is the sentence; the object around it is noise in a banner.
+		if structured && strings.TrimSpace(stderr) == "" {
+			stdout = reply.Error
+		}
 		return Result{}, errors.New(Classify(FailureDetail(a.Binary, exitCode, stdout, stderr), false))
 	}
-	text := strings.TrimSpace(stdout)
+
+	text, session := strings.TrimSpace(stdout), agySessionSentinel
+	if structured {
+		text = strings.TrimSpace(reply.Response)
+		if reply.ConversationID != "" {
+			session = reply.ConversationID
+		}
+		// Exit 0 with an error in the object: said by agy, so it is the detail (AI-037).
+		if text == "" && strings.TrimSpace(reply.Error) != "" && strings.TrimSpace(stderr) == "" {
+			stderr = reply.Error
+		}
+	}
 	if QuotaSignal(stderr) {
 		return Result{}, errors.New(MarkQuota(text))
 	}
 	if text == "" {
 		return Result{}, silentSuccess(a.Binary, stderr)
 	}
-	return Result{Text: text, SessionID: agySessionSentinel}, nil
+	return Result{Text: text, SessionID: session, Usage: reply.usage()}, nil
 }
 
 // ---- opencode -------------------------------------------------------------------------------------

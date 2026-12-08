@@ -22,7 +22,8 @@ func TestTheEffortsAnEngineTakes(t *testing.T) {
 		{"claude", five},
 		{"codex", five},
 		{" Claude ", five},
-		{"gemini", []string{}},
+		// The three every agy family that has an effort shares: Hydrogen stops at xhigh, Carbon at high.
+		{"gemini", []string{"low", "medium", "high"}},
 		{"opencode", []string{}},
 		{"ollama", []string{}},
 		{"", []string{}},
@@ -50,7 +51,8 @@ func TestAnEffortTheEngineDoesNotTakeIsDropped(t *testing.T) {
 		{"none asked for", "claude", "", ""},
 		{"one nobody has", "claude", "ultra", ""},
 		{"an engine that takes none", "opencode", "high", ""},
-		{"another that takes none", "gemini", "max", ""},
+		{"one only some of the engine's models have", "gemini", "max", ""},
+		{"one all of them have", "gemini", "high", "high"},
 		{"no engine", "", "high", ""},
 	}
 	for _, tt := range tests {
@@ -71,12 +73,15 @@ func TestEachEngineIsHandedItsEffortItsOwnWay(t *testing.T) {
 		assert.NotContains(t, argsOf(ai.CodexCommands{}, ai.Invocation{}), "model_reasoning_effort")
 	})
 
+	t.Run("agy takes a flag", func(t *testing.T) {
+		assert.Contains(t, argsOf(ai.AgyCommands{}, ai.Invocation{Prompt: "ask", Effort: "high"}), "--effort high")
+		assert.NotContains(t, argsOf(ai.AgyCommands{}, ai.Invocation{Prompt: "ask"}), "--effort")
+	})
+
 	t.Run("an engine that takes none is handed none", func(t *testing.T) {
-		for name, builder := range map[string]ai.CommandBuilder{"agy": ai.AgyCommands{}, "opencode": ai.OpenCodeCommands{}} {
-			args := argsOf(builder, ai.Invocation{Prompt: "ask", Effort: "high"})
-			assert.NotContains(t, args, "effort", name)
-			assert.NotContains(t, args, "high", name)
-		}
+		args := argsOf(ai.OpenCodeCommands{}, ai.Invocation{Prompt: "ask", Effort: "high"})
+		assert.NotContains(t, args, "effort")
+		assert.NotContains(t, args, "high")
 	})
 }
 
@@ -85,7 +90,7 @@ func TestTheEffortLevelsMatchTheRenderer(t *testing.T) {
 	source, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "lib", "agents", "effort.ts"))
 	require.NoError(t, err)
 
-	for _, provider := range []string{"claude", "codex"} {
+	for _, provider := range []string{"claude", "codex", "gemini"} {
 		quoted := make([]string, 0, 5)
 		for _, level := range ai.EffortLevels(provider) {
 			quoted = append(quoted, `"`+level+`"`)
@@ -93,7 +98,7 @@ func TestTheEffortLevelsMatchTheRenderer(t *testing.T) {
 		assert.Contains(t, string(source), provider+": ["+strings.Join(quoted, ", ")+"],",
 			"EFFORT_LEVELS.%s in effort.ts must equal ai.EffortLevels(%q)", provider, provider)
 	}
-	for _, provider := range []string{"gemini", "opencode", "ollama", "openai"} {
+	for _, provider := range []string{"opencode", "ollama", "openai"} {
 		assert.Empty(t, ai.EffortLevels(provider))
 		assert.NotContains(t, string(source), provider+": [", "effort.ts offers %s levels Go would drop", provider)
 	}
