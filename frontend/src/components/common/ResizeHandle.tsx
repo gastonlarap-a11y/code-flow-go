@@ -1,5 +1,7 @@
 import { useRef } from "react";
 import { useLatestRef } from "../../lib/ui/useLatestRef";
+import { useT } from "../../state/languageStore";
+import { keyedSize } from "../../lib/ui/resizeKeys";
 
 interface ResizeHandleProps {
   axis: "x" | "y";
@@ -14,6 +16,7 @@ interface ResizeHandleProps {
 }
 
 export function ResizeHandle({ axis, value, min, max, onChange, onCommit, invert }: ResizeHandleProps) {
+  const t = useT();
   const valueRef = useLatestRef(value);
   const dragStart = useRef<{ pos: number; value: number } | null>(null);
 
@@ -38,18 +41,39 @@ export function ResizeHandle({ axis, value, min, max, onChange, onCommit, invert
     onCommit(valueRef.current);
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const next = keyedSize(e.key, e.shiftKey, { axis, value: valueRef.current, min, max, invert });
+    if (next === null) return;
+    e.preventDefault();
+    onChange(next);
+    onCommit(next);
+  };
+
   return (
+    // A window splitter in ARIA's terms: focusable, its size announced, moved with the arrow keys.
+    // The orientation is the line's, so the handle between two columns is a vertical separator.
     <div
+      role="separator"
+      tabIndex={0}
+      aria-label={t("common.resizeHandle")}
+      aria-orientation={axis === "x" ? "vertical" : "horizontal"}
+      aria-valuenow={Math.round(value)}
+      aria-valuemin={min}
+      aria-valuemax={max}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className={`group shrink-0 select-none ${
+      onKeyDown={handleKeyDown}
+      className={`group flex shrink-0 select-none items-center justify-center outline-none ${
         axis === "x" ? "w-1.5 cursor-col-resize" : "h-1.5 cursor-row-resize"
       }`}
     >
+      {/* A hairline at rest; under the pointer or the keyboard it thickens into a pill. */}
       <div
-        className={`bg-transparent group-hover:bg-[var(--cf-accent)]/50 group-active:bg-[var(--cf-accent)] ${
-          axis === "x" ? "mx-auto h-full w-px" : "my-auto h-px w-full"
+        className={`rounded-full bg-transparent transition-all duration-150 group-hover:bg-[var(--cf-accent)]/50 group-focus-visible:bg-[var(--cf-accent)] group-active:bg-[var(--cf-accent)] motion-reduce:transition-none ${
+          axis === "x"
+            ? "h-full w-px group-hover:h-10 group-hover:w-1 group-focus-visible:h-10 group-focus-visible:w-1"
+            : "h-px w-full group-hover:h-1 group-hover:w-10 group-focus-visible:h-1 group-focus-visible:w-10"
         }`}
       />
     </div>

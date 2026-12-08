@@ -358,7 +358,7 @@ export function GraphView() {
             style={{ width: diffWidth }}
             className={`flex shrink-0 flex-col overflow-hidden ${CARD}`}
           >
-            <div className="flex items-center justify-between border-b border-[var(--cf-border)] px-3 py-1.5">
+            <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--cf-border)] px-3">
               <span className="truncate text-ui font-medium text-[var(--cf-text-muted)]">
                 {selectedCommit.short_id} — {openFile}
               </span>

@@ -9,6 +9,7 @@ import { useT } from "../../state/languageStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { MapView } from "./map/MapView";
 import { SymbolsView } from "./SymbolsView";
+import { CARD } from "../common/panelChrome";
 
 const VIEWS: readonly TabOption<CodemapMode>[] = [
   { id: "map", labelKey: "codemap.view.map", icon: Waypoints },
@@ -42,7 +43,7 @@ export function CodemapView() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={`flex h-full min-h-0 flex-col overflow-hidden ${CARD}`}>
       <PanelHeader title="codemap.title" icon={Network}>
         <Tabs options={VIEWS} activeId={mode} onSelect={setMode} layoutId="codemap-view" label={t("codemap.view.label")} />
       </PanelHeader>

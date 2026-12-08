@@ -45,11 +45,11 @@ export function PickerModal({
   const { dialogProps } = useDialog({ label: placeholder });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-[color-mix(in_oklab,black_calc(var(--cf-overlay-scrim)*100%),transparent)] pt-24" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center cf-scrim pt-24" onClick={onClose}>
       <div
         {...dialogProps}
         onClick={(event) => event.stopPropagation()}
-        className={`flex max-h-[60vh] ${WIDTH[size]} max-w-[92vw] flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] shadow-[var(--cf-shadow)]`}
+        className={`flex max-h-[60vh] ${WIDTH[size]} max-w-[92vw] flex-col cf-dialog-enter overflow-hidden rounded-[var(--radius-card)] border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] shadow-[var(--cf-shadow)]`}
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-[var(--cf-border)] px-3 py-2">
           <input

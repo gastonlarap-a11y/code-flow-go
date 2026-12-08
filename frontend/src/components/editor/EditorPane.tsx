@@ -577,6 +577,8 @@ export function EditorPane({
       // Capture-phase, so clicking anywhere in the group — a tab, the breadcrumb, the code —
       // makes it the active one before whatever was clicked handles the event.
       onMouseDownCapture={onFocus}
+      // `CARD` written out, not imported: its border colour is fixed, and a focused group beside
+      // another one wears the accent instead.
       className={`flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-[var(--cf-surface)] shadow-[var(--cf-shadow)] ${
         // Only worth highlighting when there's another group to be distinguished from.
         focused && onCloseGroup ? "border-[var(--cf-accent)]" : "border-[var(--cf-border)]"

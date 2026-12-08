@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useScrollFades } from "../../lib/ui/scrollFades";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { IconButton } from "../common/IconButton";
@@ -99,6 +100,15 @@ export function EditorTabs({
 }) {
   const t = useT();
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const fadeRef = useScrollFades();
+  // The strip's own ref, and the fades' — stable, so React does not detach and reattach it each render.
+  const stripCallback = useCallback(
+    (node: HTMLDivElement | null) => {
+      stripRef.current = node;
+      fadeRef(node);
+    },
+    [fadeRef],
+  );
   const tabRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const ghostRef = useRef<HTMLDivElement | null>(null);
   /** Set when a press turned into a drag, so the `click` that follows `pointerup` doesn't also
@@ -178,10 +188,10 @@ export function EditorTabs({
   return (
     <div className="flex shrink-0 items-stretch border-b border-[var(--cf-border)] bg-[var(--cf-bg)]">
       <div
-        ref={stripRef}
+        ref={stripCallback}
         data-cf-tabstrip={groupId}
         onWheel={onWheel}
-        className="cf-tab-strip flex min-w-0 flex-1 items-stretch overflow-x-auto"
+        className="cf-tab-strip cf-scroll-fades flex min-w-0 flex-1 items-stretch overflow-x-auto"
       >
         {tabs.map((tab, index) => {
           const active = tab.path === activePath;

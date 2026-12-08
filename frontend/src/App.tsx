@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState, type ReactElement } from "react";
 import { lazyRetry } from "./lib/lazyRetry";
-import { AnimatePresence } from "motion/react";
-import { FolderGit2 } from "lucide-react";
+import { AnimatePresence, MotionConfig } from "motion/react";
+import { FolderGit2, Home } from "lucide-react";
 import { useT } from "./state/languageStore";
 import { CommandHeader } from "./components/layout/CommandHeader";
 import { SidecarBanner } from "./components/layout/SidecarBanner";
@@ -19,6 +19,7 @@ import { OpenPrLinkModal } from "./components/layout/OpenPrLinkModal";
 import { UpdateNotesModal } from "./components/layout/UpdateNotesModal";
 import { UpdateAlert } from "./components/layout/UpdateAlert";
 import { EmptyState } from "./components/common/EmptyState";
+import { Button } from "./components/common/Button";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { SkeletonRows } from "./components/common/Skeleton";
 import { StatusBar } from "./components/layout/StatusBar";
@@ -143,6 +144,7 @@ function useVisitedModules(activeView: MainView): ReadonlySet<MainView> {
 
 function MainContent({ visited }: { visited: ReadonlySet<MainView> }) {
   const activeView = useUiStore((s) => s.activeView);
+  const setActiveView = useUiStore((s) => s.setActiveView);
   const project = useWorkspaceStore((s) => s.activeProject());
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const t = useT();
@@ -155,7 +157,17 @@ function MainContent({ visited }: { visited: ReadonlySet<MainView> }) {
   // screen that exists to fix it.
   if (!project && !workspaceViewOpen && !appViewOpen) {
     return (
-      <EmptyState icon={FolderGit2} title={t("common.noProjectOpen")} subtitle={t("common.openProjectHint")} />
+      <EmptyState
+        icon={FolderGit2}
+        title={t("common.noProjectOpen")}
+        subtitle={t("common.openProjectHint")}
+        // Home is where a repository is added or cloned; one handler for that is already two.
+        action={
+          <Button size="sm" icon={Home} onClick={() => setActiveView("home")}>
+            {t("home.title")}
+          </Button>
+        }
+      />
     );
   }
 
@@ -395,92 +407,97 @@ export default function App() {
   }, [autoFetchSeconds, project?.local_path, isGitRepo]);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
-      <CommandHeader />
-      {/* Above everything, below the header: when the core is down every panel underneath is
-          inert, so the explanation cannot be tucked into one of them. */}
-      <SidecarBanner />
-      {/* Under the top strip, not on the status bar: it is a notice to read, and the bar is a row of
-          controls with no room for a sentence. */}
-      <div className="relative">
-        <UpdateAlert />
-      </div>
-      {/* The ambient gradients used to sit behind the active view alone, because everything else
-          was a flush panel covering them. Now every panel is a card with space around it, so this
-          is the canvas the whole app floats on — one layer, shared, rather than a wash per column
-          that would have to be kept in step. `index.css` says the same thing from the token side. */}
-      <div className="cf-ambient-bg flex min-h-0 flex-1 gap-1.5 overflow-hidden p-2">
-        {/* The column that is always there: Home, the repositories, the tools (UX-REDESIGN IV.8). */}
-        <NavigationSidebar />
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5 overflow-hidden">
-          {/* The open repository's sections, over its context panel and the view alike: the row
-              needs the width of both to fit eight of them beside an open AI panel. Hidden with
-              Settings open, like the two things under it. */}
-          <div className={settingsOpen ? "hidden" : "contents"}>
-            <ModuleTabs />
-          </div>
-          <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden">
-            {/* One boundary per column, keyed on the active module: a view that throws takes its
-                own island down and leaves the rest of the app usable, and walking away from it
-                clears the fallback. Without these, one bad render blanked the entire window. */}
-            {/* Settings is a page in this area, not a modal over the window. While it is open the
-                context panel and the view are hidden rather than unmounted: an editor's buffers, a
-                graph's scroll and the PR list (which re-detects its host when Settings closes) are
-                all exactly as they were when it closes. `contents` keeps the wrapper out of the
-                flex row. */}
+    // "user": with the system's Reduce Motion on, every motion component skips what moves or
+    // resizes — the AI panel's width, the dock's height, a drawer's slide — and keeps only the fade.
+    // One switch here rather than `useReducedMotion` in each component, where two had been missed.
+    <MotionConfig reducedMotion="user">
+      <div className="flex h-screen flex-col overflow-hidden">
+        <CommandHeader />
+        {/* Above everything, below the header: when the core is down every panel underneath is
+            inert, so the explanation cannot be tucked into one of them. */}
+        <SidecarBanner />
+        {/* Under the top strip, not on the status bar: it is a notice to read, and the bar is a row of
+            controls with no room for a sentence. */}
+        <div className="relative">
+          <UpdateAlert />
+        </div>
+        {/* The ambient gradients used to sit behind the active view alone, because everything else
+            was a flush panel covering them. Now every panel is a card with space around it, so this
+            is the canvas the whole app floats on — one layer, shared, rather than a wash per column
+            that would have to be kept in step. `index.css` says the same thing from the token side. */}
+        <div className="cf-ambient-bg flex min-h-0 flex-1 gap-1.5 overflow-hidden p-2">
+          {/* The column that is always there: Home, the repositories, the tools (UX-REDESIGN IV.8). */}
+          <NavigationSidebar />
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5 overflow-hidden">
+            {/* The open repository's sections, over its context panel and the view alike: the row
+                needs the width of both to fit eight of them beside an open AI panel. Hidden with
+                Settings open, like the two things under it. */}
             <div className={settingsOpen ? "hidden" : "contents"}>
-              <ErrorBoundary area={t("nav.contextPanel")} resetKey={activeView}>
-                <ContextPanel visited={visited} />
-              </ErrorBoundary>
+              <ModuleTabs />
             </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5 overflow-hidden">
-              <div className={settingsOpen ? "hidden" : "min-h-0 flex-1 overflow-hidden"}>
-                <ErrorBoundary area={t(moduleById(activeView).labelKey)} resetKey={activeView}>
-                  <MainContent visited={visited} />
+            <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden">
+              {/* One boundary per column, keyed on the active module: a view that throws takes its
+                  own island down and leaves the rest of the app usable, and walking away from it
+                  clears the fallback. Without these, one bad render blanked the entire window. */}
+              {/* Settings is a page in this area, not a modal over the window. While it is open the
+                  context panel and the view are hidden rather than unmounted: an editor's buffers, a
+                  graph's scroll and the PR list (which re-detects its host when Settings closes) are
+                  all exactly as they were when it closes. `contents` keeps the wrapper out of the
+                  flex row. */}
+              <div className={settingsOpen ? "hidden" : "contents"}>
+                <ErrorBoundary area={t("nav.contextPanel")} resetKey={activeView}>
+                  <ContextPanel visited={visited} />
                 </ErrorBoundary>
               </div>
-              {/* Mounted only while open, which is what makes its `lazy` worth anything: rendered
-                  unconditionally, its chunk would be requested on the first frame. The boundary
-                  wraps the `Suspense`, not the other way round: a `lazy` whose chunk fails to load
-                  throws into the nearest boundary, and a settings panel that cannot be fetched
-                  should say so. */}
-              {settingsOpen && (
-                <div className="min-h-0 flex-1 overflow-hidden">
-                  <ErrorBoundary area={t("statusbar.settings")} resetKey={settingsSection}>
-                    <Suspense fallback={null}>
-                      <SettingsView />
-                    </Suspense>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5 overflow-hidden">
+                <div className={settingsOpen ? "hidden" : "min-h-0 flex-1 overflow-hidden"}>
+                  <ErrorBoundary area={t(moduleById(activeView).labelKey)} resetKey={activeView}>
+                    <MainContent visited={visited} />
                   </ErrorBoundary>
                 </div>
-              )}
-              <AnimatePresence initial={false}>
-                {terminalPanelOpen && <TerminalDock key="terminal-dock" />}
-              </AnimatePresence>
+                {/* Mounted only while open, which is what makes its `lazy` worth anything: rendered
+                    unconditionally, its chunk would be requested on the first frame. The boundary
+                    wraps the `Suspense`, not the other way round: a `lazy` whose chunk fails to load
+                    throws into the nearest boundary, and a settings panel that cannot be fetched
+                    should say so. */}
+                {settingsOpen && (
+                  <div className="min-h-0 flex-1 overflow-hidden">
+                    <ErrorBoundary area={t("statusbar.settings")} resetKey={settingsSection}>
+                      <Suspense fallback={null}>
+                        <SettingsView />
+                      </Suspense>
+                    </ErrorBoundary>
+                  </div>
+                )}
+                <AnimatePresence initial={false}>
+                  {terminalPanelOpen && <TerminalDock key="terminal-dock" />}
+                </AnimatePresence>
+              </div>
             </div>
           </div>
+          <AnimatePresence initial={false}>{aiPanelOpen && <AiPanel key="ai-panel" />}</AnimatePresence>
         </div>
-        <AnimatePresence initial={false}>{aiPanelOpen && <AiPanel key="ai-panel" />}</AnimatePresence>
+        {/* Full width, under every column: the context and the actions describe the whole window,
+            not the view in the middle of it (UX-REDESIGN IV.7). */}
+        <StatusBar />
+        {/* All three are reachable from the keyboard anywhere in the app, so they're mounted at the
+            root rather than inside whichever panel happens to have a button for them. The branch
+            switcher used to be a fourth; it is a scope of the palette now. */}
+        {commandPaletteOpen && (
+          <CommandPalette
+            scope={commandPaletteScope}
+            initialQuery={commandPaletteQuery}
+            onClose={closeCommandPalette}
+          />
+        )}
+        {shortcutsModalOpen && <ShortcutsModal onClose={closeShortcutsModal} />}
+        {prLinkModalOpen && <OpenPrLinkModal onClose={closePrLinkModal} />}
+        {/* Owns its own open flag rather than one in uiStore: nothing but the update badge and the
+            Settings panel ever opens it, and both go through the update store already. */}
+        <UpdateNotesModal />
+        <ToastContainer />
+        <ConfirmModal />
       </div>
-      {/* Full width, under every column: the context and the actions describe the whole window,
-          not the view in the middle of it (UX-REDESIGN IV.7). */}
-      <StatusBar />
-      {/* All three are reachable from the keyboard anywhere in the app, so they're mounted at the
-          root rather than inside whichever panel happens to have a button for them. The branch
-          switcher used to be a fourth; it is a scope of the palette now. */}
-      {commandPaletteOpen && (
-        <CommandPalette
-          scope={commandPaletteScope}
-          initialQuery={commandPaletteQuery}
-          onClose={closeCommandPalette}
-        />
-      )}
-      {shortcutsModalOpen && <ShortcutsModal onClose={closeShortcutsModal} />}
-      {prLinkModalOpen && <OpenPrLinkModal onClose={closePrLinkModal} />}
-      {/* Owns its own open flag rather than one in uiStore: nothing but the update badge and the
-          Settings panel ever opens it, and both go through the update store already. */}
-      <UpdateNotesModal />
-      <ToastContainer />
-      <ConfirmModal />
-    </div>
+    </MotionConfig>
   );
 }

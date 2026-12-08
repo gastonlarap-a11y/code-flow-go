@@ -12,8 +12,8 @@ name: CI
 # repository variable `WINDOWS_BUILDS` decides: anything but `true` leaves `windows-2025` out of
 # both matrices here and out of the release's. What still guards the Windows code is the macOS
 # job's `GOOS=windows go build ./...`, which needs no Windows runner. To bring it back:
-# `gh variable set WINDOWS_BUILDS --body true`, and put `Backend (windows-2025)` and
-# `Smoke test (windows-2025)` back among the required checks of the `protect-main` ruleset.
+# `gh variable set WINDOWS_BUILDS --body true`, and put `Backend (windows-2025)` back among the
+# required checks of the `protect-main` ruleset. The smoke test runs inside each Backend job.
 
 on:
   push:
@@ -108,6 +108,61 @@ jobs:
         # is a stronger check than cross-compiling them would have been.
         if: runner.os != 'Windows'
         run: GOOS=windows GOARCH=amd64 go build ./...
+
+      # The smoke test, on the runner the tests just used. It was its own job after this one and the
+      # renderer's, which queued for a second macOS runner on every run; when hosted macOS runners
+      # are scarce that wait ran past GitHub's limit and the job was cancelled before a step ran.
+      # Here it costs the renderer's build, about a minute, and no second queue.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Build the renderer
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      # The flags of `task build` that decide what ships (BOOT-040), so the probes below run against
+      # the same kind of binary a user gets: a production build, and a GUI program on Windows —
+      # whose output still reaches this step because bash hands it a pipe, not a console.
+      # And the flags of `task build` that decide what it links: cgo on, stated, so a runner whose C
+      # compiler went missing fails here rather than ship a build without the tree-sitter grammars;
+      # on Windows the C runtime linked statically.
+      - name: Build the application
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          gui=""
+          if [ "$RUNNER_OS" = "Windows" ]; then gui="-H windowsgui -extldflags=-static "; fi
+          go build -trimpath -mod=readonly -tags production -ldflags "${gui}-X main.version=0.0.0-ci" -o bin/CodeFlow .
+
+      # A Windows build that needs a MinGW DLL starts on the runner, which has MinGW, and fails on a
+      # user's machine, which does not — so the imports are read, not the build trusted.
+      - name: Check the Windows build needs no MinGW DLL
+        if: runner.os == 'Windows'
+        shell: bash
+        run: ./.github/scripts/check-windows-dlls.sh bin/CodeFlow
+
+      # The environment probes, run on the binary that was just produced rather than on the source.
+      # This is what catches "it compiles but git is not reachable from a packaged build".
+      - name: Probe the environment
+        shell: bash
+        run: ./bin/CodeFlow --smoke-test
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.package
+        with:
+          name: codeflow-${{ matrix.os }}
+          path: bin/CodeFlow*
+          retention-days: 7
 
   frontend:
     name: Renderer
@@ -243,74 +298,3 @@ jobs:
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  smoke:
-    name: Smoke test (${{ matrix.os }})
-    needs: [backend, frontend]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(vars.WINDOWS_BUILDS == 'true' && '["macos-15","windows-2025"]' || '["macos-15"]') }}
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-
-      - name: Build the renderer
-        working-directory: frontend
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build
-
-      # The flags of `task build` that decide what ships (BOOT-040), so the probes below run against
-      # the same kind of binary a user gets: a production build, and a GUI program on Windows —
-      # whose output still reaches this step because bash hands it a pipe, not a console.
-      # And the flags of `task build` that decide what it links: cgo on, stated, so a runner whose C
-      # compiler went missing fails here rather than ship a build without the tree-sitter grammars;
-      # on Windows the C runtime linked statically.
-      - name: Build the application
-        shell: bash
-        env:
-          CGO_ENABLED: "1"
-        run: |
-          gui=""
-          if [ "$RUNNER_OS" = "Windows" ]; then gui="-H windowsgui -extldflags=-static "; fi
-          go build -trimpath -mod=readonly -tags production -ldflags "${gui}-X main.version=0.0.0-ci" -o bin/CodeFlow .
-
-      # A Windows build that needs a MinGW DLL starts on the runner, which has MinGW, and fails on a
-      # user's machine, which does not — so the imports are read, not the build trusted.
-      - name: Check the Windows build needs no MinGW DLL
-        if: runner.os == 'Windows'
-        shell: bash
-        run: ./.github/scripts/check-windows-dlls.sh bin/CodeFlow
-
-      # The environment probes, run on the binary that was just produced rather than on the source.
-      # This is what catches "it compiles but git is not reachable from a packaged build".
-      - name: Probe the environment
-        shell: bash
-        run: ./bin/CodeFlow --smoke-test
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: inputs.package
-        with:
-          name: codeflow-${{ matrix.os }}
-          path: bin/CodeFlow*
-          retention-days: 7

@@ -34,6 +34,7 @@ import { NewDbmlModal } from "./NewDbmlModal";
 import { ExportDbmlModal } from "./ExportDbmlModal";
 import { ImportDbmlModal } from "./ImportDbmlModal";
 import { DbmlAiModal } from "./DbmlAiModal";
+import { CARD } from "../common/panelChrome";
 
 /**
  * The schema designer: the `.dbml` documents of the open folder, one editor, and the diagram it
@@ -173,7 +174,7 @@ export function DbmlView() {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className={`flex h-full flex-col overflow-hidden ${CARD}`}>
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-[var(--cf-border)] px-2">
         <span className="text-badge font-semibold uppercase tracking-wide text-[var(--cf-text-muted)]">
           {t("dbml.documents")}
@@ -243,6 +244,11 @@ export function DbmlView() {
           icon={Database}
           title={documents.length === 0 ? t("dbml.noDocuments") : t("dbml.noDocumentOpen")}
           subtitle={documents.length === 0 ? t("dbml.noDocumentsHint") : undefined}
+          action={
+            <Button size="sm" icon={FilePlus2} onClick={() => setCreating(true)}>
+              {t("dbml.newDocument")}
+            </Button>
+          }
         />
       ) : (
         <div className="flex min-h-0 flex-1">

@@ -5,6 +5,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { availableInGroup, type NavGroup, type RegisteredModule } from "../../lib/modules";
 import { navBadges } from "../../lib/ui/navBadges";
+import { useScrollFades } from "../../lib/ui/scrollFades";
 import { uncommittedCount } from "../../lib/fileStatus";
 import { CARD } from "../common/panelChrome";
 import { Tooltip } from "../common/Tooltip";
@@ -86,6 +87,7 @@ export function ModuleTabs() {
   // A plain folder is a supported project (GIT-039), and the history views have nothing to show in
   // one, so they leave the row rather than sitting there disabled.
   const isGitRepo = useRepoStore((s) => s.isGitRepo);
+  const fadeRef = useScrollFades();
 
   // Nothing to list the sections of. The view under it says there is no project open.
   if (!project) return null;
@@ -96,28 +98,31 @@ export function ModuleTabs() {
   return (
     <nav
       aria-label={t("nav.projectSections", { project: project.name })}
-      className={`@container flex h-10 shrink-0 items-center overflow-x-auto overflow-y-hidden px-1.5 ${CARD}`}
+      className={`@container flex h-10 shrink-0 items-center overflow-hidden px-1.5 ${CARD}`}
     >
-      {PROJECT_GROUPS.map((group) => (
-        <div
-          key={group}
-          role="group"
-          // The followed project is part of the group's name, as it was on the rail.
-          aria-label={`${t(GROUP_LABELS[group])} — ${follows}`}
-          className="flex shrink-0 items-center gap-0.5 border-[var(--cf-border)] [&:not(:first-child)]:ml-1.5 [&:not(:first-child)]:border-l [&:not(:first-child)]:pl-1.5"
-        >
-          {availableInGroup(group, isGitRepo).map((module) => (
-            <ModuleTab
-              key={module.id}
-              module={module}
-              color={GROUP_COLORS[group]}
-              active={activeView === module.id}
-              badge={badges[module.id]}
-              onSelect={() => setActiveView(module.id)}
-            />
-          ))}
-        </div>
-      ))}
+      {/* The scroller sits inside the card so its edge fades do not fade the card's own border. */}
+      <div ref={fadeRef} className="cf-scroll-fades flex h-full min-w-0 flex-1 items-center overflow-x-auto overflow-y-hidden">
+        {PROJECT_GROUPS.map((group) => (
+          <div
+            key={group}
+            role="group"
+            // The followed project is part of the group's name, as it was on the rail.
+            aria-label={`${t(GROUP_LABELS[group])} — ${follows}`}
+            className="flex shrink-0 items-center gap-0.5 border-[var(--cf-border)] [&:not(:first-child)]:ml-1.5 [&:not(:first-child)]:border-l [&:not(:first-child)]:pl-1.5"
+          >
+            {availableInGroup(group, isGitRepo).map((module) => (
+              <ModuleTab
+                key={module.id}
+                module={module}
+                color={GROUP_COLORS[group]}
+                active={activeView === module.id}
+                badge={badges[module.id]}
+                onSelect={() => setActiveView(module.id)}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
     </nav>
   );
 }

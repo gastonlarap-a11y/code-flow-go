@@ -99,7 +99,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-[color-mix(in_oklab,black_calc(var(--cf-overlay-scrim)*100%),transparent)] pt-24"
+      className="fixed inset-0 z-50 flex items-start justify-center cf-scrim pt-24"
       onClick={dismissible ? onClose : undefined}
       {...(fileDropTarget ? { "data-file-drop-target": "" } : {})}
     >
@@ -107,7 +107,7 @@ export function Modal({
         {...dialogProps}
         // The panel is inside the scrim, so without this every click on the dialog would dismiss it.
         onClick={(event) => event.stopPropagation()}
-        className={`flex flex-col ${WIDTH[size]} max-w-[92vw] overflow-hidden rounded-[var(--radius-card)] border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] shadow-[var(--cf-shadow)]${
+        className={`flex flex-col ${WIDTH[size]} max-w-[92vw] cf-dialog-enter overflow-hidden rounded-[var(--radius-card)] border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] shadow-[var(--cf-shadow)]${
           scroll ? " max-h-[80vh]" : ""
         }${scroll && fill ? " h-[80vh]" : ""}`}
       >

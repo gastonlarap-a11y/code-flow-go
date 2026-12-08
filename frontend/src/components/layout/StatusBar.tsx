@@ -9,6 +9,7 @@ import { useNavigationStore } from "../../state/navigationStore";
 import { useTerminalStore } from "../../state/terminalStore";
 import { useT } from "../../state/languageStore";
 import { goHistory } from "../../lib/shortcuts";
+import { hasContextPanel } from "../../lib/contextPanels";
 
 /**
  * The bar along the bottom of the window: where you are on the left, what you can do on the right.
@@ -31,6 +32,7 @@ export function StatusBar() {
   const toggleAiPanel = useUiStore((s) => s.toggleAiPanel);
   const contextPanelOpen = useUiStore((s) => s.contextPanelOpen);
   const toggleContextPanel = useUiStore((s) => s.toggleContextPanel);
+  const hasPanel = useUiStore((s) => hasContextPanel(s.activeView));
   const terminalPanelOpen = useTerminalStore((s) => s.panelOpen);
   const toggleTerminalPanel = useTerminalStore((s) => s.togglePanel);
   const t = useT();
@@ -69,13 +71,18 @@ export function StatusBar() {
         <AiActionsMenu />
         {/* The panel toggles, in the order the panels sit on screen: context on the left, the
             terminal under the view, the AI panel on the right. */}
+        {/* Six views have no context column. There the toggle says so and does nothing, instead of
+            lighting up and toggling a column nobody can see. `aria-disabled` rather than `disabled`:
+            a disabled button receives no pointer events, so its tooltip — the explanation — would
+            never show. */}
         <IconButton
-          label="nav.contextPanel"
+          label={hasPanel ? "nav.contextPanel" : "nav.contextPanelNone"}
           // The context panel sits left of the view, so the glyph shows a panel on the left.
           icon={PanelLeft}
           shortcut="panel.sidebar"
-          active={contextPanelOpen}
-          onClick={toggleContextPanel}
+          {...(hasPanel
+            ? { active: contextPanelOpen, onClick: toggleContextPanel }
+            : { "aria-disabled": true, className: "opacity-40" })}
         />
         <IconButton
           label="terminal.toggle"

@@ -411,7 +411,7 @@ export function ChangesPanel() {
         style={{ width: listWidth }}
         className={`flex shrink-0 flex-col overflow-hidden ${CARD}`}
       >
-        <div className="flex items-center justify-between border-b border-[var(--cf-border)] px-3 py-2">
+        <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--cf-border)] px-3">
           <span className="text-ui font-semibold text-[var(--cf-text-muted)]">{t("changes.changes")}</span>
           <div className="flex items-center gap-0.5 rounded-md border border-[var(--cf-border)] p-0.5">
             <IconButton

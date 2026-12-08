@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
-import { componentFiles, handPickedHovers, nativeTitles, pixelTextSizes, readSource } from "./ui-conventions.mjs";
+import { componentFiles, handPickedHovers, nativeTitles, overlaysAsColour, pixelTextSizes, readSource } from "./ui-conventions.mjs";
 
 /**
  * The design-system rules that can be checked without a DOM, checked.
@@ -85,6 +85,18 @@ test("no component picks its own hover wash", () => {
     for (const hit of handPickedHovers(readSource(ROOT, file))) offenders.push(`${file}:${hit.line} ${hit.value}`);
   }
   assert.deepEqual(offenders, [], "use hover:bg-overlay-hover (index.css):\n" + offenders.join("\n"));
+});
+
+/**
+ * An overlay step is an opacity, not a colour: the TaskBoard's columns were set to
+ * `bg-[var(--cf-overlay-hover)]`, which is `background-color: 0.05` and painted nothing.
+ */
+test("no component paints with an overlay step as if it were a colour", () => {
+  const offenders = [];
+  for (const file of files) {
+    for (const hit of overlaysAsColour(readSource(ROOT, file))) offenders.push(`${file}:${hit.line} ${hit.value}`);
+  }
+  assert.deepEqual(offenders, [], "use bg-overlay-hover (index.css):\n" + offenders.join("\n"));
 });
 
 /** An allowlist naming a file that no longer exists is an exception nobody is taking any more. */

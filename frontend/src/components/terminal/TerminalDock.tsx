@@ -85,7 +85,7 @@ export function TerminalDock() {
         onChange={(h) => setSize("terminalPanelHeight", h)}
         onCommit={(h) => commitSize("terminalPanelHeight", h)}
       />
-      <div className="flex h-8 shrink-0 items-center gap-1 border-b border-[var(--cf-border)] px-2">
+      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-[var(--cf-border)] px-2">
         <TerminalSquare size={13} className="mr-1 shrink-0 text-[var(--cf-text-muted)]" />
         <div className="flex flex-1 items-center gap-1 overflow-x-auto">
           {(activeProj?.tabs ?? []).map((tab) => {

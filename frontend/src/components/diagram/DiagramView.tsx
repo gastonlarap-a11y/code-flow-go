@@ -17,6 +17,7 @@ import {
 import { Editor, OVERFLOW_SAFE_OPTIONS, monaco, type OnMount } from "../../lib/monacoEditor";
 import { EmptyState } from "../common/EmptyState";
 import { IconButton } from "../common/IconButton";
+import { Button } from "../common/Button";
 import { ResizeHandle } from "../common/ResizeHandle";
 import { Select, type SelectItems } from "../common/Select";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -40,6 +41,7 @@ import { DiagramCanvas, type DiagramCanvasHandle } from "./DiagramCanvas";
 import { DiagramInspector } from "./DiagramInspector";
 import { DiagramPalette } from "./DiagramPalette";
 import { NewDiagramModal } from "./NewDiagramModal";
+import { CARD } from "../common/panelChrome";
 
 /**
  * The diagram editor: the `.mmd` documents of the open folder, a palette, the canvas, and the
@@ -290,8 +292,8 @@ export function DiagramView() {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex items-center gap-2 border-b border-[var(--cf-border)] px-2 py-1.5">
+    <div className={`flex h-full flex-col overflow-hidden ${CARD}`}>
+      <header className="flex h-9 shrink-0 items-center gap-2 border-b border-[var(--cf-border)] px-2">
         <Select
           value={activePath ?? archifyPath ?? ""}
           ariaLabel={t("diagram.documentPicker")}
@@ -365,6 +367,11 @@ export function DiagramView() {
           icon={Download}
           title={t("diagram.noDocumentOpen")}
           subtitle={t("diagram.noDocumentOpenHint")}
+          action={
+            <Button size="sm" icon={FilePlus2} onClick={() => setCreating(true)}>
+              {t("diagram.newDocument")}
+            </Button>
+          }
         />
       ) : (
         <div className="flex min-h-0 flex-1">

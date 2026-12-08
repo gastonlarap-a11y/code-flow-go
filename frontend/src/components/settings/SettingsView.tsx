@@ -215,7 +215,7 @@ export function SettingsView() {
 
   return (
     <section aria-labelledby={titleId} className={`flex h-full min-h-0 flex-col overflow-hidden ${CARD}`}>
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--cf-border)] px-2">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-[var(--cf-border)] px-2">
         <IconButton label="settings.back" icon={ArrowLeft} onClick={closeSettings} />
         {/* A real heading, not a styled paragraph: it is what `aria-labelledby` points at, and the
             section headings below it are `<h3>` — which needs an `<h2>` above them. */}
