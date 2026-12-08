@@ -25,6 +25,7 @@ import type {
   TerminalSnapshot,
   TerminalStatus,
   Worktree,
+  WorktreeSync,
   AdoProject,
   AdoRepo,
   AutoLinkResult,
@@ -325,6 +326,14 @@ export const abortMerge = (repoPath: string) => invoke<void>("abort_merge", { re
 /** A worktree on a new `agent/<name>` branch, under CodeFlow's own directory. */
 export const worktreeAdd = (repoPath: string, name: string, base?: string) =>
   invoke<Worktree>("worktree_add", { repoPath, name, base: base ?? "" });
+
+/**
+ * Keeps a console's worktree up with the branch it was made from (AGT-041): a fast-forward when
+ * its branch has no commits of its own, otherwise only a report. `base` is the one the console
+ * saved, for a worktree made before the base was recorded in git.
+ */
+export const worktreeSync = (path: string, base?: string | null, checkOnly = false) =>
+  invoke<WorktreeSync>("worktree_sync", { repoPath: path, base: base ?? "", checkOnly });
 
 /** The repository's worktrees, its own checkout first. */
 /** Ahead/behind are counted against `against` (a local branch), or the checkout's HEAD. */

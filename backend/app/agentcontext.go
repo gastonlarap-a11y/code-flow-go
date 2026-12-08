@@ -101,6 +101,11 @@ func (a agentContext) InstructionsPath(root string) string {
 	return filepath.Join(a.paths.Base(), "agents", "instructions-"+shortHash(root))
 }
 
+// WorktreeBase is the branch the agent worktree at root was made from (AGT-041).
+func (a agentContext) WorktreeBase(ctx context.Context, root string) string {
+	return git.WorktreeBase(ctx, root)
+}
+
 // Skills hands the workspace's enabled skills to a console (AGT-019).
 //
 // Claude is granted a staging folder of its own with `--add-dir`, which loads the `.claude/skills`

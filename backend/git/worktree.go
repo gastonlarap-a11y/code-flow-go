@@ -90,6 +90,9 @@ func AddWorktree(ctx context.Context, repo, root, name, base string) (Worktree, 
 	if result.Failed() {
 		return Worktree{}, fmt.Errorf("git worktree add failed: %s", result.Detail())
 	}
+	if err := recordWorktreeBase(ctx, runner, branch, base); err != nil {
+		return Worktree{}, err
+	}
 
 	all, err := ListWorktrees(ctx, repo, root, "")
 	if err != nil {

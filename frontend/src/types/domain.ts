@@ -123,6 +123,24 @@ export interface MergeOutcome {
   conflicts: string[];
 }
 
+/** What keeping a console's worktree up with the branch it was made from found or did (AGT-041). */
+export interface WorktreeSync {
+  status: "current" | "advanced" | "behind" | "blocked" | "diverged" | "busy" | "untracked";
+  /** The branch the worktree was made from; "" when untracked. */
+  base: string;
+  /** What it was compared with: the base, or its upstream when that is further along. */
+  target: string;
+  /** The target's commits the worktree lacks; the agent branch's own. */
+  behind: number;
+  ahead: number;
+  /** What a fast-forward brought, or what the target holds that the worktree lacks. */
+  files: string[];
+  /** `<short sha> <subject>`, at most 20. */
+  commits: string[];
+  /** Git's own words when a fast-forward was refused. */
+  message: string | null;
+}
+
 /** What bringing a worktree's work into its target's checkout left (GIT-057). */
 export interface LandOutcome {
   status: "landed" | "conflicts" | "nothing";

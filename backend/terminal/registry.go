@@ -122,6 +122,9 @@ type Registry struct {
 	hooks hookTransport
 	// onTurn is told the folder of a console whose agent began a turn (AGT-027); nil is off.
 	onTurn func(cwd string)
+	// follow keeps an agent console's worktree up with its base when the console starts
+	// (AGT-041); nil is off.
+	follow BaseFollower
 	// antigravityHome is agy's own folder — its saved settings and its history — which an
 	// Antigravity console is resumed and held by; "" reads neither.
 	antigravityHome string
@@ -185,6 +188,23 @@ func (r *Registry) resumed(command, cwd string) string {
 // fn runs on a goroutine of its own: what it does — a snapshot of that folder — may take longer
 // than a console's state can wait.
 func (r *Registry) OnAgentTurn(fn func(cwd string)) { r.onTurn = fn }
+
+// FollowBase has an agent console's worktree kept up with the branch it was made from before its
+// agent starts (AGT-041). Call it once, before any session is opened.
+func (r *Registry) FollowBase(fn BaseFollower) { r.follow = fn }
+
+// followBase keeps an agent console's worktree up before its agent starts, and leaves what that
+// did for the agent's first prompt. A failure costs the note, never the console.
+func (r *Registry) followBase(ctx context.Context, cwd, hookDir string) {
+	if r.follow == nil || cwd == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*followTimeout)
+	defer cancel()
+	if note := r.follow(ctx, cwd); note != "" {
+		_ = leaveNote(hookDir, note) // only a Claude console reads it; the others are told by their instructions
+	}
+}
 
 func (r *Registry) turnBegan(cwd string) {
 	if r.onTurn == nil || cwd == "" {
@@ -282,6 +302,9 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 				typed = settled
 			}
 		}
+	}
+	if opts.Agent {
+		r.followBase(ctx, opts.Cwd, hookDir)
 	}
 	// After the hooks: their flag goes right behind the program, the task is its last word.
 	if typed != "" {

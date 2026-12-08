@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -105,12 +106,29 @@ func Declare(dir string, what Declaration, note string) error {
 // errNoConsole is what a declaration answers outside an agent console.
 var errNoConsole = errors.New("not running in a CodeFlow agent console")
 
+// BaseFollower keeps the worktree a console runs in up with the branch it was made from, and
+// returns what the agent should be told about it — "" when nothing (AGT-041).
+type BaseFollower func(ctx context.Context, cwd string) string
+
+// followTimeout bounds keeping a worktree up within a hook: Claude Code waits hookTimeoutSeconds
+// for the whole hook, and the event still has to be written after it.
+const followTimeout = 4 * time.Second
+
+// pendingNoteFile holds what the agent is to be told at its next prompt: what keeping its worktree
+// up did when the console started, before the agent was there to hear it.
+const pendingNoteFile = "pending-note.txt"
+
 // RunHook records the hook event on stdin into the folder named by the first argument.
+//
+// At a session's start and at each prompt it also keeps the console's worktree up with its base
+// (AGT-041) and writes what the agent should know on stdout, which Claude Code adds to what the
+// agent sees for those two events. That runs before the event is written, so the turn's snapshot
+// (AGT-027) is taken of the worktree as the turn found it.
 //
 // It answers 0 whatever happens. A hook's exit code is read by the agent — 2 blocks a prompt or
 // keeps a turn from ending — and a console's state dot is never worth interfering with the agent
 // for; a failure here costs the exactness of the dot and nothing else.
-func RunHook(args []string, stdin io.Reader) int {
+func RunHook(args []string, stdin io.Reader, stdout io.Writer, follow BaseFollower) int {
 	if len(args) == 0 {
 		return 0
 	}
@@ -122,8 +140,50 @@ func RunHook(args []string, stdin io.Reader) int {
 	if json.Unmarshal(raw, &event) != nil || event.Name == "" {
 		return 0
 	}
+	if event.Name == "SessionStart" || event.Name == "UserPromptSubmit" {
+		if note := hookNote(args[0], raw, event.Name, follow); note != "" {
+			_, _ = io.WriteString(stdout, note+"\n") // unseen if it fails; the agent goes on without it
+		}
+	}
 	_ = writeHookEvent(args[0], event, time.Now(), os.Getpid())
 	return 0
+}
+
+// hookNote is what the agent is told at this event: a note left when its console started, and, at
+// a prompt, what keeping its worktree up did just now.
+func hookNote(dir string, raw []byte, name string, follow BaseFollower) string {
+	notes := make([]string, 0, 2)
+	pending := filepath.Join(dir, pendingNoteFile)
+	if held, err := os.ReadFile(pending); err == nil { //nolint:gosec // G304: a fixed name in the session's own folder
+		if note := strings.TrimSpace(string(held)); note != "" {
+			notes = append(notes, note)
+		}
+		_ = os.Remove(pending) // told once; a note left behind is only told again
+	}
+	if name == "UserPromptSubmit" && follow != nil {
+		var where struct {
+			Cwd string `json:"cwd"`
+		}
+		if json.Unmarshal(raw, &where) == nil && where.Cwd != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), followTimeout)
+			defer cancel()
+			if note := follow(ctx, where.Cwd); note != "" {
+				notes = append(notes, note)
+			}
+		}
+	}
+	return strings.Join(notes, "\n")
+}
+
+// leaveNote keeps what the agent is to be told at its first prompt in the console's folder.
+func leaveNote(dir, note string) error {
+	if dir == "" || note == "" {
+		return nil
+	}
+	if err := os.WriteFile(filepath.Join(dir, pendingNoteFile), []byte(note+"\n"), 0o600); err != nil {
+		return fmt.Errorf("leaving a note for the agent: %w", err)
+	}
+	return nil
 }
 
 // writeHookEvent writes one event as a file whose name sorts by when it happened.

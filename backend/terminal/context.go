@@ -55,6 +55,9 @@ type ContextSource interface {
 	Instructions(ctx context.Context, workspaceID string) (string, error)
 	// InstructionsPath is the stem the instruction files of a console in root are written to.
 	InstructionsPath(root string) string
+	// WorktreeBase is the branch the worktree at root was made from, "" when it is not an agent's
+	// worktree or none was recorded (AGT-041).
+	WorktreeBase(ctx context.Context, root string) string
 	// AgentPrompt is the prompt of one of the workspace's agents, by its id, for a console that
 	// works as it (AGT-031); "" when the agent is gone, switched off, of another workspace or has
 	// no prompt.
@@ -188,7 +191,9 @@ func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspa
 	extras.Folders, extras.Protected = grant.Dirs, protected.Held(grant.Protected)
 	// The folders' note and the protected commands ride with the instructions: a workspace with
 	// no instructions of its own still has something to say.
-	if text := withFolderNote(instructions, withFolderNote(grant.Note, protected.Note(extras.Protected))); text != "" {
+	// The worktree's base rides last: it is about this folder, not the workspace (AGT-041).
+	standing := withFolderNote(grant.Note, withFolderNote(protected.Note(extras.Protected), baseNote(source.WorktreeBase(ctx, root))))
+	if text := withFolderNote(instructions, standing); text != "" {
 		stem := source.InstructionsPath(root) + suffix
 		switch cli {
 		case "claude":
@@ -417,4 +422,18 @@ func writePrivate(path string, content []byte) error {
 		return fmt.Errorf("restricting %s: %w", filepath.Base(path), err)
 	}
 	return nil
+}
+
+// baseNote is the standing line a console in an agent's worktree is given about the branch the
+// worktree was made from (AGT-041): every CLI reads it, hooks or not, so an agent that was not told
+// at its prompt still looks before it trusts what it saw.
+func baseNote(base string) string {
+	if base == "" {
+		return ""
+	}
+	b := "`" + base + "`"
+	return "This console's worktree was made from " + b + ", which others may move while you work. Before you " +
+		"analyse code or start the app, run `git log --oneline HEAD.." + base + "`. If it lists commits, " + b +
+		" moved: when `git log --oneline " + base + "..HEAD` lists nothing, run `git merge --ff-only " + base +
+		"` and read again what changed; otherwise tell the person, and do not merge."
 }
