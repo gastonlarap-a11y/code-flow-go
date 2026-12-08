@@ -225,6 +225,9 @@ var newSincePort = []string{
 	"list_context_folders",
 	"upsert_context_folder",
 	"delete_context_folder",
+	// A workspace's configuration as one file, written and read back (09-workspace-scoped.md WS-014).
+	"export_workspace_config",
+	"import_workspace_config",
 	"preview_folder_context",
 	"git_last_fetch",
 	"set_project_fetch_on_open",

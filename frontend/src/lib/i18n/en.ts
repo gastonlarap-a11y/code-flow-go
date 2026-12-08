@@ -2348,6 +2348,21 @@ export const en = {
   "settings.contextFolderFileUnreadable": "left out: cannot be read",
   "settings.contextFolderFileBudget": "left out: the context is full",
   "settings.contextFolderFileCut": "{chars}, cut",
+  "settings.workspaceConfig": "Configuration as a file",
+  "settings.workspaceConfigHint":
+    "Writes what this workspace's agents are told and allowed — instructions, protected and allowed commands, agents, pipelines, context folders and the list of skills — to a JSON file, to keep under version control or take to another machine. Importing adds and replaces what the file names and removes nothing. MCP servers are not in the file: their environment is where a token is kept.",
+  "settings.workspaceConfigExport": "Export…",
+  "settings.workspaceConfigImport": "Import…",
+  "settings.workspaceConfigImportConfirm":
+    "Importing replaces what the file names — the instructions, an agent with the same role, a pipeline with the same name, a folder with the same path — and leaves everything else as it is. Continue?",
+  "settings.workspaceConfigExported": "Saved to {path}: {agents} agent(s), {pipelines} pipeline(s), {folders} context folder(s), {skills} skill(s).",
+  "settings.workspaceConfigImported":
+    "Imported: {texts} text(s) replaced, {agents} agent(s), {pipelines} pipeline(s), {folders} context folder(s), {skills} skill(s) installed.",
+  "settings.workspaceConfigSkipped": "Not applied — the rest of the file was:",
+  "settings.workspaceConfigKindAgent": "Agent",
+  "settings.workspaceConfigKindPipeline": "Pipeline",
+  "settings.workspaceConfigKindFolder": "Context folder",
+  "settings.workspaceConfigKindSkill": "Skill",
   "settings.contextFolders": "Context folders",
   "settings.contextFoldersHint":
     "Folders outside the repository that this workspace's agents can reach by themselves: architecture notes, a repository of templates, a sibling repository. Each agent is told what every folder is for and decides when to read it, so you do not have to say it in every request. They reach Claude and Codex consoles that get their context, and the tasks that run in the background.",
