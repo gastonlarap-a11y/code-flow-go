@@ -141,14 +141,59 @@ func TestAnAntigravityConsoleIsHeldByItsSessionsSettings(t *testing.T) {
 		})
 	}
 
-	t.Run("nothing to hold writes nothing", func(t *testing.T) {
+	// The alternate screen has no scrollback: a console scrolled up showed only agy's last screen.
+	screenOf := func(t *testing.T, dir string) map[string]json.RawMessage {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, agySettingsFile))
+		require.NoError(t, err)
+		var settings map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(raw, &settings))
+		return settings
+	}
+
+	t.Run("with no rules to hold, agy is still kept out of the alternate screen", func(t *testing.T) {
 		dir := t.TempDir()
 
 		command, err := prepareAgySettings("agy", dir, nil, nil, "")
 
 		require.NoError(t, err)
-		assert.Equal(t, "agy", command)
-		assert.NoFileExists(t, filepath.Join(dir, agySettingsFile))
+		assert.Equal(t, "agy --settings '"+filepath.Join(dir, agySettingsFile)+"'", command)
+		assert.Equal(t, map[string]json.RawMessage{"altScreenMode": json.RawMessage(`"never"`)}, screenOf(t, dir))
+	})
+
+	t.Run("the screen setting rides beside the rules", func(t *testing.T) {
+		dir := t.TempDir()
+
+		_, err := prepareAgySettings("agy", dir, deny, ask, "")
+
+		require.NoError(t, err)
+		settings := screenOf(t, dir)
+		assert.JSONEq(t, `"never"`, string(settings["altScreenMode"]))
+		assert.Contains(t, settings, "permissions")
+	})
+
+	t.Run("a screen the person chose in agy is left to stand", func(t *testing.T) {
+		saved := filepath.Join(t.TempDir(), agyUserSettingsFile)
+		require.NoError(t, os.WriteFile(saved, []byte(`{"altScreenMode":"always"}`), 0o600))
+
+		t.Run("with nothing else to say, nothing is written", func(t *testing.T) {
+			dir := t.TempDir()
+
+			command, err := prepareAgySettings("agy", dir, nil, nil, saved)
+
+			require.NoError(t, err)
+			assert.Equal(t, "agy", command)
+			assert.NoFileExists(t, filepath.Join(dir, agySettingsFile))
+		})
+
+		t.Run("beside rules, the file does not name a screen", func(t *testing.T) {
+			dir := t.TempDir()
+
+			_, err := prepareAgySettings("agy", dir, deny, ask, saved)
+
+			require.NoError(t, err)
+			assert.NotContains(t, screenOf(t, dir), "altScreenMode")
+		})
 	})
 }
 

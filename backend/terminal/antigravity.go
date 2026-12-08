@@ -23,9 +23,14 @@ import (
 //   - It takes no positional prompt: the opening goes with `--prompt-interactive`.
 //   - `--continue` resumes the most recent conversation of *any* folder, so a console is resumed
 //     by the id of the last conversation of its own (agyResume).
-//   - `--settings` takes a file of settings "for this session only, never saved", which is how a
-//     console is held to the workspace's protected commands and read-only folders without anything
-//     being written into the repository or into `~/.gemini` (prepareAgySettings).
+//   - `--settings` takes a file of settings "for this session only, never saved", laid over the
+//     saved ones (measured on 1.5.26: a folder trusted in `~/.gemini` stays trusted). It is how a
+//     console is held to the workspace's protected commands and read-only folders, and kept out of
+//     the alternate screen, without anything being written into the repository or into `~/.gemini`
+//     (prepareAgySettings).
+//   - By default agy draws in the alternate screen (`ESC[?1049h`), which has no scrollback: scrolled
+//     up, a console showed only agy's last screen. `altScreenMode: "never"` keeps it in the normal
+//     screen, where a resize redraws only its live region and everything printed stays scrollable.
 //
 // What it is not handed: MCP servers and the code map, which agy only reads from its own saved
 // configuration (`agy mcp add`), and the state hooks, which it only reads from a `hooks.json` in
@@ -42,6 +47,9 @@ const (
 	// agyHistoryTail bounds how much of the history is read to find a folder's last conversation:
 	// the file only grows, and the one looked for is near its end.
 	agyHistoryTail = 512 << 10
+	// agyNoAltScreen is the `altScreenMode` that keeps agy out of the alternate screen. The values
+	// were tried against 1.5.26: "inline", "off", "auto" and false are refused, "never" is taken.
+	agyNoAltScreen = "never"
 )
 
 // AntigravityHome is agy's folder under a user's home: its saved settings and its history.
@@ -221,24 +229,30 @@ type agyPermissions struct {
 	Deny  []string `json:"deny,omitempty"`
 }
 
-// agySavedPermissions are the rules the person saved in agy's own settings; none when the file is
-// missing, unreadable or says nothing about them.
-func agySavedPermissions(userSettings string) agyPermissions {
-	var saved struct {
-		Permissions agyPermissions `json:"permissions"`
-	}
+// agySaved is what a console's settings read from the ones the person saved in agy itself.
+type agySaved struct {
+	Permissions agyPermissions `json:"permissions"`
+	// AltScreenMode is the person's own choice of screen, nil when they made none.
+	AltScreenMode json.RawMessage `json:"altScreenMode"`
+}
+
+// agySavedSettings is what the person saved in agy's own settings; nothing when the file is
+// missing, unreadable or says nothing about it.
+func agySavedSettings(userSettings string) agySaved {
+	var saved agySaved
 	if userSettings == "" {
-		return saved.Permissions
+		return saved
 	}
 	raw, err := os.ReadFile(userSettings) //nolint:gosec // G304: agy's own settings, under the user's home
 	if err != nil || json.Unmarshal(raw, &saved) != nil {
-		return agyPermissions{}
+		return agySaved{}
 	}
-	return saved.Permissions
+	return saved
 }
 
 // prepareAgySettings answers command with the session's settings handed to it: the person is asked
-// before a command in ask runs, and a write deny names is refused (AGT-028, AGT-030, AGT-039).
+// before a command in ask runs, and a write deny names is refused (AGT-028, AGT-030, AGT-039); and
+// agy stays out of the alternate screen unless the person chose a screen of their own (AGT-040).
 // A command that is not agy's, or brings settings of its own, is answered untouched.
 //
 // The person's own saved rules are written into the file beside these. agy does not say whether a
@@ -246,13 +260,24 @@ func agySavedPermissions(userSettings string) agyPermissions {
 // measured without changing the person's settings: carried along, their rules hold either way, and
 // a rule said twice is one rule.
 func prepareAgySettings(command, dir string, deny, ask []string, userSettings string) (string, error) {
-	if !agyHoldable(command) || len(deny)+len(ask) == 0 {
+	if !agyHoldable(command) {
 		return command, nil
 	}
-	permissions := agySavedPermissions(userSettings)
-	permissions.Ask = union(permissions.Ask, ask)
-	permissions.Deny = union(permissions.Deny, deny)
-	raw, err := json.MarshalIndent(map[string]any{"permissions": permissions}, "", "  ")
+	saved := agySavedSettings(userSettings)
+	settings := map[string]any{}
+	if len(deny)+len(ask) > 0 {
+		permissions := saved.Permissions
+		permissions.Ask = union(permissions.Ask, ask)
+		permissions.Deny = union(permissions.Deny, deny)
+		settings["permissions"] = permissions
+	}
+	if saved.AltScreenMode == nil {
+		settings["altScreenMode"] = agyNoAltScreen
+	}
+	if len(settings) == 0 {
+		return command, nil
+	}
+	raw, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return "", fmt.Errorf("encoding the console's agy settings: %w", err)
 	}
