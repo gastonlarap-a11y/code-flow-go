@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-react";
+import { Folder, type LucideIcon } from "lucide-react";
 import { useUiStore } from "../../state/uiStore";
 import { useRepoStore } from "../../state/repoStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -82,6 +82,7 @@ export function ModuleTabs() {
   const t = useT();
   const activeView = useUiStore((s) => s.activeView);
   const setActiveView = useUiStore((s) => s.setActiveView);
+  const openCommandPalette = useUiStore((s) => s.openCommandPalette);
   const project = useWorkspaceStore((s) => s.activeProject());
   const uncommitted = useRepoStore((s) => uncommittedCount(s.status));
   // A plain folder is a supported project (GIT-039), and the history views have nothing to show in
@@ -100,6 +101,21 @@ export function ModuleTabs() {
       aria-label={t("nav.projectSections", { project: project.name })}
       className={`@container flex h-10 shrink-0 items-center overflow-hidden px-1.5 ${CARD}`}
     >
+      {/* Whose sections these are. The column says it too, but not once it is folded to its icons,
+          and this is where the eye already is. A click lists the workspace's other repositories. */}
+      <Tooltip label={project.local_path} placement="bottom">
+        <button
+          type="button"
+          onClick={() => openCommandPalette("projects")}
+          aria-label={t("nav.switchProject", { project: project.name })}
+          className="cf-focusable mr-1.5 flex h-7 max-w-44 shrink-0 items-center gap-1.5 rounded-md border-r border-[var(--cf-border)] pl-1.5 pr-2.5 text-ui font-semibold text-[var(--cf-text)] hover:bg-overlay-hover"
+        >
+          <Folder size={14} className="shrink-0" style={{ color: project.color }} aria-hidden />
+          <span aria-hidden className="truncate @max-[760px]:hidden">
+            {project.name}
+          </span>
+        </button>
+      </Tooltip>
       {/* The scroller sits inside the card so its edge fades do not fade the card's own border. */}
       <div ref={fadeRef} className="cf-scroll-fades flex h-full min-w-0 flex-1 items-center overflow-x-auto overflow-y-hidden">
         {PROJECT_GROUPS.map((group) => (

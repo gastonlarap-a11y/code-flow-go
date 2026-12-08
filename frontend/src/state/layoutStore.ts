@@ -65,8 +65,13 @@ export const LAYOUT_DEFAULTS: Record<LayoutKey, number> = {
   dbmlEditorWidth: 420,
 };
 
+/** The navigation column folded to its rail of icons. A flag, not a width: the rail's width is fixed. */
+const NAV_COLLAPSED_KEY = "layout_nav_collapsed";
+
 interface LayoutState {
   sizes: Record<LayoutKey, number>;
+  navCollapsed: boolean;
+  setNavCollapsed: (collapsed: boolean) => void;
   init: () => Promise<void>;
   /** Live update while dragging — cheap, no disk write. */
   setSize: (key: LayoutKey, value: number) => void;
@@ -76,6 +81,12 @@ interface LayoutState {
 
 export const useLayoutStore = create<LayoutState>((set) => ({
   sizes: { ...LAYOUT_DEFAULTS },
+  navCollapsed: false,
+
+  setNavCollapsed: (collapsed) => {
+    set({ navCollapsed: collapsed });
+    void setSetting(NAV_COLLAPSED_KEY, collapsed ? "true" : "false");
+  },
 
   init: async () => {
     const loaded = await Promise.all(
@@ -85,7 +96,8 @@ export const useLayoutStore = create<LayoutState>((set) => ({
         return [key, Number.isFinite(num) ? num : LAYOUT_DEFAULTS[key]] as const;
       }),
     );
-    set({ sizes: Object.fromEntries(loaded) as Record<LayoutKey, number> });
+    const collapsed = await getSetting(NAV_COLLAPSED_KEY).catch(() => null);
+    set({ sizes: Object.fromEntries(loaded) as Record<LayoutKey, number>, navCollapsed: collapsed === "true" });
   },
 
   setSize: (key, value) => set((s) => ({ sizes: { ...s.sizes, [key]: value } })),

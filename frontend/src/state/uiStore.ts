@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { VcsProvider } from "../types/domain";
 import type { ModuleId } from "../lib/modules";
 import type { SettingsSectionId } from "../lib/settingsSections";
+import { pushRecent } from "../lib/ui/recentProjects";
 
 /**
  * Which module is on screen.
@@ -61,6 +62,11 @@ interface UiState {
   /** What the field starts with. The command bar in the header is a real input: whatever was typed
    * there has to survive the hand-off to the overlay, or the first keystroke is eaten. */
   commandPaletteQuery: string;
+  /** The palette rows picked this session, newest first, by their key. Listed under "Recent" when
+   * the field is empty. Kept for the session only: a list of what was just done is worth having
+   * across palette openings, and not worth a setting that outlives the rows it names. */
+  paletteRecent: string[];
+  rememberPaletteItem: (key: string) => void;
   shortcutsModalOpen: boolean;
   /** "Review a PR from its link" — reachable from the title bar, the command palette, the
    * sidebar and a shortcut, none of which own the modal, so it lives here and is rendered once
@@ -101,6 +107,8 @@ export const useUiStore = create<UiState>((set) => ({
   commandPaletteOpen: false,
   commandPaletteScope: "all",
   commandPaletteQuery: "",
+  paletteRecent: [],
+  rememberPaletteItem: (key) => set((s) => ({ paletteRecent: pushRecent(s.paletteRecent, key) })),
   shortcutsModalOpen: false,
   prLinkModalOpen: false,
   toggleContextPanel: () => set((s) => ({ contextPanelOpen: !s.contextPanelOpen })),
