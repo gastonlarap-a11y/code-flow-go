@@ -174,14 +174,29 @@ body {
   user-select: none;
 }
 
+/* Thin and quiet until reached for: an 8px gutter whose thumb is drawn 4px wide inside a transparent
+ * border, in the border colour, and turns the muted text colour (3:1 or more on every theme's
+ * surface) under the pointer. Only the `-webkit-` pseudo-elements: WKWebView and WebView2 both
+ * honour them, while Chromium ignores all of them as soon as `scrollbar-width` or `scrollbar-color`
+ * is set anywhere up the tree. */
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-thumb {
   background: var(--cf-border);
+  background-clip: padding-box;
+  border: 2px solid transparent;
   border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--cf-text-muted);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 ::-webkit-scrollbar-track {
@@ -213,6 +228,40 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .cf-interactive {
     transition: none;
+  }
+}
+
+/* A modal's arrival. Modal and PickerModal used to appear in one frame over a scrim that appeared in
+ * the same frame. `@starting-style` gives both a first frame to come from — the scrim fades in, the
+ * panel fades in 4px higher and a hair smaller — with no JavaScript and nothing to unmount on
+ * close (a dialog that leaves just goes; the eye is on what is under it by then). The scrim blurs
+ * what it covers by 2px: enough to set the dialog apart from a busy view, not enough to hide it.
+ * Reduce Motion keeps the fade and drops the movement. */
+.cf-scrim {
+  background-color: color-mix(in oklab, black calc(var(--cf-overlay-scrim) * 100%), transparent);
+  backdrop-filter: blur(2px);
+  transition: opacity 140ms ease-out;
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.cf-dialog-enter {
+  transition:
+    opacity 140ms ease-out,
+    transform 140ms ease-out;
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cf-dialog-enter {
+    transition: opacity 140ms ease-out;
+    @starting-style {
+      transform: none;
+    }
   }
 }
 
@@ -492,6 +541,17 @@ body.cf-dragging * {
 
 /* The editor's tab strip scrolls sideways when tabs overflow, but a 10px bar (the app-wide
    default) would eat a third of a 36px tab row — keep it hairline and out of the way. */
+/* A strip with tabs beyond one of its edges fades out there (`useScrollFades`, `lib/ui/scrollFades.ts`). */
+.cf-scroll-fades[data-fade-start] {
+  mask-image: linear-gradient(to right, transparent, black 24px);
+}
+.cf-scroll-fades[data-fade-end] {
+  mask-image: linear-gradient(to left, transparent, black 24px);
+}
+.cf-scroll-fades[data-fade-start][data-fade-end] {
+  mask-image: linear-gradient(to right, transparent, black 24px, black calc(100% - 24px), transparent);
+}
+
 .cf-tab-strip::-webkit-scrollbar {
   height: 3px;
 }

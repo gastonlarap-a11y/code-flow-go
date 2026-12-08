@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link2, MessageCircle, ShieldCheck, Sparkles, Zap } from "lucide-react";
 import { Tooltip } from "../common/Tooltip";
 import { useUiStore } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { usePrStore } from "../../state/prStore";
 import { useT } from "../../state/languageStore";
+import { useLatestRef } from "../../lib/ui/useLatestRef";
 
 const MENU_ITEM =
   "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-body text-[var(--cf-text)] hover:bg-overlay-hover disabled:opacity-40 disabled:hover:bg-transparent";
@@ -17,6 +18,16 @@ function AiActionsList({ onClose }: { onClose: () => void }) {
   const project = useWorkspaceStore((s) => s.activeProject());
   const selectedPr = usePrStore((s) => s.selectedPr);
   const reviewPr = usePrStore((s) => s.reviewPr);
+  const onCloseRef = useLatestRef(onClose);
+
+  // Escape closes it, as it does WorkspaceMenu and the usage popover; a click outside already did.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCloseRef.current();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onCloseRef]);
 
   const openChat = () => {
     openAiPanel();

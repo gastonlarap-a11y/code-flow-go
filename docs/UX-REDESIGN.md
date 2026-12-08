@@ -729,3 +729,65 @@ folder's row without the history sections, Settings hiding the row, the row's me
 resized, and the row in both languages either side of 760px. The same build in a `WKWebView`, the
 engine the application runs on: the column, the row, its collapse under 760px and the row's menu
 draw and answer the same. **Not checked**: Windows.
+
+### IV.9 Cohesion, after a review of the renderer (2026-12-08, against 3.46.0)
+
+A frontend agent reviewed the renderer and proposed three phases. Every claim was checked against
+the code: all were true but one, a mention of the work items view, removed in 3.46.0. The person
+chose to apply all three, one change each, and to release them together. This is the first.
+
+- **One defect.** The agent board's columns were `bg-[var(--cf-overlay-hover)]`. That step is an
+  opacity (`0.05`), so the rule was invalid and painted nothing. They now use `bg-overlay-hover`,
+  and `scripts/ui-conventions.test.mjs` refuses any overlay step used as a colour.
+- **Every view wears `CARD`.** Agents, Schema, Diagrams and the code map were the four left flush
+  against the ambient background, against §II.4's closing rule. EditorPane still writes the chrome
+  out, and its comment now says why: a focused group's border wears the accent, and `CARD` fixes
+  the border colour.
+- **One header height, h-9.** That is `PanelHeader`'s height, which its own comment already named
+  as the rule. It replaces the h-8 of the terminal dock, the h-10 of Agents and the h-11 of
+  Settings, and the padding-sized bars of Diagrams, Changes and a Graph commit's file.
+- **The context-panel toggle says when there is none** (`lib/contextPanels.ts`, `hasContextPanel`).
+  Six views have no context column (Home, Schema, Diagrams, the code map, Agents, DB connections).
+  There the toggle is dimmed, unpressed, does nothing, and its tooltip says "This view has no
+  context panel". It is `aria-disabled` rather than `disabled`, because a disabled button gets no
+  pointer events and its tooltip would never show.
+- **Motion.**
+  - One `MotionConfig reducedMotion="user"` wraps the app. With Reduce Motion on, motion 14.14
+    skips its positional keys, `width` and `height` among them, so the AI panel and the dock stop
+    sliding and only fade. They were the two components without `useReducedMotion`.
+  - Modal and PickerModal enter with `@starting-style`: the scrim fades in, the panel fades in from
+    4px higher at 98.5% scale over 140ms, and the scrim blurs what it covers by 2px. Reduce Motion
+    keeps the fade. Measured in Chrome: opacity 0 → 1 in about 140ms.
+- **The AI actions menu closes on Escape**, like WorkspaceMenu and the usage popover.
+- **Scrollbars.** The gutter is 8px with a 4px thumb drawn inside a transparent border. The thumb
+  turns the muted text colour under the pointer. Only the `-webkit-` pseudo-elements are used:
+  Chromium (WebView2) ignores them once `scrollbar-width` or `scrollbar-color` is set.
+- **Tab strips fade where tabs go on.** This covers the module row, the editor's tabs and the API
+  client's tabs (`lib/ui/scrollFades.ts`, `.cf-scroll-fades`).
+  - The module row scrolls inside its card, so the fade does not fade the card's border.
+  - Measured with the row squeezed to 140px: at the start only the end fades, in the middle both
+    ends fade, and at the end only the start fades.
+- **`EmptyState` takes an action**, used four times:
+  - "New agent" in Agents;
+  - "New schema" in Schema;
+  - "New diagram" in Diagrams;
+  - "Home" where a repository is needed and none is open. Adding a repository already has two
+    handlers, and Home holds both.
+- **`ResizeHandle` is a window splitter**: `role="separator"`, an orientation, its size and bounds,
+  and focusable. The arrow keys move it 16px (64px with Shift), with `invert` flipping them as it
+  flips a drag, and Home and End go to the bounds (`lib/ui/resizeKeys.ts`). Under the pointer or
+  the keyboard the hairline becomes a pill.
+
+**Checked** in the server-mode build in Chrome, in the dark and light themes, against a throwaway
+workspace:
+- the four cards and their empty states;
+- the board's columns, now painted;
+- the dimmed toggle and its tooltip;
+- Settings' and the dock's headers;
+- the modal's entrance, sampled each frame;
+- Escape on the AI actions menu;
+- the AI panel's separator moved from the keyboard;
+- the editor with no CSP violation.
+
+**Not checked**: Reduce Motion (Chrome under automation cannot emulate it; it rests on motion's
+source), the native `WKWebView` window (the scrollbars, the blur, `@starting-style`), Windows.

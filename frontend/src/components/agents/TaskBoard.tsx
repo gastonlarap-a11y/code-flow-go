@@ -218,7 +218,7 @@ export function TaskBoard({
       ) : (
         <div className="grid min-h-0 flex-1 grid-cols-5 gap-2 overflow-auto p-3">
           {TASK_COLUMNS.map((column) => (
-            <section key={column} aria-label={t(COLUMN_LABEL[column])} className="flex min-h-0 min-w-0 flex-col rounded-lg bg-[var(--cf-overlay-hover)]">
+            <section key={column} aria-label={t(COLUMN_LABEL[column])} className="flex min-h-0 min-w-0 flex-col rounded-lg bg-overlay-hover">
               <h2 className="flex shrink-0 items-center gap-2 px-3 py-2 text-ui font-semibold">
                 <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: COLUMN_COLOR[column] }} />
                 {t(COLUMN_LABEL[column])}

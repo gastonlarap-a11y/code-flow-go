@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useScrollFades } from "../../lib/ui/scrollFades";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { IconButton } from "../common/IconButton";
@@ -29,6 +30,15 @@ export function RequestTabs() {
   const hoveredKey = useRowHoverStore((s) => s.key);
 
   const stripRef = useRef<HTMLDivElement>(null);
+  const fadeRef = useScrollFades();
+  // The strip's own ref, and the fades' — stable, so React does not detach and reattach it each render.
+  const stripCallback = useCallback(
+    (node: HTMLDivElement | null) => {
+      stripRef.current = node;
+      fadeRef(node);
+    },
+    [fadeRef],
+  );
   const [protocolMenu, setProtocolMenu] = useState<{ left: number; top: number } | null>(null);
   const tabRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
@@ -57,11 +67,11 @@ export function RequestTabs() {
   return (
     <div className="flex shrink-0 items-stretch border-b border-[var(--cf-border)] bg-[var(--cf-bg)]">
       <div
-        ref={stripRef}
+        ref={stripCallback}
         onWheel={onWheel}
         role="tablist"
         aria-label={t("api.openRequests")}
-        className="cf-tab-strip flex min-w-0 flex-1 items-stretch overflow-x-auto"
+        className="cf-tab-strip cf-scroll-fades flex min-w-0 flex-1 items-stretch overflow-x-auto"
       >
         {openTabs.map((tab) => {
           const active = tab.id === activeTabId;

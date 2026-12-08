@@ -81,6 +81,20 @@ export function handPickedHovers(source) {
   }));
 }
 
+/**
+ * An overlay step used as a colour — `bg-[var(--cf-overlay-hover)]`. The steps in `index.css` are
+ * opacities (`0.05`), so a background set to one is invalid CSS and paints nothing; the utilities
+ * over them (`bg-overlay-hover`) mix the opacity into a colour.
+ */
+const OVERLAY_AS_COLOUR = /(?:[a-z-]+:)*bg-\[var\(--cf-overlay-[a-z]+\)\]/g;
+
+export function overlaysAsColour(source) {
+  return [...source.matchAll(OVERLAY_AS_COLOUR)].map((match) => ({
+    value: match[0],
+    line: source.slice(0, match.index).split("\n").length,
+  }));
+}
+
 export function pixelTextSizes(source) {
   return [...source.matchAll(PIXEL_TEXT)].map((match) => ({
     value: match[0],

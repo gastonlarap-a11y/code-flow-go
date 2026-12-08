@@ -720,6 +720,7 @@ export const es = {
   "nav.short.codemap": "Mapa",
   "nav.short.dbconnections": "Bases",
   "nav.contextPanel": "Panel de contexto",
+  "nav.contextPanelNone": "Esta vista no tiene panel de contexto",
   "nav.moduleWithBadge": "{module} ({count})",
 
   "api.title": "Cliente API",
@@ -2925,6 +2926,7 @@ export const es = {
   "common.cancel": "Cancelar",
   "common.create": "Crear",
   "common.close": "Cerrar",
+  "common.resizeHandle": "Cambiar tamaño",
   "common.delete": "Eliminar",
   "common.confirm": "Confirmar",
   "common.gotIt": "Entendido",

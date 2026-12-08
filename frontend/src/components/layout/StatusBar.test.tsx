@@ -9,6 +9,7 @@ vi.mock("../../lib/ipc/commands", () => ({ usageSnapshot: vi.fn(() => new Promis
 
 const { useWorkspaceStore } = await import("../../state/workspaceStore");
 const { useRepoStore } = await import("../../state/repoStore");
+const { useUiStore } = await import("../../state/uiStore");
 const { StatusBar } = await import("./StatusBar");
 const { CommandHeader } = await import("./CommandHeader");
 
@@ -57,6 +58,33 @@ describe("StatusBar", () => {
     const workspaceTrigger = screen.getByRole("button", { name: /Acme/ });
     fireEvent.click(workspaceTrigger);
     expect(workspaceTrigger.nextElementSibling?.className).toContain("bottom-full");
+  });
+
+  it("closes the AI actions menu on Escape", () => {
+    render(<StatusBar />);
+    fireEvent.click(screen.getByRole("button", { name: t("titlebar.aiActions") }));
+    expect(screen.queryByRole("button", { name: t("titlebar.openChat") })).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(screen.queryByRole("button", { name: t("titlebar.openChat") })).toBeNull();
+  });
+
+  it("toggles the context panel only in a view that has one", () => {
+    useUiStore.setState({ activeView: "changes", contextPanelOpen: true });
+    const { rerender } = render(<StatusBar />);
+    const toggle = screen.getByRole("button", { name: t("nav.contextPanel") });
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(toggle);
+    expect(useUiStore.getState().contextPanelOpen).toBe(false);
+
+    useUiStore.setState({ activeView: "agents", contextPanelOpen: false });
+    rerender(<StatusBar />);
+    const none = screen.getByRole("button", { name: t("nav.contextPanelNone") });
+    expect(none.getAttribute("aria-disabled")).toBe("true");
+    expect(none.getAttribute("aria-pressed")).toBeNull();
+    fireEvent.click(none);
+    expect(useUiStore.getState().contextPanelOpen).toBe(false);
   });
 });
 

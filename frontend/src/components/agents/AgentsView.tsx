@@ -31,6 +31,7 @@ import { PresetsDialog } from "./PresetsDialog";
 import { StateDot } from "./StateDot";
 import { WorktreeDialog } from "./WorktreeDialog";
 import type { LucideIcon } from "lucide-react";
+import { CARD } from "../common/panelChrome";
 
 const LAYOUTS: { id: AgentLayout; icon: LucideIcon; label: TranslationKey }[] = [
   { id: "auto", icon: LayoutGrid, label: "agents.layout.auto" },
@@ -106,8 +107,8 @@ export function AgentsView() {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div role="toolbar" aria-label={t("agents.title")} className="flex h-10 shrink-0 items-center gap-1.5 border-b border-[var(--cf-border)] px-3">
+    <div className={`flex h-full min-h-0 flex-col overflow-hidden ${CARD}`}>
+      <div role="toolbar" aria-label={t("agents.title")} className="flex h-9 shrink-0 items-center gap-1.5 border-b border-[var(--cf-border)] px-3">
         <LayoutPanelLeft size={15} className="text-[var(--cf-group-tools)]" aria-hidden />
         <h1 className="mr-2 text-ui font-semibold">{t("agents.title")}</h1>
         <Tabs
@@ -159,7 +160,15 @@ export function AgentsView() {
         />
       ) : sessions.length === 0 ? (
         <div className="flex min-h-0 flex-1 items-center justify-center">
-          <EmptyState icon={LayoutPanelLeft} title={t("agents.empty")} />
+          <EmptyState
+            icon={LayoutPanelLeft}
+            title={t("agents.empty")}
+            action={
+              <Button variant="primary" size="sm" icon={Plus} onClick={() => setDialog({ kind: "new" })}>
+                {t("agents.new")}
+              </Button>
+            }
+          />
         </div>
       ) : (
         <div className="flex min-h-0 flex-1">

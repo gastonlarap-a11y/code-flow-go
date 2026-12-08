@@ -15,7 +15,7 @@ const ICONS = {
 const COLORS = {
   error: "var(--cf-danger)",
   success: "var(--cf-success)",
-  info: "var(--cf-accent)",
+  info: "var(--cf-info)",
 };
 
 function ToastItem({ toast }: { toast: ToastData }) {

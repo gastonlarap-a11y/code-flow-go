@@ -719,6 +719,7 @@ export const en = {
   "nav.short.codemap": "Map",
   "nav.short.dbconnections": "Databases",
   "nav.contextPanel": "Context panel",
+  "nav.contextPanelNone": "This view has no context panel",
   "nav.moduleWithBadge": "{module} ({count})",
 
   "api.title": "API Client",
@@ -2923,6 +2924,7 @@ export const en = {
   "common.cancel": "Cancel",
   "common.create": "Create",
   "common.close": "Close",
+  "common.resizeHandle": "Resize",
   "common.delete": "Delete",
   "common.confirm": "Confirm",
   "common.gotIt": "Got it",
