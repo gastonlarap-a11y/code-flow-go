@@ -239,8 +239,10 @@ su motivo:
 
 ### Pendiente, y por qué
 
-- **Renombrar un espacio de trabajo no es posible en ninguna parte.** No falta la UI: no existe el
-  comando en el sidecar. Se crean, se borran y se recolorean; el nombre queda como se escribió.
+- ~~**Renombrar un espacio de trabajo no es posible en ninguna parte.**~~ **Resuelto después.**
+  Existe `rename_workspace` (`backend/workspaces/commands.go`, regla `WS-009` en
+  `09-workspace-scoped.md`: recorta el nombre y rechaza uno vacío) y se usa desde Ajustes →
+  Proyectos ("Renombrar el espacio de trabajo").
 - **El `release.yml` recortado nunca se ha cronometrado** contra el límite de 5 min de la §9, ni se
   ha comprobado que la app detecta la actualización (`update_download` + `.sha256`). Requiere una
   release con tag.
@@ -253,7 +255,10 @@ su motivo:
   formulario existente **sin tocarlo**; el id pasa a `integrations` y con él los tres deep-links que
   lo nombraban. Las pestañas eran además la forma equivocada: dicen "elige uno", y la pregunta real
   es "cuáles tienes configurados", que es una lista con estado en cada fila.
-- **§7.1, `workitems` en el registry. Hecho, pero no se muestra.** El registry gana la entrada y el
+- **§7.1, `workitems` en el registry. Superado.** El módulo se construyó después y se **eliminó en
+  3.46.0**, reemplazado por la historia de usuario que lee una revisión (`24-user-story.md`); hoy
+  ninguna entrada del registry usa `comingSoon`. Lo que sigue es el estado en el momento de escribir
+  esto. Hecho, pero no se muestra: el registry gana la entrada y el
   campo `comingSoon`, así que los `Record<ModuleId, …>` de `App.tsx` y `ContextPanel.tsx` ya tienen
   su hueco reservado y publicar el módulo será una entrada, no una búsqueda por cinco ficheros. Lo
   que **no** hace es aparecer en la navegación, ni en la paleta, ni en el ciclado: una fila muerta
