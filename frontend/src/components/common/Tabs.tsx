@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ActivePill } from "./ActivePill";
+import { Tooltip } from "./Tooltip";
 import { panelId, tabId } from "./tabIds";
 import { tabKeyResult, type TabActivation } from "../../lib/ui/tabActivation";
 import { useT } from "../../state/languageStore";
@@ -9,6 +10,8 @@ import type { TranslationKey } from "../../lib/i18n/translations";
 export interface TabOption<Id extends string = string> {
   id: Id;
   labelKey: TranslationKey;
+  /** The full name, as the tab's tooltip, when the label is a short form of it. */
+  titleKey?: TranslationKey;
   icon?: LucideIcon;
   disabled?: boolean;
   /** Count or status shown after the label — unread items, request count, and so on. */
@@ -65,8 +68,8 @@ export function Tabs<Id extends string>({
    * appears with no perceptible delay; when showing it costs something, arrowing through the strip
    * has to stop doing it. `manual` moves focus and waits for Enter or Space.
    *
-   * "Costs something" is not only latency. The AI panel's Analyze tab *starts a Claude run* when it
-   * mounts, so with automatic activation a single arrow key would spend money.
+   * "Costs something" is not only latency: a panel that loads from the backend on mount (the AI
+   * panel's PR review) would be loaded for every tab the arrow passes over.
    */
   activation?: TabActivation;
   /** Names the strip for assistive tech. Already translated. */
@@ -111,7 +114,7 @@ export function Tabs<Id extends string>({
       {options.map((option, index) => {
         const Icon = option.icon;
         const active = option.id === activeId;
-        return (
+        const tab = (
           <button
             key={option.id}
             id={tabId(layoutId, option.id)}
@@ -126,16 +129,18 @@ export function Tabs<Id extends string>({
             // activation the reachable tab is the focused one, which need not be the selected one.
             tabIndex={index === cursor ? 0 : -1}
             onClick={() => onSelect(option.id)}
-            className={`cf-focusable cf-interactive relative flex h-7 items-center gap-1.5 rounded-[var(--radius-control)] px-2.5 text-ui font-medium disabled:pointer-events-none disabled:opacity-50 ${
+            // `min-w-0` + `whitespace-nowrap`: a label that does not fit is cut with an ellipsis
+            // rather than broken onto a second line the button's fixed height cannot show.
+            className={`cf-focusable cf-interactive relative flex h-7 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] px-2.5 text-ui font-medium disabled:pointer-events-none disabled:opacity-50 ${
               active
                 ? "text-[var(--cf-accent)]"
                 : "text-[var(--cf-text-muted)] hover:text-[var(--cf-text)]"
             }`}
           >
             {active && <ActivePill layoutId={layoutId} />}
-            <span className="relative flex items-center gap-1.5">
-              {Icon && <Icon size={14} aria-hidden />}
-              {t(option.labelKey)}
+            <span className="relative flex min-w-0 items-center gap-1.5">
+              {Icon && <Icon size={14} className="shrink-0" aria-hidden />}
+              <span className="truncate">{t(option.labelKey)}</span>
               {option.badge !== undefined && option.badge !== "" ? (
                 <span
                   className={`rounded-full bg-[color-mix(in_oklab,currentColor_12%,transparent)] px-1.5 text-badge font-semibold ${
@@ -149,6 +154,13 @@ export function Tabs<Id extends string>({
               )}
             </span>
           </button>
+        );
+        return option.titleKey ? (
+          <Tooltip key={option.id} label={t(option.titleKey)} placement="bottom">
+            {tab}
+          </Tooltip>
+        ) : (
+          tab
         );
       })}
     </div>

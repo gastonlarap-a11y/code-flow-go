@@ -96,7 +96,11 @@ type fakeSource struct {
 	folders      FolderGrant
 	// agents are the workspace's agents' prompts by id (AGT-031).
 	agents map[string]string
+	// base is the branch the console's worktree was made from (AGT-041).
+	base string
 }
+
+func (f fakeSource) WorktreeBase(context.Context, string) string { return f.base }
 
 func (f fakeSource) AgentPrompt(_ context.Context, _, agentID string) (string, error) {
 	return f.agents[agentID], nil
@@ -481,4 +485,30 @@ func TestTheConfigurationFileIsReadableByItsOwnerOnly(t *testing.T) {
 	raw, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), "JIRA_TOKEN")
+}
+
+// AGT-041: a console in an agent's worktree is told, whatever its CLI, to look whether the branch
+// its worktree was made from moved before trusting what it reads.
+func TestAConsoleInAWorktreeIsToldToFollowItsBase(t *testing.T) {
+	t.Run("with a recorded base, last", func(t *testing.T) {
+		source := fakeSource{dir: t.TempDir(), instructions: "Be brief.", base: "main"}
+		_, _, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
+		require.NoError(t, err)
+		raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
+		require.NoError(t, err)
+		assert.True(t, strings.HasPrefix(string(raw), "Be brief."))
+		assert.True(t, strings.HasSuffix(string(raw), baseNote("main")+"\n"))
+		assert.Contains(t, baseNote("main"), "git log --oneline HEAD..main")
+		assert.Contains(t, baseNote("main"), "git merge --ff-only main")
+	})
+
+	t.Run("without one, nothing", func(t *testing.T) {
+		source := fakeSource{dir: t.TempDir(), instructions: "Be brief."}
+		_, _, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
+		require.NoError(t, err)
+		raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), "worktree was made from")
+		assert.Empty(t, baseNote(""))
+	})
 }

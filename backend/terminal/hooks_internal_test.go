@@ -1,7 +1,9 @@
 package terminal
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,7 +118,7 @@ func TestRunHookKeepsOnlyWhatTheStateNeeds(t *testing.T) {
 	input := `{"hook_event_name":"PermissionRequest","session_id":"s-1","tool_name":"Bash",` +
 		`"tool_input":{"command":"rm -rf node_modules"},"prompt":"a secret plan","cwd":"/w"}`
 
-	require.Equal(t, 0, RunHook([]string{dir}, strings.NewReader(input)))
+	require.Equal(t, 0, RunHook([]string{dir}, strings.NewReader(input), io.Discard, nil))
 
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
@@ -144,12 +146,68 @@ func TestRunHookNeverFailsTheAgent(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			assert.Equal(t, 0, RunHook(test.args, strings.NewReader(test.input)))
+			assert.Equal(t, 0, RunHook(test.args, strings.NewReader(test.input), io.Discard, nil))
 			if len(test.args) > 0 {
 				assert.Empty(t, drainHookEvents(test.args[0]))
 			}
 		})
 	}
+}
+
+// AGT-041: at a prompt the hook keeps the worktree up and tells the agent what that did, before the
+// event is written; a note left when the console started is told once, at the next of the two.
+func TestRunHookTellsTheAgentWhatItsWorktreeGained(t *testing.T) {
+	dir := t.TempDir()
+	var calledWith string
+	written := -1
+	follow := func(_ context.Context, cwd string) string {
+		calledWith = cwd
+		entries, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		written = len(entries)
+		return "CodeFlow: `main` moved."
+	}
+	require.NoError(t, leaveNote(dir, "CodeFlow: at start."))
+
+	var out strings.Builder
+	input := `{"hook_event_name":"UserPromptSubmit","session_id":"s-1","cwd":"/w/agent","prompt":"go on"}`
+	require.Equal(t, 0, RunHook([]string{dir}, strings.NewReader(input), &out, follow))
+
+	assert.Equal(t, "/w/agent", calledWith)
+	assert.Equal(t, 0, written, "the worktree is kept up before the event, which the turn's snapshot follows")
+	assert.Equal(t, "CodeFlow: at start.\nCodeFlow: `main` moved.\n", out.String())
+	assert.NoFileExists(t, filepath.Join(dir, pendingNoteFile), "a note is told once")
+	require.Len(t, drainHookEvents(dir), 1)
+}
+
+func TestRunHookSaysNothingWhenNothingMoved(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{"a prompt in a worktree that is current", `{"hook_event_name":"UserPromptSubmit","cwd":"/w"}`},
+		{"another event", `{"hook_event_name":"Stop","cwd":"/w"}`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var out strings.Builder
+			follow := func(context.Context, string) string { return "" }
+			require.Equal(t, 0, RunHook([]string{t.TempDir()}, strings.NewReader(test.input), &out, follow))
+			assert.Empty(t, out.String())
+		})
+	}
+}
+
+func TestRunHookTellsAStartNoteAtSessionStartWithoutFollowing(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, leaveNote(dir, "CodeFlow: at start."))
+	follow := func(context.Context, string) string {
+		t.Fatal("a session's start is kept up by the console, not again by the hook")
+		return ""
+	}
+	var out strings.Builder
+	require.Equal(t, 0, RunHook([]string{dir}, strings.NewReader(`{"hook_event_name":"SessionStart","cwd":"/w"}`), &out, follow))
+	assert.Equal(t, "CodeFlow: at start.\n", out.String())
 }
 
 func TestHookEventsAreReadInTheOrderTheyHappened(t *testing.T) {
@@ -263,4 +321,22 @@ func TestHookable(t *testing.T) {
 			assert.Equal(t, test.want, hookable(test.command))
 		})
 	}
+}
+
+// AGT-041: a console's worktree is kept up when it starts, and what that did waits for the agent.
+func TestAConsoleStartLeavesWhatItsWorktreeGainedForTheAgent(t *testing.T) {
+	r := &Registry{}
+	dir := t.TempDir()
+	r.followBase(t.Context(), "/w", dir) // no follower: nothing happens
+	assert.NoFileExists(t, filepath.Join(dir, pendingNoteFile))
+
+	var followed string
+	r.FollowBase(func(_ context.Context, cwd string) string { followed = cwd; return "CodeFlow: moved." })
+	r.followBase(t.Context(), "/w/agent", dir)
+	assert.Equal(t, "/w/agent", followed)
+	held, err := os.ReadFile(filepath.Join(dir, pendingNoteFile))
+	require.NoError(t, err)
+	assert.Equal(t, "CodeFlow: moved.\n", string(held))
+
+	r.followBase(t.Context(), "/w/agent", "") // a console with no folder of its own: kept up, nothing left
 }

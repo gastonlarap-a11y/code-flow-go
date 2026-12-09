@@ -9,6 +9,11 @@ export type ReviewScope = "working" | "branch";
 /** What a caller wants the review controls set to before the panel appears. */
 export interface ReviewIntent {
   scope?: ReviewScope;
+  /**
+   * The caller is a button that says "analyze": the run starts as soon as the section shows. Opening
+   * the tab never starts one — a review spends money, so it takes a click that asks for it.
+   */
+  run?: boolean;
 }
 
 interface AiPanelState {
@@ -27,6 +32,10 @@ interface AiPanelState {
    * section so switching tabs does not lose what was pasted; blank means none.
    */
   storyUrl: string;
+  /** A button asked for a run that the section has not started yet (`ReviewIntent.run`). */
+  runRequested: boolean;
+  /** Read the pending request and clear it, so one click is one run even under StrictMode. */
+  takeRunRequest: () => boolean;
 
   /** The user picked a tab. Only moves the tab — a pinned analysis stays pinned. */
   setTab: (tab: AiTab) => void;
@@ -73,13 +82,17 @@ interface AiPanelState {
  *
  * The analysis jobs themselves live in `jobsStore` and keep running regardless of what is shown.
  */
-export const useAiPanelStore = create<AiPanelState>((set) => ({
+export const useAiPanelStore = create<AiPanelState>((set, get) => ({
   tab: "chat",
   selectedJobId: null,
-  // The cheapest combination, and the only one that starts by itself: the working tree, with no
-  // story. Anything else is a deliberate click.
   scope: "working",
   storyUrl: "",
+  runRequested: false,
+  takeRunRequest: () => {
+    const requested = get().runRequested;
+    if (requested) set({ runRequested: false });
+    return requested;
+  },
   setTab: (tab) => set({ tab }),
   setScope: (scope) => set({ scope }),
   setStoryUrl: (storyUrl) => set({ storyUrl }),
@@ -87,6 +100,7 @@ export const useAiPanelStore = create<AiPanelState>((set) => ({
     set({
       tab: "analyze",
       selectedJobId: null,
+      runRequested: intent?.run === true,
       ...(intent?.scope === undefined ? {} : { scope: intent.scope }),
     }),
   showAnalyzeJob: (jobId) => set({ tab: "analyze", selectedJobId: jobId }),

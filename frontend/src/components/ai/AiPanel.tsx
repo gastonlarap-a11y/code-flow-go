@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
-import { GitPullRequest, MessageSquare, Plus, RotateCcw, ShieldCheck, Sparkles, X } from "lucide-react";
+import { GitPullRequest, Link2, MessageSquare, Plus, RotateCcw, ScanSearch, Sparkles, X } from "lucide-react";
 import { targetKey, type PrTarget } from "../../lib/prTarget";
 import { useUiStore } from "../../state/uiStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
@@ -45,15 +45,19 @@ export function AiPanel() {
   const tab = useAiPanelStore((s) => s.tab);
   const setTab = useAiPanelStore((s) => s.setTab);
   const toggle = useUiStore((s) => s.toggleAiPanel);
+  const openPrLinkModal = useUiStore((s) => s.openPrLinkModal);
 
   // The PR tab is disabled rather than hidden when there is nothing to review: a strip that changes
   // length as you work moves the other tabs under the pointer.
   const tabs = useMemo<TabOption<AiTab>[]>(
     () => [
-      { id: "chat", labelKey: "chat.title", icon: MessageSquare },
-      // One tab for the review of local changes, whichever diff it reads.
-      { id: "analyze", labelKey: "analyze.title", icon: ShieldCheck },
-      { id: "pr", labelKey: "ai.prReview", icon: GitPullRequest, disabled: !selectedPr },
+      // Short labels, the full name as the tooltip: the three long ones did not fit the panel at its
+      // usual width and broke inside their buttons.
+      { id: "chat", labelKey: "ai.tab.chat", titleKey: "chat.title", icon: MessageSquare },
+      // One tab for the review of local changes, whichever diff it reads. Not the shield: that is
+      // the Reviews view's icon, and the two are different places.
+      { id: "analyze", labelKey: "ai.tab.analyze", titleKey: "analyze.title", icon: ScanSearch },
+      { id: "pr", labelKey: "ai.tab.pr", titleKey: "ai.prReview", icon: GitPullRequest, disabled: !selectedPr },
     ],
     [selectedPr],
   );
@@ -146,14 +150,27 @@ export function AiPanel() {
               onSelect={setTab}
               layoutId={TABS_ID}
               label={t("ai.sections")}
-              // Manual: the Analyze tab starts a Claude run when it mounts, so an arrow key must
-              // move focus without committing to it. See `Tabs`.
+              // Manual: each tab mounts a section that loads something (a PR's diff, the review
+              // controls), so an arrow key moves focus without committing to it. See `Tabs`.
               activation="manual"
               className="shrink-0 border-b border-[var(--cf-border)] px-2 py-1"
             />
             <div {...tabPanelProps(TABS_ID, tab)} className="min-h-0 flex-1">
               {tab === "pr" && selectedPr ? (
                 <PrReviewSection target={{ kind: "project", projectId: project.id }} pr={selectedPr} />
+              ) : tab === "pr" ? (
+                // Reached by a button that means "a PR" while none is picked. It used to fall
+                // through to the chat under a greyed tab, which said nothing about why.
+                <EmptyState
+                  icon={GitPullRequest}
+                  title={t("ai.prPick")}
+                  subtitle={t("ai.prPickHint")}
+                  action={
+                    <Button variant="secondary" size="sm" icon={Link2} onClick={openPrLinkModal}>
+                      {t("prLink.menuItem")}
+                    </Button>
+                  }
+                />
               ) : tab === "analyze" ? (
                 <AnalyzeSection project={project} />
               ) : (

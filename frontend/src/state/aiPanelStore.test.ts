@@ -8,11 +8,22 @@ beforeEach(() => {
 });
 
 describe("the review controls", () => {
-  test("start on the cheapest combination, which is the only one that runs by itself", () => {
+  test("start on the cheapest combination, with no run asked for", () => {
     const state = useAiPanelStore.getState();
 
     expect(state.scope).toBe("working");
     expect(state.storyUrl).toBe("");
+    expect(state.runRequested).toBe(false);
+  });
+
+  test("showing the tab asks for no run; a button that means analyze does, once", () => {
+    useAiPanelStore.getState().showAnalyze();
+    expect(useAiPanelStore.getState().takeRunRequest()).toBe(false);
+
+    useAiPanelStore.getState().showAnalyze({ scope: "working", run: true });
+    expect(useAiPanelStore.getState().takeRunRequest()).toBe(true);
+    // Read once: StrictMode's second effect, or a re-render, finds nothing left to start.
+    expect(useAiPanelStore.getState().takeRunRequest()).toBe(false);
   });
 
   test("a caller that means a scope says so, and gets it", () => {

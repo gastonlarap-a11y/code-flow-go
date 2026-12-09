@@ -14,6 +14,7 @@ import { IconButton } from "../common/IconButton";
 import { Button } from "../common/Button";
 import { Tooltip } from "../common/Tooltip";
 import { StateDot } from "./StateDot";
+import { WorktreeFollowBadge } from "./WorktreeFollowBadge";
 
 // xterm, its addons and their CSS load with the first console, not with the app.
 const AgentTerminal = lazyRetry(() => import("./AgentTerminal").then((m) => ({ default: m.AgentTerminal })));
@@ -118,6 +119,7 @@ export function AgentPane({
             </span>
           </Tooltip>
         )}
+        {session.worktree && <WorktreeFollowBadge session={session} />}
         {takesAgent && session.agentName && (
           <Tooltip label={t("agents.worksAs", { agent: session.agentName })}>
             <span className="max-w-32 shrink-0 truncate rounded px-1.5 text-badge text-[var(--cf-text-muted)]">{session.agentName}</span>

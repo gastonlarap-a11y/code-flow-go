@@ -45,7 +45,7 @@
 :root {
   color-scheme: light dark;
 
-  --cf-bg: light-dark(#f7f7fb, #16161d);
+  --cf-bg: light-dark(#f3f3f8, #16161d);
   --cf-surface: light-dark(#ffffff, #1e1e27);
   /* The raised surface carries a trace of the accent — 4% of it, mixed in OKLCH so the result keeps
      the surface's lightness instead of drifting toward the accent's. It is what makes the whole app
@@ -53,7 +53,7 @@
      than as a tint. `codeThemes.applyThemeVars()` overwrites this per theme, and it re-derives the
      mix from that theme's own surface, so all 21 keep their identity. */
   --cf-surface-raised: light-dark(
-    color-mix(in oklch, #ffffff, var(--cf-accent) 4%),
+    color-mix(in oklch, #f8f8fb, var(--cf-accent) 4%),
     color-mix(in oklch, #262632, var(--cf-accent) 4%)
   );
   --cf-border: light-dark(#e7e7ef, #313140);
@@ -321,6 +321,10 @@ body {
     radial-gradient(ellipse 820px 620px at 102% -4%, var(--cf-ambient-2), transparent 60%),
     radial-gradient(ellipse 760px 520px at 46% 112%, var(--cf-ambient-3), transparent 62%),
     var(--cf-bg);
+}
+/* Settings → Appearance → Ambient background, off (`ambientStore`): the plain page colour. */
+:root[data-ambient="off"] .cf-ambient-bg::before {
+  background: var(--cf-bg);
 }
 
 /* Lightweight, GPU-only animations (opacity/transform) — no JS animation loop. */

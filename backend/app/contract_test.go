@@ -159,6 +159,8 @@ var newSincePort = []string{
 	"worktree_land",
 	// Whether a checkout's conflicts were left by that landing, for the conflict panel (GIT-057).
 	"landed_conflicts",
+	// A console's worktree kept up with the branch it was made from (22-agent-terminals.md AGT-041).
+	"worktree_sync",
 
 	// The change a saved review judged, for reading its findings in line (07-review-pipeline.md
 	// REVIEW-049).

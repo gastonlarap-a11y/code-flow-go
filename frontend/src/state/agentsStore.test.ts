@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { TerminalStatus } from "../types/domain";
+import type { TerminalStatus, WorktreeSync } from "../types/domain";
 import type { AgentSession } from "./agentsStore";
 
 // The one module that reaches Go, and the event bridge; nothing here should reach either.
@@ -10,9 +10,14 @@ vi.mock("../lib/ipc/commands", () => ({
   listTerminals: vi.fn(() => Promise.resolve([])),
   openAgentTerminal: vi.fn(() => Promise.resolve("go-1")),
   worktreeAdd: vi.fn(),
+  worktreeSync: vi.fn(() => Promise.resolve(syncOf("current", 0))),
   writeTerminal: vi.fn(() => Promise.resolve()),
 }));
-const handlers: { state?: (s: TerminalStatus) => void; exit?: (e: { id: string }) => void } = {};
+const handlers: {
+  state?: (s: TerminalStatus) => void;
+  exit?: (e: { id: string }) => void;
+  gitDone?: (e: { op: string; success: boolean; message: string }) => void;
+} = {};
 vi.mock("../lib/ipc/events", () => ({
   onTerminalState: vi.fn((h: (s: TerminalStatus) => void) => {
     handlers.state = h;
@@ -22,7 +27,14 @@ vi.mock("../lib/ipc/events", () => ({
     handlers.exit = h;
     return Promise.resolve(() => {});
   }),
+  onGitDone: vi.fn((h: (e: { op: string; success: boolean; message: string }) => void) => {
+    handlers.gitDone = h;
+    return Promise.resolve(() => {});
+  }),
 }));
+function syncOf(status: WorktreeSync["status"], behind: number): WorktreeSync {
+  return { status, base: "main", target: "main", behind, ahead: 0, files: [], commits: [], message: null };
+}
 // The window's focus, and the system notification it decides on (AGT-012). This file runs in the
 // node environment, so the two browser globals the store reads are stood in for here.
 const focusListeners: Array<() => void> = [];
@@ -73,7 +85,15 @@ const status = (id: string, state: TerminalStatus["state"]): TerminalStatus => (
 beforeEach(async () => {
   vi.clearAllMocks();
   toasts.length = 0;
-  useAgentsStore.setState({ sessions: [], statuses: {}, syncKeys: [], focusedKey: null, maximizedKey: null, userPresets: [] });
+  useAgentsStore.setState({
+    sessions: [],
+    statuses: {},
+    syncKeys: [],
+    focusedKey: null,
+    maximizedKey: null,
+    userPresets: [],
+    worktreeSyncs: {},
+  });
   await useAgentsStore.getState().init();
 });
 
@@ -421,5 +441,61 @@ describe("agentsStore", () => {
 
     expect(api.closeTerminal).toHaveBeenCalledWith("go-1");
     expect(useAgentsStore.getState()).toMatchObject({ sessions: [], syncKeys: [], focusedKey: null });
+  });
+
+  describe("a console's worktree follows its base (AGT-041)", () => {
+    const inWorktree = (sessionId: string | null): AgentSession =>
+      ({
+        key: "k1",
+        presetId: "codex",
+        command: "codex",
+        title: "Codex · b",
+        cwd: "/wt/b",
+        projectId: null,
+        sessionId,
+        worktree: { path: "/wt/b", branch: "agent/b", repoPath: "/w/repo", base: "main" },
+      }) as AgentSession;
+
+    it("looks either side of a start, and says so when Go caught the worktree up", async () => {
+      useAgentsStore.setState({ sessions: [inWorktree(null)] });
+      api.worktreeSync.mockResolvedValueOnce(syncOf("behind", 2)).mockResolvedValueOnce(syncOf("current", 0));
+
+      await useAgentsStore.getState().start("k1");
+
+      expect(api.worktreeSync).toHaveBeenNthCalledWith(1, "/wt/b", "main", true);
+      expect(api.worktreeSync).toHaveBeenNthCalledWith(2, "/wt/b", "main", true);
+      const order = (fn: { mock: { invocationCallOrder: number[] } }, i: number) => fn.mock.invocationCallOrder[i]!;
+      expect(order(api.worktreeSync, 0)).toBeLessThan(order(api.openAgentTerminal, 0));
+      expect(order(api.openAgentTerminal, 0)).toBeLessThan(order(api.worktreeSync, 1));
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]).toContain("main");
+    });
+
+    it("catches up at a turn's end an agent no hook follows, and only looks at one a hook does", async () => {
+      useAgentsStore.setState({ sessions: [inWorktree("go-9")] });
+      handlers.state!(status("go-9", "running"));
+      api.worktreeSync.mockResolvedValueOnce(syncOf("advanced", 1));
+
+      handlers.state!(status("go-9", "idle"));
+      await vi.waitFor(() => expect(api.worktreeSync).toHaveBeenCalledWith("/wt/b", "main", false));
+      await vi.waitFor(() => expect(toasts).toHaveLength(1));
+
+      vi.clearAllMocks();
+      handlers.state!({ ...status("go-9", "running"), exact: true });
+      handlers.state!({ ...status("go-9", "idle"), exact: true });
+      await vi.waitFor(() => expect(api.worktreeSync).toHaveBeenCalledWith("/wt/b", "main", true));
+    });
+
+    it("looks at every console's worktree after a fetch, and keeps what it found for the pane", async () => {
+      useAgentsStore.setState({ sessions: [inWorktree(null)] });
+      api.worktreeSync.mockResolvedValueOnce({ ...syncOf("diverged", 3), ahead: 1 });
+
+      handlers.gitDone!({ op: "fetch", success: true, message: "" });
+
+      await vi.waitFor(() => expect(useAgentsStore.getState().worktreeSyncs.k1?.status).toBe("diverged"));
+      expect(api.worktreeSync).toHaveBeenCalledWith("/wt/b", "main", true);
+      handlers.gitDone!({ op: "fetch", success: false, message: "offline" });
+      expect(api.worktreeSync).toHaveBeenCalledTimes(1);
+    });
   });
 });

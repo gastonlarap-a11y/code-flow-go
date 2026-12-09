@@ -20,6 +20,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/desktop"
 	"github.com/gastonlarap-a11y/code-flow/backend/diagnostics"
 	"github.com/gastonlarap-a11y/code-flow/backend/files"
+	"github.com/gastonlarap-a11y/code-flow/backend/git"
 	"github.com/gastonlarap-a11y/code-flow/backend/platform"
 	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
 	"github.com/gastonlarap-a11y/code-flow/backend/security"
@@ -67,7 +68,7 @@ func main() {
 	// And for an agent console's hooks (AGT-021): the agent runs this binary at each step of its
 	// turn to say what it is doing, so it has to record the event and be gone.
 	if len(os.Args) > 1 && os.Args[1] == terminal.HookCommand {
-		os.Exit(terminal.RunHook(os.Args[2:], os.Stdin))
+		os.Exit(terminal.RunHook(os.Args[2:], os.Stdin, os.Stdout, git.FollowBaseForAgent))
 	}
 
 	paths := platform.DefaultPaths()
@@ -116,6 +117,8 @@ func main() {
 	} else {
 		shellLog.Error("[shell] agent hooks off: " + err.Error())
 	}
+	// An agent console's worktree follows the branch it was made from (AGT-041).
+	terminals.FollowBase(git.FollowBaseForAgent)
 	// Without the home an Antigravity console still opens; it is resumed and held as agy decides.
 	if home, err := os.UserHomeDir(); err == nil {
 		terminals.UseAntigravityHome(terminal.AntigravityHome(home))

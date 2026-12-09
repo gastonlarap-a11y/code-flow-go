@@ -1311,3 +1311,91 @@ same way. **Not measured**: whether an `ask` rule holds under `--dangerously-ski
 (agy's documentation says rules "always take precedence" over the execution mode;
 antigravity.google/docs/permissions); whether a session's `permissions` add to or replace the saved
 ones (which is why the saved ones are carried); Windows.
+
+### AGT-041 A console's worktree keeps up with the branch it was made from
+**Implementation**: `backend/git/worktreesync.go` (`SyncWorktree`, `WorktreeBase`, `FollowBaseForAgent`,
+`AgentNote`) · `backend/git/worktree.go` (`AddWorktree` records the base, `04-git.md` GIT-050) ·
+`backend/git/commands.go` (`worktree_sync`) · `backend/terminal/hooks.go` (`RunHook`, `hookNote`,
+`leaveNote`) · `backend/terminal/registry.go` (`FollowBase`, `followBase`) ·
+`backend/terminal/context.go` (`baseNote`) · `frontend/src/state/agentsStore.ts` (`followBase`,
+`start`) · `frontend/src/lib/agents/worktreeFollow.ts` · `frontend/src/components/agents/WorktreeFollowBadge.tsx`
+**Behaviour**: New in 3.48.0. Two consoles in one repository each work in a worktree of their own
+(AGT-017). Before this rule, when one agent's work reached the branch the other's worktree was made
+from — merged on the host, or committed there by the person — the other worktree stayed on the old
+code: its agent read files that no longer existed and a local server it started showed the old
+screens, with nothing to tell it so. The only trace was the worktree dialog's "Behind" count.
+
+**What is followed** is the branch the worktree was made from (`codeflowBase`, GIT-050), not `main`.
+It is compared with its **target**: the base itself, or the base's upstream when that already holds
+everything the base does (`merge-base --is-ancestor <base> <base>@{upstream}`). That is the case of
+a pull request merged on the host: the app's fetch moves `origin/main`, the local `main` waits for a
+pull, and worktrees share the repository's refs. Nothing here fetches.
+
+**What is done** (`SyncWorktree`), only to a branch named `agent/…` — never the person's checkout:
+
+| The worktree | Outcome |
+|---|---|
+| Lacks nothing of the target | `current` |
+| Lacks commits, and its branch has none of its own | `git merge --ff-only <target>` → `advanced`, with the files and commits it brought. No commit is made, so the protected commands (AGT-039) are not crossed. |
+| The same, but an uncommitted file is one the commits change | git refuses → `blocked`, with git's message; nothing moves and nothing is lost |
+| Lacks commits, and its branch has commits of its own | `diverged`: only a merge can bring the target in, and that is the person's (below) |
+| A merge, rebase, cherry-pick or revert is half done | `busy`, left alone |
+| No recorded base (made from a commit or `HEAD`, a task's worktree, the person's checkout) | `untracked`, nothing done |
+
+A look (`checkOnly`) reports `behind` instead of moving.
+
+**When**, and how the agent hears of it:
+
+- **A console starts or resumes.** Go keeps the worktree up before the agent's command is typed
+  (`Registry.followBase`), and leaves what that did in `<session folder>/pending-note.txt`. A Claude
+  console's `SessionStart` hook prints it, and Claude Code adds a `SessionStart` hook's standard
+  output to what the agent sees. The renderer looks either side of the start and tells the person
+  with a toast when the worktree caught up.
+- **Each prompt of a Claude console.** Its `UserPromptSubmit` hook keeps the worktree up and prints
+  what that did (`AgentNote`), for example: "CodeFlow: `main` moved since this worktree last
+  followed it, and the worktree was fast-forwarded to it (3 commits). Files changed: … Read them
+  again before relying on anything you saw of them earlier." It says nothing when nothing moved. The
+  documentation (code.claude.com/docs/en/hooks) says plain standard output with exit 0 is added as
+  context for `UserPromptSubmit` and `SessionStart`. This runs before the event is written, so the
+  turn's snapshot (AGT-027) is of the worktree as the turn found it. It is bounded by 4 s inside the
+  hook's 5 s, and never changes the hook's answer of 0.
+- **A turn ends in a console no hook follows** (Codex, Antigravity, a shell): the renderer keeps the
+  worktree up then (`mayAdvance`: not `running`, not `exact`). It only looks at a Claude console,
+  whose hook does it at the next prompt and tells it; catching it up between the two would leave
+  the agent untold.
+- **A fetch or a pull ends** (`git:done`): every console with a worktree is looked at again.
+- **Every agent**, whatever its CLI, is given one standing line with its instructions (`baseNote`,
+  last). It names the base, asks the agent to run `git log --oneline HEAD..<base>` before analysing
+  code or starting the app, to `git merge --ff-only <base>` when its branch has no commits of its
+  own, and otherwise to tell the person and not merge. This is how Codex and Antigravity learn of a
+  move mid-session. The instruction files are named per console folder, so the line is the
+  worktree's own.
+
+**The pane** shows `↓N <base>` beside the branch while the worktree lacks commits, in the warning
+colour, with a tooltip saying why: it catches up between turns (`behind`), or uncommitted changes
+are in the way, naming the files (`blocked`). When the branch has commits of its own (`diverged`) it
+is a button. After a confirmation it runs `merge_branch` in the worktree with the target, which
+makes a merge commit on the agent's branch, and conflicts stay in the worktree to be resolved there,
+named in a toast. The agent is not told of that merge by CodeFlow. Its standing line finds nothing
+left to follow afterwards, so the person tells it.
+
+**Worktrees made before 3.48.0** have no recorded base. The renderer passes the base it saved
+(`session.worktree.base`), and the first look records it, so the hook and the next start find it.
+
+**Not done**: rebasing; following a worktree made from a commit (a background task's); telling an
+agent of a merge the person made from the badge.
+
+**Test coverage**:
+- `worktreesync_test.go`: the recorded base; current, advanced with a draft kept, blocked,
+  diverged, a look, busy, an older worktree's base recorded, the person's checkout untouched, the
+  upstream followed; the notes.
+- `hooks_internal_test.go`: the prompt's note follows the pending one and comes before the event;
+  silence when nothing moved; the start note at `SessionStart`; a console start leaves its note.
+- `context_internal_test.go`: the standing line with a base and without.
+- `agentsStore.test.ts`: looks either side of a start; catches up at a turn's end without a hook and
+  only looks with one; looks after a fetch.
+- `worktreeFollow.test.ts`; `WorktreeFollowBadge.test.tsx`: nothing while current; why, without
+  acting; a merge only after confirming.
+
+**Markers**: none
+

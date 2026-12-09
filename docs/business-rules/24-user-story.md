@@ -131,8 +131,8 @@ because the template is user-editable and its built-in text says "UNCOMMITTED ch
 **Edge cases**: there is no default base branch. `preferredBaseBranch` guesses one from
 `PREFERRED_TARGETS` (the first branch the repository lists whose name is in the set) and shows it in
 an editable control: a wrong base produces a diff that is not the branch's contribution, and nothing
-in the answer would say so. Only the working tree with no story starts by itself when the panel
-opens; anything else is a click.
+in the answer would say so. No combination starts by itself: opening the panel shows the controls, and a run starts from a
+button that says "analyze" (3.48.0; before it, the working tree with no story started on open).
 **Frontend dependency**: `aiPanelStore.scope` and `.storyUrl`, `analyze.against`.
 
 ---

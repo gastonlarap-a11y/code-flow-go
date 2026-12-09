@@ -6,10 +6,12 @@ import {
   openAgentTerminal,
   setSetting,
   worktreeAdd,
+  worktreeSync,
   writeTerminal,
 } from "../lib/ipc/commands";
-import { onTerminalExit, onTerminalState } from "../lib/ipc/events";
-import type { TerminalStatus } from "../types/domain";
+import { onGitDone, onTerminalExit, onTerminalState } from "../lib/ipc/events";
+import type { TerminalStatus, WorktreeSync } from "../types/domain";
+import { mayAdvance, startAdvanced } from "../lib/agents/worktreeFollow";
 import {
   BUILTIN_PRESETS,
   PRESETS_SETTING,
@@ -101,6 +103,18 @@ interface AgentsState {
    * view opens its new-console dialog on it. Null once that dialog is closed.
    */
   opening: { folder: string; task: string } | null;
+
+  /**
+   * What keeping each console's worktree up with its base last found, by console key (AGT-041).
+   * Not stored: it is read again whenever it matters.
+   */
+  worktreeSyncs: Record<string, WorktreeSync>;
+  /**
+   * Keeps a console's worktree up with the branch it was made from — a fast-forward only between
+   * turns of an agent no hook follows (`mayAdvance`), otherwise a look — and returns what it found;
+   * null for a console with no worktree, or when Go could not say.
+   */
+  followBase: (key: string, checkOnly?: boolean) => Promise<WorktreeSync | null>;
 
   init: () => Promise<void>;
   /** Goes to the agents view and opens the new-console dialog on a context folder (AGT-029). */
@@ -224,10 +238,41 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
     });
   };
 
+  /** Says that a console's worktree was brought up to its base, by name. */
+  const announceFollowed = (key: string, sync: WorktreeSync, commits: number) => {
+    const session = get().sessions.find((s) => s.key === key);
+    if (!session) return;
+    useToastStore
+      .getState()
+      .pushToast(translate("agents.worktreeFollowed", { title: session.title, base: sync.base, count: commits }), "info");
+  };
+
   return {
     sessions: [],
     statuses: {},
     openedAt: {},
+    worktreeSyncs: {},
+
+    followBase: async (key, checkOnly = false) => {
+      const session = get().sessions.find((s) => s.key === key);
+      if (!session?.worktree) return null;
+      const status = session.sessionId ? get().statuses[session.sessionId] : undefined;
+      const look = checkOnly || !mayAdvance(status);
+      let sync: WorktreeSync;
+      try {
+        sync = await worktreeSync(session.worktree.path, session.worktree.base, look);
+      } catch {
+        // A worktree that is gone or a git that failed: the badge goes, nothing else depends on it.
+        set((s) => {
+          const { [key]: _gone, ...rest } = s.worktreeSyncs;
+          return { worktreeSyncs: rest };
+        });
+        return null;
+      }
+      set((s) => ({ worktreeSyncs: { ...s.worktreeSyncs, [key]: sync } }));
+      if (sync.status === "advanced") announceFollowed(key, sync, sync.behind);
+      return sync;
+    },
 
     refreshStatuses: async () => {
       let live: TerminalStatus[];
@@ -288,6 +333,11 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         await onTerminalState((status) => {
           const before = get().statuses[status.id]?.state;
           set((s) => ({ statuses: { ...s.statuses, [status.id]: status } }));
+          // A turn ended: the worktree may follow its base now, before the next one (AGT-041).
+          if (before === "running" && status.state !== "running") {
+            const key = get().sessions.find((session) => session.sessionId === status.id)?.key;
+            if (key) void get().followBase(key);
+          }
           if (status.state === "attention" && before !== "attention") announceAttention(status.id);
           const kind = attentionKind(before, status.state);
           if (kind) notifySystem(status.id, kind);
@@ -298,6 +348,11 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
           if (!key || !get().sessions.some((s) => s.key === key)) return;
           set({ focusedKey: key });
           useUiStore.getState().setActiveView("agents");
+        });
+        // A fetch or a pull may have moved a base: every console with a worktree looks (AGT-041).
+        await onGitDone(({ success }) => {
+          if (!success) return;
+          for (const session of get().sessions) if (session.worktree) void get().followBase(session.key);
         });
         await onTerminalExit(({ id }) => {
           set((s) => ({ sessions: s.sessions.map((session) => (session.sessionId === id ? { ...session, sessionId: null } : session)) }));
@@ -399,6 +454,9 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       const session = get().sessions.find((s) => s.key === key);
       if (!session || session.sessionId) return;
       const command = resumeCommandOf(presetById(session.presetId), session.command);
+      // Go keeps the worktree up as the console opens, and leaves its agent a note (AGT-041); a look
+      // either side is how the person hears of it too.
+      const before = session.worktree ? await get().followBase(key, true) : null;
       const sessionId = await openAgentTerminal({
         cwd: session.cwd,
         command,
@@ -412,6 +470,9 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       opened(sessionId);
       update(key, { sessionId });
       persist();
+      if (!session.worktree) return;
+      const after = await get().followBase(key, true);
+      if (startAdvanced(before, after) && before && after) announceFollowed(key, after, before.behind);
     },
 
     setAgent: async (key, agent) => {
@@ -448,8 +509,10 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       await get().stop(key);
       set((s) => {
         const sessions = s.sessions.filter((session) => session.key !== key);
+        const { [key]: _gone, ...worktreeSyncs } = s.worktreeSyncs;
         return {
           sessions,
+          worktreeSyncs,
           syncKeys: s.syncKeys.filter((k) => k !== key),
           focusedKey: s.focusedKey === key ? (sessions[0]?.key ?? null) : s.focusedKey,
           maximizedKey: s.maximizedKey === key ? null : s.maximizedKey,

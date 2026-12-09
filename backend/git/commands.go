@@ -248,6 +248,20 @@ func Register(r *bridge.Registry, deps Deps) {
 		}
 		return AddWorktree(ctx, repo, deps.WorktreeRoot, name, base)
 	})
+	// A console's worktree kept up with the branch it was made from (AGT-041). `repoPath` is the
+	// worktree itself; `base` the branch the renderer saved, for a worktree made before the base
+	// was recorded in git.
+	withRepo("worktree_sync", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
+		base, err := bridge.ArgOr(p, "base", "")
+		if err != nil {
+			return nil, err
+		}
+		checkOnly, err := bridge.ArgOr(p, "checkOnly", false)
+		if err != nil {
+			return nil, err
+		}
+		return SyncWorktree(ctx, repo, SyncOptions{FallbackBase: base, CheckOnly: checkOnly})
+	})
 	withRepo("worktree_list", func(ctx context.Context, repo string, p bridge.Params) (any, error) {
 		against, err := bridge.ArgOr(p, "against", "")
 		if err != nil {

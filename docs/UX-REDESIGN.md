@@ -342,7 +342,8 @@ Closed in phase D, each against evidence rather than an assertion.
   cost is rewriting the app's most-used primitive. Revisit only if those menus move to the popover
   API for their own reasons.
 - [x] **Text contrast ≥4.5:1 in both themes.** `--cf-text-muted` passes on every surface: 5.22:1 on
-  light `--cf-surface`, 4.88:1 on light `--cf-bg`, 5.77 / 5.21 / 6.28:1 dark.
+  light `--cf-surface`, 4.72:1 on light `--cf-bg` (`#f3f3f8` since IV.13; 4.88:1 on the `#f7f7fb` it
+  replaced), 5.77 / 5.21 / 6.28:1 dark.
   The pass also found what nobody had measured: **white on `--cf-accent` failed on six of the eight
   accent options in the light theme and on all eight in the dark**, 4.47:1 at best and 1.67:1 at
   worst. `--cf-accent-solid` / `--cf-accent-on-solid` split the accent's two jobs — ink and fill —
@@ -898,3 +899,48 @@ A repository whose folder was deleted stayed in the navigation column, and its r
 not remove it: only Settings → Projects could. The row's menu now ends, below a separator and in the
 danger colour, with **Remove project**. It asks the same question Settings does ("nothing is deleted
 from disk") and runs the same `delete_project`; removing the open repository leaves none open.
+
+### IV.13 Reviews that start where they say, and a calmer light theme (2026-12-08, against 3.47.0)
+
+Another agent proposed four changes. Each claim it made was checked against the code first.
+
+- One claim was wrong: the loose 🔗 in the PROJECTS header had already gone in IV.10.
+- One premise was half right: CodeFlow Light's page was never `#ffffff`. Its cards and raised
+  elements were the same white, though, so a card's regions did not read as regions.
+
+What changed:
+
+- **Change analysis never starts by itself.**
+  - Opening the AI panel's Analysis tab used to start a Claude run whenever the tree had
+    uncommitted changes. That spent a review on a glance.
+  - Now the tab shows the controls and an **Analyze** button.
+  - A button that says "analyze" asks for the run explicitly (`ReviewIntent.run`, read once by
+    `takeRunRequest`). Those buttons are the one above the Changes list and the one in Reviews.
+- **"Review a PR" never lands on a dead tab.**
+  - With no PR picked, the Reviews view's button opens *Review a PR from its link* instead. With one
+    picked, it opens its review as before.
+  - The AI panel's PR tab, reached with none, shows an empty state that says so and offers the link.
+    It used to show the chat under a greyed tab.
+- **Reviews lists the repository's open pull requests** (drafts after them) above the saved reviews.
+  - Picking one opens its review in the panel.
+  - The list is `prStore`'s, the same one the repository column keeps in a folded section, so both
+    show the same PRs.
+  - A repository not linked to a host says why there is no list.
+- **The panel's tabs fit.**
+  - They read Chat / Analysis / PR, with the full names as tooltips.
+  - A label that still does not fit is cut with an ellipsis rather than broken onto a second line
+    that the 28 px button could not show.
+  - Analysis wears `ScanSearch`, no longer the Reviews view's shield.
+- **CodeFlow Light has three steps**, as Dark has: page `#f3f3f8`, card `#ffffff`, raised `#f8f8fb`.
+- **The ambient background can be turned off** in Settings → Appearance (`ui_ambient_bg`).
+  - It stays on by default: II.4 stands.
+  - Off, the panels sit on the plain page colour.
+
+Kept on purpose:
+
+- **The coloured navigation icons (IV.7).** Neutral icons at rest were proposed. That is taste, and
+  it reverses a recorded decision.
+- **The status bar's ⚡ AI actions.** Only its first item repeats ✨. Its *Review a PR from its link*
+  has no other visible entry.
+- **No new "Dim" theme.** GitHub Dark and Nord already sit between the two.
+

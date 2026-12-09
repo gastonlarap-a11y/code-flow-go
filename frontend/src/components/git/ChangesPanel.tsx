@@ -466,7 +466,7 @@ export function ChangesPanel() {
                       // This button sits above the uncommitted files and means them: it says which
                       // combination it wants rather than inheriting whatever the panel was last
                       // left on.
-                      useAiPanelStore.getState().showAnalyze({ scope: "working" });
+                      useAiPanelStore.getState().showAnalyze({ scope: "working", run: true });
                       openAiPanel();
                     }}
                   />
