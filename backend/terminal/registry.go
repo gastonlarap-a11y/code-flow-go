@@ -520,7 +520,7 @@ loop:
 			if !open {
 				break loop
 			}
-			data, closed := coalesce(first, output)
+			data, closed := coalesce(first, output, coalesceWait)
 
 			current.mu.Lock()
 			offset := current.scrollback.total
