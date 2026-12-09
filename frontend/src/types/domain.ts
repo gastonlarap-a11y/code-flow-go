@@ -1039,6 +1039,31 @@ export interface ArchifyClassDiagram {
 }
 
 /** A program a feature needs and the app does not ship, as found on this machine (REQ-002). */
+/** An agent CLI as `agent_cli_status` reports it (CLI-004). */
+export interface AgentCliStatus {
+  id: string;
+  name: string;
+  installed: boolean;
+  path: string;
+  /** Where it was installed from: `npm`, `brew-cask`, `brew-formula` or `native`. */
+  method: string;
+  version: string;
+  latest: string | null;
+  outdated: boolean;
+  /** A native install that updates itself; CodeFlow still notices when it did. */
+  self_updating: boolean;
+  can_update: boolean;
+}
+
+/** What `agent_cli_update` did (CLI-004). */
+export interface AgentCliUpdateResult {
+  id: string;
+  before: string;
+  after: string;
+  ok: boolean;
+  message: string | null;
+}
+
 export interface RequirementTool {
   id: "git" | "node" | "go" | "archify";
   installed: boolean;

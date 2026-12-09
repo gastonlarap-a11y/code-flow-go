@@ -12,6 +12,7 @@ import {
 import { onGitDone, onTerminalExit, onTerminalState } from "../lib/ipc/events";
 import type { TerminalStatus, WorktreeSync } from "../types/domain";
 import { mayAdvance, startAdvanced } from "../lib/agents/worktreeFollow";
+import { cliOfCommand, restartDecision } from "../lib/agents/cliRestart";
 import {
   BUILTIN_PRESETS,
   PRESETS_SETTING,
@@ -116,6 +117,19 @@ interface AgentsState {
    */
   followBase: (key: string, checkOnly?: boolean) => Promise<WorktreeSync | null>;
 
+  /**
+   * Consoles waiting to be restarted onto a CLI that was updated while they were busy (AGT-042),
+   * by console key: which CLI, the version it moved to, and when.
+   */
+  pendingRestarts: Record<string, { cli: string; version: string; since: number }>;
+  /**
+   * A CLI changed version (CodeFlow updated it, or its own updater did): every open console running
+   * it is restarted onto the new binary, resuming its conversation, as soon as that cuts no turn.
+   */
+  cliUpdated: (cli: string, version: string) => Promise<void>;
+  /** Restarts whichever pending console may be restarted now. */
+  retryRestarts: () => Promise<void>;
+
   init: () => Promise<void>;
   /** Goes to the agents view and opens the new-console dialog on a context folder (AGT-029). */
   openInFolder: (folder: string, task?: string) => void;
@@ -144,6 +158,21 @@ interface AgentsState {
   /** Sends input typed into `key` — to every synced console when `key` is one of them. */
   write: (key: string, data: string) => void;
   savePresets: (presets: AgentPreset[]) => Promise<void>;
+}
+
+/**
+ * Looks at the pending restarts again every half minute while there are any: a console whose state
+ * is a guess turns quiet without reporting anything (AGT-042).
+ */
+let restartTimer: ReturnType<typeof setInterval> | null = null;
+function armRestartTimer() {
+  const any = Object.keys(useAgentsStore.getState().pendingRestarts).length > 0;
+  if (any && restartTimer === null) {
+    restartTimer = setInterval(() => void useAgentsStore.getState().retryRestarts(), 30_000);
+  } else if (!any && restartTimer !== null) {
+    clearInterval(restartTimer);
+    restartTimer = null;
+  }
 }
 
 /** Every preset, the user's after the built-in ones. */
@@ -252,6 +281,40 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
     statuses: {},
     openedAt: {},
     worktreeSyncs: {},
+    pendingRestarts: {},
+
+    cliUpdated: async (cli, version) => {
+      const since = Date.now();
+      const pending = { ...get().pendingRestarts };
+      for (const session of get().sessions) {
+        if (session.sessionId && cliOfCommand(session.command) === cli) pending[session.key] = { cli, version, since };
+      }
+      set({ pendingRestarts: pending });
+      await get().retryRestarts();
+    },
+
+    retryRestarts: async () => {
+      const now = Date.now();
+      const due: string[] = [];
+      const pending = { ...get().pendingRestarts };
+      for (const [key, entry] of Object.entries(pending)) {
+        const session = get().sessions.find((s) => s.key === key);
+        const status = session?.sessionId ? get().statuses[session.sessionId] : undefined;
+        const decision = restartDecision(status, entry.since, now);
+        if (decision === "later") continue;
+        // Taken off the list before the restart is awaited, so a state arriving meanwhile cannot
+        // start a second one.
+        delete pending[key];
+        if (decision === "restart") due.push(key);
+      }
+      set({ pendingRestarts: pending });
+      armRestartTimer();
+      // One at a time, for the same reason `startAll` is: each start resolves the user's shell.
+      for (const key of due) {
+        await get().stop(key);
+        await get().start(key);
+      }
+    },
 
     followBase: async (key, checkOnly = false) => {
       const session = get().sessions.find((s) => s.key === key);
@@ -338,6 +401,8 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
             const key = get().sessions.find((session) => session.sessionId === status.id)?.key;
             if (key) void get().followBase(key);
           }
+          // A console waiting to move onto an updated CLI may be restarted now that its turn ended.
+          if (Object.keys(get().pendingRestarts).length > 0) void get().retryRestarts();
           if (status.state === "attention" && before !== "attention") announceAttention(status.id);
           const kind = attentionKind(before, status.state);
           if (kind) notifySystem(status.id, kind);

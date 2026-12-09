@@ -3,6 +3,7 @@ import { Bot, CircleAlert, CircleCheck, ExternalLink, Loader2, PackageCheck, Rot
 import { Button } from "../common/Button";
 import { GroupCard } from "./GroupCard";
 import { CommandLine } from "./CommandLine";
+import { AgentCliUpdates } from "./AgentCliUpdates";
 import { AI_PROVIDERS, type AiProviderOption } from "../../lib/aiProviders";
 import { HOMEBREW_URL, TOOL_REQUIREMENTS, commandFor, needsHomebrew, toolState, type ToolRequirement, type ToolState } from "../../lib/requirements";
 import { openExternalUrl } from "../../lib/ipc/commands";
@@ -88,6 +89,8 @@ export function RequirementsSettings() {
           ))}
         </ul>
       </GroupCard>
+
+      <AgentCliUpdates />
 
       <p className="flex items-center gap-1.5 text-ui text-[var(--cf-text-muted)]">
         <PackageCheck size={12} aria-hidden />

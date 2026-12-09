@@ -38,6 +38,7 @@ export function AgentPane({
   const focused = useAgentsStore((s) => s.focusedKey === session.key);
   const maximized = useAgentsStore((s) => s.maximizedKey === session.key);
   const synced = useAgentsStore((s) => s.syncKeys.includes(session.key));
+  const pendingRestart = useAgentsStore((s) => s.pendingRestarts[session.key]);
   const { focus, toggleMaximized, toggleSync, start, stop, rename } = useAgentsStore.getState();
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(session.title);
@@ -120,6 +121,11 @@ export function AgentPane({
           </Tooltip>
         )}
         {session.worktree && <WorktreeFollowBadge session={session} />}
+        {pendingRestart && (
+          <span className="shrink-0 text-badge text-[var(--cf-text-muted)]">
+            {t("agents.restartPending", { version: pendingRestart.version })}
+          </span>
+        )}
         {takesAgent && session.agentName && (
           <Tooltip label={t("agents.worksAs", { agent: session.agentName })}>
             <span className="max-w-32 shrink-0 truncate rounded px-1.5 text-badge text-[var(--cf-text-muted)]">{session.agentName}</span>

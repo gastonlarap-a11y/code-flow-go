@@ -1399,3 +1399,40 @@ agent of a merge the person made from the badge.
 
 **Markers**: none
 
+
+### AGT-042 An open console moves onto its CLI's new version
+**Implementation**: `frontend/src/lib/agents/cliRestart.ts` (`cliOfCommand`, `restartDecision`) ·
+`frontend/src/state/agentsStore.ts` (`pendingRestarts`, `cliUpdated`, `retryRestarts`) ·
+`frontend/src/components/agents/AgentPane.tsx` (the pending chip)
+**Behaviour**: New in 3.49.0. A console types its CLI into a shell (AGT-006). The process that
+starts keeps the binary it started with until it ends, so after an update the console goes on
+running the old version. When `25-agent-cli-updates.md` CLI-005 finds that a CLI changed version,
+every live console running it is restarted onto the new one. That is `stop`, then `start`, so the
+preset's resume command runs (AGT-010) and the conversation carries on.
+
+- **Which console runs which CLI:** the first word of its command (`claude`, `codex`, `agy`,
+  `opencode`; `gemini` counts as `agy`, AGT-040). A shell, or any other program, is left alone.
+- **When:**
+  - **Never mid-turn.** A console `running`, or in `attention` (asking the person), waits.
+  - **A console whose agent reports its own state** (`exact`, Claude's hooks) restarts as soon as it
+    is between turns: `waiting_input` or `idle`.
+  - **A console whose state is a guess** (no hooks: Codex, agy, opencode) restarts at `idle`, its
+    shell's prompt. At `waiting_input` it restarts only after two quiet minutes since its last
+    output or its start, because there that state only means nothing was printed lately.
+  - A console started after the change, or gone, is left alone.
+- **A console that waits** keeps a chip in its header: "*restarts on X after this turn*". It is
+  looked at again on every state any console reports, and every 30 seconds while any wait.
+- **Stopped consoles,** saved ones included, need nothing. They find the new binary on the search
+  path when they are started (AGT-013).
+- **Background task turns** spawn the CLI afresh each turn (`23-agent-tasks.md`) and also need
+  nothing.
+
+**Test coverage**:
+- `cliRestart.test.ts`: the CLI of a command, and each decision.
+- `agentsStore.test.ts`:
+  - a waiting console restarts with its resume command;
+  - a working one waits for its turn end;
+  - another CLI's console and a stopped one are untouched;
+  - a guessed console waits two quiet minutes.
+
+**Markers**: none

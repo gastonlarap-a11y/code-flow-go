@@ -169,7 +169,14 @@ export const SETTINGS_SECTIONS = [
     labelKey: "requirements.section",
     icon: PackageCheck,
     group: "global",
-    keywords: ["requirements.title", "requirements.toolsTitle", "requirements.enginesTitle"],
+    keywords: [
+      "requirements.title",
+      "requirements.toolsTitle",
+      "requirements.enginesTitle",
+      "agentCli.title",
+      "agentCli.mode",
+      "agentCli.updateAll",
+    ],
   },
   // Its own section rather than the middle of General, between the language and quitting the app:
   // "is there a new version" is a question with its own answer, and the place to look for it should

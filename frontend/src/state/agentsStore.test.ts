@@ -93,6 +93,7 @@ beforeEach(async () => {
     maximizedKey: null,
     userPresets: [],
     worktreeSyncs: {},
+    pendingRestarts: {},
   });
   await useAgentsStore.getState().init();
 });
@@ -496,6 +497,64 @@ describe("agentsStore", () => {
       expect(api.worktreeSync).toHaveBeenCalledWith("/wt/b", "main", true);
       handlers.gitDone!({ op: "fetch", success: false, message: "offline" });
       expect(api.worktreeSync).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("open consoles move onto an updated CLI (AGT-042)", () => {
+    const consoleOf = (key: string, command: string, sessionId: string | null): AgentSession =>
+      ({ key, presetId: command, command, title: key, cwd: "/w", projectId: null, sessionId, worktree: null }) as AgentSession;
+    const live = (id: string, state: TerminalStatus["state"], exact: boolean): TerminalStatus => ({
+      ...status(id, state),
+      started_at: Date.now() - 60_000,
+      last_output_at: Date.now() - 1_000,
+      exact,
+    });
+
+    it("restarts a console between turns, waits for a working one, and leaves the others alone", async () => {
+      useAgentsStore.setState({
+        sessions: [
+          consoleOf("waiting", "claude", "go-a"),
+          consoleOf("working", "claude --continue", "go-b"),
+          consoleOf("other", "codex", "go-c"),
+          consoleOf("stopped", "claude", null),
+        ],
+        statuses: {
+          "go-a": live("go-a", "waiting_input", true),
+          "go-b": live("go-b", "running", true),
+          "go-c": live("go-c", "waiting_input", true),
+        },
+      });
+      api.openAgentTerminal.mockResolvedValue("go-new");
+
+      await useAgentsStore.getState().cliUpdated("claude", "2.2.0");
+
+      // Only the waiting Claude console was stopped and started again, with its resume command.
+      expect(api.closeTerminal).toHaveBeenCalledTimes(1);
+      expect(api.closeTerminal).toHaveBeenCalledWith("go-a");
+      expect(api.openAgentTerminal).toHaveBeenCalledTimes(1);
+      expect(api.openAgentTerminal.mock.calls[0]![0]).toMatchObject({ command: "claude --continue" });
+      expect(useAgentsStore.getState().pendingRestarts).toEqual({
+        working: expect.objectContaining({ cli: "claude", version: "2.2.0" }) as unknown,
+      });
+
+      // Its turn ends: now it moves too.
+      handlers.state!(live("go-b", "waiting_input", true));
+      await vi.waitFor(() => expect(api.closeTerminal).toHaveBeenCalledWith("go-b"));
+      await vi.waitFor(() => expect(useAgentsStore.getState().pendingRestarts).toEqual({}));
+    });
+
+    it("waits for two quiet minutes before restarting a console whose state is a guess", async () => {
+      useAgentsStore.setState({
+        sessions: [consoleOf("codex", "codex", "go-c")],
+        statuses: { "go-c": live("go-c", "waiting_input", false) },
+      });
+
+      await useAgentsStore.getState().cliUpdated("codex", "0.175.0");
+
+      expect(api.closeTerminal).not.toHaveBeenCalled();
+      expect(Object.keys(useAgentsStore.getState().pendingRestarts)).toEqual(["codex"]);
+      useAgentsStore.setState({ pendingRestarts: {} });
+      await useAgentsStore.getState().retryRestarts();
     });
   });
 });

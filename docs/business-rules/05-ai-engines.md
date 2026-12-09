@@ -1169,6 +1169,10 @@ the provider the task is routed to (`lib/ui/authCommand.ts`).
 **Frontend dependency**: `send_chat_message`'s `engine_version` field on `ChatReply`.
 **Markers**: none
 
+**Cleared after an update (3.49.0).** `ForgetEngineVersions` empties the cache whenever
+`agent_cli_update` ran (`25-agent-cli-updates.md` CLI-004). Otherwise chat would stamp the version
+the process first saw until the app restarted.
+
 ### AI-017 `stamp_footer` is review/analyze-only
 **Implementation**: `backend/ai/operations.go`
 **Behaviour**: Appends `\n\n---\n🤖 Análisis automatizado ({kind}) · {label} ({model}) · {timestamp}` (local time, `%Y-%m-%d %H:%M`) to the result of `review_pull_request` (`kind = "pr-review"`) and `analyze_changes` (`kind = "análisis pre-commit"`) only. The model shown prefers what the CLI actually reported (`run.model`) over the configured setting, falling back to `"modelo predeterminado"` when both are blank.

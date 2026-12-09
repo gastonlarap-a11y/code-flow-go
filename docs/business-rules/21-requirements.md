@@ -13,6 +13,10 @@ whether this machine already has it, and the vendor's own command to get it.
 typed into its own terminal for the person to run. Installing software on someone's machine is
 their decision, and a command they read before pressing Enter is one they chose.
 
+**One named exception, since 3.49.0:** updating an agent CLI the person already installed, with the
+installer they used, under a setting they can switch to "only tell me" or off
+(`25-agent-cli-updates.md`). It never installs a CLI that is not there.
+
 ## Scope
 
 - `backend/requirements/` — finding git, Node.js, Go and Archify, and the `requirements_status`
