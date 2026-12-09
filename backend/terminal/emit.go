@@ -40,9 +40,12 @@ type outputEvent struct {
 // the bridge, wakes the renderer and costs xterm a parse — while the bytes themselves are cheap.
 // So a burst becomes one event, and a lone keystroke echo still goes out the moment it arrives.
 //
+// After a full read it waits up to wait for more (coalesceWait in the emitter; a test passes its
+// own, so that whether the rest arrives in time does not race the machine's scheduler).
+//
 // It reports whether output was closed while it read, so the caller can finish after emitting
 // what was gathered.
-func coalesce(first chunk, output <-chan chunk) (string, bool) {
+func coalesce(first chunk, output <-chan chunk, wait time.Duration) (string, bool) {
 	if !first.full && len(output) == 0 {
 		return first.data, false // the common interactive case: nothing to join, no builder
 	}
@@ -68,7 +71,7 @@ func coalesce(first chunk, output <-chan chunk) (string, bool) {
 			break
 		}
 		if deadline == nil {
-			timer := time.NewTimer(coalesceWait)
+			timer := time.NewTimer(wait)
 			defer timer.Stop()
 			deadline = timer.C
 		}
