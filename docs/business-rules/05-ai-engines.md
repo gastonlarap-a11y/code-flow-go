@@ -1781,7 +1781,7 @@ Nothing is merged or pushed. The worktree is one of the agents view's own, so it
 **Inputs / outputs**: none. No command, no setting.
 **Edge cases**: a negative count or cost in an event is taken as zero. An older OpenCode whose `run` emits no `step_finish` reports no usage.
 **Frontend dependency**: none beyond the task card's existing usage display.
-**Markers**: none.
+**Markers**: none. **Measured live** on `opencode run` 1.19.6 with a free model on a throwaway repository (2026-12-09): a writing turn with `--auto` wrote its file and ended with two `step_finish` events whose `tokens.total` is `input + output + reasoning + cache.read + cache.write` (input excludes cache reads: 10 070 input beside 1 792 read), read here as 10 303 billed and 13 568 cached; a turn with `--agent plan` asked to edit a file and `touch` another ran one listing command, answered "Plan mode is active, so I can't make changes yet" and left the checkout unchanged. **Not measured**: a non-zero `cost` (the free models report `0`).
 
 ### AI-064 An agent turn can be asked for a reasoning effort
 **Implementation**: `backend/ai/effort.go` (`EffortLevels`, `EffortFor`) · `backend/ai/runner.go` (`Invocation.Effort`) · `backend/ai/engine_claude.go` · `backend/ai/engine_cli.go` (Codex) · `backend/ai/agentturn.go` (`AgentTurn.Effort`, `AgentOutcome.Effort`) · `frontend/src/lib/agents/effort.ts`
