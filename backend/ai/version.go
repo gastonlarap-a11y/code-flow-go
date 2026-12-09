@@ -42,6 +42,12 @@ func EngineVersion(ctx context.Context, provider, binary string) string {
 	return version
 }
 
+// ForgetEngineVersions drops every remembered answer, for when a CLI was just updated (CLI-004):
+// otherwise chat would stamp the version the process first saw until the app restarts.
+func ForgetEngineVersions() {
+	versionCache.Clear()
+}
+
 func probeVersion(ctx context.Context, binary string) string {
 	cmd := proc.Command(ctx, ResolveBinary(binary, SearchDirs()), "--version")
 	cmd.Env = proc.Environment(SearchDirs())

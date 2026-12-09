@@ -45,6 +45,7 @@ import { useAgentTasksStore } from "./state/agentTasksStore";
 import { useShortcutsStore } from "./state/shortcutsStore";
 import { useDensityStore } from "./state/densityStore";
 import { useAmbientStore } from "./state/ambientStore";
+import { AGENT_CLI_INTERVAL_MS, useAgentCliStore } from "./state/agentCliStore";
 import { useSidecarStore } from "./state/sidecarStore";
 import { useGlobalShortcuts } from "./lib/useGlobalShortcuts";
 import { startWatching, stopWatching } from "./lib/ipc/commands";
@@ -250,6 +251,7 @@ export default function App() {
         initShortcuts(),
         initDensity(),
         initAmbient(),
+        useAgentCliStore.getState().init(),
         // Startup, not a panel's business. This used to hang off the sidebar's mount, which worked
         // only because the sidebar was always mounted; once the repo navigator moved behind the
         // context panel and Home became the landing view, nothing loaded the workspaces at all —
@@ -346,6 +348,19 @@ export default function App() {
     return () => {
       clearInterval(id);
       window.removeEventListener("focus", onFocus);
+    };
+  }, []);
+
+  // Keeps the agents' CLIs current (CLI-005): a first look ten seconds after launch, out of the way
+  // of start-up, then every six hours. Silent unless it updates something or the person asked.
+  useEffect(() => {
+    const first = setTimeout(() => {
+      void useAgentCliStore.getState().check();
+    }, 10_000);
+    const id = setInterval(() => void useAgentCliStore.getState().check(), AGENT_CLI_INTERVAL_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
     };
   }, []);
 

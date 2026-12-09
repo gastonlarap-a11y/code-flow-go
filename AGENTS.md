@@ -13,7 +13,7 @@ Archify diagrams (`backend/archify/`), Settings → Requirements, the agents vie
 `frontend/src/components/agents/`), its task board with background runs, pipelines, races and teams (`backend/agenttasks/`), the check of an agent's work (`backend/agentwork/`) and a workspace's context folders
 (`backend/workspaces/contextfolders.go`, `backend/shared/extradirs/`), its configuration as a file
 (`backend/workspaceconfig/`) and the user story a review reads (`backend/userstory/`, which replaced
-the ported work items in 3.46.0) — have no C# original; each is
+the ported work items in 3.46.0), and keeping the agents' CLIs current (`backend/agentcli/`) — have no C# original; each is
 specified in its own `docs/business-rules/` document.
 
 `docs/` is the authoritative specification (~11 000 lines) and outranks any assumption about

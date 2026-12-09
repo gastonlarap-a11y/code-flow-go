@@ -161,6 +161,10 @@ var newSincePort = []string{
 	"landed_conflicts",
 	// A console's worktree kept up with the branch it was made from (22-agent-terminals.md AGT-041).
 	"worktree_sync",
+	// The agents' CLIs: what each runs and the latest published, and an update with the installer
+	// it came from (25-agent-cli-updates.md CLI-004).
+	"agent_cli_status",
+	"agent_cli_update",
 
 	// The change a saved review judged, for reading its findings in line (07-review-pipeline.md
 	// REVIEW-049).

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/activity"
+	"github.com/gastonlarap-a11y/code-flow/backend/agentcli"
 	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
 	"github.com/gastonlarap-a11y/code-flow/backend/agentwork"
 	"github.com/gastonlarap-a11y/code-flow/backend/ai"
@@ -28,6 +29,7 @@ import (
 	"github.com/gastonlarap-a11y/code-flow/backend/requirements"
 	"github.com/gastonlarap-a11y/code-flow/backend/review"
 	"github.com/gastonlarap-a11y/code-flow/backend/security"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
 	"github.com/gastonlarap-a11y/code-flow/backend/storage"
 	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
@@ -656,6 +658,20 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 			},
 		}
 	}})
+
+	// The agents' CLIs, kept current with the installer each came from (CLI-001). No database.
+	agentcli.Register(registry, &agentcli.Service{
+		Find:    ai.FindOnPath,
+		Resolve: filepath.EvalSymlinks,
+		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			cmd := proc.Command(ctx, name, args...)
+			cmd.Env = proc.Environment(ai.SearchDirs())
+			return cmd.CombinedOutput() //nolint:wrapcheck // the caller reads the output, not the error's text
+		},
+		Registry: "https://registry.npmjs.org",
+		HTTP:     httpClient,
+		Updated:  ai.ForgetEngineVersions,
+	})
 
 	// Everything below needs the database. When the storage stage failed it is nil, and these
 	// commands are simply not registered: the window still opens, the renderer's banner says why,

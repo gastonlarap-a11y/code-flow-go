@@ -85,6 +85,8 @@ import type {
   ContextFolder,
   FolderContextPreview,
   WorkspaceSkill,
+  AgentCliStatus,
+  AgentCliUpdateResult,
 } from "../../types/domain";
 import type { FindingLocation } from "../parseAnalysis";
 import { storyUrlParam } from "../storyUrl";
@@ -1405,6 +1407,12 @@ export const archifySuggestions = (rootPath: string, kind: ArchifyAiKind) =>
  */
 export const requirementsStatus = (rootPath?: string) =>
   invoke<RequirementTool[]>("requirements_status", rootPath ? { rootPath } : {});
+
+/** What each agent CLI runs and the latest its installer offers (CLI-004). */
+export const agentCliStatus = () => invoke<AgentCliStatus[]>("agent_cli_status");
+
+/** Updates one agent CLI with the installer it came from (CLI-004). Waits for the installer. */
+export const agentCliUpdate = (id: string) => invoke<AgentCliUpdateResult>("agent_cli_update", { id });
 
 /** Opens a rendered page in the browser, where Archify's own export and sharing work (ARCHIFY-004). */
 export const archifyOpenExternal = (htmlPath: string) => invoke<void>("archify_open_external", { htmlPath });

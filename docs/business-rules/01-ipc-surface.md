@@ -593,6 +593,8 @@ Real paths only: the renderer splits a rename's "old → new" into both sides fi
 | `worktree_land` | `repoPath: string, path: string, target: string` | `Result&lt;LandOutcome, string&gt;` — `04-git.md` GIT-057 | — | `worktreeLand` |
 | `landed_conflicts` | `repoPath: string` | `Result&lt;Landing, string&gt;` — `04-git.md` GIT-057 | — | `landedConflicts` |
 | `worktree_sync` | `repoPath: string, base?: string, checkOnly?: bool` | `Result&lt;WorktreeSync, string&gt;` — `22-agent-terminals.md` AGT-041 | — | `worktreeSync` |
+| `agent_cli_status` | — | `Result&lt;AgentCliStatus[], string&gt;` — `25-agent-cli-updates.md` CLI-004 | — | `agentCliStatus` |
+| `agent_cli_update` | `id: string` | `Result&lt;AgentCliUpdateResult, string&gt;` — `25-agent-cli-updates.md` CLI-004 | — | `agentCliUpdate` |
 | `get_review_run_diff` | `id: string` | `Result&lt;FileDiff[] \| null, string&gt;` — `07-review-pipeline.md` REVIEW-049 | — | `getReviewRunDiff` |
 | `preview_pr_review` | `projectId: string, prId: number, level: string` | `Result&lt;ReviewPreview, string&gt;` — `07-review-pipeline.md` REVIEW-052 | — | `previewPrReview` |
 | `resolve_finding_in_worktree` | `projectId: string, findingPrompt: string, branch: string, label?: string, runId?: string` | `Result&lt;WorktreeFix, string&gt;` — `05-ai-engines.md` AI-062 | — | `resolveFindingInWorktree` |
