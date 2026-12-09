@@ -15,8 +15,12 @@ type AgentPreview struct {
 	Command string `json:"command"`
 	// Servers are the MCP servers handed over, the code map first.
 	Servers []string `json:"servers"`
-	// SkippedServers are left out because Codex would need their credentials on the command line.
+	// SkippedServers are left out because they would carry their credentials where others read
+	// them: Codex's command line, Antigravity's file in the repository.
 	SkippedServers []string `json:"skipped_servers"`
+	// ServersBlocked is the folder that keeps an Antigravity console from being handed any server
+	// — one the repository tracks, or one CodeFlow did not write — "" when nothing does.
+	ServersBlocked string `json:"servers_blocked"`
 	// Instructions says whether the workspace's console instructions go along.
 	Instructions bool `json:"instructions"`
 	// InstructionsSkipped: there are instructions, but this shell cannot hand them to Codex.
@@ -61,10 +65,31 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 	if err != nil {
 		return AgentPreview{}, err
 	}
+	if cli == agyCLI {
+		// A plugin in the folder, which a server's environment would leave in the repository.
+		handed, skipped := agyServers(servers)
+		_, blocked, err := source.AntigravityPlugin(ctx, root, handed, false)
+		if err != nil {
+			return AgentPreview{}, err
+		}
+		if blocked != "" {
+			preview.ServersBlocked, skipped = blocked, servers
+			handed = nil
+		}
+		for _, server := range handed {
+			preview.Servers = append(preview.Servers, server.Name)
+		}
+		for _, server := range skipped {
+			preview.SkippedServers = append(preview.SkippedServers, server.Name)
+		}
+	}
 	for _, server := range servers {
+		if cli == agyCLI {
+			break
+		}
 		// Codex takes a server only on its command line, where an environment would be in plain
-		// sight; Antigravity takes none there at all.
-		if cli == agyCLI || (cli == "codex" && len(server.Env) > 0) {
+		// sight.
+		if cli == "codex" && len(server.Env) > 0 {
 			preview.SkippedServers = append(preview.SkippedServers, server.Name)
 			continue
 		}

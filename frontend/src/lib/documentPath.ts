@@ -129,3 +129,104 @@ export function groupByFolder(paths: readonly string[]): DocumentFolder[] {
   for (const [folder, inIt] of folders) grouped.push({ folder, paths: inIt });
   return grouped;
 }
+
+/**
+ * The folders the picker never reads: the names the backend's walk prunes on its way down
+ * (`DIAG-002`). A document made in one, or moved into one, is written and then never listed again
+ * — so a destination that passes through one is refused before anything is written (`DIAG-021`).
+ *
+ * A copy of `prunedDirectories` in `backend/shared/docwalk/docwalk.go`, which is the list that
+ * decides; `prune_internal_test.go` beside it fails when the two differ. Compared as written, the
+ * way the walk compares them: `Build` is not `build`.
+ */
+export const UNLISTED_FOLDERS: readonly string[] = [
+  ".git",
+  "node_modules",
+  "bin",
+  "obj",
+  "dist",
+  "build",
+  "out",
+  "target",
+  ".venv",
+  "venv",
+  "__pycache__",
+  "vendor",
+  ".next",
+  ".nuxt",
+  ".svelte-kit",
+  ".gradle",
+  ".idea",
+  ".vs",
+  "Pods",
+  "DerivedData",
+];
+
+/** The first folder along a project-relative folder path that the picker never reads, or `null`. */
+export function unlistedFolder(folder: string): string | null {
+  return folder.split("/").find((segment) => UNLISTED_FOLDERS.includes(segment)) ?? null;
+}
+
+/** Why a folder cannot hold a document: a name's refusals, and a folder the picker never reads. */
+export type FolderError = DocumentPathError | "unlisted";
+
+/** What `normalizeFolder` answers: the folder to create a document in, or why it cannot be one. */
+export type FolderResult = { ok: true; folder: string } | { ok: false; reason: FolderError };
+
+/**
+ * Turns what the user typed as a destination into a project-relative folder, `""` being the
+ * project's root (DIAG-021).
+ *
+ * The same refusals as a document's name, for the same reason: a folder that leaves the project is
+ * refused here, as a labelled field, before the backend refuses it as a raw error. A folder that
+ * does not exist is not refused — creating the document creates it. One the picker never reads is:
+ * nothing else would say why the document just made is nowhere to be found.
+ */
+export function normalizeFolder(input: string): FolderResult {
+  const trimmed = input.trim();
+  if (INVALID_CHARACTERS.test(trimmed) || hasControlCharacter(trimmed)) {
+    return { ok: false, reason: "invalidChar" };
+  }
+  const slashed = trimmed.replace(/\\/g, "/");
+  if (slashed.startsWith("/")) return { ok: false, reason: "absolute" };
+
+  const segments = slashed.split("/").filter((segment) => segment.length > 0 && segment !== ".");
+  if (segments.some((segment) => segment === "..")) return { ok: false, reason: "escapes" };
+  const folder = segments.join("/");
+  if (unlistedFolder(folder) !== null) return { ok: false, reason: "unlisted" };
+  return { ok: true, folder };
+}
+
+/** A document's path from the folder it goes in and its name; the root is `""`. */
+export function inFolder(folder: string, name: string): string {
+  return folder === "" ? name : `${folder}/${name}`;
+}
+
+/**
+ * The project-relative folder an absolute path is — what a native folder dialog answers — or
+ * `null` when it is not inside the project. The project's own folder is `""`.
+ *
+ * Compared component-wise: `/repo-backup` starts with `/repo` as text and is another folder.
+ * Separators are normalised first, since Windows answers `\` and the project's root may be stored
+ * with either.
+ */
+export function relativeFolder(rootPath: string, absolute: string): string | null {
+  const clean = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "");
+  const root = clean(rootPath);
+  const target = clean(absolute);
+  if (target === root) return "";
+  return target.startsWith(`${root}/`) ? target.slice(root.length + 1) : null;
+}
+
+/**
+ * The folders a destination field offers: the ones that already hold a document and any the caller
+ * adds, each once, in alphabetical order. The root is not one of them — it is the empty field.
+ */
+export function knownFolders(paths: readonly string[], extra: readonly string[] = []): string[] {
+  const folders = new Set<string>(extra.filter((folder) => folder !== ""));
+  for (const path of paths) {
+    const folder = documentFolder(path);
+    if (folder !== null) folders.add(folder);
+  }
+  return [...folders].sort((a, b) => a.localeCompare(b));
+}

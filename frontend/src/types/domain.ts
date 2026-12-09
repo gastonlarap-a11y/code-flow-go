@@ -1106,6 +1106,22 @@ export interface ArchifyRendered {
   report: string;
 }
 
+/**
+ * Whether the code a document cites changed since the commit it pins (ARCHIFY-011). `unknown` is a
+ * document that cannot be asked about: it cites nothing, pins no commit, or pins one this clone
+ * does not have.
+ */
+export interface ArchifyStaleness {
+  path: string;
+  state: "current" | "stale" | "unknown";
+  /** The pinned commit, "" when the document pins none. */
+  revision: string;
+  /** How many different files the document cites. */
+  cited: number;
+  /** The cited files that differ from the commit. */
+  changed: string[];
+}
+
 export interface RepoMapUsageReport {
   declarations: RepoMapDeclHit[];
   usages: RepoMapUsage[];
@@ -1122,8 +1138,12 @@ export interface AgentCommandPreview {
   command: string;
   /** MCP servers handed over, the code map first. */
   servers: string[];
-  /** Left out because Codex would need their credentials on the command line. */
+  /** Left out because their credentials would be where others read them: Codex's command line,
+   * Antigravity's file in the repository. */
   skipped_servers: string[];
+  /** The folder that keeps an Antigravity console from being handed any server — one the
+   * repository tracks, or one CodeFlow did not write; "" when nothing does (AGT-018). */
+  servers_blocked: string;
   instructions: boolean;
   /** There are instructions, but this shell cannot hand them to Codex. */
   instructions_skipped: boolean;

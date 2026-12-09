@@ -78,9 +78,11 @@ var retiredSincePort = []string{
 // had, so there is no C# original to compare them against and nothing to defer. A name belongs
 // here from the moment the renderer calls it, and its handler is registered like any other.
 var newSincePort = []string{
-	// The diagram editor (16-diagrams.md). One command, because a diagram is a file in the user's
-	// folder and everything except walking for it is a file command that already existed.
+	// The diagram editor (16-diagrams.md). A diagram is a file in the user's folder, so everything
+	// except walking for it is a file command that already existed — and deleting one (DIAG-020),
+	// which no file command does.
 	"diagram_list_documents",
+	"diagram_delete_document",
 
 	// The usage indicator (17-usage.md). One command, because the panel draws its four sections
 	// together and a command per section would let them disagree about what "now" means.
@@ -125,6 +127,8 @@ var newSincePort = []string{
 	"archify_generate",
 	"archify_refine",
 	"archify_suggestions",
+	// Whether the code a document cites changed since the commit it pins (ARCHIFY-011).
+	"archify_stale",
 
 	// What the features need installed and the app does not ship: found or not, which version, and
 	// whether it will do (21-requirements.md).

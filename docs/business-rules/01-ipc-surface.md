@@ -480,12 +480,13 @@ and were never tabulated.
 | `dbml_test_connection`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | `connection_id: string` | `Result&lt;(), string&gt;` | State, Keychain | `dbmlTestConnection` |
 | `dbml_introspect_database`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | `connection_id: string` | `Result&lt;DbmlSchemaSnapshot, string&gt;` | State, Keychain | `dbmlIntrospectDatabase` |
 
-### `backend/diagram/commands.go` — 1 command → [16-diagrams](16-diagrams.md)
+### `backend/diagram/commands.go` — 2 commands → [16-diagrams](16-diagrams.md)
 <sub>2.x: none — this feature was written here, after the port.</sub>
 
 | Command | Caller parameters | Returns | Injected | TS wrapper |
 |---|---|---|---|---|
 | `diagram_list_documents` | `rootPath: string` | `Result&lt;Vec&lt;string&gt;, string&gt;` | — | `diagramListDocuments` |
+| `diagram_delete_document` | `rootPath: string, relPath: string` | `Result&lt;(), string&gt;` | — | `diagramDeleteDocument` |
 
 The parameter is listed as `rootPath`, which is the name the handler actually reads and the wrapper
 actually sends. Elsewhere in this table the `Caller parameters` column carries the 2.x signature in
@@ -550,10 +551,11 @@ survive a failed storage stage.
 | `archify_generate` | `rootPath: string, kind: ArchifyAiKind, topic: string, runId: string, language: string` | `Result&lt;ArchifyDrawn, string&gt;` | AI, Maps, MCPConfig, Runtime | `archifyGenerate` |
 | `archify_refine` | `rootPath: string, path: string, instruction: string, runId: string, language: string` | `Result&lt;ArchifyDrawn, string&gt;` | AI, MCPConfig, Runtime | `archifyRefine` |
 | `archify_suggestions` | `rootPath: string, kind: ArchifyAiKind` | `Result&lt;Vec&lt;ArchifySuggestion&gt;, string&gt;` | Maps | `archifySuggestions` |
+| `archify_stale` | `rootPath: string, paths: string[]` | `Result&lt;Vec&lt;ArchifyStaleness&gt;, string&gt;` | Runtime | `archifyStale` |
 
 The user's own Archify install draws the documents; nothing of Archify ships with the app. A rendered
 page lives in the app's data folder and is served to the in-app viewer by the asset server (SEC-015).
-None of the seven writes into the repository: the renderer saves what `archify_class_diagram`,
+None of the eight writes into the repository: the renderer saves what `archify_class_diagram`,
 `archify_generate` and `archify_refine` answer, so a refused document is never written. The two AI
 commands run the `diagram` task, held to reading (ARCHIFY-001), and are stopped by their `runId`.
 

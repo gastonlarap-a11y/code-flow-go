@@ -74,8 +74,12 @@ export function CommandPreview({
       {preview && (
         <ul className="mt-1.5 flex flex-col gap-0.5">
           <li>{t("agents.previewServers", { list: preview.servers.join(", ") || "—" })}</li>
-          {preview.skipped_servers.length > 0 && (
-            <li>{t("agents.previewSkippedServers", { list: preview.skipped_servers.join(", ") })}</li>
+          {preview.servers_blocked !== "" ? (
+            <li>{t("agents.previewServersBlocked", { path: preview.servers_blocked })}</li>
+          ) : (
+            preview.skipped_servers.length > 0 && (
+              <li>{t("agents.previewSkippedServers", { list: preview.skipped_servers.join(", ") })}</li>
+            )
           )}
           <li>
             {t(

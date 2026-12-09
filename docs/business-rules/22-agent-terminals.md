@@ -317,10 +317,12 @@ target, its preselection and the ahead/behind count are the same for both.
 merging silently put the agent's work on another branch.
 
 ### AGT-018 The repository's map for an agent
-**Implementation**: `backend/terminal/context.go` (`planContext`, `withContext`) ·
-`backend/app/agentcontext.go` · `frontend/src/lib/agents/context.ts` · `NewAgentDialog.tsx`
-**Behaviour**: a console whose command starts `claude` or `codex` (by its first word, a path or
-`.exe` included) can be launched with "Give it the repository's map", on by default. It is then
+**Implementation**: `backend/terminal/context.go` (`planContext`, `withContext`, `agyServers`) ·
+`backend/terminal/antigravity.go` (`AgyPluginFiles`, `AgyServerRules`) ·
+`backend/app/agentcontext.go` (`AntigravityPlugin`) · `frontend/src/lib/agents/context.ts` ·
+`NewAgentDialog.tsx` · `CommandPreview.tsx`
+**Behaviour**: a console whose command starts `claude`, `codex` or `agy` (by its first word, a path
+or `.exe` included) can be launched with "Give it the repository's map", on by default. It is then
 handed, as MCP servers: CodeFlow's code map for the console's folder — this binary as
 `codemap-mcp --root <cwd>` (CODEMAP-015), the worktree when it has one — and the enabled MCP
 servers of the workspace it was launched in. The agent asks them when it needs to; nothing is put
@@ -331,17 +333,48 @@ in its prompt. The choice is saved with the console and holds when it is started
 - **Codex**: one `-c 'mcp_servers.<name>={command=…,args=[…]}'` per server, before any subcommand.
   A server with an environment is left out: on a command line its credentials would be visible to
   every process. The dialog says so.
+- **Antigravity** takes no server on its command line; it loads the plugins it finds in its
+  workspace's `.agents/plugins/`, servers included. So the console's folder is given a plugin of
+  CodeFlow's own, `.agents/plugins/codeflow/` — `plugin.json`, whose description marks it as
+  CodeFlow's, and `mcp_config.json` with the servers in agy's format — rewritten at every launch,
+  the manifest first, and kept out of `git status` by a line in the repository's `info/exclude`
+  (the shared one from a worktree), written before the files. Git reads that file from the
+  checkout's top, so the line names the folder from there: `/.agents/plugins/codeflow/` for a
+  console at the top, `/services/api/.agents/plugins/codeflow/` for one in `services/api` — the
+  prefix is `git rev-parse --show-prefix`, with `\`, `*`, `?` and `[` escaped so a folder's name is
+  never read as a pattern. A server with an environment is left out: its credentials
+  would sit in a file inside the repository. The session's settings (AGT-040) allow
+  `mcp(codeflow_codemap/*)` and `mcp(codemap/*)`, so the map is asked without a prompt; a workspace
+  server asks as any other does.
 - Any other command runs unchanged.
 **Edge cases**: a workspace server named `codemap` is left out, so it cannot replace the map
-unseen. With this binary's path unknown, only the workspace's servers are handed. Arguments are
+unseen. **The plugin is never written over something that is not CodeFlow's**: a folder of that name
+that holds something and whose `plugin.json` is missing or another's, one the repository tracks, or
+a link or a file anywhere along `.agents/plugins/codeflow` (a link could lead out of the folder).
+The console is then handed no server, and the preview says which folder stood in the way instead of
+listing them. A folder of that name with **nothing in it** is nobody's and is filled: it is what a
+launch leaves when it fails after making the folder — and the manifest is written first so that a
+launch failing between the two files leaves a folder the next one still takes for its own. A folder
+that is not a repository gets the plugin too: there is no `git status` to keep it out of. The plugin
+is the folder's, not the console's: it stays when the console closes — every Antigravity console
+opened there loads it — and a console later opened there without the context still finds it, and
+is asked before each call of the map, since only a console given the context allows it. With this binary's path unknown, only the workspace's servers are handed. Arguments are
 single-quoted for the POSIX shells consoles run in (resolveShell). SEC-007 holds: nothing is added
 to the process's environment.
 **Why the map rather than a prompt**: the repository-map pattern (aider, RepoMapper, codetree)
 lets the agent ask "who calls this, what breaks" when it needs to, instead of paying for the whole
 map in every conversation.
-**Not done**: OpenCode and Antigravity — neither takes a server on its command line; OpenCode's
-`OPENCODE_CONFIG_CONTENT` would mean adding to the environment. Antigravity is handed the rest of
-the context since 3.43 (AGT-040), and the preview lists the servers as not handed over.
+**Not done**: OpenCode — it takes no server on its command line, and `OPENCODE_CONFIG_CONTENT` would
+mean adding to the environment.
+
+**How Antigravity's was measured** (agy 1.5.27, 2026-12-08, one headless turn each on its cheapest
+model). Its own documentation names only `~/.gemini/config/mcp_config.json` and a plugin's, and `agy
+mcp list` lists neither of the two below; a turn showed both work: a workspace's
+`.agents/mcp_config.json` and a plugin in `.agents/plugins/<name>/` each made the nine `codemap_*`
+tools appear. A call with no rule was refused for want of a permission headless mode cannot prompt
+for — interactively, it asks — and went through with the two rules above allowed. The plugin was
+chosen over the workspace's `mcp_config.json`, which a repository may well have of its own: beside
+CodeFlow's plugin, both load.
 **An unattended turn** is handed the same servers, from the same function and in the same encoding
 (`ClaudeMCPConfig`), since `23-agent-tasks.md` TASK-037 — with three differences that follow from
 nobody watching it: a file of its own that is deleted with the turn, `--strict-mcp-config`, and the
@@ -369,7 +402,8 @@ workspace's context"), a console launched in a workspace also gets:
   `.agents/skills` between its working directory and the repository root, so they are copied into
   `<cwd>/.agents/skills/<name>`, disabled ones removed, and `/.agents/skills/<name>/` added once to
   the file `git rev-parse --git-path info/exclude` names (the shared one from a worktree), so
-  `git status` stays clean.
+  `git status` stays clean. The line names the folder from the checkout's top, as AGT-018's does:
+  with the console in `services/api` it is `/services/api/.agents/skills/<name>/`.
 **Edge cases**: the text never goes on a command line or into an environment (SEC-007). Codex's
 copy keeps WS-006's guards: only folders named after one of the workspace's skill rows are touched,
 and never one the repository tracks (`git ls-files`) — that is the project's own skill. A console
@@ -1218,7 +1252,7 @@ commit the person had not read.
 `backend/terminal/registry.go` (`UseAntigravityHome`, `resumed`, `protects`) ·
 `backend/shared/protected/protected.go` (`AntigravityRules`) ·
 `backend/shared/extradirs/extradirs.go` (`AntigravityDeny`) · `backend/app/agentcontext.go`
-(`Skills`) · `frontend/src/lib/agents/context.ts` (`contextCliOf`, `acceptsInitialTask`)
+(`Skills`, `AntigravityPlugin`) · `frontend/src/lib/agents/context.ts` (`contextCliOf`, `acceptsInitialTask`)
 **Behaviour**: New in 3.43.0; no command added. Until then an Antigravity console was `agy` typed
 into a shell and nothing else — AGT-018, AGT-019, AGT-028, AGT-034 and AGT-036 each listed it under
 "Not done". `agy` is now the third program a console knows (`agentCLI`; the renderer calls its
@@ -1277,9 +1311,10 @@ and agy decides.
 conversation up (`--continue`, `--conversation`, `--resume`), nor to one that brings a prompt of
 its own (`-p`, `-i`) or runs a subcommand (`agy models`). A restored console is therefore not told
 the instructions again — they are in the conversation it resumes.
-**Not handed**: MCP servers and the code map (AGT-018) — agy reads servers only from its own saved
-configuration (`agy mcp add`), so the preview lists every one as not handed over; and the state
-hooks (AGT-021) — agy reads hooks only from a `hooks.json` in the repository or in
+**MCP servers and the code map** are handed as a plugin in the console's folder (AGT-018),
+and the session's settings allow the map's tools: `prepareAgySettings` adds them to the person's
+own allowed rules, as it adds the protected commands to their asked ones.
+**Not handed**: the state hooks (AGT-021) — agy reads hooks only from a `hooks.json` in the repository or in
 `~/.gemini/config`, so an Antigravity console's state is still read from its output (AGT-004).
 **Edge cases**:
 - Telling the instructions costs one turn of the person's Antigravity plan each time a console is

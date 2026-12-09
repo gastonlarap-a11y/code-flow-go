@@ -111,6 +111,28 @@ func TestCodexGetsTheSkillsInTheRepositoryAndGitStatusStaysClean(t *testing.T) {
 	assert.NotContains(t, string(status), "review", "the copied skill does not show up as a change")
 }
 
+// A console opened in a folder below the checkout's top: the exclusion names the folder from the
+// top, where git reads `info/exclude` from, or the copied skill would show in `git status`.
+func TestCodexSkillsBelowTheCheckoutsTopStayOutOfGitStatus(t *testing.T) {
+	source, ws := consoleFixture(t)
+	top := gitRepo(t)
+	root := filepath.Join(top, "services", "api")
+	require.NoError(t, os.MkdirAll(root, 0o700))
+
+	for range 2 { // twice: the exclude is written once
+		_, err := source.Skills(t.Context(), root, ws, "codex")
+		require.NoError(t, err)
+	}
+	assert.FileExists(t, filepath.Join(root, ".agents", "skills", "review", "SKILL.md"))
+
+	exclude, err := os.ReadFile(filepath.Join(top, ".git", "info", "exclude"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(exclude), "/services/api/.agents/skills/review/"))
+	status, err := exec.CommandContext(t.Context(), "git", "-C", top, "status", "--porcelain", "--untracked-files=all").Output()
+	require.NoError(t, err)
+	assert.Empty(t, string(status), "the copied skill does not show up as a change")
+}
+
 func TestATrackedSkillFolderIsTheProjectsOwnAndIsLeftAlone(t *testing.T) {
 	source, ws := consoleFixture(t)
 	root := gitRepo(t)

@@ -32,9 +32,15 @@ import (
 //     up, a console showed only agy's last screen. `altScreenMode: "never"` keeps it in the normal
 //     screen, where a resize redraws only its live region and everything printed stays scrollable.
 //
-// What it is not handed: MCP servers and the code map, which agy only reads from its own saved
-// configuration (`agy mcp add`), and the state hooks, which it only reads from a `hooks.json` in
-// the repository or in `~/.gemini/config`.
+//   - It takes no server on its command line, but loads a plugin found in the workspace's
+//     `.agents/plugins/<name>/` — its `mcp_config.json` included — and so is handed the code map
+//     and the workspace's servers as a plugin of CodeFlow's own (AGT-018). Measured on 1.5.27
+//     (2026-12-08): a headless turn listed the nine `codemap_*` tools from the plugin, a call was
+//     refused without a rule and answered with `mcp(codeflow_codemap/*)` and `mcp(codemap/*)`
+//     allowed (AgyMapRules).
+//
+// What it is not handed: the state hooks, which it only reads from a `hooks.json` in the
+// repository or in `~/.gemini/config`.
 
 const (
 	// agyCLI is what agentCLI answers for it.
@@ -50,7 +56,45 @@ const (
 	// agyNoAltScreen is the `altScreenMode` that keeps agy out of the alternate screen. The values
 	// were tried against 1.5.26: "inline", "off", "auto" and false are refused, "never" is taken.
 	agyNoAltScreen = "never"
+
+	// AgyPluginDir is where an Antigravity console is handed its servers, relative to its folder:
+	// a plugin of CodeFlow's own among the workspace's (`<workspace>/.agents/plugins/<name>/`).
+	AgyPluginDir = ".agents/plugins/codeflow"
+	// agyPluginName names the plugin, and so the namespace agy may put its servers in.
+	agyPluginName = "codeflow"
+	// agyPluginMarker is what tells CodeFlow's plugin from one of the same name it did not write:
+	// only its own is rewritten.
+	agyPluginMarker = "Written by CodeFlow for its Antigravity consoles: the code map and the workspace's MCP servers. Rewritten at every launch."
 )
+
+// AgyPluginFiles are the two files of the plugin handing servers to an Antigravity console: its
+// manifest, and the servers in the format of agy's own `mcp_config.json` — which is Claude's.
+func AgyPluginFiles(servers []MCPServer) (manifest, config []byte, err error) {
+	manifest, err = json.MarshalIndent(map[string]string{"name": agyPluginName, "description": agyPluginMarker}, "", "  ")
+	if err != nil {
+		return nil, nil, fmt.Errorf("encoding the console's plugin manifest: %w", err)
+	}
+	if config, err = ClaudeMCPConfig(servers); err != nil {
+		return nil, nil, fmt.Errorf("encoding the console's plugin servers: %w", err)
+	}
+	return append(manifest, '\n'), append(config, '\n'), nil
+}
+
+// IsCodeFlowPlugin reports whether manifest is the one AgyPluginFiles writes, whatever else a
+// later version adds to it.
+func IsCodeFlowPlugin(manifest []byte) bool {
+	var parsed struct {
+		Description string `json:"description"`
+	}
+	return json.Unmarshal(manifest, &parsed) == nil && parsed.Description == agyPluginMarker
+}
+
+// AgyServerRules are the rules that let an Antigravity console call the tools of the plugin's
+// server named server without asking. Both spellings: agy namespaces a plugin's server as
+// `<plugin>_<server>` when it would collide, and the measured call went through with the two.
+func AgyServerRules(server string) []string {
+	return []string{"mcp(" + agyPluginName + "_" + server + "/*)", "mcp(" + server + "/*)"}
+}
 
 // AntigravityHome is agy's folder under a user's home: its saved settings and its history.
 func AntigravityHome(home string) string {
@@ -259,14 +303,15 @@ func agySavedSettings(userSettings string) agySaved {
 // session's `permissions` are added to the saved ones or stand in for them, and it could not be
 // measured without changing the person's settings: carried along, their rules hold either way, and
 // a rule said twice is one rule.
-func prepareAgySettings(command, dir string, deny, ask []string, userSettings string) (string, error) {
+func prepareAgySettings(command, dir string, deny, ask, allow []string, userSettings string) (string, error) {
 	if !agyHoldable(command) {
 		return command, nil
 	}
 	saved := agySavedSettings(userSettings)
 	settings := map[string]any{}
-	if len(deny)+len(ask) > 0 {
+	if len(deny)+len(ask)+len(allow) > 0 {
 		permissions := saved.Permissions
+		permissions.Allow = union(permissions.Allow, allow)
 		permissions.Ask = union(permissions.Ask, ask)
 		permissions.Deny = union(permissions.Deny, deny)
 		settings["permissions"] = permissions

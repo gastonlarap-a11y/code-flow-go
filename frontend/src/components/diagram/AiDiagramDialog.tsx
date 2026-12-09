@@ -1,27 +1,33 @@
 import { useEffect, useId, useState } from "react";
 import { Sparkles } from "lucide-react";
-import { Modal } from "../../common/Modal";
-import { Button } from "../../common/Button";
-import { Tooltip } from "../../common/Tooltip";
-import { AiRunLog } from "../../ai/AiRunLog";
-import { ChatModelPicker } from "../../ai/ChatModelPicker";
-import * as api from "../../../lib/ipc/commands";
-import { AI_KINDS } from "../../../lib/archify/topics";
-import { firstLacking } from "../../../lib/requirements";
-import { useRequirementsStore } from "../../../state/requirementsStore";
-import { RequirementNotice } from "../../common/RequirementNotice";
-import { useArchifyDrawStore } from "../../../state/archifyDrawStore";
-import { useLanguageStore, useT } from "../../../state/languageStore";
-import type { ArchifyAiKind, ArchifySuggestion } from "../../../types/domain";
+import { Modal } from "../common/Modal";
+import { Button } from "../common/Button";
+import { Tooltip } from "../common/Tooltip";
+import { AiRunLog } from "../ai/AiRunLog";
+import { ChatModelPicker } from "../ai/ChatModelPicker";
+import * as api from "../../lib/ipc/commands";
+import { AI_KINDS } from "../../lib/archify/topics";
+import { firstLacking } from "../../lib/requirements";
+import { useRequirementsStore } from "../../state/requirementsStore";
+import { RequirementNotice } from "../common/RequirementNotice";
+import { useArchifyDrawStore } from "../../state/archifyDrawStore";
+import { useDiagramStore } from "../../state/diagramStore";
+import { ARCHIFY_FOLDER } from "../../lib/archify/documents";
+import { knownFolders, normalizeFolder, type FolderError } from "../../lib/documentPath";
+import { DestinationField } from "./DestinationField";
+import { useLanguageStore, useT } from "../../state/languageStore";
+import type { ArchifyAiKind, ArchifySuggestion } from "../../types/domain";
 
 /** The topics the map suggests for one kind, once they are known. */
 type Suggestions = { kind: ArchifyAiKind } & ({ state: "ready"; items: ArchifySuggestion[] } | { state: "failed"; error: string });
 
 /**
  * Asks the AI for a diagram of the repository (ARCHIFY-007): which kind, about what — typed, picked
- * from what the code declares, or asked before — and with which model. The run belongs to the
- * repository rather than to this dialog: closing it leaves the run going, and the diagram opens in
- * the diagram editor when it is ready.
+ * from what the code declares, or asked before — with which model, and into which folder
+ * (DIAG-021). The run belongs to the repository rather than to this dialog: closing it leaves the
+ * run going, and the diagram opens in the diagram editor when it is ready.
+ *
+ * It is the diagram editor's, opened from its *New*; the map opens the same one (DIAG-022).
  */
 export function AiDiagramDialog({ rootPath, projectName, onClose }: { rootPath: string; projectName: string; onClose: () => void }) {
   const t = useT();
@@ -36,6 +42,11 @@ export function AiDiagramDialog({ rootPath, projectName, onClose }: { rootPath: 
   const [loaded, setLoaded] = useState<Suggestions | null>(null);
   const [logExpanded, setLogExpanded] = useState(false);
   const hintId = useId();
+  const documents = useDiagramStore((s) => s.documents);
+  // Opened again while a run goes, it says where that run keeps its diagram — the field is off
+  // then, and the code map's folder in it would be a wrong answer nobody could correct.
+  const [folder, setFolder] = useState(run?.folder ?? ARCHIFY_FOLDER);
+  const [invalidFolder, setInvalidFolder] = useState<FolderError | null>(null);
 
   useEffect(() => {
     void loadRecent();
@@ -69,7 +80,14 @@ export function AiDiagramDialog({ rootPath, projectName, onClose }: { rootPath: 
   const remembered = recent[kind] ?? [];
 
   const start = async () => {
-    const saved = await draw({ rootPath, projectName, kind, topic, language });
+    // Refused before the run, not after it: a diagram the model spent minutes on must have
+    // somewhere to go.
+    const destination = normalizeFolder(folder);
+    if (!destination.ok) {
+      setInvalidFolder(destination.reason);
+      return;
+    }
+    const saved = await draw({ rootPath, projectName, kind, topic, language, folder: destination.folder });
     // The editor now shows it; this dialog would otherwise stay open over it.
     if (saved !== null) onClose();
   };
@@ -150,6 +168,18 @@ export function AiDiagramDialog({ rootPath, projectName, onClose }: { rootPath: 
           />
         )}
         {suggestions?.state === "failed" && <p className="text-ui text-[var(--cf-text-muted)]">{t("codemap.map.ai.suggestionsFailed", { error: suggestions.error })}</p>}
+
+        <DestinationField
+          rootPath={rootPath}
+          value={folder}
+          onChange={(next) => {
+            setFolder(next);
+            setInvalidFolder(null);
+          }}
+          folders={knownFolders(documents, [ARCHIFY_FOLDER])}
+          error={invalidFolder}
+          disabled={run !== null}
+        />
 
         <div className="flex items-center justify-between gap-2">
           <span className="text-ui text-[var(--cf-text-muted)]">{t("codemap.map.ai.model")}</span>

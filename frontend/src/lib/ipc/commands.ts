@@ -19,6 +19,7 @@ import type {
   ArchifyClassDiagram,
   ArchifyDrawn,
   ArchifyRendered,
+  ArchifyStaleness,
   ArchifyStatus,
   ArchifySuggestion,
   RequirementTool,
@@ -118,6 +119,16 @@ export const resetAppData = async () => {
 /** Resolves to the chosen directory, or `null` when the user cancels. */
 export const pickFolder = async () => {
   const selected = await open({ directory: true });
+  return typeof selected === "string" ? selected : null;
+};
+
+/**
+ * The same picker, opened inside `startPath` — for choosing a folder of a project rather than a
+ * project. The native dialog offers "New Folder", so a folder that does not exist yet can be made
+ * and chosen in one go. Resolves to the absolute path, or `null` when the user cancels.
+ */
+export const pickFolderIn = async (startPath: string) => {
+  const selected = await open({ directory: true, defaultPath: startPath });
   return typeof selected === "string" ? selected : null;
 };
 
@@ -1281,6 +1292,13 @@ export const dbmlListDocuments = (rootPath: string) =>
 export const diagramListDocuments = (rootPath: string) =>
   invoke<string[]>("diagram_list_documents", { rootPath });
 
+/**
+ * Deletes one diagram document — a `.mmd` or an `.archify.json` inside the folder, never another
+ * file, a directory or a link (DIAG-020). The folder it sat in stays.
+ */
+export const diagramDeleteDocument = (rootPath: string, relPath: string) =>
+  invoke<void>("diagram_delete_document", { rootPath, relPath });
+
 // ---------- code map (18-code-map.md) ----------
 //
 // Every command takes the repository's folder and builds its map on first use — seconds on a cold
@@ -1416,6 +1434,13 @@ export const agentCliUpdate = (id: string) => invoke<AgentCliUpdateResult>("agen
 
 /** Opens a rendered page in the browser, where Archify's own export and sharing work (ARCHIFY-004). */
 export const archifyOpenExternal = (htmlPath: string) => invoke<void>("archify_open_external", { htmlPath });
+
+/**
+ * For each document, whether a file it cites changed since the commit it pins (ARCHIFY-011): one
+ * answer a path, in the order asked. Git answers it; nothing is drawn and nothing is run.
+ */
+export const archifyStale = (rootPath: string, paths: readonly string[]) =>
+  invoke<ArchifyStaleness[]>("archify_stale", { rootPath, paths });
 
 /**
  * Everything the usage indicator draws, in one answer (USAGE-001).

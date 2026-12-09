@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { translate } from "../../../state/languageStore";
-import type { RepoMapNode, RepoMapView } from "../../../types/domain";
+import type { Project, RepoMapNode, RepoMapView } from "../../../types/domain";
 
 function card(id: string, folder: boolean, importedBy = 0): RepoMapNode {
   return {
@@ -69,7 +69,10 @@ vi.mock("../../../lib/ipc/commands", () => ({
 const api = vi.mocked(await import("../../../lib/ipc/commands"));
 const { useRepoMapStore } = await import("../../../state/repomapStore");
 const { useUiStore } = await import("../../../state/uiStore");
+const { useWorkspaceStore } = await import("../../../state/workspaceStore");
 const { MapView } = await import("./MapView");
+
+const project = { id: "p1", workspace_id: "w1", name: "shop", local_path: "/repo" } as Project; // only what opening a diagram reads
 
 const t = translate;
 
@@ -81,6 +84,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   useRepoMapStore.getState().reset();
   useUiStore.setState({ activeView: "codemap", pendingEditorPath: null, pendingEditorLine: null });
+  // The map is of the project on screen; a diagram made of it opens in the editor for that reason.
+  useWorkspaceStore.setState({ activeWorkspaceId: "w1", activeProjectId: "p1", projectsByWorkspace: { w1: [project] } });
 });
 
 afterEach(() => {
@@ -147,18 +152,46 @@ describe("MapView", () => {
     expect(await screen.findByText("f33.ts")).toBeTruthy();
   });
 
-  it("draws the picked folder's classes, saves them beside the flows, and opens them in the diagram editor", async () => {
+  it("hands the picked folder to the diagram editor's own dialog, which draws its classes, saves them and opens them", async () => {
     const { useDiagramStore } = await import("../../../state/diagramStore");
     render(<MapView rootPath="/repo" projectName="shop" />);
     await userEvent.click(await findCard("src/lib"));
     await userEvent.click(screen.getByRole("button", { name: t("codemap.map.classDiagram", { scope: "src/lib" }) }));
 
+    // The map only says of what; nothing is drawn until the dialog is told to.
+    expect(api.archifyClassDiagram).not.toHaveBeenCalled();
+    expect((screen.getByRole("textbox", { name: t("diagram.classes.scopeLabel") }) as HTMLInputElement).value).toBe("src/lib");
+    expect((screen.getByRole("combobox", { name: t("diagram.destination.label") }) as HTMLInputElement).value).toBe("codemap");
+    await userEvent.click(screen.getByRole("button", { name: t("diagram.classes.run") }));
+
+    await vi.waitFor(() => expect(useUiStore.getState().activeView).toBe("diagram"));
     expect(api.archifyClassDiagram).toHaveBeenCalledWith("/repo", "src/lib", "en");
     // `lib-class` is taken, so the next free name.
     expect(api.createFile).toHaveBeenCalledWith("/repo", "codemap/lib-class-2.archify.json");
     expect(api.writeFileText).toHaveBeenCalledWith("/repo", "codemap/lib-class-2.archify.json", '{"diagram_type":"class"}');
     expect(useDiagramStore.getState().pendingOpen).toBe("codemap/lib-class-2.archify.json");
-    expect(useUiStore.getState().activeView).toBe("diagram");
+  });
+
+  it("keeps the class diagram where the dialog was told to, and says in it what was refused", async () => {
+    render(<MapView rootPath="/repo" projectName="shop" />);
+    await userEvent.click(await findCard("src/lib"));
+    await userEvent.click(screen.getByRole("button", { name: t("codemap.map.classDiagram", { scope: "src/lib" }) }));
+
+    const folder = screen.getByRole("combobox", { name: t("diagram.destination.label") });
+    await userEvent.clear(folder);
+    await userEvent.type(folder, "../fuera");
+    await userEvent.click(screen.getByRole("button", { name: t("diagram.classes.run") }));
+    expect(screen.getByRole("alert").textContent).toBe(t("diagram.error.escapes"));
+    expect(api.archifyClassDiagram).not.toHaveBeenCalled();
+
+    await userEvent.clear(folder);
+    await userEvent.type(folder, "docs/arquitectura");
+    api.archifyClassDiagram.mockRejectedValueOnce(new Error("no types in src/lib"));
+    await userEvent.click(screen.getByRole("button", { name: t("diagram.classes.run") }));
+    expect((await screen.findByRole("alert")).textContent).toBe("no types in src/lib");
+
+    await userEvent.click(screen.getByRole("button", { name: t("diagram.classes.run") }));
+    await vi.waitFor(() => expect(api.createFile).toHaveBeenCalledWith("/repo", "docs/arquitectura/lib-class.archify.json"));
   });
 
   it("says why when the folder cannot be read", async () => {
