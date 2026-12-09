@@ -58,7 +58,7 @@ export interface AppModule {
    * *follows*. The two used to be one field, and that is why the schema designer and the diagrams sat
    * under "Repository" beside the commit graph: true of their files, and no help finding them.
    *
-   * - `code`: the repository's history and text — graph, changes, reviews, editor, work items.
+   * - `code`: the repository's history and text — graph, changes, reviews, editor.
    * - `design`: documents that describe the code — schema, diagrams, code map. Still `repo`-scoped:
    *   they are files in the folder and change with it, which is why the heading names the project.
    * - `tools`: what does not follow the selected repository — the API client (per workspace) and the
@@ -74,7 +74,7 @@ export interface AppModule {
    * rather than a hunt through five files, and the `Record<ModuleId, …>` maps in `App.tsx` and
    * `ContextPanel.tsx` already have a slot waiting for it. Such a module is **not offered**: not in
    * the navigation, not in the command bar, not in the cycling order. No entry sets it today — work
-   * items, the module it was written for, has been built since.
+   * items, the module it was written for, was built and then removed in 3.46.0.
    */
   comingSoon?: boolean;
   /**

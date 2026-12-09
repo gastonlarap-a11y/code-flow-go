@@ -9,13 +9,13 @@ This repository **is CodeFlow**, a rewrite of CodeFlow 2.7.x as a single Go bina
 shipped as a drop-in replacement: it installs over 2.7.x and keeps the same database, the same
 keychain entries and the same update feed.
 
-> **Status: shipped.** The rewrite is complete and released — `v3.0.0` through `v3.3.1` were all
-> published from here. The Electron/.NET repository, `gastonlarap-a11y/code-flow`, is **deprecated**;
+> **Status: shipped.** The rewrite is complete and released — every release since `v3.0.0` has
+> been published from here. The Electron/.NET repository, `gastonlarap-a11y/code-flow`, is **deprecated**;
 > its 2.7.1 artefacts stay published so an install can be rolled back. All 246 backend commands the
 > renderer calls are accounted for: 235 answer, and 11 — the debugger and gRPC — are deferred on
 > purpose, exactly as 2.x deferred them.
 >
-> `docs/` is the authoritative specification of the behaviour (~11 000 lines). `MIGRATION-GO.md` is
+> `docs/` is the authoritative specification of the behaviour. `MIGRATION-GO.md` is
 > the record of how the port was done, kept because its measurements and its decisions are still the
 > reasons things are the way they are; it is not a plan to follow.
 >

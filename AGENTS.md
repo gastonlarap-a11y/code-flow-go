@@ -16,7 +16,7 @@ Archify diagrams (`backend/archify/`), Settings → Requirements, the agents vie
 the ported work items in 3.46.0) — have no C# original; each is
 specified in its own `docs/business-rules/` document.
 
-`docs/` is the authoritative specification (~11 000 lines) and outranks any assumption about
+`docs/` is the authoritative specification and outranks any assumption about
 behaviour. `backend/app/contract_test.go` re-derives every command name from the renderer and fails
 on drift in either direction: `portedCommandCount` (246) is closed history; a feature written here
 rather than ported adds its name to `newSincePort`.

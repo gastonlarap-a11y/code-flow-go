@@ -399,7 +399,7 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 
 ### B3. Revisar el trabajo de un agente
 
-> **Estado: en curso.** Hecho (punto 3 y la entrega de vuelta del punto 1, `AGT-023`): el diálogo
+> **Estado: completo.** Hecho (punto 3 y la entrega de vuelta del punto 1, `AGT-023`): el diálogo
 > del worktree verifica el trabajo — corre el comando de verificación del proyecto en el worktree
 > y lee el diff (commits y cambios sin commitear) buscando tests eliminados o saltados y chequeos
 > silenciados, sin gastar tokens — y devuelve una nota al agente como su siguiente turno, con lo

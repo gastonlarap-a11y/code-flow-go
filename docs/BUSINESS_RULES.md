@@ -27,12 +27,20 @@ This file is the index. The content lives in `business-rules/`.
 | 13 | [Cross-language contracts](business-rules/13-cross-language-contracts.md) | Literals duplicated in C# and TypeScript |
 | 14 | [Work items](business-rules/14-work-items.md) | `src/CodeFlow.App/Tickets/` — **removed in 3.46.0**; what replaced it is 24 |
 | 15 | [Schema designer](business-rules/15-dbml.md) | `src/CodeFlow.App/Dbml/` and `renderer/src/components/dbml/` — editing a `.dbml` document, rendering its diagram, exporting it and working it with the AI |
+| 16 | [Diagram editor](business-rules/16-diagrams.md) | Written here: business-process and use-case diagrams drawn on a canvas and stored as Mermaid (`.mmd`) |
+| 17 | [Usage indicator](business-rules/17-usage.md) | Written here: the pill showing what the agents and the app consume |
+| 18 | [Code map](business-rules/18-code-map.md) | Written here: `backend/codemap/` — Go and TypeScript symbols, calls, dispatch, the TS→Go crossing and SQL tables |
+| 19 | [Repository map](business-rules/19-repo-map.md) | Written here: `backend/repomap/` — the code map's drawn view, file by file |
+| 20 | [Archify diagrams](business-rules/20-archify-diagrams.md) | Written here: `backend/archify/` — the class diagram and the AI's diagrams as `*.archify.json` |
+| 21 | [Requirements](business-rules/21-requirements.md) | Written here: Settings → Requirements, what each feature needs installed |
+| 22 | [Agent terminals](business-rules/22-agent-terminals.md) | Written here: `backend/terminal/`, `backend/agentwork/` — the agents view, many consoles at once, and checking an agent's work |
+| 23 | [Agent tasks](business-rules/23-agent-tasks.md) | Written here: `backend/agenttasks/` — tasks, the board, background runs, pipelines, races and teams |
 | 24 | [User story](business-rules/24-user-story.md) | Written here: the optional address of the user story a review reads, in every review |
 | 90 | [Ambiguities](business-rules/90-ambiguities.md) | What is unsettled, and what has never run against a real system |
 | 91 | [Preserved behaviours](business-rules/91-known-bugs.md) | 22 defects kept for 1.7.2 compatibility, **not fixed** |
 | — | [Test vectors](business-rules/test-vectors/README.md) | 24 fixture files + 3 SQL seeds, 133 cases |
 
-**~11 000 lines** of specification.
+**~22 000 lines** of specification.
 
 ## Where to start
 
