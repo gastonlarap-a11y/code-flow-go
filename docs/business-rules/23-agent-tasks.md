@@ -224,9 +224,8 @@ null), `spent_tokens` and `spent_usd` (the sums over its turns that reported usa
 Claude Code's own (`usage` and `total_cost_usd` of its result event, measured 2026-12-04 on
 2.1.336): `billed_tokens` is fresh input + output + cache writes, `cached_tokens` the cache reads,
 and `cost_usd` list price — an equivalent, not an invoice, on a subscription. The other engines
-report none, and their turns show none — except OpenCode driven over the Agent Client Protocol
-(`AI-063`, opt-in), whose turns report tokens and the session's cost, and report them for a turn
-that failed or was stopped as well.
+report none, and their turns show none — except OpenCode, whose turns report the tokens and cost
+of their steps (`AI-063`), for a turn that failed as well.
 
 **Working alongside others.** When a turn starts while another task has a turn `running` in the
 same repository — any checkout of it (`Store.WorkingAlongside`, on `repo_path`) — `ParallelNote` is
@@ -787,7 +786,7 @@ commit the agent's settlement produced, on the part's branch.
   from the integration branch as it now is — the usual way out of a conflict that was not settled.
 - No verification command means step 4 is skipped, as for a pipeline's step.
 
-**Measured live** (2026-12-05, OpenCode 1.19.6 over ACP, a free model, a throwaway repository):
+**Measured live** (2026-12-05, OpenCode 1.19.6 over ACP — the transport since removed, AI-063 — a free model, a throwaway repository):
 two parts changed the same function — one added an overflow check, the other a log line and an
 import. The integration branch merged into the part's checkout left one conflicted file; the turn
 with the prompt above took 41 s, kept both changes, left no marker and ran no git command; the

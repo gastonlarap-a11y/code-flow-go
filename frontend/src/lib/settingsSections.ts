@@ -239,7 +239,7 @@ export const SETTINGS_SECTIONS = [
     labelKey: "settings.agentConsoles",
     icon: SquareTerminal,
     group: "workspace",
-    keywords: ["settings.agentInstructions", "settings.agentInstructionsHint", "settings.protectedCommands", "settings.agentAllowed", "settings.agentAllowedHint", "settings.agentPermissionsHeading", "settings.agentPermissions", "settings.agentPermissionsAutoHint", "settings.agentPermissionsAuto", "settings.agentPermissionsRules", "agents.notifySetting", "settings.agentTransport", "settings.agentTransportHint", "settings.pipelineAutoResume", "settings.pipelineAutoResumeHint", "settings.contextFolders", "settings.contextFoldersHint", "settings.contextFolderAdd", "settings.contextFolderWritable", "settings.workspaceConfig", "settings.workspaceConfigHint", "settings.workspaceConfigExport", "settings.workspaceConfigImport"],
+    keywords: ["settings.agentInstructions", "settings.agentInstructionsHint", "settings.protectedCommands", "settings.agentAllowed", "settings.agentAllowedHint", "settings.agentPermissionsHeading", "settings.agentPermissions", "settings.agentPermissionsAutoHint", "settings.agentPermissionsAuto", "settings.agentPermissionsRules", "agents.notifySetting", "settings.pipelineAutoResume", "settings.pipelineAutoResumeHint", "settings.contextFolders", "settings.contextFoldersHint", "settings.contextFolderAdd", "settings.contextFolderWritable", "settings.workspaceConfig", "settings.workspaceConfigHint", "settings.workspaceConfigExport", "settings.workspaceConfigImport"],
   },
 ] as const satisfies readonly SettingsSection[];
 

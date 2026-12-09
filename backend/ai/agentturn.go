@@ -137,6 +137,7 @@ func agentInvocation(provider string, turn AgentTurn, effort string) Invocation 
 	case turn.ReadOnly:
 		inv.AllowedTools = defaultJudgingTools
 		inv.ReadOnly = true
+		inv.PlanMode = true
 		if turn.Shell && ruled {
 			inv.Tools = readingShellTools
 			// Refused unless a rule allows it, or — when the workspace says so — unless the
@@ -185,7 +186,7 @@ func (o Operations) RunAgentTurn(ctx context.Context, runID string, turn AgentTu
 		return outcome, ErrAgentCannotWrite
 	}
 
-	result, err := o.agentTurn(ctx, runID, config, agentInvocation(config.Provider, turn, outcome.Effort))
+	result, err := o.invokeWith(ctx, runID, config, agentInvocation(config.Provider, turn, outcome.Effort), false)
 	// What a turn spent and which conversation it was are kept when it fails too: a stopped turn
 	// still cost what it cost.
 	outcome.SessionID = result.SessionID
@@ -198,19 +199,6 @@ func (o Operations) RunAgentTurn(ctx context.Context, runID string, turn AgentTu
 	return outcome, nil
 }
 
-// settingAgentTransport is the app setting that says how an agent's turn reaches a CLI that can be
-// driven two ways, and TransportACP its one value that is not the default.
-const (
-	settingAgentTransport = "agent_transport"
-	AgentTransportACP     = "acp"
-)
-
-// AgentsOverACP reports whether agent turns go over the Agent Client Protocol where the engine
-// speaks it (AI-063). Off unless asked for.
-func (r Router) AgentsOverACP(ctx context.Context) bool {
-	return strings.EqualFold(r.setting(ctx, settingAgentTransport), AgentTransportACP)
-}
-
 // settingPipelineAutoResume is the app setting that says whether a pipeline out of quota waits and
 // goes on by itself (TASK-016). Anything but `off` is on.
 const settingPipelineAutoResume = "agent_pipeline_auto_resume"
@@ -219,25 +207,6 @@ const settingPipelineAutoResume = "agent_pipeline_auto_resume"
 // when the quota is due back (the default).
 func (r Router) PipelinesAutoResume(ctx context.Context) bool {
 	return !strings.EqualFold(r.setting(ctx, settingPipelineAutoResume), "off")
-}
-
-// agentTurn hands the turn to the engine: over the protocol when the setting asks for it and the
-// engine speaks it, through the CLI's own run command otherwise.
-func (o Operations) agentTurn(ctx context.Context, runID string, config Config, inv Invocation) (Result, error) {
-	args, speaks := acpArgs[config.Provider]
-	if !speaks || !o.router.AgentsOverACP(ctx) {
-		return o.invokeWith(ctx, runID, config, inv, false)
-	}
-
-	inv.Model = config.Model
-	var run *Run
-	if runID != "" && o.runs != nil {
-		run = o.runs.Begin(runID, false)
-		defer o.runs.End(run)
-	}
-	result, err := o.runner.ExecuteACP(ctx, run, config.Binary, args, inv)
-	result.Activity = run.Activity()
-	return result, err
 }
 
 // StopRun ends a run by its id, reporting whether there was one.

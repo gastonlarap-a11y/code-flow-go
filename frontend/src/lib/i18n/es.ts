@@ -2260,11 +2260,6 @@ export const es = {
   "agents.initialTaskPlaceholder": "Qué tiene que hacer apenas arranque…",
   "agents.initialTaskHint": "Se envía como primer mensaje solo en este arranque; al reiniciar la consola no se repite.",
   "settings.agentConsoles": "Consolas de agentes",
-  "settings.agentTransport": "Tareas en segundo plano con OpenCode",
-  "settings.agentTransportHint":
-    "Cómo se le entrega el turno a OpenCode. Por protocolo (ACP) la tarjeta muestra el costo, un paso de solo lectura no puede escribir y al detener la tarea el agente se entera. Los demás motores no cambian.",
-  "settings.agentTransportCli": "Comando run (por defecto)",
-  "settings.agentTransportAcp": "Protocolo ACP",
   "settings.pipelineAutoResume": "Pipeline sin cuota",
   "settings.pipelineAutoResumeHint":
     "Cuando el motor se queda sin cuota a mitad de un pipeline, este espera y sigue solo cuando la cuota vuelve (hasta tres veces por corrida). Apágalo si usas un motor que cobra por uso y no quieres que siga sin que lo veas.",

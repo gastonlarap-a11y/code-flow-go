@@ -1770,41 +1770,18 @@ Nothing is merged or pushed. The worktree is one of the agents view's own, so it
 **Frontend dependency**: the card asks before starting ("your checkout is not on …; the fix will be made in a separate copy"), and afterwards says where the change is and how the command judged it.
 **Markers**: none
 
-### AI-063 A background agent turn on OpenCode can go over the Agent Client Protocol
-**Implementation**: `backend/ai/acp.go` (the protocol: `runACPTurn`, `acpClient`, `acpTurn`) · `backend/ai/acpprocess.go` (`Runner.ExecuteACP`, `SpeaksACP`) · `backend/ai/agentturn.go` (`Operations.agentTurn`, `Router.AgentsOverACP`) · `frontend/src/components/settings/AgentTransportSetting.tsx` · `frontend/src/lib/agentTransport.ts`
-**Behaviour**: written here, not ported. An unattended agent turn (`TASK-005`) on OpenCode is run as `opencode run` unless the app setting `agent_transport` is `acp` (case-insensitive, trimmed; anything else is the run command). With it, the turn is driven over the Agent Client Protocol — newline-delimited JSON-RPC 2.0 on the stdio of `opencode acp`, protocol version 1 — by a client written here over `shared/proc`. No SDK: the one Go SDK is before 1.0. Only agent turns take this path, and only on a provider listed in `acpArgs` (today `opencode`); reviews, fixes, chat and every other engine are untouched.
+### AI-063 A background agent turn on OpenCode reports what it spent and reads in plan mode
+**Implementation**: `backend/ai/engine_cli.go` (`OpenCodeCommands.BuildCommand`, `parseOpenCodeEvents`, `addOpenCodeStep`) · `backend/ai/agentturn.go` (`agentInvocation`) · `backend/ai/runner.go` (`Invocation.PlanMode`)
+**Behaviour**: written here, not ported. An unattended agent turn (`TASK-005`) on OpenCode runs as `opencode run --format json`, like every other OpenCode run, with two additions:
 
-One turn, one process:
+- **A read-only turn** is started with `--agent plan`: OpenCode's own planning agent, whose rules deny edits. That is the agent's rule, not a sandbox, so `EnforcesReadOnly` stays false for OpenCode and `RequireReadOnly` (AI-057) still refuses it. A turn that may write gets `--auto` (AI-026) and no agent. Reviews, fixes and chat set no `PlanMode` and are started as before.
+- **Usage** is the sum of every `step_finish` event, one a model call: `billed_tokens` is `tokens.input + output + reasoning + cache.write`, `cached_tokens` is `tokens.cache.read`, `cost_usd` is `cost`. No step reporting either → no usage at all, never zero. A run that failed keeps what its steps reported; its session id is still not handed back. A run stopped by the person or the silence deadline reports none, as for every engine.
 
-1. `initialize` with `protocolVersion: 1` and **no client capability** — the agent reads and writes the checkout itself, and a request for a file or a terminal through the client is answered `-32601`. An agent answering another protocol version is refused.
-2. `session/load` when the turn continues a conversation and the agent declares `loadSession`; otherwise `session/new`. Both carry the absolute checkout as `cwd` and no MCP servers. A load that fails is the same sentence a dead `opencode run` session gets. What a loaded session replays is not this turn's answer and is not shown.
-3. `session/set_config_option` on the option of category `model` when the turn names one — a model the agent does not list refuses the turn before anything is asked — and, for a read-only turn, on the option of category `mode` to `plan` where the agent offers it.
-4. `session/prompt` with the system prompt and the prompt as one text block. The answer is the concatenation of the `agent_message_chunk` updates; the activity log shows it by lines, with one `▸ <title> <what>` line per tool call — written at the first `tool_call`/`tool_call_update` past `pending`, because a call is announced with the tool's name alone and its command, file or pattern (`rawInput.command | filePath | pattern`) arrives with the update.
-
-**What holds a read-only turn**, measured on OpenCode 1.19.6 with its default configuration: OpenCode asks permission for nothing — it edits and runs commands unasked — so the refusals in the table below only act where the person's own OpenCode configuration makes it ask. What holds the turn is the `plan` mode: asked to edit a file and to create one from the shell, the agent did neither and the checkout was unchanged. That is the mode's own rule, not a sandbox; `opencode run` has no equivalent at all, which is why `EnforcesReadOnly` stays false for OpenCode on both paths.
-
-| The agent asks permission (`session/request_permission`) | Answer |
-|---|---|
-| A turn that may write | `allow_once` (else `allow_always`): asking for the work was the opt-in (`AI-026`) |
-| A read-only turn, tool kind `read`, `search`, `think`, `fetch` | The same |
-| A read-only turn, kind `edit`, `delete`, `move`, `execute`, `switch_mode`, `other` or none | `reject_once` (else `reject_always`), and a `✕ refused in a read-only turn` line in the log |
-| No option of the wanted kind | `cancelled`, which grants nothing |
-
-| The turn ends | Outcome |
-|---|---|
-| `end_turn` with text | The answer |
-| `end_turn` with no text | An error — measured: OpenCode ends the turn normally when its provider refused the request. The agent's stderr, when it said anything, is the message (classified for quota and auth as any run's, `AI-056`) |
-| `max_tokens`, `max_turn_requests`, `refusal` | `the agent stopped before finishing (<reason>)` |
-| Stopped (`stop_ai_run`, the silence deadline) | `session/cancel` is sent, the agent is given 5 s to answer, and its process tree is killed; the run's own stop reason is the error |
-| The agent exits mid-turn | An error, with its stderr when it said anything |
-
-Usage: `billed_tokens` is the prompt answer's `usage.inputTokens + outputTokens + cachedWriteTokens` and `cached_tokens` its `cachedReadTokens` (input excludes cache reads — measured: 182 billed beside 24 960 cached); `cost_usd` is the session's running `usage_update.cost` (USD only) after the turn less what it was before it, so a continued conversation is charged its own turn. Neither reported → no usage at all, never zero. The session id is returned for a failed or stopped turn too, and its usage where the agent had reported any — a stopped turn's prompt has no answer, so it has tokens only if the agent sent a cost.
-
-After the turn the agent's stdin is closed; one that has not exited 3 s later is killed with its tree.
-**Inputs / outputs**: setting `agent_transport` = `acp` | anything else. No command added.
-**Edge cases**: the process gets `proc.Environment` — no credential (`SEC-007`); OpenCode reads its own login. A line on stdout that is not JSON is shown in the log and ignored. An output schema (`AI-061`) is not enforced on this path — the protocol has no field for one — and the caller's validation and repair run as for any engine that ignored it.
-**Frontend dependency**: Settings → Agent consoles carries the switch (`AgentTransportSetting`).
-**Markers**: none. **Measured live** on `opencode acp` 1.19.6 with a free model, on a throwaway repository (2026-12-05): a turn that reads, edits and answers; a read-only turn that leaves the checkout unchanged; a conversation continued in a new process (`session/load`) without its history leaking into the answer; a stop, answered by the agent within a second, leaving no process. **Not measured**: a permission request (OpenCode's defaults never send one) and a non-zero cost (the free models report `0`).
+**History**: from 3.26.0 these turns could instead be driven over the Agent Client Protocol (`opencode acp`) behind the setting `agent_transport=acp`. It was removed because what it gave — cost, a plan mode for read-only turns — is available from `opencode run` itself, while it was a second path every later feature had to except, and the permission request and a non-zero cost were never measured live. A stored `agent_transport` value is now ignored. What went with it: per-request permission answers (OpenCode's defaults never ask), `session/cancel` before the kill on stop, and the `▸` line per tool call in the activity log.
+**Inputs / outputs**: none. No command, no setting.
+**Edge cases**: a negative count or cost in an event is taken as zero. An older OpenCode whose `run` emits no `step_finish` reports no usage.
+**Frontend dependency**: none beyond the task card's existing usage display.
+**Markers**: none.
 
 ### AI-064 An agent turn can be asked for a reasoning effort
 **Implementation**: `backend/ai/effort.go` (`EffortLevels`, `EffortFor`) · `backend/ai/runner.go` (`Invocation.Effort`) · `backend/ai/engine_claude.go` · `backend/ai/engine_cli.go` (Codex) · `backend/ai/agentturn.go` (`AgentTurn.Effort`, `AgentOutcome.Effort`) · `frontend/src/lib/agents/effort.ts`
@@ -1815,7 +1792,7 @@ After the turn the agent's stdin is closed; one that has not exited 3 s later is
 | Claude Code | `low`, `medium`, `high`, `xhigh`, `max` | `--effort <level>`, after `--model` |
 | Codex | `low`, `medium`, `high`, `xhigh`, `max` | `-c model_reasoning_effort="<level>"`, after `--model` |
 | agy (since 3.43) | `low`, `medium`, `high` | `--effort <level>`, after `--model` — only beside a model that names no level of its own, or beside none |
-| OpenCode (the run command and ACP) | none | nothing: the effort is dropped |
+| OpenCode | none | nothing: the effort is dropped |
 
 `EffortFor(provider, level)` decides, at the one place a turn is handed to its engine: the level, trimmed and lower-cased, when that engine takes it; `""` otherwise. **An effort the engine does not take is dropped, never an error** — it travels with a task's template and a workspace's agents (`23-agent-tasks.md` TASK-034), and those outlive the engine they were written for. The outcome reports the effort the engine was really handed, which is what the turn's row keeps.
 
@@ -1853,7 +1830,7 @@ A tool that exists and is not approved is **refused, never asked**: a `-p` run h
 
 What the engine refused comes back in its last event (`permission_denials`, each a `tool_name` and a `tool_input`) and is returned as `Result.Refused` — `{Tool, What}`, `What` being the first of `command`, `url`, `query`, `file_path` that is set — then folded into the run's `Activity`, each once, at most 20, each clipped at 300 characters. A run that called no tool it was allowed and was refused one still has an `Activity`.
 **Inputs / outputs**: no command added.
-**Edge cases**: every other engine is handed none of it — `Tools`, `AllowRules` and `DenyUnapproved` stay empty for Codex, agy and OpenCode, whose turns are started exactly as before; the ACP path (AI-063) reports no refusals. A read-only turn with `Shell` set still passes `checkReadOnly` (AI-057): what it *has* to read with is `Read`, `Grep`, `Glob`. Reviews, chats, commit messages and fixes are not agent turns: they get no `--settings` and no second list, and from the list they do name they get what every list brings (`AI-047`) — reading tools unapproved, `dontAsk` when the list only reads.
+**Edge cases**: every other engine is handed none of it — `Tools`, `AllowRules` and `DenyUnapproved` stay empty for Codex, agy and OpenCode, whose turns are started exactly as before. A read-only turn with `Shell` set still passes `checkReadOnly` (AI-057): what it *has* to read with is `Read`, `Grep`, `Glob`. Reviews, chats, commit messages and fixes are not agent turns: they get no `--settings` and no second list, and from the list they do name they get what every list brings (`AI-047`) — reading tools unapproved, `dontAsk` when the list only reads.
 
 **`Read`, `Grep` and `Glob` are in neither turn's `--allowedTools`** (3.37.0). They need no approval inside the turn's folder and its context folders, which travel as `--add-dir` (`AGT-028`), and get none outside: an agent that opens a file elsewhere is refused, the refusal shows in the Journey under what the turn was refused (`TASK-039`), and the way to give it that folder is to add it to the workspace's context folders. This is why the reading turn with no shell names `dontAsk` too: with no mode named it followed the person's default, and a default that approves by itself approved the outside read.
 **Frontend dependency**: none here; the Journey reads the refusals (`23-agent-tasks.md` TASK-040).
@@ -1881,7 +1858,7 @@ What the engine refused comes back in its last event (`permission_denials`, each
 
 **What was refused says whether it asked to leave the sandbox.** A denial whose `tool_input` carries `dangerouslyDisableSandbox: true` is kept as `Refusal.Outside`. The same command refused inside the sandbox and again outside it is one refusal, `Outside` set.
 **Inputs / outputs**: no command added. `Mode(text)` reads the stored choice: `rules` — whatever its case, spaces around it trimmed — is `ModeRules`; blank and anything else is `ModeAuto`.
-**Edge cases**: Codex, agy, OpenCode and the ACP path (AI-063) are handed none of it and are started as before. `Classify` wins over `DenyUnapproved` and `AutoApproveEdits` when a caller sets more than one. Reviews, chats, commit messages and fixes are not agent turns and name the mode they always did. The person's own Claude settings still apply (`--setting-sources user`, AI-028): their sandbox is what a command is retried outside of, and a deny rule of theirs still denies.
+**Edge cases**: Codex, agy and OpenCode are handed none of it and are started as before. `Classify` wins over `DenyUnapproved` and `AutoApproveEdits` when a caller sets more than one. Reviews, chats, commit messages and fixes are not agent turns and name the mode they always did. The person's own Claude settings still apply (`--setting-sources user`, AI-028): their sandbox is what a command is retried outside of, and a deny rule of theirs still denies.
 **Accepted risk**: under `auto` what runs is decided by a classifier that is Claude Code's and is not exact, and the one rule added to it makes the person's sandbox a first attempt rather than a wall for a background turn: a command it stops may run outside it when the classifier finds nothing else against the command; what holds a turn back from a system is the deny rules above and its not having that system's credentials (SEC-007). The person chose this on 2026-12-07 over refusing by default, having seen a task stopped by it; a workspace that wants the other keeps it with one setting.
 **Frontend dependency**: none here; the setting and the refusals are `23-agent-tasks.md` TASK-044.
 **Markers**: none. **Measured** (2026-12-07, Claude Code 2.1.337, disposable repository, the person's own sandbox with `docker *` excluded from it): `docker ps | head -3` failed inside the sandbox — the exclusion holds only when the whole line is the excluded command — and its retry outside was refused under `acceptEdits` and under `dontAsk`, listed with `dangerouslyDisableSandbox: true`; under `auto` the retry ran. With `Bash(docker ps *)` allowed and `acceptEdits`, the piped line was still refused; with `Bash(head *)` allowed too, it ran — a rule is needed for each command of a line. A compound command that only reads, refused under `dontAsk`, ran under `auto`. With `Bash(git commit *)` denied and `auto`: `git commit -m x` and `cd . && git commit -m x` were both refused and listed.
@@ -1899,7 +1876,7 @@ The folder is `<folder>/.claude-plugin/plugin.json` (`{"name": "workspace", …}
 
 **A staged skill approves nothing for itself.** A skill's front matter may carry `allowed-tools`, which approves tools while the skill is in use — and that is honoured in a turn held to reading. The copy a turn gets has the key removed (`withoutApprovals`: the key and the lines that continue it, whatever its capitals; text that is not front matter is left alone). What an unattended turn may run stays the workspace's to say (`agent_allowed`, the protected commands). The installed skill is not rewritten, and a console — where the person is there to be asked — gets it as it is.
 **Inputs / outputs**: no command added.
-**Edge cases**: Codex, agy, OpenCode and the ACP path are handed no plugin and are started as before. A turn that names no tools has every default tool, `Skill` among them, and gets only the flag. Reviews, chats, commit messages and fixes are not agent turns and load no skills.
+**Edge cases**: Codex, agy and OpenCode are handed no plugin and are started as before. A turn that names no tools has every default tool, `Skill` among them, and gets only the flag. Reviews, chats, commit messages and fixes are not agent turns and load no skills.
 **Frontend dependency**: none.
 **Markers**: none. **Measured** (2026-12-07, Claude Code 2.1.337, model Haiku, disposable repository, `-p` with `--setting-sources user`): with `--plugin-dir` the run's init event lists the plugin and its skills; with `--tools Read,Grep,Glob,Bash` the skill was listed and never opened; with `Skill` in `--tools` and `--allowedTools` it was opened in a writing turn (`acceptEdits`) and in a reading one (`dontAsk`), and a file beside the skill's `SKILL.md` was read under `dontAsk` with no `--add-dir` for the plugin folder and nothing but `Skill` approved. A skill declaring `allowed-tools: Bash(touch *)` created a file under `dontAsk` with `Bash` not approved; the same skill without the line was refused (`permission_denials: ["Bash"]`). **Not measured**: a skill that ships hooks or its own MCP server in its folder (a plugin's `skills/` is all that is staged); Windows.
 

@@ -2258,11 +2258,6 @@ export const en = {
   "agents.initialTaskPlaceholder": "What it should do as soon as it starts…",
   "agents.initialTaskHint": "Sent as the first message on this launch only; restarting the console does not repeat it.",
   "settings.agentConsoles": "Agent consoles",
-  "settings.agentTransport": "Background tasks on OpenCode",
-  "settings.agentTransportHint":
-    "How a turn is handed to OpenCode. Over the protocol (ACP) the card shows the cost, a read-only step cannot write, and stopping the task is heard by the agent. Other engines are unchanged.",
-  "settings.agentTransportCli": "Run command (default)",
-  "settings.agentTransportAcp": "ACP protocol",
   "settings.pipelineAutoResume": "Pipeline out of quota",
   "settings.pipelineAutoResumeHint":
     "When the engine runs out of quota in the middle of a pipeline, it waits and goes on by itself once the quota is back (up to three times per run). Switch it off if you use an engine billed by use and do not want it to go on unwatched.",
