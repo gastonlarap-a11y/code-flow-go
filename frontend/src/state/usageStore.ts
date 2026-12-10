@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { usageSnapshot } from "../lib/ipc/commands";
+import { getSetting, setSetting, usageSnapshot } from "../lib/ipc/commands";
+import { DEFAULT_HEADLINE, HEADLINE_KEY, parseHeadline, serializeHeadline, type HeadlineChoice } from "../lib/usage/format";
 import type { UsageSnapshot } from "../types/domain";
 
 /**
@@ -27,9 +28,33 @@ interface UsageState {
   failed: boolean;
   refresh: () => Promise<void>;
   reset: () => void;
+  /** Which window the collapsed pill shows (the `usage_headline` setting); the default until read. */
+  headline: HeadlineChoice;
+  /** Reads the stored choice. An unreadable setting is the default. */
+  loadHeadline: () => Promise<void>;
+  /** Stores the choice; on a failed write the pill goes back to what will hold after a restart. */
+  setHeadline: (choice: HeadlineChoice) => Promise<void>;
 }
 
-export const useUsageStore = create<UsageState>((set) => ({
+export const useUsageStore = create<UsageState>((set, get) => ({
+  headline: DEFAULT_HEADLINE,
+
+  loadHeadline: async () => {
+    const stored = await getSetting(HEADLINE_KEY).catch(() => null);
+    set({ headline: parseHeadline(stored) });
+  },
+
+  setHeadline: async (choice) => {
+    const before = get().headline;
+    set({ headline: choice });
+    try {
+      await setSetting(HEADLINE_KEY, serializeHeadline(choice));
+    } catch (e) {
+      set({ headline: before });
+      throw e;
+    }
+  },
+
   snapshot: null,
   loaded: false,
   failed: false,

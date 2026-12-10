@@ -37,6 +37,11 @@ func (b *bench) racedThrough(t *testing.T, pipeline string) []agenttasks.Task {
 		}
 		return true
 	}, 5*time.Second, 5*time.Millisecond)
+	// A contender's card moves to review a moment before its goroutine lets the task go, and a
+	// Keep or Start that arrives in between is refused as busy.
+	for _, task := range tasks {
+		require.Eventually(t, func() bool { return !b.runner.Busy(task.ID) }, 5*time.Second, 5*time.Millisecond)
+	}
 	return tasks
 }
 

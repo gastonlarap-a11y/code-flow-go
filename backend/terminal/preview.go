@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
 )
 
@@ -47,7 +48,12 @@ type PreviewFolder struct {
 // previewContext answers what withContext would do for command in root, without doing it. A
 // command that takes no context answers itself and empty lists. protects says whether a console
 // of this command carries the settings that protect a read-only folder.
-func previewContext(ctx context.Context, source ContextSource, command, root, workspaceID string, protects bool) (AgentPreview, error) {
+//
+// own and workspace are withContext's: the console's own folders (AGT-044), and whether the
+// workspace's context goes along or only those.
+func previewContext(
+	ctx context.Context, source ContextSource, command, root, workspaceID string, own []extradirs.Dir, workspace, protects bool,
+) (AgentPreview, error) {
 	preview := AgentPreview{
 		Command: command, Servers: []string{}, SkippedServers: []string{}, Skills: []string{},
 		ContextFolders: []PreviewFolder{}, ProtectedCommands: []string{},
@@ -57,9 +63,14 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 		return preview, nil
 	}
 
-	servers, err := source.Servers(ctx, root, workspaceID)
-	if err != nil {
-		return AgentPreview{}, err
+	var servers []MCPServer
+	if workspace {
+		var err error
+		if servers, err = source.Servers(ctx, root, workspaceID); err != nil {
+			return AgentPreview{}, err
+		}
+	} else {
+		workspaceID = ""
 	}
 	for _, server := range servers {
 		// Codex takes a server only on its command line, where an environment would be in plain
@@ -72,18 +83,24 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 	}
 
 	extras := ConsoleExtras{}
-	if workspaceID != "" {
-		instructions, err := source.Instructions(ctx, workspaceID)
+	if workspaceID != "" || len(own) > 0 {
+		instructions := ""
+		if workspaceID != "" {
+			var err error
+			if instructions, err = source.Instructions(ctx, workspaceID); err != nil {
+				return AgentPreview{}, err
+			}
+		}
+		grant, err := source.Folders(ctx, root, workspaceID, own)
 		if err != nil {
 			return AgentPreview{}, err
 		}
-		grant, err := source.Folders(ctx, root, workspaceID)
-		if err != nil {
-			return AgentPreview{}, err
+		extras.Folders = grant.Dirs
+		if workspaceID != "" {
+			extras.Protected = protected.Held(grant.Protected)
+			preview.ProtectedCommands = append(preview.ProtectedCommands, extras.Protected...)
+			preview.ProtectedEnforced = protects
 		}
-		extras.Folders, extras.Protected = grant.Dirs, protected.Held(grant.Protected)
-		preview.ProtectedCommands = append(preview.ProtectedCommands, extras.Protected...)
-		preview.ProtectedEnforced = protects
 		for _, folder := range grant.Dirs {
 			preview.ContextFolders = append(preview.ContextFolders, PreviewFolder{
 				Path: folder.Path, Writable: folder.Writable, Protected: protects && !folder.Writable,
@@ -110,13 +127,15 @@ func previewContext(ctx context.Context, source ContextSource, command, root, wo
 			preview.Instructions = !preview.InstructionsSkipped && strings.TrimSpace(instructions) != ""
 		}
 
-		skills, err := source.EnabledSkills(ctx, workspaceID)
-		if err != nil {
-			return AgentPreview{}, err
-		}
-		preview.Skills = append(preview.Skills, skills...)
-		if cli == "claude" && len(skills) > 0 {
-			extras.SkillsDir = source.SkillsPath(workspaceID)
+		if workspaceID != "" {
+			skills, err := source.EnabledSkills(ctx, workspaceID)
+			if err != nil {
+				return AgentPreview{}, err
+			}
+			preview.Skills = append(preview.Skills, skills...)
+			if cli == "claude" && len(skills) > 0 {
+				extras.SkillsDir = source.SkillsPath(workspaceID)
+			}
 		}
 	}
 

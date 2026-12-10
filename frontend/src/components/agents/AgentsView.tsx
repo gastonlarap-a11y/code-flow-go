@@ -9,9 +9,11 @@ import {
   Play,
   Plus,
   RectangleHorizontal,
+  RotateCw,
   SlidersHorizontal,
   SquareTerminal,
 } from "lucide-react";
+import { pushErrorToast } from "../../state/toastStore";
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { Tabs } from "../common/Tabs";
 import { TaskBoard } from "./TaskBoard";
@@ -55,8 +57,9 @@ export function AgentsView() {
   const focusedKey = useAgentsStore((s) => s.focusedKey);
   const maximizedKey = useAgentsStore((s) => s.maximizedKey);
   const opening = useAgentsStore((s) => s.opening);
+  const outdated = useAgentsStore((s) => Object.keys(s.pendingRestarts).length);
   const projects = useWorkspaceStore((s) => s.projectsByWorkspace);
-  const { setLayout, focus, startAll } = useAgentsStore.getState();
+  const { setLayout, focus, startAll, restartPending } = useAgentsStore.getState();
 
   const [dialog, setDialog] = useState<
     // `closing`: opened by closing the console, whose worktree holds work to decide on first (AGT-038).
@@ -140,6 +143,11 @@ export function AgentsView() {
         {waiting.length > 0 && (
           <Button size="sm" icon={BellRing} onClick={goToNextWaiting}>
             {t("agents.nextWaiting", { n: waiting.length })}
+          </Button>
+        )}
+        {outdated > 0 && (
+          <Button size="sm" icon={RotateCw} onClick={() => void restartPending().catch((error: unknown) => pushErrorToast(String(error)))}>
+            {t("agents.restartAllPending", { n: outdated })}
           </Button>
         )}
         {stopped > 0 && (

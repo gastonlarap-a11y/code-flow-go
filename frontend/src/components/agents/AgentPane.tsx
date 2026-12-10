@@ -1,5 +1,5 @@
 import { Suspense, useState } from "react";
-import { GitBranch, GitMerge, Link2, Maximize2, Minimize2, Play, UserCog, X } from "lucide-react";
+import { GitBranch, GitMerge, Link2, Maximize2, Minimize2, Play, RotateCw, UserCog, X } from "lucide-react";
 import { takesRepoContext } from "../../lib/agents/context";
 import { ConsoleAgentDialog } from "./ConsoleAgentDialog";
 import { StopSquare } from "../../lib/ui/icons";
@@ -39,7 +39,7 @@ export function AgentPane({
   const maximized = useAgentsStore((s) => s.maximizedKey === session.key);
   const synced = useAgentsStore((s) => s.syncKeys.includes(session.key));
   const pendingRestart = useAgentsStore((s) => s.pendingRestarts[session.key]);
-  const { focus, toggleMaximized, toggleSync, start, stop, rename } = useAgentsStore.getState();
+  const { focus, toggleMaximized, toggleSync, start, stop, rename, restartNow } = useAgentsStore.getState();
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(session.title);
   const [starting, setStarting] = useState(false);
@@ -122,9 +122,16 @@ export function AgentPane({
         )}
         {session.worktree && <WorktreeFollowBadge session={session} />}
         {pendingRestart && (
-          <span className="shrink-0 text-badge text-[var(--cf-text-muted)]">
-            {t("agents.restartPending", { version: pendingRestart.version })}
-          </span>
+          <Tooltip label={t("agents.restartPendingHint")}>
+            <button
+              type="button"
+              onClick={() => void run(() => restartNow(session.key))}
+              className="flex shrink-0 items-center gap-1 rounded px-1.5 text-badge text-[var(--cf-warning)] hover:bg-overlay-hover"
+            >
+              <RotateCw size={11} aria-hidden />
+              {t("agents.restartPending", { version: pendingRestart.version })}
+            </button>
+          </Tooltip>
         )}
         {takesAgent && session.agentName && (
           <Tooltip label={t("agents.worksAs", { agent: session.agentName })}>

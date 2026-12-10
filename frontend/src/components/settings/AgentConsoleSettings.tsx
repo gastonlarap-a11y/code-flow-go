@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AgentPermissionsSetting } from "./AgentPermissionsSetting";
 import { ContextFoldersSettings } from "./ContextFoldersSettings";
 import { PipelineAutoResumeSetting } from "./PipelineAutoResumeSetting";
+import { UsageHeadlineSetting } from "./UsageHeadlineSetting";
 import { WorkspaceConfigTransfer } from "./WorkspaceConfigTransfer";
 import { WorkspacePromptEditor } from "./WorkspacePromptEditor";
 import { Checkbox } from "../common/Checkbox";
@@ -40,6 +41,7 @@ export function AgentConsoleSettings() {
         {t("agents.notifySetting")}
       </label>
       <PipelineAutoResumeSetting />
+      <UsageHeadlineSetting />
       <h4 className="mb-1 text-body font-semibold">{t("settings.agentInstructions")}</h4>
       <WorkspacePromptEditor
         kind="agent_instructions"

@@ -150,6 +150,39 @@ func FindOnPath(binary string) (string, bool) {
 	return binary, false
 }
 
+// FindAllOnPath answers every place binary is found in SearchDirs, in the order they are searched:
+// the first is what FindOnPath answers, the rest are the installs it shadows. Never nil.
+//
+// A directory listed twice is answered once. Two paths may still be one install — a shim and what
+// it links to — which is for the caller to tell, by resolving them.
+func FindAllOnPath(binary string) []string {
+	found := make([]string, 0, 2)
+	if binary == "" || strings.ContainsRune(binary, os.PathSeparator) || strings.ContainsRune(binary, '/') {
+		return found
+	}
+	names := []string{binary}
+	if runtime.GOOS == "windows" {
+		names = names[:0]
+		for _, extension := range windowsExtensions {
+			names = append(names, binary+extension)
+		}
+	}
+	seen := make(map[string]bool, 8)
+	for _, dir := range SearchDirs() {
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		for _, name := range names {
+			if candidate := filepath.Join(dir, name); isExecutableFile(candidate) {
+				found = append(found, candidate)
+				break
+			}
+		}
+	}
+	return found
+}
+
 // isExecutableFile reports whether a path is a file this process could run.
 //
 // The executable bit is not checked on Windows, where it does not exist — a file in one of the

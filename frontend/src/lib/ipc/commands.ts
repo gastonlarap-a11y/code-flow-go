@@ -389,6 +389,10 @@ export interface OpenAgentTerminalOptions {
   /** The model and the effort a `claude`/`codex` command is started on; "" for its own (AGT-036). */
   model?: string;
   effort?: string;
+  /** The conversation the console was last in: a `claude --continue` resumes that one by id (AGT-043). */
+  resumeSession?: string;
+  /** Folders of the console's own, handed over beside the workspace's (AGT-044). */
+  extraFolders?: readonly { path: string; writable: boolean }[];
 }
 
 /** A session that runs a command, with the shell integration on request (AGT-006). */
@@ -405,6 +409,8 @@ export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
     agent_id: opts.agentId ?? "",
     model: opts.model ?? "",
     effort: opts.effort ?? "",
+    resume_session: opts.resumeSession ?? "",
+    extra_folders: opts.extraFolders ?? [],
   });
 
 /**
@@ -416,7 +422,12 @@ export const planAgentCommand = (
   command: string,
   workspaceId: string | null,
   /** `repoContext: false` previews the command on its model and effort alone, with nothing of the workspace's. */
-  { model = "", effort = "", repoContext = true }: { model?: string; effort?: string; repoContext?: boolean } = {},
+  {
+    model = "",
+    effort = "",
+    repoContext = true,
+    extraFolders = [],
+  }: { model?: string; effort?: string; repoContext?: boolean; extraFolders?: readonly { path: string; writable: boolean }[] } = {},
 ) =>
   invoke<AgentCommandPreview>("plan_agent_command", {
     cwd,
@@ -425,6 +436,7 @@ export const planAgentCommand = (
     model,
     effort,
     repo_context: repoContext,
+    extra_folders: extraFolders,
   });
 
 /**

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LayoutPanelLeft, Play } from "lucide-react";
+import { FolderPlus, LayoutPanelLeft, Play, Trash2 } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
@@ -11,7 +11,9 @@ import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { branchChoices, type BranchChoices } from "../../lib/agents/branches";
 import { acceptsInitialTask, CONTEXT_HINT, contextCliOf } from "../../lib/agents/context";
 import { agentLabel, useWorkspaceAgents } from "../../lib/agents/useWorkspaceAgents";
-import { listBranches, listContextFolders } from "../../lib/ipc/commands";
+import { listBranches, listContextFolders, pickFolder } from "../../lib/ipc/commands";
+import type { ConsoleFolder } from "../../lib/agents/persist";
+import { IconButton } from "../common/IconButton";
 import { CommandPreview } from "./CommandPreview";
 import { ModelEffortFields } from "../settings/ModelEffortFields";
 import type { Project } from "../../types/domain";
@@ -104,6 +106,13 @@ export function NewAgentDialog({
   const model = contextCli && engineChoice?.cli === contextCli ? engineChoice.model : "";
   const effort = contextCli && engineChoice?.cli === contextCli ? engineChoice.effort : "";
   const chooseEngine = (patch: { model?: string; effort?: string }) => contextCli && setEngineChoice({ cli: contextCli, model, effort, ...patch });
+  // Folders of this console's own, beside the workspace's (AGT-044): for a console that needs what
+  // the rest of the workspace's do not.
+  const [extraFolders, setExtraFolders] = useState<ConsoleFolder[]>([]);
+  const addFolder = async () => {
+    const path = await pickFolder();
+    if (path) setExtraFolders((held) => (held.some((f) => f.path === path) ? held : [...held, { path, writable: false }]));
+  };
   const [task, setTask] = useState(initialTask ?? "");
   const takesTask = !!preset && acceptsInitialTask(preset.command);
   const [pending, setPending] = useState(false);
@@ -159,6 +168,7 @@ export function NewAgentDialog({
         model,
         effort,
         initialTask: takesTask ? task : undefined,
+        extraFolders: contextCli ? extraFolders : undefined,
       });
       onClose();
     } catch (e) {
@@ -236,6 +246,34 @@ export function NewAgentDialog({
           </label>
         )}
         {contextCli && (
+          <div className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]" role="group" aria-label={t("agents.extraFolders")}>
+            {t("agents.extraFolders")}
+            {extraFolders.map((folder) => (
+              <div key={folder.path} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 break-all font-mono text-badge text-[var(--cf-text)]">{folder.path}</span>
+                <label className="flex shrink-0 items-center gap-1.5 text-badge text-[var(--cf-text)]">
+                  <Checkbox
+                    checked={folder.writable}
+                    onChange={(writable) => setExtraFolders((held) => held.map((f) => (f.path === folder.path ? { ...f, writable } : f)))}
+                  />
+                  {t("agents.extraFolderWritable")}
+                </label>
+                <IconButton
+                  label="agents.extraFolderRemove"
+                  icon={Trash2}
+                  onClick={() => setExtraFolders((held) => held.filter((f) => f.path !== folder.path))}
+                />
+              </div>
+            ))}
+            <div>
+              <Button size="sm" icon={FolderPlus} onClick={() => void addFolder().catch((e: unknown) => setError(String(e)))}>
+                {t("settings.contextFolderAdd")}
+              </Button>
+            </div>
+            <span className="text-badge">{t("agents.extraFoldersHint")}</span>
+          </div>
+        )}
+        {contextCli && (
           <div className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]" role="group" aria-label={t("tasks.model")}>
             {t("tasks.modelEffort")}
             <ModelEffortFields
@@ -306,6 +344,7 @@ export function NewAgentDialog({
             withContext={!!contextCli && repoContext}
             model={model}
             effort={effort}
+            {...(contextCli ? { extraFolders } : {})}
             task={takesTask ? task : ""}
           />
         )}

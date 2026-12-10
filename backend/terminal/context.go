@@ -63,16 +63,17 @@ type ContextSource interface {
 	// no prompt.
 	AgentPrompt(ctx context.Context, workspaceID, agentID string) (string, error)
 	// Skills hands the workspace's enabled skills to a console of cli ("claude" or "codex") in
-	// root, answering a folder to grant with `--add-dir`, or "" when nothing is to be added to the
-	// command line (no skills, or skills the CLI finds on its own).
+	// root, answering a plugin folder to hand over with `--plugin-dir`, or "" when nothing is to be
+	// added to the command line (no skills, or skills the CLI finds on its own).
 	Skills(ctx context.Context, root, workspaceID, cli string) (string, error)
 	// EnabledSkills names the workspace's enabled skills, touching nothing (the preview).
 	EnabledSkills(ctx context.Context, workspaceID string) ([]string, error)
 	// SkillsPath is the folder Skills stages a workspace's skills in for Claude.
 	SkillsPath(workspaceID string) string
-	// Folders are the workspace's context folders for a console in root (AGT-028), touching
-	// nothing: the preview asks for them too.
-	Folders(ctx context.Context, root, workspaceID string) (FolderGrant, error)
+	// Folders are the workspace's context folders for a console in root (AGT-028), then own, the
+	// folders of the console itself (AGT-044), touching nothing: the preview asks for them too. A
+	// folder of the console's own that may not be handed to an agent is an error, said as it is.
+	Folders(ctx context.Context, root, workspaceID string, own []extradirs.Dir) (FolderGrant, error)
 }
 
 // FolderGrant is the context folders a console is handed (AGT-028).
@@ -110,7 +111,8 @@ type ConsoleExtras struct {
 	// `developer_instructions` override. Empty when the console's shell cannot substitute a
 	// command's output, because then there is no way to pass it without the text on the line.
 	CodexInstructionsFile string
-	// SkillsDir is granted to Claude with `--add-dir`, which loads its `.claude/skills`.
+	// SkillsDir is the workspace's skills laid out as a plugin, handed to Claude with
+	// `--plugin-dir` (AGT-045).
 	SkillsDir string
 	// Opening is the same text for Antigravity, which has no place for it but its first message.
 	Opening string
@@ -135,12 +137,21 @@ func (e ConsoleExtras) openingFor(task string) string {
 // workspace's protected commands (AGT-030).
 //
 // agentID is the workspace's agent the console works as, "" for none (AGT-031).
-func withContext(ctx context.Context, source ContextSource, command, root, workspaceID, agentID string) (string, ConsoleExtras, error) {
-	servers, err := source.Servers(ctx, root, workspaceID)
-	if err != nil {
-		return "", ConsoleExtras{}, err
+//
+// own are the folders of the console itself (AGT-044). They are the person's choice for this
+// console, not part of the workspace's context: with workspace false — the context left out —
+// they are all the console is handed, with the note that says what they are.
+func withContext(ctx context.Context, source ContextSource, command, root, workspaceID, agentID string, own []extradirs.Dir, workspace bool) (string, ConsoleExtras, error) {
+	var servers []MCPServer
+	if workspace {
+		var err error
+		if servers, err = source.Servers(ctx, root, workspaceID); err != nil {
+			return "", ConsoleExtras{}, err
+		}
+	} else {
+		workspaceID, agentID = "", ""
 	}
-	extras, err := prepareExtras(ctx, source, agentCLI(command), root, workspaceID, agentID)
+	extras, err := prepareExtras(ctx, source, agentCLI(command), root, workspaceID, agentID, own)
 	if err != nil {
 		return "", ConsoleExtras{}, err
 	}
@@ -159,20 +170,23 @@ func withContext(ctx context.Context, source ContextSource, command, root, works
 // The text never goes on the command line: a line is visible to every process on the machine and
 // lands in the shell's history, and the instructions are the user's own prose. Nothing goes into
 // an environment either (SEC-007).
-func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspaceID, agentID string) (ConsoleExtras, error) {
+func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspaceID, agentID string, own []extradirs.Dir) (ConsoleExtras, error) {
 	extras := ConsoleExtras{}
-	if workspaceID == "" {
+	if workspaceID == "" && len(own) == 0 {
 		return extras, nil
 	}
 
-	instructions, err := source.Instructions(ctx, workspaceID)
-	if err != nil {
-		return ConsoleExtras{}, err
+	instructions := ""
+	if workspaceID != "" {
+		var err error
+		if instructions, err = source.Instructions(ctx, workspaceID); err != nil {
+			return ConsoleExtras{}, err
+		}
 	}
 	// The agent the console works as speaks after the workspace (AGT-031). Its file is its own:
 	// the folder's file is shared by every console opened there, and they are not all this agent.
 	suffix := ""
-	if agentID != "" {
+	if workspaceID != "" && agentID != "" {
 		prompt, err := source.AgentPrompt(ctx, workspaceID, agentID)
 		if err != nil {
 			return ConsoleExtras{}, err
@@ -183,12 +197,16 @@ func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspa
 			suffix = "-" + hex.EncodeToString(sum[:4])
 		}
 	}
-	grant, err := source.Folders(ctx, root, workspaceID)
+	grant, err := source.Folders(ctx, root, workspaceID, own)
 	if err != nil {
 		return ConsoleExtras{}, err
 	}
-	// Recording and sending are held in every workspace, before its own list (AGT-039).
-	extras.Folders, extras.Protected = grant.Dirs, protected.Held(grant.Protected)
+	extras.Folders = grant.Dirs
+	// Recording and sending are held in every workspace, before its own list (AGT-039). A console
+	// handed only folders of its own is held to nothing of a workspace's.
+	if workspaceID != "" {
+		extras.Protected = protected.Held(grant.Protected)
+	}
 	// The folders' note and the protected commands ride with the instructions: a workspace with
 	// no instructions of its own still has something to say.
 	// The worktree's base rides last: it is about this folder, not the workspace (AGT-041).
@@ -219,6 +237,9 @@ func prepareExtras(ctx context.Context, source ContextSource, cli, root, workspa
 		}
 	}
 
+	if workspaceID == "" {
+		return extras, nil
+	}
 	if extras.SkillsDir, err = source.Skills(ctx, root, workspaceID, cli); err != nil {
 		return ConsoleExtras{}, err
 	}
@@ -290,17 +311,16 @@ func planContext(command string, servers []MCPServer, configPath string, extras 
 		if extras.InstructionsFile != "" {
 			flags = append(flags, "--append-system-prompt-file "+shellQuote(extras.InstructionsFile))
 		}
-		// One flag with every folder after it, which is the form the CLI documents; the opening
-		// task goes after `--` so it is not read as one more (AGT-020).
-		granted := make([]string, 0, len(extras.Folders)+1)
+		// The skills as a plugin, not as a folder: Claude Code asks about every `--add-dir` folder
+		// it was never started in, on every start, and a plugin folder it loads without asking
+		// (AGT-045).
 		if extras.SkillsDir != "" {
-			granted = append(granted, shellQuote(extras.SkillsDir))
+			flags = append(flags, "--plugin-dir "+shellQuote(extras.SkillsDir))
 		}
-		for _, folder := range extras.Folders {
-			granted = append(granted, shellQuote(folder.Path))
-		}
-		if len(granted) > 0 {
-			flags = append(flags, "--add-dir "+strings.Join(granted, " "))
+		// The folders on the line. A console that carries CodeFlow's settings names them there
+		// instead, and this flag is taken back off (prepareHooks, AGT-045).
+		if flag := claudeFolderFlag(extras.Folders); flag != "" {
+			flags = append(flags, flag)
 		}
 
 	case "codex":
@@ -376,6 +396,20 @@ func tomlString(s string) string {
 		return `""` // a Go string always marshals; unreachable
 	}
 	return string(raw)
+}
+
+// claudeFolderFlag is the flag that hands Claude folders on its command line, "" for none: one
+// flag with every folder after it, which is the form the CLI documents; the opening task goes
+// after `--` so it is not read as one more (AGT-020).
+func claudeFolderFlag(folders []extradirs.Dir) string {
+	if len(folders) == 0 {
+		return ""
+	}
+	granted := make([]string, 0, len(folders))
+	for _, folder := range folders {
+		granted = append(granted, shellQuote(folder.Path))
+	}
+	return "--add-dir " + strings.Join(granted, " ")
 }
 
 // splitProgram separates the first word from the rest, keeping the rest's leading space.

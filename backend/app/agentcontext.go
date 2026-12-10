@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -150,12 +151,13 @@ func (a agentContext) EnabledSkills(ctx context.Context, workspaceID string) ([]
 	return names, nil
 }
 
-// Folders are the workspace's enabled context folders for a console in root (AGT-028).
+// Folders are the workspace's enabled context folders for a console in root (AGT-028), then the
+// console's own (AGT-044).
 //
 // The grant also carries the workspace's protected commands (AGT-030): with the folders, they are
 // what the workspace holds a console to.
-func (a agentContext) Folders(ctx context.Context, root, workspaceID string) (terminal.FolderGrant, error) {
-	grant, err := grantFolders(ctx, a.store, workspaceID, root)
+func (a agentContext) Folders(ctx context.Context, root, workspaceID string, own []extradirs.Dir) (terminal.FolderGrant, error) {
+	grant, err := grantFolders(ctx, a.store, workspaceID, root, own)
 	if err != nil {
 		return terminal.FolderGrant{}, err
 	}
@@ -183,15 +185,26 @@ func protectedCommands(ctx context.Context, store *workspaces.Store, workspaceID
 //
 // One function for a console and for an unattended turn, so both are handed the same folders and
 // told the same thing. It reads the disk and writes nothing.
-func grantFolders(ctx context.Context, store *workspaces.Store, workspaceID, root string) (terminal.FolderGrant, error) {
+//
+// own are the folders of a console itself (AGT-044), after the workspace's and under the same
+// rules: one that is gone or already reached is left out and said so, one the workspace already
+// hands over stays as the workspace has it, and one no agent may be handed — the home, a folder of
+// credentials — is refused, with the reason a context folder is refused for.
+func grantFolders(ctx context.Context, store *workspaces.Store, workspaceID, root string, own []extradirs.Dir) (terminal.FolderGrant, error) {
 	grant := terminal.FolderGrant{Dirs: []extradirs.Dir{}, Skipped: []terminal.SkippedFolder{}}
-	if store == nil || workspaceID == "" {
-		return grant, nil
+	folders := make([]workspaces.ContextFolder, 0, len(own))
+	if store != nil && workspaceID != "" {
+		listed, err := store.ListContextFolders(ctx, workspaceID)
+		if err != nil {
+			return terminal.FolderGrant{}, fmt.Errorf("listing the workspace's context folders: %w", err)
+		}
+		folders = append(folders, listed...)
 	}
-	folders, err := store.ListContextFolders(ctx, workspaceID)
+	theirs, err := ownContextFolders(own, folders)
 	if err != nil {
-		return terminal.FolderGrant{}, fmt.Errorf("listing the workspace's context folders: %w", err)
+		return terminal.FolderGrant{}, err
 	}
+	folders = append(folders, theirs...)
 
 	root = filepath.Clean(root)
 	told := make([]workspaces.ContextFolder, 0, len(folders))
@@ -215,18 +228,67 @@ func grantFolders(ctx context.Context, store *workspaces.Store, workspaceID, roo
 	return grant, nil
 }
 
-// SkillsPath is one staging folder per workspace: its skills are the same whichever console
-// launches them.
+// ownFolderPurpose is what an agent is told a folder of its console's own is for: the person gave
+// no line for it, only the folder.
+const ownFolderPurpose = "added for this console"
+
+// ownContextFolders are a console's own folders as context folders, less the ones held already.
+//
+// A folder that no longer exists is kept — grantFolders leaves it out and says so, as it does for
+// one of the workspace's — but any other reason a folder cannot be a context folder is an error:
+// the person chose it for this console and should hear why it is not handed over.
+func ownContextFolders(own []extradirs.Dir, held []workspaces.ContextFolder) ([]workspaces.ContextFolder, error) {
+	if len(own) == 0 {
+		return nil, nil
+	}
+	// Unknown home: the checks that need it are skipped, as CleanContextFolder says.
+	home, _ := os.UserHomeDir() //nolint:errcheck // "" is the documented fallback
+	seen := make(map[string]bool, len(held)+len(own))
+	for _, folder := range held {
+		seen[folder.Path] = true
+	}
+	theirs := make([]workspaces.ContextFolder, 0, len(own))
+	for _, folder := range own {
+		path := filepath.Clean(strings.TrimSpace(folder.Path))
+		if clean, err := workspaces.CleanContextFolder(folder.Path, home); err == nil {
+			path = clean
+		} else if !errors.Is(err, workspaces.ErrContextFolderPath) || !filepath.IsAbs(path) {
+			return nil, fmt.Errorf("%s: %w", folder.Path, err)
+		}
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		theirs = append(theirs, workspaces.ContextFolder{Path: path, Purpose: ownFolderPurpose, Writable: folder.Writable, Enabled: true})
+	}
+	return theirs, nil
+}
+
+// SkillsPath is one plugin folder per workspace for its consoles: its skills are the same
+// whichever console launches them. Apart from an unattended turn's (SkillsPluginPath), whose skills
+// are staged without what they approve for themselves.
 func (a agentContext) SkillsPath(workspaceID string) string {
+	return filepath.Join(a.paths.Base(), "agents", "skills-console-"+shortHash(workspaceID))
+}
+
+// legacySkillsPath is where a console's skills were staged until 3.49.0, as a folder granted with
+// `--add-dir`. No console outlives the app, so nothing reads it once this version runs.
+func (a agentContext) legacySkillsPath(workspaceID string) string {
 	return filepath.Join(a.paths.Base(), "agents", "skills-"+shortHash(workspaceID))
 }
 
-// stageForClaude rebuilds `agents/skills-<ws>/.claude/skills` from the enabled skills, answering
-// the folder to grant, or "" when none is enabled.
+// stageForClaude rebuilds the workspace's plugin folder for its consoles from the enabled skills,
+// answering the folder to hand over, or "" when none is enabled (AGT-045).
+//
+// A plugin and not a folder of `.claude/skills`: Claude Code asks about a folder granted with
+// `--add-dir` on every start, and loads a plugin folder without asking. Each skill keeps what it
+// approves for itself — the person is at the console — which an unattended turn's does not.
 //
 // Built aside and then swapped in, so a console already running on the old folder loses it for the
 // time of one rename rather than for the whole copy.
 func (a agentContext) stageForClaude(workspaceID string, skills []workspaces.Skill) (string, error) {
+	// Best effort: a folder left behind costs disk, never the console.
+	_ = os.RemoveAll(a.legacySkillsPath(workspaceID))
 	dest := a.SkillsPath(workspaceID)
 	enabled := make([]string, 0, len(skills))
 	for _, skill := range skills {
@@ -242,11 +304,9 @@ func (a agentContext) stageForClaude(workspaceID string, skills []workspaces.Ski
 	}
 
 	staging := dest + ".new-" + uuid.NewString()[:8]
-	for _, name := range enabled {
-		if err := workspaces.CopySkill(a.paths, workspaceID, name, filepath.Join(staging, ".claude", "skills", name)); err != nil {
-			_ = os.RemoveAll(staging) // best effort: the copy error is the one to report
-			return "", fmt.Errorf("staging the skill %s: %w", name, err)
-		}
+	if err := a.buildSkillsPlugin(workspaceID, enabled, staging, true); err != nil {
+		_ = os.RemoveAll(staging) // best effort: the build error is the one to report
+		return "", err
 	}
 	if err := os.RemoveAll(dest); err != nil {
 		_ = os.RemoveAll(staging) // best effort, as above

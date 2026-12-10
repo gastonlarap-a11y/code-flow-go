@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { listContextFolders } from "../../lib/ipc/commands";
+import { listContextFolders, pickFolder, planAgentCommand } from "../../lib/ipc/commands";
 import type * as commands from "../../lib/ipc/commands";
 import { useAgentsStore } from "../../state/agentsStore";
 import { translate } from "../../state/languageStore";
@@ -13,6 +13,7 @@ import type { ContextFolder, Project } from "../../types/domain";
 vi.mock("../../lib/ipc/commands", async (original) => ({
   ...(await original<typeof commands>()),
   listContextFolders: vi.fn(),
+  pickFolder: vi.fn(),
   planAgentCommand: vi.fn(() => new Promise(() => {})),
 }));
 
@@ -94,5 +95,45 @@ describe("NewAgentDialog", () => {
     pressLaunch();
 
     await waitFor(() => expect(launch).toHaveBeenCalledWith(expect.objectContaining({ cwd: "/elsewhere/notes", projectId: null })));
+  });
+
+  it("hands the console folders of its own, read-only unless said otherwise (AGT-044)", async () => {
+    const pick = vi.mocked(pickFolder);
+    pick.mockResolvedValueOnce("/other/api").mockResolvedValueOnce("/other/notes").mockResolvedValueOnce("/other/api");
+    render(<NewAgentDialog onClose={() => {}} />);
+
+    const add = screen.getByRole("button", { name: t("settings.contextFolderAdd") });
+    fireEvent.click(add);
+    await screen.findByText("/other/api");
+    fireEvent.click(add);
+    await screen.findByText("/other/notes");
+    // The same folder twice is one folder.
+    fireEvent.click(add);
+    await waitFor(() => expect(pick).toHaveBeenCalledTimes(3));
+    expect(screen.getAllByText("/other/api")).toHaveLength(1);
+
+    fireEvent.click(screen.getAllByRole("checkbox", { name: t("agents.extraFolderWritable") })[1]!);
+    // The preview is asked about them too.
+    await waitFor(() =>
+      expect(vi.mocked(planAgentCommand).mock.calls.at(-1)?.[3]).toMatchObject({
+        extraFolders: [
+          { path: "/other/api", writable: false },
+          { path: "/other/notes", writable: true },
+        ],
+      }),
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: t("agents.extraFolderRemove") })[0]!);
+    pressLaunch();
+
+    await waitFor(() =>
+      expect(launch).toHaveBeenCalledWith(expect.objectContaining({ extraFolders: [{ path: "/other/notes", writable: true }] })),
+    );
+  });
+
+  it("offers no folders to a program that takes none", () => {
+    render(<NewAgentDialog initialPresetId="shell" onClose={() => {}} />);
+
+    expect(screen.queryByRole("button", { name: t("settings.contextFolderAdd") })).toBeNull();
   });
 });
