@@ -174,6 +174,12 @@ describe("what a console keeps of its own (AGT-043, AGT-044)", () => {
     ]);
   });
 
+  it("round-trips plan mode, and only a true one (AGT-046)", () => {
+    expect(read({ planMode: true }).planMode).toBe(true);
+    expect(read({ planMode: "yes" }).planMode).toBeUndefined();
+    expect(read({}).planMode).toBeUndefined();
+  });
+
   it("drops what is malformed, and a save from before has neither", () => {
     const saved = read({ agentSession: 7, extraFolders: [{ path: "" }, "x", { path: "/a" }, { path: "/a", writable: true }] });
     expect(saved.agentSession).toBeUndefined();

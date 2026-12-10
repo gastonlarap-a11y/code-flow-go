@@ -1,8 +1,8 @@
 /** What the editor's side column can hold. */
-export type SidePanel = "files" | "search" | "anchors" | "debug";
+export type SidePanel = "files" | "search" | "anchors" | "debug" | "repo";
 
-export interface SidePanelState {
-  panel: SidePanel;
+export interface SidePanelState<P extends string = SidePanel> {
+  panel: P;
   open: boolean;
 }
 
@@ -11,7 +11,7 @@ export interface SidePanelState {
  * other opens the column on its panel. A folded column keeps the panel it held, so pressing that
  * button again opens it as it was.
  */
-export function pressRailButton(state: SidePanelState, pressed: SidePanel): SidePanelState {
+export function pressRailButton<P extends string>(state: SidePanelState<P>, pressed: P): SidePanelState<P> {
   if (state.open && state.panel === pressed) return { panel: pressed, open: false };
   return { panel: pressed, open: true };
 }

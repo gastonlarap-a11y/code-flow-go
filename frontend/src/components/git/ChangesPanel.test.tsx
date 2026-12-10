@@ -15,6 +15,7 @@ vi.mock("../../lib/ipc/commands", () => ({
   discardPaths: vi.fn(() => Promise.resolve()),
   generateCommitMessage: vi.fn(),
   scanStagedSecrets: vi.fn(() => Promise.resolve([])),
+  setSetting: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("../../state/confirmStore", () => ({ confirmAction: vi.fn(() => Promise.resolve(true)) }));
 
@@ -22,6 +23,7 @@ const api = vi.mocked(await import("../../lib/ipc/commands"));
 const { confirmAction } = vi.mocked(await import("../../state/confirmStore"));
 const { useRepoStore } = await import("../../state/repoStore");
 const { usePreferencesStore } = await import("../../state/preferencesStore");
+const { useUiStore } = await import("../../state/uiStore");
 const { ChangesPanel } = await import("./ChangesPanel");
 
 const t = translate;
@@ -53,6 +55,29 @@ afterEach(() => {
 });
 
 describe("ChangesPanel", () => {
+  // UX-REDESIGN IV.14: one side column, switched by the view's rail.
+  it("shows the list or the repository in one column, and folds it from the rail", () => {
+    useUiStore.setState({ contextPanelOpen: true });
+    render(<ChangesPanel />);
+    const list = () => screen.queryByRole("button", { name: t("changes.stageFolder", { n: 3 }) });
+    const repoButton = screen.getByRole("button", { name: t("editor.repoPanel") });
+    const changesButton = screen.getByRole("button", { name: t("changes.changes") });
+    expect(list()).toBeTruthy();
+    expect(changesButton.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(repoButton);
+    expect(list()).toBeNull();
+    expect(repoButton.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(repoButton);
+    expect(useUiStore.getState().contextPanelOpen).toBe(false);
+    expect(api.setSetting).toHaveBeenCalledWith("layout_side_open", "false");
+
+    fireEvent.click(changesButton);
+    expect(useUiStore.getState().contextPanelOpen).toBe(true);
+    expect(list()).toBeTruthy();
+  });
+
   it("stages every file under a folder from the folder's own row", async () => {
     render(<ChangesPanel />);
 

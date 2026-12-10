@@ -55,7 +55,7 @@ task dev              # hot reload (Go + Vite on 1420)
 task smoke            # the packaged binary's own environment probes
 ```
 
-Go needs `GOROOT`/`PATH` on 1.27.4 (the `toolchain` line in `go.mod`, mirrored by `GO_VERSION` in both
+Go needs `GOROOT`/`PATH` on 1.27.5 (the `toolchain` line in `go.mod`, mirrored by `GO_VERSION` in both
 workflows — bump all three together); `task` sets the macOS deployment target for you. The linter is
 pinned the same way — `GOLANGCI_LINT_VERSION` in the Taskfile mirrors `ci.yml` — and `task go:check`
 installs it into `.tools/` once, so whichever golangci-lint is on `PATH` does not matter.

@@ -74,6 +74,20 @@ export function acceptsInitialTask(command: string): boolean {
 }
 
 /**
+ * Whether a console's command can be started in its agent's plan mode (AGT-046): Claude Code
+ * (`--permission-mode plan`) and Antigravity (`--mode plan`), starting a session. Codex has a plan
+ * mode but no way to start in it, and opencode documents none: neither is offered. Mirrors
+ * `withPlanMode` in `backend/terminal/engine.go`, which adds the flag.
+ */
+export function takesPlanMode(command: string): boolean {
+  const cli = contextCliOf(command);
+  if (cli !== "claude" && cli !== "gemini") return false;
+  const words = command.trim().split(/\s+/).slice(1);
+  if (carries(words, ["-p", "--print", "--prompt"])) return false;
+  return !words.some((w) => !w.startsWith("-") && SUBCOMMANDS[cli].includes(w));
+}
+
+/**
  * The opening task a console's command is handed on its first launch, or "" when there is none
  * or the command has no place for one (AGT-034). Only the first launch: the stored command stays
  * the preset's, so restarting a console never sends the task again.

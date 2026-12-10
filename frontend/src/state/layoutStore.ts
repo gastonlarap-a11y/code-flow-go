@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { getSetting, setSetting } from "../lib/ipc/commands";
+import { SIDE_OPEN_KEY, useUiStore } from "./uiStore";
 
 export type LayoutKey =
   | "navWidth"
@@ -97,6 +98,9 @@ export const useLayoutStore = create<LayoutState>((set) => ({
       }),
     );
     const collapsed = await getSetting(NAV_COLLAPSED_KEY).catch(() => null);
+    // The view's side column, folded or not, as it was left (UX-REDESIGN IV.14): open unless said.
+    const sideOpen = await getSetting(SIDE_OPEN_KEY).catch(() => null);
+    useUiStore.setState({ contextPanelOpen: sideOpen !== "false" });
     set({ sizes: Object.fromEntries(loaded) as Record<LayoutKey, number>, navCollapsed: collapsed === "true" });
   },
 

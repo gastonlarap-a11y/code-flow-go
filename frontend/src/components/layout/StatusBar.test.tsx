@@ -9,6 +9,8 @@ import type { Project, Workspace } from "../../types/domain";
 vi.mock("../../lib/ipc/commands", () => ({
   usageSnapshot: vi.fn(() => new Promise(() => {})),
   getSetting: vi.fn(() => new Promise(() => {})),
+  // Folding the side column is kept across runs (UX-REDESIGN IV.14).
+  setSetting: vi.fn(() => Promise.resolve()),
 }));
 
 const { useWorkspaceStore } = await import("../../state/workspaceStore");

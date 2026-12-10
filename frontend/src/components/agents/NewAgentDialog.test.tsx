@@ -131,6 +131,26 @@ describe("NewAgentDialog", () => {
     );
   });
 
+  it("starts the agent in plan mode unless unchecked, and the preview is asked so (AGT-046)", async () => {
+    render(<NewAgentDialog onClose={() => {}} />);
+
+    const plan = screen.getByRole("checkbox", { name: t("agents.planMode") }) as HTMLInputElement;
+    expect(plan.checked).toBe(true);
+    await waitFor(() => expect(vi.mocked(planAgentCommand).mock.calls.at(-1)?.[3]).toMatchObject({ planMode: true }));
+    pressLaunch();
+    await waitFor(() => expect(launch).toHaveBeenLastCalledWith(expect.objectContaining({ planMode: true })));
+
+    fireEvent.click(plan);
+    pressLaunch();
+    await waitFor(() => expect(launch).toHaveBeenLastCalledWith(expect.objectContaining({ planMode: false })));
+  });
+
+  it("does not offer plan mode to Codex, which cannot be started in it", () => {
+    render(<NewAgentDialog initialPresetId="codex" onClose={() => {}} />);
+
+    expect(screen.queryByRole("checkbox", { name: t("agents.planMode") })).toBeNull();
+  });
+
   it("offers no folders to a program that takes none", () => {
     render(<NewAgentDialog initialPresetId="shell" onClose={() => {}} />);
 

@@ -29,7 +29,7 @@ import {
   type AgentWorktreeRef,
   type ConsoleFolder,
 } from "../lib/agents/persist";
-import { initialTaskFor, takesRepoContext } from "../lib/agents/context";
+import { initialTaskFor, takesPlanMode, takesRepoContext } from "../lib/agents/context";
 import { attentionKind, NOTIFY_SETTING, notifyEnabled, type AttentionKind } from "../lib/agents/attention";
 import { host } from "../lib/bridge/host";
 import type { AgentLayout } from "../lib/agents/layout";
@@ -74,6 +74,8 @@ export interface LaunchRequest {
   openingCommand?: string | undefined;
   /** Folders of the console's own, beside the workspace's, for a command that takes them (AGT-044). */
   extraFolders?: readonly ConsoleFolder[] | undefined;
+  /** Start its agent in plan mode, now and on every start, for a command that has a flag for it (AGT-046). */
+  planMode?: boolean | undefined;
 }
 
 interface AgentsState {
@@ -463,6 +465,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       existingWorktree,
       openingCommand,
       extraFolders,
+      planMode,
     }) => {
       let runIn = existingWorktree?.path ?? cwd;
       let worktreeRef: AgentSession["worktree"] = existingWorktree ?? null;
@@ -482,6 +485,8 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       const engine = { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
       // The console's own folders, kept with it like its model: every start hands them over again.
       const own = extraFolders?.length && takesRepoContext(preset.command) ? { extraFolders: [...extraFolders] } : {};
+      // Kept with it too: a restart goes back to planning, as the person chose (AGT-046).
+      const plan = planMode && takesPlanMode(preset.command) ? { planMode: true } : {};
       // The task rides on this launch only; the session below stores the preset's own command.
       // An opening command resumes a conversation: it is whole as it is, and takes no task.
       const task = openingCommand ? "" : initialTaskFor(preset.command, initialTask ?? "");
@@ -494,6 +499,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         ...context,
         ...engine,
         ...own,
+        ...plan,
       });
       opened(sessionId);
       const key = newKey();
@@ -510,6 +516,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         ...(context.agentId && agentName ? { agentName } : {}),
         ...engine,
         ...own,
+        ...plan,
       };
       // A console maximized when another is launched gives the screen to the new one: focused but
       // hidden behind the old one would read as nothing having opened.
@@ -536,6 +543,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         ...(session.effort ? { effort: session.effort } : {}),
         ...(session.agentSession ? { resumeSession: session.agentSession } : {}),
         ...(session.extraFolders ? { extraFolders: session.extraFolders } : {}),
+        ...(session.planMode ? { planMode: true } : {}),
       });
       opened(sessionId);
       update(key, { sessionId });

@@ -29,6 +29,11 @@ command to what calling it does.
 - `search_repo` — content search across the repo's text files.
 - `replace_in_repo` — find-and-replace across the repo (or one file), with a checkpoint.
 
+New since the port, `backend/files/manage.go` (the explorer's menu, FILE-020..022):
+- `rename_path` — gives a repo-relative file or folder a new name in its own folder.
+- `trash_path` — moves a repo-relative file or folder to the system's trash.
+- `reveal_path` — shows a repo-relative file or folder selected in Finder/Explorer.
+
 `src/CodeFlow.App/Files/WatcherCommands.cs`:
 - `start_watching` — starts (or restarts) the working-tree watcher for a repo path.
 - `stop_watching` — stops and drops the watcher for a repo path.
@@ -716,6 +721,72 @@ PTY opened with while `tput cols` read the new one, which wrapped every prompt; 
 id is its pid, which is what the tree kill signals, and `setpgid` on a session leader fails.
 Windows is untouched: ConPTY carries resizes and Ctrl+C itself.
 **Tests**: `TestTheShellHasThePTYAsItsControllingTerminal` (both subtests fail without it).
+
+### FILE-020 The explorer renames a file or folder in place
+**Implementation**: `backend/files/manage.go` (`RenamePath`, `entryInRepo`) ·
+`frontend/src/components/editor/FileTree.tsx` (`RenameRow`, `submitRename`) ·
+`fileTreeMenu.ts` (`explorerMenuItems`).
+**Behaviour**: new in 3.51.0. Right-clicking an entry of the editor's tree — or the Menu key, or
+Shift+F10, on a focused one — opens its menu; *Rename…* turns the row into a field holding the
+name, selected up to its extension. Enter calls `rename_path(repoPath, relPath, newName)`, which
+answers the new repo-relative path; Esc, or clicking away, abandons it, and an unchanged name does
+nothing. Renamed, the folder holding it is listed again, the working tree's status is refreshed,
+what the tree remembered of a renamed folder (open, listed) moves with it, and `onPathMoved`
+carries the editor's tabs along — the same path `move_path` takes after a drag.
+**Inputs / outputs**: refused, and nothing renamed: an empty name — `name cannot be empty`; a name
+with `/` or `\`, or `.`/`..` — `invalid name: <name>`; `.git` as the new name, or anything inside
+`.git` — `the repository's .git folder is not changed from the explorer`; the repository itself —
+`the repository itself is not changed from the explorer`; an absolute path or one climbing out —
+`cannot change <path>`; an entry no longer there — `<path>
+no longer exists`; a name already taken in that folder — `<name> already exists here`. A refusal
+is a toast and the field stays open to be corrected.
+**Edge cases**: the same entry under another case (`readme.md` → `README.md`) is allowed on a
+case-insensitive disk, where the "existing" target is the entry itself (`os.SameFile`). The last
+component is not followed: a symbolic link is renamed as the link it is. The rename runs through
+an `os.Root` opened on the repository, so a folder reached through a link cannot carry it outside.
+**Frontend dependency**: `renamePath`.
+**Markers**: none
+**Tests**: `TestRenamePath*` (`manage_test.go`), `FileTree.test.tsx`.
+
+### FILE-021 The explorer moves a file or folder to the trash, never deleting it for good
+**Implementation**: `backend/files/manage.go` (`TrashPath`) · `trash_darwin.go` · `trash_windows.go`
+· `trash_other.go` · `FileTree.tsx` (`trashEntry`) · `EditorView.tsx` (`handlePathDeleted`).
+**Behaviour**: new in 3.51.0. *Move to Trash* asks first, naming the entry (and, for a folder,
+that everything in it goes too); cancelled, nothing happens. Confirmed, `trash_path(repoPath,
+relPath)` moves it to the system's trash, from where the person can put it back. The folder that
+held it is listed again, the working tree's status refreshed, and every editor tab of the entry or
+of anything under it is closed without the unsaved-changes question — the person has just
+confirmed, and a tab left open would write the file back on its next save.
+**Inputs / outputs**: the same refusals as FILE-020 for the repository itself, `.git`, a path
+outside, and an entry no longer there. On macOS the move is `NSFileManager trashItemAtURL` (a
+build with cgo, which every release is); on Windows `SHFileOperationW` with `FOF_ALLOWUNDO`, the
+Recycle Bin. A build with neither answers `moving to the trash is not available on this system`
+and leaves the entry where it is: there is no permanent-delete fallback.
+**Edge cases**: a symbolic link goes to the trash as the link, not what it points to. The Windows
+path compiles on every run but has not been run (Windows is switched off in CI).
+**Frontend dependency**: `trashPath`, `confirmAction`.
+**Markers**: none
+**Tests**: `TestTrashPath*` (`manage_test.go`); `trash_darwin_test.go` moves a real file and a real
+link to the user's Trash and takes them back out — skipped under `-short`, so CI does not fill the
+runner's Trash; `FileTree.test.tsx`.
+
+### FILE-022 The explorer shows a file or folder selected in the file manager
+**Implementation**: `backend/files/manage.go` (`RevealPath`) · `backend/desktop/opener.go`
+(`Opener.RevealPath`).
+**Behaviour**: new in 3.51.0. *Reveal in Finder* (*Explorer* on Windows) calls
+`reveal_path(repoPath, relPath)`: the file manager opens the folder that holds the entry with the
+entry selected. On the tree's empty space it is the repository itself. The ported
+`reveal_in_file_manager` (an absolute folder, opened, nothing selected) is unchanged.
+**Inputs / outputs**: the path goes through the repository's guard (FILE-001); outside it, refused.
+**Frontend dependency**: `revealPath`.
+**Markers**: none
+**Tests**: `TestRevealPath*` (`manage_test.go`, with a fake opener; the file manager itself is not
+driven by a test).
+
+The rest of the explorer's menu calls what already existed: *Open* and *Open with default app*
+(`open_in_default_app`), *Open in terminal* (the terminal dock, in the entry's folder), *Open in VS
+Code* (`open_in_vscode`), *Copy path* and *Copy relative path*, and *New file* / *New folder*,
+which start the header's inline row inside a folder or beside a file.
 
 ## Test coverage
 

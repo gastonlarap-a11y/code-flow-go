@@ -117,7 +117,12 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
-		command = withEngine(registry.resumedIn(command, cwd, resumeSession), model, effort)
+		// Whether the console's agent starts in its plan mode (AGT-046), on every start of it.
+		planMode, err := bridge.ArgOr(p, "plan_mode", false)
+		if err != nil {
+			return nil, err
+		}
+		command = withPlanMode(withEngine(registry.resumedIn(command, cwd, resumeSession), model, effort), planMode)
 
 		var extras ConsoleExtras
 		if (repoContext || len(own) > 0) && sources != nil && agentCLI(command) != "" {
@@ -155,7 +160,11 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
-		command = withEngine(registry.resumed(command, cwd), model, effort)
+		planMode, err := bridge.ArgOr(p, "plan_mode", false)
+		if err != nil {
+			return nil, err
+		}
+		command = withPlanMode(withEngine(registry.resumed(command, cwd), model, effort), planMode)
 		// Without the context the line is still the one typed: the command on its model and effort.
 		// On for a caller that does not say — every one written before there was anything to preview
 		// without it.

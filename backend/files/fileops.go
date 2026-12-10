@@ -301,6 +301,8 @@ type Opener interface {
 	OpenFile(path string) error
 	// RevealInFileManager opens a directory in Explorer or Finder.
 	RevealInFileManager(path string) error
+	// RevealPath opens the folder that holds path in Explorer or Finder, with path selected.
+	RevealPath(path string) error
 }
 
 // OpenInDefaultApp hands a repo-relative file to the operating system.

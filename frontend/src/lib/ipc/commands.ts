@@ -404,6 +404,8 @@ export interface OpenAgentTerminalOptions {
   resumeSession?: string;
   /** Folders of the console's own, handed over beside the workspace's (AGT-044). */
   extraFolders?: readonly { path: string; writable: boolean }[];
+  /** Start its agent in plan mode, for a command that has a flag for it (AGT-046). */
+  planMode?: boolean;
 }
 
 /** A session that runs a command, with the shell integration on request (AGT-006). */
@@ -422,6 +424,7 @@ export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
     effort: opts.effort ?? "",
     resume_session: opts.resumeSession ?? "",
     extra_folders: opts.extraFolders ?? [],
+    plan_mode: opts.planMode ?? false,
   });
 
 /**
@@ -438,7 +441,14 @@ export const planAgentCommand = (
     effort = "",
     repoContext = true,
     extraFolders = [],
-  }: { model?: string; effort?: string; repoContext?: boolean; extraFolders?: readonly { path: string; writable: boolean }[] } = {},
+    planMode = false,
+  }: {
+    model?: string;
+    effort?: string;
+    repoContext?: boolean;
+    extraFolders?: readonly { path: string; writable: boolean }[];
+    planMode?: boolean;
+  } = {},
 ) =>
   invoke<AgentCommandPreview>("plan_agent_command", {
     cwd,
@@ -448,6 +458,7 @@ export const planAgentCommand = (
     effort,
     repo_context: repoContext,
     extra_folders: extraFolders,
+    plan_mode: planMode,
   });
 
 /**
@@ -1277,6 +1288,16 @@ export const openInDefaultApp = (repoPath: string, relPath: string) =>
   invoke<void>("open_in_default_app", { repoPath, relPath });
 
 export const revealInFileManager = (path: string) => invoke<void>("reveal_in_file_manager", { path });
+
+/** Gives a file or folder a new name in its own folder; answers its new repo-relative path (FILE-020). */
+export const renamePath = (repoPath: string, relPath: string, newName: string) =>
+  invoke<string>("rename_path", { repoPath, relPath, newName });
+
+/** Moves a file or folder to the system's trash, never deleting it for good (FILE-021). */
+export const trashPath = (repoPath: string, relPath: string) => invoke<void>("trash_path", { repoPath, relPath });
+
+/** Shows a repo-relative file or folder selected in Finder or Explorer; "" is the repository (FILE-022). */
+export const revealPath = (repoPath: string, relPath: string) => invoke<void>("reveal_path", { repoPath, relPath });
 
 export const openInVsCode = (path: string) => invoke<void>("open_in_vscode", { path });
 

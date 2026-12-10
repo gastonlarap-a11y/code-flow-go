@@ -62,6 +62,36 @@ func withEngine(command, model, effort string) string {
 	return program + " " + strings.Join(flags, " ") + rest
 }
 
+// withPlanMode starts a console's agent in its plan mode when plan is set (AGT-046): it reads and
+// proposes before it changes anything. The flag goes right after the program's name, like the
+// engine's, so it holds on a resumed conversation too (`claude --continue`, `--resume <id>`).
+//
+// Claude Code takes `--permission-mode plan`, which wins over the person's own `defaultMode`;
+// Antigravity takes `--mode plan` (measured: Claude Code 2.1.341 and agy 1.5.28 in a pty, each
+// showing its plan mode on the first screen). Codex has a plan mode but no way to start in it, and
+// opencode documents none for its interactive screen: both are left as they were written.
+//
+// What the command already says wins: a preset that names a mode, or skips permissions, keeps it.
+func withPlanMode(command string, plan bool) string {
+	if !plan {
+		return command
+	}
+	program, rest := splitProgram(command)
+	switch agentCLI(command) {
+	case "claude":
+		if carries(rest, "--permission-mode", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions") {
+			return command
+		}
+		return program + " --permission-mode plan" + rest
+	case agyCLI:
+		if carries(rest, "--mode", "--dangerously-skip-permissions") {
+			return command
+		}
+		return program + " --mode plan" + rest
+	}
+	return command
+}
+
 // carries reports whether a command's arguments name one of flags: as a word of its own, or as
 // `--flag=value`.
 func carries(arguments string, flags ...string) bool {

@@ -9,7 +9,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { useT } from "../../state/languageStore";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { branchChoices, type BranchChoices } from "../../lib/agents/branches";
-import { acceptsInitialTask, CONTEXT_HINT, contextCliOf } from "../../lib/agents/context";
+import { acceptsInitialTask, CONTEXT_HINT, contextCliOf, takesPlanMode } from "../../lib/agents/context";
 import { agentLabel, useWorkspaceAgents } from "../../lib/agents/useWorkspaceAgents";
 import { listBranches, listContextFolders, pickFolder } from "../../lib/ipc/commands";
 import type { ConsoleFolder } from "../../lib/agents/persist";
@@ -113,6 +113,9 @@ export function NewAgentDialog({
     const path = await pickFolder();
     if (path) setExtraFolders((held) => (held.some((f) => f.path === path) ? held : [...held, { path, writable: false }]));
   };
+  // The agent starts by proposing a plan, not by changing things (AGT-046): on unless unchecked.
+  const [planMode, setPlanMode] = useState(true);
+  const offersPlanMode = !!preset && takesPlanMode(preset.command);
   const [task, setTask] = useState(initialTask ?? "");
   const takesTask = !!preset && acceptsInitialTask(preset.command);
   const [pending, setPending] = useState(false);
@@ -169,6 +172,7 @@ export function NewAgentDialog({
         effort,
         initialTask: takesTask ? task : undefined,
         extraFolders: contextCli ? extraFolders : undefined,
+        planMode: offersPlanMode && planMode,
       });
       onClose();
     } catch (e) {
@@ -319,6 +323,15 @@ export function NewAgentDialog({
             />
           </label>
         )}
+        {offersPlanMode && (
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center gap-2 text-ui text-[var(--cf-text)]">
+              <Checkbox checked={planMode} onChange={setPlanMode} />
+              {t("agents.planMode")}
+            </label>
+            <span className="text-badge text-[var(--cf-text-muted)]">{t("agents.planModeHint")}</span>
+          </div>
+        )}
         {takesTask && (
           <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
             {t("agents.initialTask")}
@@ -345,6 +358,7 @@ export function NewAgentDialog({
             model={model}
             effort={effort}
             {...(contextCli ? { extraFolders } : {})}
+            planMode={offersPlanMode && planMode}
             task={takesTask ? task : ""}
           />
         )}
