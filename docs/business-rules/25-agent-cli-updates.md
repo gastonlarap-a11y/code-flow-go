@@ -10,7 +10,7 @@ Each came from somewhere different, and each falls behind in its own way.
   even after the CLI updated.
 
 This document says how CodeFlow finds each CLI, how it learns what is current, how it updates the
-CLI with the installer it came from, and how the open consoles move onto the new version.
+CLI with the installer it came from, and how the open consoles are told about the new version.
 
 **This document is not a port.** There is no C# original, no `BUG-*` to preserve and no
 `AMBIGUOUS-*` to resolve. Every rule below was decided here, in 3.49.0.
@@ -26,7 +26,8 @@ there, never switches installers, and does nothing when its setting is off.
 - `frontend/src/state/agentCliStore.ts` — the check on start and every six hours, and the setting
 - `frontend/src/components/settings/AgentCliUpdates.tsx` — Settings → Requirements
 - `frontend/src/lib/agents/cliRestart.ts`, `frontend/src/state/agentsStore.ts` (`cliUpdated`,
-  `retryRestarts`) — the open consoles (`22-agent-terminals.md` AGT-042)
+  `restartNow`) — the open consoles (`22-agent-terminals.md` AGT-042)
+- `backend/ai/discovery.go` (`FindAllOnPath`) — every install of a CLI on the search path (CLI-007)
 
 ---
 
@@ -87,14 +88,18 @@ A CLI is **outdated** when the latest is a higher version, compared number by nu
 ### CLI-004 `agent_cli_status` and `agent_cli_update`
 
 - `agent_cli_status` answers every CLI of CLI-001, in that order:
-  `{id, name, installed, path, method, version, latest, outdated, self_updating, can_update}`.
+  `{id, name, installed, path, method, version, latest, outdated, self_updating, can_update,
+  other_installs}`.
+  - `other_installs` are the other installs of the same CLI on the search path (CLI-007); an empty
+    list, never null.
   - `latest` is null when unknown.
   - `self_updating` is true only for a native install that updates itself.
   - `can_update` says there is a command for this install.
   - A CLI that is not installed is reported with `installed: false`. Nothing here fails.
 - `agent_cli_update(id)` runs, with the installer the CLI came from:
   - **npm:** `npm install -g <package>@latest`. This is the form Claude Code's setup page gives; it
-    warns against `npm update -g`.
+    warns against `npm update -g`. The npm run is the one beside the binary that was found, and the
+    first on the search path only when there is none there (CLI-007).
   - **Homebrew:** `brew upgrade --cask <name>` or `brew upgrade <name>`.
   - **native:** `<binary> update`, when CLI-001 names one.
 - How the update runs:
@@ -120,7 +125,8 @@ A CLI is **outdated** when the latest is a higher version, compared number by nu
 - **A change of version is an update, whoever made it.**
   - The store keeps the version each CLI ran at the last check.
   - A different one now, whether this app updated it or the CLI's own updater did, is passed to the
-    agents view, which moves the open consoles onto it (AGT-042).
+    agents view, which marks the open consoles still on the earlier one (AGT-042). None is
+    restarted: that is the person's to do.
   - The first check after launch has nothing to compare with, and needs nothing: every saved console
     comes back stopped (AGT-013).
 
@@ -134,6 +140,26 @@ A CLI is **outdated** when the latest is a higher version, compared number by nu
 - The card also holds the setting's selector, **Check now** and, when something is behind,
   **Update all**.
 - Opening the card looks without updating: opening Settings is not asking for one.
+- A CLI installed twice says so under its row (CLI-007).
+
+### CLI-007 Two installs of one CLI
+
+New in 3.50.0. A machine can hold the same CLI twice — measured on 2026-12-10: Claude Code under
+Homebrew's npm (`/opt/homebrew/bin/claude`) and under a version manager's Node
+(`~/.local/share/mise/installs/node/24/bin/claude`). CodeFlow finds a CLI in its install folders
+before the inherited search path (AI-004); a console's shell uses the search path alone. So the two
+can disagree: CodeFlow read and updated one copy while every console ran the other, and marked the
+consoles (AGT-042) for an update to a binary none of them was running.
+
+- **It is said, not resolved.** `agent_cli_status` lists in `other_installs` every other place the
+  binary is found on the search path that resolves to a different file than `path`. A second shim
+  onto the same install is not another install, and a folder listed twice counts once.
+  Settings → Requirements shows them under the CLI's row, with the one CodeFlow reads, and says to
+  keep only one. CodeFlow removes nothing: which install stays is the person's choice (CLI-001).
+- **The search order is not changed.** It is the one an AI run finds its engine by (AI-004).
+- **An npm update goes to the install that was read:** `npm install -g` writes into the prefix of
+  the npm that runs it, so the npm beside the binary is the one run. With two Nodes, the first npm
+  on the path may be the other one's, and the update would land in the install nobody asked about.
 
 ## Test coverage
 
@@ -144,6 +170,9 @@ A CLI is **outdated** when the latest is a higher version, compared number by nu
   - a current cask;
   - the update command for each installer;
   - no command for a native opencode;
+  - a second install reported once, a second shim onto the same one not at all, and an empty list
+    otherwise (CLI-007);
+  - an npm install updated by the npm beside it, and by the path's when there is none;
   - a failed update's output;
   - an unknown id.
 - `frontend/src/state/agentCliStore.test.ts`:
@@ -152,4 +181,6 @@ A CLI is **outdated** when the latest is a higher version, compared number by nu
   - `off` does not look;
   - a self-update is noticed;
   - failures.
+- `backend/ai/findall_test.go`: every place a binary is found, in search order.
+- `frontend/src/components/settings/AgentCliUpdates.test.tsx`: the note for a CLI installed twice.
 - `frontend/src/lib/agents/cliRestart.test.ts` and `frontend/src/state/agentsStore.test.ts` (AGT-042).

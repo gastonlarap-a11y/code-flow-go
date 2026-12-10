@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 )
 
 func TestTrackerFollowsWhatTheAgentReports(t *testing.T) {
@@ -241,7 +243,7 @@ func TestHookEventsAreReadInTheOrderTheyHappened(t *testing.T) {
 func TestPrepareHooksWritesTheSettingsAndHandsThemOver(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "session")
 
-	command, err := prepareHooks("claude --model opus 'fix it'", "/Applications/Code Flow/CodeFlow", dir, nil, nil)
+	command, err := prepareHooks("claude --model opus 'fix it'", "/Applications/Code Flow/CodeFlow", dir, nil, nil, nil)
 	require.NoError(t, err)
 	settingsPath := filepath.Join(dir, hookSettingsFile)
 	assert.Equal(t, "claude --settings "+shellQuote(settingsPath)+" --model opus 'fix it'", command)
@@ -285,7 +287,7 @@ func TestPrepareHooksCarriesTheDenyRules(t *testing.T) {
 	// AGT-030: the workspace's protected commands ride beside them, as rules the person is asked about.
 	ask := []string{"Bash(terraform apply *)"}
 
-	_, err := prepareHooks("claude", "/Applications/Code Flow/CodeFlow", dir, deny, ask)
+	_, err := prepareHooks("claude", "/Applications/Code Flow/CodeFlow", dir, deny, ask, nil)
 	require.NoError(t, err)
 
 	raw, err := os.ReadFile(filepath.Join(dir, hookSettingsFile))
@@ -339,4 +341,64 @@ func TestAConsoleStartLeavesWhatItsWorktreeGainedForTheAgent(t *testing.T) {
 	assert.Equal(t, "CodeFlow: moved.\n", string(held))
 
 	r.followBase(t.Context(), "/w/agent", "") // a console with no folder of its own: kept up, nothing left
+}
+
+// AGT-045: a console that carries CodeFlow's settings is handed its folders there, where Claude
+// Code adds them without asking; the flag that has it ask comes off the line.
+func TestAClaudeConsolesFoldersGoInItsSettings(t *testing.T) {
+	folders := []extradirs.Dir{{Path: "/work/docs"}, {Path: "/work/it's notes", Writable: true}}
+	read := func(t *testing.T, dir string) []string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, hookSettingsFile))
+		require.NoError(t, err)
+		var settings struct {
+			Permissions struct {
+				AdditionalDirectories []string `json:"additionalDirectories"`
+			} `json:"permissions"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &settings))
+		return settings.Permissions.AdditionalDirectories
+	}
+
+	t.Run("off the line and into the settings, the rest of the line as it was", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "s1")
+		plan, err := planContext("claude --continue", nil, "", ConsoleExtras{Folders: folders, SkillsDir: "/a/skills", InstructionsFile: "/a/instr.md"})
+		require.NoError(t, err)
+		require.Contains(t, plan.Command, "--add-dir '/work/docs'")
+
+		command, err := prepareHooks(plan.Command, "/app/CodeFlow", dir, nil, nil, folders)
+		require.NoError(t, err)
+		assert.Equal(t, "claude --settings '"+filepath.Join(dir, hookSettingsFile)+
+			"' --append-system-prompt-file '/a/instr.md' --plugin-dir '/a/skills' --continue", command)
+		assert.Equal(t, []string{"/work/docs", "/work/it's notes"}, read(t, dir))
+	})
+
+	t.Run("a command with settings of its own keeps them on its line", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "s1")
+		plan, err := planContext("claude --settings mine.json", nil, "", ConsoleExtras{Folders: folders})
+		require.NoError(t, err)
+
+		command, err := prepareHooks(plan.Command, "/app/CodeFlow", dir, nil, nil, folders)
+		require.NoError(t, err)
+		assert.Equal(t, plan.Command, command)
+		assert.Contains(t, command, `--add-dir '/work/docs' '/work/it'\''s notes'`)
+		assert.NoFileExists(t, filepath.Join(dir, hookSettingsFile))
+	})
+
+	t.Run("folders that were never on the line are not named", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "s1")
+		command, err := prepareHooks("claude", "/app/CodeFlow", dir, nil, nil, folders)
+		require.NoError(t, err)
+		assert.NotContains(t, command, "--add-dir")
+		assert.Empty(t, read(t, dir))
+	})
+
+	t.Run("no folders, no entry", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "s1")
+		_, err := prepareHooks("claude", "/app/CodeFlow", dir, nil, nil, nil)
+		require.NoError(t, err)
+		raw, err := os.ReadFile(filepath.Join(dir, hookSettingsFile))
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), "additionalDirectories")
+	})
 }

@@ -18,11 +18,12 @@ import (
 // version is, and what Homebrew answers. Every program run is recorded.
 type fakeMachine struct {
 	mu       sync.Mutex
-	paths    map[string]string // binary → path on the search path
-	real     map[string]string // path → where it really lives
-	versions map[string]string // path → `--version` output
-	brew     string            // `brew outdated --json=v2` output
-	fail     map[string]string // program → output of a failing run
+	paths    map[string]string   // binary → path on the search path
+	real     map[string]string   // path → where it really lives
+	versions map[string]string   // path → `--version` output
+	brew     string              // `brew outdated --json=v2` output
+	fail     map[string]string   // program → output of a failing run
+	all      map[string][]string // binary → every place it is found, in search order
 	ran      [][]string
 	// onRun lets an update change what the next `--version` answers.
 	onRun func(name string, args []string)
@@ -43,6 +44,7 @@ func (m *fakeMachine) service(registry string) *Service {
 			}
 			return path, nil
 		},
+		All: func(binary string) []string { return m.all[binary] },
 		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
 			m.mu.Lock()
 			defer m.mu.Unlock()
@@ -271,4 +273,69 @@ func TestAnUnknownCLIIsRefused(t *testing.T) {
 	_, err := (&fakeMachine{}).service("").Update(t.Context(), "nope")
 
 	require.ErrorIs(t, err, ErrUnknownCLI)
+}
+
+// CLI-007: two installs of one CLI on the search path are said, since a console's shell may run
+// the one that is not read and updated here.
+func TestOtherInstallsOfTheSameCLIAreReported(t *testing.T) {
+	const (
+		brewShim = "/opt/homebrew/bin/claude"
+		brewReal = "/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+		miseShim = "/Users/me/.local/share/mise/installs/node/24/bin/claude"
+		miseReal = "/Users/me/.local/share/mise/installs/node/24.23.0/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+	)
+	machine := &fakeMachine{
+		paths:    map[string]string{"claude": brewShim, "codex": "/usr/local/bin/codex"},
+		real:     map[string]string{brewShim: brewReal, miseShim: miseReal, "/usr/local/bin/claude": brewReal},
+		versions: map[string]string{brewShim: "2.1.341 (Claude Code)", "/usr/local/bin/codex": "codex-cli 0.153.2"},
+		all: map[string][]string{
+			// The one found, a second shim onto it, and another install — listed twice by a path
+			// that names its folder twice.
+			"claude": {brewShim, "/usr/local/bin/claude", miseShim, miseShim},
+			"codex":  {"/usr/local/bin/codex"},
+		},
+	}
+	statuses := machine.service(registry(t, nil)).Statuses(t.Context())
+
+	assert.Equal(t, []string{miseShim}, statusOf(t, statuses, "claude").OtherInstalls)
+	assert.Equal(t, []string{}, statusOf(t, statuses, "codex").OtherInstalls, "one install: an empty list, never null")
+	assert.Equal(t, []string{}, statusOf(t, statuses, "agy").OtherInstalls, "not installed: the same")
+
+	t.Run("a service that is not told how to look reports none", func(t *testing.T) {
+		service := machine.service(registry(t, nil))
+		service.All = nil
+		assert.Equal(t, []string{}, statusOf(t, service.Statuses(t.Context()), "claude").OtherInstalls)
+	})
+}
+
+// CLI-007: an npm install is updated by the npm it belongs to, so the update lands in the install
+// that was read and not in another Node's.
+func TestAnNpmInstallIsUpdatedByTheNpmBesideIt(t *testing.T) {
+	const (
+		shim = "/Users/me/.local/share/mise/installs/node/24/bin/claude"
+		real = "/Users/me/.local/share/mise/installs/node/24.23.0/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+		own  = "/Users/me/.local/share/mise/installs/node/24/bin/npm"
+	)
+	claude, ok := lookup("claude")
+	require.True(t, ok)
+	find := func(known map[string]string) func(string) (string, bool) {
+		return func(binary string) (string, bool) {
+			path, ok := known[binary]
+			return path, ok
+		}
+	}
+
+	t.Run("its own npm, whatever is first on the path", func(t *testing.T) {
+		command := updateCommand(claude, MethodNpm, shim, real, find(map[string]string{own: own, "npm": "/opt/homebrew/bin/npm"}))
+		assert.Equal(t, []string{own, "install", "-g", "@anthropic-ai/claude-code@latest"}, command)
+	})
+
+	t.Run("the path's npm when none sits beside it", func(t *testing.T) {
+		command := updateCommand(claude, MethodNpm, shim, real, find(map[string]string{"npm": "/opt/homebrew/bin/npm"}))
+		assert.Equal(t, []string{"/opt/homebrew/bin/npm", "install", "-g", "@anthropic-ai/claude-code@latest"}, command)
+	})
+
+	t.Run("no npm at all is no update", func(t *testing.T) {
+		assert.Nil(t, updateCommand(claude, MethodNpm, shim, real, find(nil)))
+	})
 }

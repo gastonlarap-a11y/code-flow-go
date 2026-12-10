@@ -122,6 +122,7 @@ func main() {
 	// Without the home an Antigravity console still opens; it is resumed and held as agy decides.
 	if home, err := os.UserHomeDir(); err == nil {
 		terminals.UseAntigravityHome(terminal.AntigravityHome(home))
+		terminals.UseClaudeProjects(terminal.ClaudeProjects(home))
 	}
 	aiRuns := ai.NewRunRegistry(emitter, 0)
 

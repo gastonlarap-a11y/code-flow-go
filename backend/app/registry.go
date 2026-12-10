@@ -663,6 +663,7 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 	agentcli.Register(registry, &agentcli.Service{
 		Find:    ai.FindOnPath,
 		Resolve: filepath.EvalSymlinks,
+		All:     ai.FindAllOnPath,
 		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
 			cmd := proc.Command(ctx, name, args...)
 			cmd.Env = proc.Environment(ai.SearchDirs())

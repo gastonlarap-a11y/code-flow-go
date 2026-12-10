@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 )
 
 // An agent console's state is inferred from its output (AGT-004): quiet inside a command reads as
@@ -256,7 +258,11 @@ func sessionSettings(name string) bool {
 // ask are the workspace's protected commands (AGT-030): the person is asked before one runs,
 // whatever the console's permission mode and whatever an allow rule says — an ask is read before
 // any allow, and no mode approves it by itself.
-func hookSettings(executable, dir string, deny, ask []string) ([]byte, error) {
+//
+// folders are the folders the console reaches beside its own, as `permissions.additionalDirectories`
+// (AGT-045): named here Claude Code adds them without a word, where `--add-dir` has it ask about
+// each one it was never started in, on every start.
+func hookSettings(executable, dir string, deny, ask, folders []string) ([]byte, error) {
 	handler := map[string]any{
 		"type":    "command",
 		"command": hookCommandLine(executable, dir),
@@ -267,7 +273,10 @@ func hookSettings(executable, dir string, deny, ask []string) ([]byte, error) {
 		hooks[event] = []any{map[string]any{"hooks": []any{handler}}}
 	}
 	settings := map[string]any{"hooks": hooks}
-	permissions := make(map[string]any, 2)
+	permissions := make(map[string]any, 3)
+	if len(folders) > 0 {
+		permissions["additionalDirectories"] = folders
+	}
 	if len(deny) > 0 {
 		permissions["deny"] = deny
 	}
@@ -311,14 +320,24 @@ func withHooks(command, settingsPath string) string {
 // prepareHooks creates a session's folder and answers the command to type: with the hook settings
 // handed over when the command starts a CLI that takes them, untouched otherwise — the folder is
 // still what the agent's tools report into (AGT-022).
-func prepareHooks(command, executable, dir string, deny, ask []string) (string, error) {
+//
+// folders are the ones command was handed on its line (planContext). A command that takes the
+// settings is handed them there instead, and the flag comes off the line (AGT-045); any other keeps
+// the line it has.
+func prepareHooks(command, executable, dir string, deny, ask []string, folders []extradirs.Dir) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("creating the console's folder: %w", err)
 	}
 	if !hookable(command) {
 		return command, nil
 	}
-	settings, err := hookSettings(executable, dir, deny, ask)
+	// Only folders that were on the line are moved: the line is what says the console has them.
+	var named []string
+	if flag := claudeFolderFlag(folders); flag != "" && strings.Contains(command, " "+flag) {
+		command = strings.Replace(command, " "+flag, "", 1)
+		named = extradirs.Paths(folders)
+	}
+	settings, err := hookSettings(executable, dir, deny, ask, named)
 	if err != nil {
 		return "", err
 	}

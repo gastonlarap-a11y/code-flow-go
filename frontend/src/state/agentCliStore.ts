@@ -52,7 +52,7 @@ export const useAgentCliStore = create<AgentCliState>((set, get) => {
       known[cli.id] = cli.version;
     }
     set({ statuses, known, lastCheckedAt: Date.now() });
-    for (const cli of changed) void useAgentsStore.getState().cliUpdated(cli.id, cli.version);
+    for (const cli of changed) useAgentsStore.getState().cliUpdated(cli.id, cli.version);
     return statuses;
   };
 

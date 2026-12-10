@@ -662,7 +662,8 @@ under `.claude/skills` is never touched either.
 
 `DIVERGENCE-WS-006` (3.15): the sync into a project's `.claude/skills` was never ported. Its
 by-name rule now governs where skills actually reach an agent — `22-agent-terminals.md` AGT-019:
-a staging folder granted with `--add-dir` for Claude consoles (nothing written to the project),
+a plugin folder handed over with `--plugin-dir` for Claude consoles (nothing written to the project;
+until 3.49.0 a staging folder granted with `--add-dir`, AGT-045),
 and `.agents/skills` for Codex consoles, with a tracked folder added as a second guard and
 `info/exclude` keeping the copies out of `git status`. Skills for the AI review and chat runs are
 still not handed.

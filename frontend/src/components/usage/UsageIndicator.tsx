@@ -36,6 +36,12 @@ export function UsageIndicator() {
   const snapshot = useUsageStore((s) => s.snapshot);
   const loaded = useUsageStore((s) => s.loaded);
   const refresh = useUsageStore((s) => s.refresh);
+  const choice = useUsageStore((s) => s.headline);
+
+  // Which window the pill shows is the person's choice, read once (USAGE-010).
+  useEffect(() => {
+    void useUsageStore.getState().loadHeadline();
+  }, []);
 
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -82,7 +88,11 @@ export function UsageIndicator() {
   // placeholder that says "—" forever on a machine with no agents installed.
   if (!loaded || snapshot === null) return null;
 
-  const { percent, tone } = headline(snapshot);
+  const { percent, tone, source } = headline(snapshot, choice);
+  // The pill says which window its number is: it may not be the one asked for.
+  const title = source
+    ? `${t("usage.title")}: ${source.provider} · ${t(source.window === "session" ? "usage.session" : "usage.week")}`
+    : t("usage.title");
 
   return (
     <div
@@ -102,7 +112,7 @@ export function UsageIndicator() {
         type="button"
         onClick={() => setOpen((was) => !was)}
         aria-expanded={open}
-        aria-label={t("usage.title")}
+        aria-label={title}
         className="cf-focusable flex h-6 items-center gap-1.5 rounded-full px-2 text-badge text-[var(--cf-text-muted)] hover:bg-overlay-hover hover:text-[var(--cf-text)]"
       >
         <span

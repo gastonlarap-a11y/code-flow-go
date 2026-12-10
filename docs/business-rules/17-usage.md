@@ -211,15 +211,34 @@ starts recording nothing it was not recording before.
 **Implementation**: `frontend/src/components/usage/UsageIndicator.tsx` ·
 `frontend/src/state/usageStore.ts` · `frontend/src/lib/usage/format.ts` ·
 `frontend/src/components/layout/StatusBar.tsx`
-**Behaviour**: At rest, a dot and one number at the right end of the status bar: the highest share of any
-learned ceiling, because that is what decides whether somebody is about to be cut off mid-task. On
-hover or click it expands into four sections, opening upward over the content. Escape closes it;
-the trigger is a real button with `aria-expanded`.
+**Behaviour**: At rest, a dot and one number at the right end of the status bar: the share of the
+window the person chose, **Claude's open session unless they say otherwise**. On hover or click it
+expands into four sections, opening upward over the content. Escape closes it; the trigger is a
+real button with `aria-expanded`.
+
+**Which number** (since 3.50.0). Until 3.49.0 the pill showed the highest share of any ceiling,
+session or week, of any provider. A week's share is nearly always above the open session's, so the
+pill read as the week's and said nothing of the limit that is spent and given back within a working
+day. The app setting `usage_headline` now says which window it shows, as `<provider>:<window>`:
+
+- `provider` is a provider's name as `usage_snapshot` gives it (`claude`, `codex`, `gemini`), or
+  `any` for all of them;
+- `window` is `session`, `week`, or `highest` for whichever of the two is higher;
+- absent or unreadable is `claude:session`; `any:highest` is the pill as it was.
+
+When the chosen window has no percentage — the provider is not installed, or reports none — the
+pill falls back to the highest share of any ceiling rather than going blank beside limits that are
+being spent. The button's accessible name says which window the number is ("*Usage: claude ·
+Session*"), since it may not be the one asked for. The setting is chosen in Settings → Agent
+consoles, with two selectors; a choice that cannot be stored is not kept, and a toast says why. No
+backend command was added: `get_setting` / `set_setting` carry it, and both windows already reached
+the renderer.
 
 Colour follows the same four semantic tokens the rest of the app uses: `--cf-success` below 75%,
 `--cf-warning` from 75, `--cf-danger` from 90, and `--cf-text-muted` when nothing has a percentage.
-**Inputs / outputs**: `headline(snapshot)`, `toneFor(percent)`, `minutesUntilExhausted(window, now)`
-— all pure and tested.
+**Inputs / outputs**: `headline(snapshot, choice)`, `parseHeadline(stored)`, `toneFor(percent)`,
+`minutesUntilExhausted(window, now)` — all pure and tested (`format.test.ts`); the setting's reading
+and writing in `usageHeadline.test.ts`.
 **Edge cases**: nothing measured yet renders nothing at all, so a machine with no agents installed
 has no pill rather than a permanent `—`. A failed poll leaves the previous snapshot on
 screen with a line saying the reading is old, and raises no toast.

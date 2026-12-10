@@ -500,17 +500,11 @@ describe("agentsStore", () => {
     });
   });
 
-  describe("open consoles move onto an updated CLI (AGT-042)", () => {
+  describe("an updated CLI marks its open consoles and restarts none (AGT-042)", () => {
     const consoleOf = (key: string, command: string, sessionId: string | null): AgentSession =>
       ({ key, presetId: command, command, title: key, cwd: "/w", projectId: null, sessionId, worktree: null }) as AgentSession;
-    const live = (id: string, state: TerminalStatus["state"], exact: boolean): TerminalStatus => ({
-      ...status(id, state),
-      started_at: Date.now() - 60_000,
-      last_output_at: Date.now() - 1_000,
-      exact,
-    });
 
-    it("restarts a console between turns, waits for a working one, and leaves the others alone", async () => {
+    const open = () =>
       useAgentsStore.setState({
         sessions: [
           consoleOf("waiting", "claude", "go-a"),
@@ -519,42 +513,116 @@ describe("agentsStore", () => {
           consoleOf("stopped", "claude", null),
         ],
         statuses: {
-          "go-a": live("go-a", "waiting_input", true),
-          "go-b": live("go-b", "running", true),
-          "go-c": live("go-c", "waiting_input", true),
+          "go-a": status("go-a", "waiting_input"),
+          "go-b": status("go-b", "running"),
+          "go-c": status("go-c", "waiting_input"),
         },
       });
-      api.openAgentTerminal.mockResolvedValue("go-new");
 
-      await useAgentsStore.getState().cliUpdated("claude", "2.2.0");
+    it("marks every live console of that CLI, between turns or not, and touches none", () => {
+      open();
 
-      // Only the waiting Claude console was stopped and started again, with its resume command.
-      expect(api.closeTerminal).toHaveBeenCalledTimes(1);
-      expect(api.closeTerminal).toHaveBeenCalledWith("go-a");
-      expect(api.openAgentTerminal).toHaveBeenCalledTimes(1);
-      expect(api.openAgentTerminal.mock.calls[0]![0]).toMatchObject({ command: "claude --continue" });
-      expect(useAgentsStore.getState().pendingRestarts).toEqual({
-        working: expect.objectContaining({ cli: "claude", version: "2.2.0" }) as unknown,
-      });
-
-      // Its turn ends: now it moves too.
-      handlers.state!(live("go-b", "waiting_input", true));
-      await vi.waitFor(() => expect(api.closeTerminal).toHaveBeenCalledWith("go-b"));
-      await vi.waitFor(() => expect(useAgentsStore.getState().pendingRestarts).toEqual({}));
-    });
-
-    it("waits for two quiet minutes before restarting a console whose state is a guess", async () => {
-      useAgentsStore.setState({
-        sessions: [consoleOf("codex", "codex", "go-c")],
-        statuses: { "go-c": live("go-c", "waiting_input", false) },
-      });
-
-      await useAgentsStore.getState().cliUpdated("codex", "0.175.0");
+      useAgentsStore.getState().cliUpdated("claude", "2.2.0");
 
       expect(api.closeTerminal).not.toHaveBeenCalled();
-      expect(Object.keys(useAgentsStore.getState().pendingRestarts)).toEqual(["codex"]);
-      useAgentsStore.setState({ pendingRestarts: {} });
-      await useAgentsStore.getState().retryRestarts();
+      expect(api.openAgentTerminal).not.toHaveBeenCalled();
+      expect(Object.keys(useAgentsStore.getState().pendingRestarts).sort()).toEqual(["waiting", "working"]);
+      expect(useAgentsStore.getState().pendingRestarts.waiting).toMatchObject({ cli: "claude", version: "2.2.0" });
+
+      // A turn ending is no reason to restart either.
+      handlers.state!(status("go-b", "waiting_input"));
+      expect(api.closeTerminal).not.toHaveBeenCalled();
+    });
+
+    it("restarts the one the person asks for, in its conversation, and takes its mark off", async () => {
+      open();
+      api.openAgentTerminal.mockResolvedValue("go-new");
+      useAgentsStore.getState().cliUpdated("claude", "2.2.0");
+
+      await useAgentsStore.getState().restartNow("waiting");
+
+      expect(api.closeTerminal).toHaveBeenCalledTimes(1);
+      expect(api.closeTerminal).toHaveBeenCalledWith("go-a");
+      expect(api.openAgentTerminal.mock.calls[0]![0]).toMatchObject({ command: "claude --continue" });
+      expect(Object.keys(useAgentsStore.getState().pendingRestarts)).toEqual(["working"]);
+    });
+
+    it("restarts every marked console on request, and a console that stops loses its mark", async () => {
+      open();
+      api.openAgentTerminal.mockResolvedValue("go-new");
+      useAgentsStore.getState().cliUpdated("claude", "2.2.0");
+
+      await useAgentsStore.getState().stop("working");
+      expect(Object.keys(useAgentsStore.getState().pendingRestarts)).toEqual(["waiting"]);
+
+      await useAgentsStore.getState().restartPending();
+      expect(api.closeTerminal).toHaveBeenCalledWith("go-a");
+      expect(useAgentsStore.getState().pendingRestarts).toEqual({});
+    });
+  });
+
+  describe("a console keeps its own conversation and its own folders (AGT-043, AGT-044)", () => {
+    const consoleOf = (key: string, sessionId: string | null, more: Partial<AgentSession> = {}): AgentSession =>
+      ({ key, presetId: "claude", command: "claude", title: key, cwd: "/w", projectId: null, sessionId, worktree: null, ...more }) as AgentSession;
+
+    it("remembers the conversation its agent reports, and asks for that one on the next start", async () => {
+      useAgentsStore.setState({ sessions: [consoleOf("a", "go-a"), consoleOf("b", "go-b")] });
+      await useAgentsStore.getState().init();
+      api.openAgentTerminal.mockResolvedValue("go-new");
+
+      // Two consoles in one folder, each in a conversation of its own.
+      handlers.state!({ ...status("go-a", "waiting_input"), agent_session: "conv-a" });
+      handlers.state!({ ...status("go-b", "waiting_input"), agent_session: "conv-b" });
+      expect(useAgentsStore.getState().sessions.map((s) => s.agentSession)).toEqual(["conv-a", "conv-b"]);
+
+      await useAgentsStore.getState().restartNow("b");
+
+      expect(api.openAgentTerminal.mock.calls[0]![0]).toMatchObject({ command: "claude --continue", resumeSession: "conv-b" });
+      // Stopped, it still knows which was its own.
+      expect(useAgentsStore.getState().sessions[1]!.agentSession).toBe("conv-b");
+    });
+
+    it("sends no conversation for a console whose agent never reported one", async () => {
+      useAgentsStore.setState({ sessions: [consoleOf("a", null)] });
+      api.openAgentTerminal.mockResolvedValue("go-new");
+
+      await useAgentsStore.getState().start("a");
+
+      expect(api.openAgentTerminal.mock.calls[0]![0]).not.toHaveProperty("resumeSession");
+      expect(api.openAgentTerminal.mock.calls[0]![0]).not.toHaveProperty("extraFolders");
+    });
+
+    it("hands its own folders over at launch and again on every start", async () => {
+      const extraFolders = [{ path: "/other/api", writable: false }];
+      api.openAgentTerminal.mockResolvedValue("go-1");
+
+      const key = await useAgentsStore.getState().launch({
+        preset: { id: "claude", label: "Claude Code", command: "claude", resumeCommand: "claude --continue", worktree: false, builtin: true },
+        cwd: "/w",
+        projectId: null,
+        repoContext: false,
+        extraFolders,
+      });
+
+      expect(api.openAgentTerminal.mock.calls[0]![0]).toMatchObject({ repoContext: false, extraFolders });
+      expect(useAgentsStore.getState().sessions.find((s) => s.key === key)!.extraFolders).toEqual(extraFolders);
+
+      await useAgentsStore.getState().restartNow(key);
+      expect(api.openAgentTerminal.mock.calls[1]![0]).toMatchObject({ command: "claude --continue", extraFolders });
+    });
+
+    it("keeps none for a program that takes none", async () => {
+      api.openAgentTerminal.mockResolvedValue("go-1");
+
+      const key = await useAgentsStore.getState().launch({
+        preset: { id: "shell", label: "Shell", command: "", worktree: false, builtin: true },
+        cwd: "/w",
+        projectId: null,
+        extraFolders: [{ path: "/other/api", writable: true }],
+      });
+
+      expect(api.openAgentTerminal.mock.calls[0]![0]).not.toHaveProperty("extraFolders");
+      expect(useAgentsStore.getState().sessions.find((s) => s.key === key)!.extraFolders).toBeUndefined();
     });
   });
 });

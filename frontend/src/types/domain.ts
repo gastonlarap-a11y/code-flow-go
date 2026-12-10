@@ -1053,6 +1053,11 @@ export interface AgentCliStatus {
   /** A native install that updates itself; CodeFlow still notices when it did. */
   self_updating: boolean;
   can_update: boolean;
+  /**
+   * Other installs of the same CLI on the search path (CLI-007): a console's shell may run one of
+   * these and not `path`, the one read and updated here.
+   */
+  other_installs: string[];
 }
 
 /** What `agent_cli_update` did (CLI-004). */
