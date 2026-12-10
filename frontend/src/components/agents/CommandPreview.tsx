@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { planAgentCommand } from "../../lib/ipc/commands";
 import { shownWithTask } from "../../lib/agents/context";
 import { useT } from "../../state/languageStore";
+import type { ConsoleFolder } from "../../lib/agents/persist";
 import type { AgentCommandPreview, AgentPreviewFolder } from "../../types/domain";
+
+const NO_FOLDERS: readonly ConsoleFolder[] = [];
 
 type Loaded = { key: string } & ({ preview: AgentCommandPreview } | { error: string });
 
@@ -25,6 +28,7 @@ export function CommandPreview({
   withContext,
   model = "",
   effort = "",
+  extraFolders = NO_FOLDERS,
   task,
 }: {
   cwd: string;
@@ -34,31 +38,36 @@ export function CommandPreview({
   /** The model and the effort the console is started on, "" for its program's own (AGT-036). */
   model?: string;
   effort?: string;
+  /** The console's own folders, handed over with or without the context (AGT-044). */
+  extraFolders?: readonly ConsoleFolder[];
   task: string;
 }) {
   const t = useT();
   // Go writes the line whenever it is not the command as the preset has it: with the context, or
-  // on a model or an effort — which a console is started on with or without the context.
-  const asked = withContext || model !== "" || effort !== "";
-  const key = `${cwd}\n${command}\n${workspaceId ?? ""}\n${withContext}\n${model}\n${effort}`;
+  // on a model or an effort, or with folders of its own — which a console is started on with or
+  // without the context.
+  const asked = withContext || model !== "" || effort !== "" || extraFolders.length > 0;
+  const foldersKey = extraFolders.map((f) => `${f.path}:${f.writable}`).join("|");
+  const key = `${cwd}\n${command}\n${workspaceId ?? ""}\n${withContext}\n${model}\n${effort}\n${foldersKey}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
   useEffect(() => {
     if (!asked) return;
     let alive = true;
-    planAgentCommand(cwd, command, workspaceId, { model, effort, repoContext: withContext })
+    planAgentCommand(cwd, command, workspaceId, { model, effort, repoContext: withContext, extraFolders })
       .then((preview) => alive && setLoaded({ key, preview }))
       .catch((e: unknown) => alive && setLoaded({ key, error: String(e) }));
     return () => {
       alive = false;
     };
-  }, [cwd, command, workspaceId, withContext, model, effort, asked, key]);
+  }, [cwd, command, workspaceId, withContext, model, effort, extraFolders, asked, key]);
 
   const current = asked && loaded?.key === key ? loaded : null;
   const base = current && "preview" in current ? current.preview.command : command;
   const line = shownWithTask(base, task);
-  // What the workspace hands over is said only when it is handed over.
-  const preview = withContext && current && "preview" in current ? current.preview : null;
+  // What the workspace hands over is said only when it is handed over; the folders, whenever
+  // there are any.
+  const preview = (withContext || extraFolders.length > 0) && current && "preview" in current ? current.preview : null;
 
   return (
     <details className="rounded-md border border-[var(--cf-border)] px-2 py-1.5 text-badge text-[var(--cf-text-muted)]">
@@ -73,7 +82,7 @@ export function CommandPreview({
       )}
       {preview && (
         <ul className="mt-1.5 flex flex-col gap-0.5">
-          <li>{t("agents.previewServers", { list: preview.servers.join(", ") || "—" })}</li>
+          {withContext && <li>{t("agents.previewServers", { list: preview.servers.join(", ") || "—" })}</li>}
           {preview.servers_blocked !== "" ? (
             <li>{t("agents.previewServersBlocked", { path: preview.servers_blocked })}</li>
           ) : (
@@ -81,16 +90,18 @@ export function CommandPreview({
               <li>{t("agents.previewSkippedServers", { list: preview.skipped_servers.join(", ") })}</li>
             )
           )}
-          <li>
-            {t(
-              preview.instructions
-                ? "agents.previewInstructionsYes"
-                : preview.instructions_skipped
-                  ? "agents.previewInstructionsShell"
-                  : "agents.previewInstructionsNone",
-            )}
-          </li>
-          <li>{t("agents.previewSkills", { list: preview.skills.join(", ") || "—" })}</li>
+          {withContext && (
+            <li>
+              {t(
+                preview.instructions
+                  ? "agents.previewInstructionsYes"
+                  : preview.instructions_skipped
+                    ? "agents.previewInstructionsShell"
+                    : "agents.previewInstructionsNone",
+              )}
+            </li>
+          )}
+          {withContext && <li>{t("agents.previewSkills", { list: preview.skills.join(", ") || "—" })}</li>}
           {preview.context_folders.length > 0 && (
             <li>
               {t("agents.previewFolders")}

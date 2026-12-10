@@ -161,6 +161,28 @@ describe("persistence", () => {
   });
 });
 
+describe("what a console keeps of its own (AGT-043, AGT-044)", () => {
+  const record = { key: "k", title: "t", presetId: "claude", command: "claude", cwd: "/w", repoContext: true };
+  const read = (more: object) => parseAgents(JSON.stringify({ version: 1, layout: "auto", sessions: [{ ...record, ...more }] })).sessions[0]!;
+
+  it("round-trips its conversation and its folders", () => {
+    const saved = read({ agentSession: "conv-1", extraFolders: [{ path: "/a", writable: true }, { path: "/b" }] });
+    expect(saved.agentSession).toBe("conv-1");
+    expect(saved.extraFolders).toEqual([
+      { path: "/a", writable: true },
+      { path: "/b", writable: false },
+    ]);
+  });
+
+  it("drops what is malformed, and a save from before has neither", () => {
+    const saved = read({ agentSession: 7, extraFolders: [{ path: "" }, "x", { path: "/a" }, { path: "/a", writable: true }] });
+    expect(saved.agentSession).toBeUndefined();
+    expect(saved.extraFolders).toEqual([{ path: "/a", writable: false }]);
+    expect(read({})).not.toHaveProperty("extraFolders");
+    expect(read({ extraFolders: [] })).not.toHaveProperty("extraFolders");
+  });
+});
+
 describe("status", () => {
   const status = (state: TerminalStatus["state"]) => ({ state }) as TerminalStatus; // only the field read
 

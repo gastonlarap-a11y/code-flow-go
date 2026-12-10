@@ -256,10 +256,12 @@ those shows the board, not a console.
 ### AGT-013 Restoring the layout
 **Implementation**: `frontend/src/lib/agents/persist.ts` · setting `agents_layout` (version 1)
 **Behaviour**: the consoles (title, preset, command, cwd, project, workspace, worktree, whether it
-gets the repository's map) and the layout are
+gets the repository's map, the conversation its agent was last in — AGT-043 — and its own folders —
+AGT-044) and the layout are
 saved, debounced 300 ms after each change. On the next start they come back **stopped**: nothing
 is launched without the user. Starting one runs its preset's resume command when it has one,
-otherwise its command. Scrollback is not saved.
+otherwise its command; a Claude console's `--continue` is then its own conversation, not its
+folder's latest (AGT-043). Scrollback is not saved.
 
 ### AGT-014 Typing
 **Implementation**: `frontend/src/state/agentsStore.ts` (`write`, `sendInOrder`)
@@ -395,10 +397,12 @@ workspace's context"), a console launched in a workspace also gets:
   anything inside it (asserted by running it through `sh`); Codex adds them to its own instructions
   and AGENTS.md rather than replacing them. Only when the console's shell is bash, zsh, sh, dash,
   ksh, mksh or fish; otherwise Codex gets no instructions.
-- **Skills**: the workspace's enabled skills. Claude: copied into
-  `{base}/agents/skills-<hash(workspace)>/.claude/skills/<name>` (rebuilt aside and renamed into
-  place on each launch) and granted with `--add-dir`, which loads them under the CLI's default
-  setting sources — nothing is written into the repository. Codex reads skills only from
+- **Skills**: the workspace's enabled skills. Claude: laid out as a plugin named `workspace` in
+  `{base}/agents/skills-console-<hash(workspace)>/` (`.claude-plugin/plugin.json` and
+  `skills/<name>`, rebuilt aside and renamed into place on each launch) and handed over with
+  `--plugin-dir` — nothing is written into the repository, and a console sees each as
+  `workspace:<name>`. Until 3.49.0 they were a folder of `.claude/skills` granted with `--add-dir`,
+  which Claude Code asks about on every start (AGT-045). Codex reads skills only from
   `.agents/skills` between its working directory and the repository root, so they are copied into
   `<cwd>/.agents/skills/<name>`, disabled ones removed, and `/.agents/skills/<name>/` added once to
   the file `git rev-parse --git-path info/exclude` names (the shared one from a worktree), so
@@ -830,7 +834,7 @@ it; never read credential files there and never commit or publish there unless a
 
 | | Read | Write | Read-only enforced |
 |---|---|---|---|
-| Claude console | one `--add-dir` naming the skills folder and every context folder | same flag | `permissions.deny` in the hooks `--settings` file (AGT-021) |
+| Claude console | `permissions.additionalDirectories` in the hooks `--settings` file (AGT-045); one `--add-dir` naming every context folder when the console carries no settings of CodeFlow's | same | `permissions.deny` in the hooks `--settings` file (AGT-021) |
 | Claude unattended turn | one `--add-dir`, before `--output-format` | same flag | an inline `--settings '{"permissions":{"deny":[…]}}'` |
 | Codex console | nothing: it reads outside its folder | `--add-dir` per writable folder | no — by the instructions alone |
 | Codex unattended turn | nothing | `--add-dir` per writable folder, before `resume`, only for a turn that writes | no |
@@ -851,7 +855,8 @@ by its instructions alone.
 - A repository that is no project of any workspace gets none in an unattended turn.
 - The deny covers Claude's file tools and the shell redirections it recognises, not a script that
   writes by itself: it is protection against edits, not a sandbox, and the interface says so.
-- Interactively, `--add-dir` on a folder Claude Code does not trust yet asks once; `-p` never asks.
+- Interactively, `--add-dir` on a folder Claude Code was never started in asks on **every** start,
+  which is why a console is not handed its folders that way (AGT-045); `-p` never asks.
 - OpenCode consoles get no context at all (AGT-019), so no folders either. Antigravity's get every
   folder, and a read-only one is held by a rule of agy's own (AGT-040).
 
@@ -1435,39 +1440,185 @@ agent of a merge the person made from the badge.
 **Markers**: none
 
 
-### AGT-042 An open console moves onto its CLI's new version
-**Implementation**: `frontend/src/lib/agents/cliRestart.ts` (`cliOfCommand`, `restartDecision`) ·
-`frontend/src/state/agentsStore.ts` (`pendingRestarts`, `cliUpdated`, `retryRestarts`) ·
-`frontend/src/components/agents/AgentPane.tsx` (the pending chip)
-**Behaviour**: New in 3.49.0. A console types its CLI into a shell (AGT-006). The process that
-starts keeps the binary it started with until it ends, so after an update the console goes on
-running the old version. When `25-agent-cli-updates.md` CLI-005 finds that a CLI changed version,
-every live console running it is restarted onto the new one. That is `stop`, then `start`, so the
-preset's resume command runs (AGT-010) and the conversation carries on.
+### AGT-042 An open console is told its CLI has a new version
+**Implementation**: `frontend/src/lib/agents/cliRestart.ts` (`cliOfCommand`) ·
+`frontend/src/state/agentsStore.ts` (`pendingRestarts`, `cliUpdated`, `restartNow`,
+`restartPending`) · `frontend/src/components/agents/AgentPane.tsx` (the chip) ·
+`frontend/src/components/agents/AgentsView.tsx` (the button for all of them)
+**Behaviour**: A console types its CLI into a shell (AGT-006). The process that starts keeps the
+binary it started with until it ends, so after an update the console goes on running the old
+version. When `25-agent-cli-updates.md` CLI-005 finds that a CLI changed version, every live
+console running it is **marked, and nothing else**: the person restarts it when they choose.
 
+- **No console is restarted on its own.** In 3.49.0 a marked console was restarted as
+  soon as it was between turns. A console between turns is where the person is reading and about to
+  answer, and every console of that CLI went at once; since 3.50.0 the restart is the person's.
 - **Which console runs which CLI:** the first word of its command (`claude`, `codex`, `agy`,
   `opencode`; `gemini` counts as `agy`, AGT-040). A shell, or any other program, is left alone.
-- **When:**
-  - **Never mid-turn.** A console `running`, or in `attention` (asking the person), waits.
-  - **A console whose agent reports its own state** (`exact`, Claude's hooks) restarts as soon as it
-    is between turns: `waiting_input` or `idle`.
-  - **A console whose state is a guess** (no hooks: Codex, agy, opencode) restarts at `idle`, its
-    shell's prompt. At `waiting_input` it restarts only after two quiet minutes since its last
-    output or its start, because there that state only means nothing was printed lately.
-  - A console started after the change, or gone, is left alone.
-- **A console that waits** keeps a chip in its header: "*restarts on X after this turn*". It is
-  looked at again on every state any console reports, and every 30 seconds while any wait.
+- **The mark** is a chip in the console's header, "*X available · Restart*", which is a button:
+  `stop`, then `start`, so the preset's resume command runs (AGT-010) in the console's own
+  conversation (AGT-043). Its tooltip says why.
+- **All of them at once:** while any console is marked the view's bar offers "*Restart on the new
+  version (n)*", which restarts each, one after another.
+- **The mark goes** when the console stops, however it stops — restarted, stopped by hand, its
+  process ended. It is not stored: after a relaunch every console comes back stopped (AGT-013).
 - **Stopped consoles,** saved ones included, need nothing. They find the new binary on the search
-  path when they are started (AGT-013).
+  path when they are started.
 - **Background task turns** spawn the CLI afresh each turn (`23-agent-tasks.md`) and also need
   nothing.
 
 **Test coverage**:
-- `cliRestart.test.ts`: the CLI of a command, and each decision.
+- `cliRestart.test.ts`: the CLI of a command.
 - `agentsStore.test.ts`:
-  - a waiting console restarts with its resume command;
-  - a working one waits for its turn end;
-  - another CLI's console and a stopped one are untouched;
-  - a guessed console waits two quiet minutes.
+  - an update marks every live console of that CLI, working or not, and touches none;
+  - a turn ending restarts nothing;
+  - `restartNow` restarts the one asked for, with its resume command, and takes its mark off;
+  - `restartPending` restarts every marked one, and a console that stops loses its mark.
+
+**Markers**: none
+
+### AGT-043 A Claude console resumes its own conversation
+**Implementation**: `backend/terminal/clauderesume.go` (`claudeResume`, `claudeHolds`,
+`ClaudeProjects`) · `backend/terminal/registry.go` (`UseClaudeProjects`, `resumedIn`) ·
+`backend/terminal/commands.go` (`resume_session`) · `frontend/src/state/agentsStore.ts`
+(`agentSession`) · `frontend/src/lib/agents/persist.ts`
+**Behaviour**: New in 3.50.0. A restart types the preset's resume command (AGT-010), and Claude's
+is `claude --continue`: the most recent conversation **of the folder**. Two consoles in one folder —
+no worktree of their own — were therefore one conversation after a restart, and the other's was
+left behind. A console now goes back to the conversation that was its own.
+
+- **Which conversation is a console's:** the one its agent last said it was in.
+  `TerminalStatus.agent_session` carries it from Claude's hooks (AGT-021); the renderer keeps it
+  with the console as `agentSession`, in `agents_layout`, each time it changes — so a `/clear` or a
+  `/resume` inside the console moves it too.
+- **On a start** the renderer sends it as `resume_session`, and Go rewrites the command: the
+  `--continue` (or `-c`) becomes `--resume '<id>'`, the rest of the line as it was.
+- **Only when Claude still has that conversation for that folder:**
+  `~/.claude/projects/<folder>/<id>.jsonl`, the folder's name being its path with every character
+  that is not a letter or a digit replaced by `-` (read from the names Claude Code 2.1.341 wrote),
+  tried for the path as written and as it resolves. Otherwise the line stays `claude --continue` and
+  Claude decides — `--resume` on a conversation it cannot find would end the console instead of
+  opening it.
+- **Left as written:** a command that is not Claude's, one with no `--continue`, one that names a
+  conversation itself (`--resume`, `-r`, `--session-id`), and an id that is not letters, digits and
+  dashes — it is never typed into a shell.
+- **Other CLIs** report no conversation, so nothing changes for them: Antigravity is resumed by its
+  folder's last conversation (AGT-040), Codex and opencode by their own `--last`/`--continue`.
+- A console saved before 3.50.0 has no `agentSession` until its agent next reports one; until then
+  it resumes as before.
+
+**Not verified**: Windows, where the folder's name under `projects` was not read.
+
+**Test coverage**:
+- `clauderesume_internal_test.go`: the rewrite, each case left as written, a folder reached through
+  a link, and the registry with and without Claude's folder named.
+- `agentsStore.test.ts`: two consoles in one folder each keep their own, and a restart asks for
+  that one; a console that never reported one sends none.
+- `agents.test.ts`: `agentSession` round-trips, and a malformed one is dropped.
+
+**Markers**: none
+
+### AGT-044 A console's own folders
+**Implementation**: `frontend/src/components/agents/NewAgentDialog.tsx` ·
+`frontend/src/components/agents/CommandPreview.tsx` · `frontend/src/state/agentsStore.ts`
+(`extraFolders`) · `backend/terminal/commands.go` (`extra_folders`, `ownFolders`) ·
+`backend/terminal/context.go` (`withContext`, `prepareExtras`) · `backend/app/agentcontext.go`
+(`grantFolders`, `ownContextFolders`)
+**Behaviour**: New in 3.50.0. A workspace's context folders (AGT-028) go to every console of the
+workspace. A workspace of many repositories has consoles that need a folder the others have no use
+for, and making it the workspace's would hand it to all of them. The new-console dialog takes
+**additional folders for this console**.
+
+- **Offered** for a command that takes folders at all: `claude`, `codex`, `agy`. Each folder is
+  picked with the system's folder dialog and is read-only unless "*May change it*" is ticked.
+- **Kept with the console** (`extraFolders` in `agents_layout`) and handed over on every start,
+  the first and each restart.
+- **Handed over exactly as a context folder is** (AGT-028): after the workspace's, in the same
+  `--add-dir`, with the same read-only rule in the console's settings and a line in the same
+  `CONTEXT FOLDERS` note, its purpose given as "added for this console".
+- **The same rules decide what may be handed over** (`CleanContextFolder`, WS-012):
+  - a folder that no longer exists, or that is the console's own folder or inside it, is left out
+    and the preview says so (`missing`, `inside`);
+  - a folder the workspace already hands over stays as the workspace has it, read-only included;
+  - the home, anything above it, a folder of credentials or a path that is not absolute **refuses
+    the launch**, with the reason a context folder is refused for and the path.
+- **With or without the workspace's context.** They are the person's choice for this console, not
+  part of the context: with "*Give it the workspace's context*" unticked the console is handed these
+  folders and their note and nothing else — no MCP server, no instructions, no skills, no agent's
+  prompt, and none of the workspace's protected commands.
+- **The preview** (`plan_agent_command`) takes the same `extra_folders` and lists them with the
+  workspace's.
+- **Not here:** changing a console's folders after it is created, launch templates, and unattended
+  turns — a background task is handed the workspace's folders only.
+
+**Test coverage**:
+- `context_internal_test.go` (`TestAConsolesOwnFoldersAreHandedOver`): after the workspace's, alone
+  without the context, each CLI's own way, the preview typing the same line.
+- `agentcontext_internal_test.go` (`TestAConsolesOwnFoldersJoinTheWorkspaces`): order, duplicates,
+  `missing` and `inside`, no workspace, an unattended turn handed none, and each refusal.
+- `NewAgentDialog.test.tsx`: adding, the same folder twice, writable, removing, the preview asked,
+  and none offered to a shell.
+- `agentsStore.test.ts`: handed over at launch and again on a restart; none kept for a shell.
+- `agents.test.ts`: `extraFolders` round-trips, malformed entries dropped.
+
+**Markers**: none
+
+### AGT-045 A Claude console is handed its folders and skills without being asked about them
+**Implementation**: `backend/terminal/hooks.go` (`hookSettings`, `prepareHooks`) ·
+`backend/terminal/context.go` (`planContext`, `claudeFolderFlag`) · `backend/terminal/registry.go`
+(`namesFolders`) · `backend/terminal/commands.go` (the preview's line) ·
+`backend/app/agentcontext.go` (`stageForClaude`, `SkillsPath`) · `backend/app/agentplugin.go`
+(`buildSkillsPlugin`)
+**Behaviour**: New in 3.50.0. Every start of a Claude console — the first and each restart — opened
+on a row of questions, one per folder, before the agent could be spoken to.
+
+**Measured** (2026-12-10, macOS, Claude Code 2.1.341, an interactive session in a pty, nothing sent
+to the model):
+
+- `claude --add-dir <folder>` on a folder Claude Code was never started in shows "*Adding a new
+  directory: … This session hasn't worked here before. Is this a directory you created or one you
+  trust? … Your answer holds for this session. Starting Claude Code in this directory and trusting
+  it there lasts*", with "*No, start without it*" selected. One such question per folder, on every
+  start: the answer is not kept.
+- The same flag on a folder Claude Code *had* been started in and trusted (`hasTrustDialogAccepted`
+  for it in `~/.claude.json`) asks nothing.
+- `claude --settings <file>` with `{"permissions":{"additionalDirectories":["<folder>"]}}` asks
+  nothing, and `/permissions` → Workspace lists the folder. A `.claude/skills` inside a folder
+  handed over that way is **not** loaded.
+- `claude --plugin-dir <folder>` on a folder laid out as a plugin asks nothing, and its skill is
+  offered as `workspace:<name>`.
+
+So, for a console that carries CodeFlow's settings (hooks on, and a command with no `--settings` of
+its own — AGT-021):
+
+- **Its folders** — the workspace's context folders (AGT-028) and the console's own (AGT-044) — are
+  named in `permissions.additionalDirectories` of the session's settings file, beside the rules that
+  keep the read-only ones read-only, and the `--add-dir` flag comes off its line.
+- **The workspace's skills** are a plugin handed over with `--plugin-dir` (AGT-019), since a folder
+  named in the settings loads none. Each skill keeps what it approves for itself (`allowed-tools`):
+  the person is at the console. An unattended turn's plugin is another folder, staged without them
+  (TASK-046).
+- **The preview** (`plan_agent_command`) types the same line, and still lists the folders.
+
+A Claude console that does **not** carry those settings — hooks off, or a command with `--settings`
+of its own — keeps `--add-dir` on its line, and Claude Code asks: there is nowhere else to name the
+folders without writing into the person's own configuration, which CodeFlow does not do. Codex and
+Antigravity are unchanged (AGT-028, AGT-040).
+
+**What changed for the person**: a skill of the workspace is `workspace:<name>` in a console, as it
+already was in an unattended turn, where it used to be `<name>`. Typing `/<name>` still finds it.
+
+**Not verified**: Windows. Whether a context folder's own `CLAUDE.md` was being loaded through
+`--add-dir` before — the folders' note tells the agent to read it itself (AGT-028), which does not
+depend on it.
+
+**Test coverage**:
+- `hooks_internal_test.go` (`TestAClaudeConsolesFoldersGoInItsSettings`): off the line and into the
+  settings; a command with its own settings keeps its line; folders never on the line are not
+  named; no folders, no entry.
+- `context_internal_test.go`: the skills as `--plugin-dir`, ahead of the folders.
+- `engine_internal_test.go` (`TestThePreviewTypesTheFoldersWhereTheConsoleWillGetThem`).
+- `agentskills_internal_test.go` (`TestClaudeIsHandedAPluginWithOnlyTheEnabledSkills`): the plugin's
+  layout, approvals kept, the folder from before 3.50.0 removed.
 
 **Markers**: none

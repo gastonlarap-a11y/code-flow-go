@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 )
 
 // The preview is the line a launch types (AGT-020), so it is asked the way a launch is: on the
@@ -93,4 +94,61 @@ func TestAConsoleIsStartedOnTheModelAndEffortChosenForIt(t *testing.T) {
 			assert.Equal(t, tt.want, withEngine(tt.command, tt.model, tt.effort))
 		})
 	}
+}
+
+// AGT-044, AGT-045: the preview takes the console's own folders, and types the line the console
+// will — with its folders named in its settings when it carries them, on the line when it does not.
+func TestThePreviewTypesTheFoldersWhereTheConsoleWillGetThem(t *testing.T) {
+	dir := t.TempDir()
+	plan := func(t *testing.T, registry *Registry, params string) AgentPreview {
+		t.Helper()
+		r := bridge.NewRegistry()
+		Register(r, registry, fakeSource{dir: dir, folders: FolderGrant{Dirs: []extradirs.Dir{{Path: "/work/docs"}}}})
+		r.Seal()
+		raw, err := bridge.NewService(r, nil).Invoke(t.Context(), "plan_agent_command", json.RawMessage(params))
+		require.NoError(t, err)
+		encoded, err := json.Marshal(raw)
+		require.NoError(t, err)
+		var preview AgentPreview
+		require.NoError(t, json.Unmarshal(encoded, &preview))
+		return preview
+	}
+	const own = `"extra_folders":[{"path":"/work/mine","writable":true}]`
+	listed := []PreviewFolder{{Path: "/work/docs"}, {Path: "/work/mine", Writable: true}}
+
+	t.Run("a console without CodeFlow's settings has them on its line", func(t *testing.T) {
+		preview := plan(t, NewRegistry(nil), `{"cwd":"/w","command":"claude","workspace_id":"ws-1",`+own+`}`)
+
+		assert.Contains(t, preview.Command, "--add-dir '/work/docs' '/work/mine'")
+		assert.Equal(t, listed, preview.ContextFolders)
+	})
+
+	t.Run("one that carries them has none on its line, and is still told which it gets", func(t *testing.T) {
+		registry := NewRegistry(nil)
+		registry.EnableAgentHooks("/app/CodeFlow", filepath.Join(t.TempDir(), "hooks"))
+
+		preview := plan(t, registry, `{"cwd":"/w","command":"claude","workspace_id":"ws-1",`+own+`}`)
+
+		assert.NotContains(t, preview.Command, "--add-dir")
+		assert.Contains(t, preview.Command, "--mcp-config", "the rest of the line is as it was")
+		require.Len(t, preview.ContextFolders, 2)
+		assert.Equal(t, "/work/mine", preview.ContextFolders[1].Path)
+	})
+
+	t.Run("its own folders alone, with the context left out", func(t *testing.T) {
+		preview := plan(t, NewRegistry(nil), `{"cwd":"/w","command":"claude","workspace_id":"ws-1","repo_context":false,`+own+`}`)
+
+		assert.Contains(t, preview.Command, "claude --append-system-prompt-file")
+		assert.Contains(t, preview.Command, "--add-dir '/work/mine'")
+		assert.NotContains(t, preview.Command, "--mcp-config")
+		assert.Equal(t, listed[1:], preview.ContextFolders)
+	})
+
+	t.Run("Codex and Antigravity keep theirs on the line, settings or not", func(t *testing.T) {
+		registry := NewRegistry(nil)
+		registry.EnableAgentHooks("/app/CodeFlow", filepath.Join(t.TempDir(), "hooks"))
+
+		assert.Contains(t, plan(t, registry, `{"cwd":"/w","command":"codex","workspace_id":"ws-1",`+own+`}`).Command, "--add-dir '/work/mine'")
+		assert.Contains(t, plan(t, registry, `{"cwd":"/w","command":"agy","workspace_id":"ws-1",`+own+`}`).Command, "--add-dir '/work/mine'")
+	})
 }

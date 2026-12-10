@@ -8,7 +8,7 @@ vi.mock("../lib/ipc/commands", () => ({
   getSetting: vi.fn(() => Promise.resolve(null)),
   setSetting: vi.fn(() => Promise.resolve()),
 }));
-const cliUpdated = vi.fn(() => Promise.resolve());
+const cliUpdated = vi.fn();
 vi.mock("./agentsStore", () => ({ useAgentsStore: { getState: () => ({ cliUpdated }) } }));
 const toasts: Array<{ message: string; type: string }> = [];
 vi.mock("./toastStore", () => ({
@@ -30,6 +30,7 @@ function cli(id: string, version: string, latest: string | null): AgentCliStatus
     outdated: latest !== null && latest !== version,
     self_updating: false,
     can_update: true,
+    other_installs: [],
   };
 }
 

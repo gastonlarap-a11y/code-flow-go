@@ -2,8 +2,10 @@ package terminal
 
 import (
 	"context"
+	"strings"
 
 	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
 )
 
 // Register adds the terminal commands: the four ported ones and the four the agents view added.
@@ -105,11 +107,21 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
-		command = withEngine(registry.resumed(command, cwd), model, effort)
+		// The conversation this console was in when it last ran (AGT-043); "" for a new console.
+		resumeSession, err := bridge.ArgOr(p, "resume_session", "")
+		if err != nil {
+			return nil, err
+		}
+		// The folders of the console's own (AGT-044), handed over with or without the context.
+		own, err := ownFolders(p)
+		if err != nil {
+			return nil, err
+		}
+		command = withEngine(registry.resumedIn(command, cwd, resumeSession), model, effort)
 
 		var extras ConsoleExtras
-		if repoContext && sources != nil && agentCLI(command) != "" {
-			if command, extras, err = withContext(ctx, sources, command, cwd, workspaceID, agentID); err != nil {
+		if (repoContext || len(own) > 0) && sources != nil && agentCLI(command) != "" {
+			if command, extras, err = withContext(ctx, sources, command, cwd, workspaceID, agentID, own, repoContext); err != nil {
 				return nil, err
 			}
 		}
@@ -151,11 +163,31 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
+		own, err := ownFolders(p)
+		if err != nil {
+			return nil, err
+		}
 		source := sources
-		if !repoContext {
+		if !repoContext && len(own) == 0 {
 			source = nil
 		}
-		return previewContext(ctx, source, command, cwd, workspaceID, registry.protects(command))
+		preview, err := previewContext(ctx, source, command, cwd, workspaceID, own, repoContext, registry.protects(command))
+		if err != nil {
+			return nil, err
+		}
+		// The line as the console will type it: its folders are named in its settings (AGT-045).
+		if registry.namesFolders(command) {
+			granted := make([]extradirs.Dir, 0, len(preview.ContextFolders))
+			for _, folder := range preview.ContextFolders {
+				if folder.Skipped == "" {
+					granted = append(granted, extradirs.Dir{Path: folder.Path, Writable: folder.Writable})
+				}
+			}
+			if flag := claudeFolderFlag(granted); flag != "" {
+				preview.Command = strings.Replace(preview.Command, " "+flag, "", 1)
+			}
+		}
+		return preview, nil
 	})
 
 	// A pane saying it drew the batch starting at offset, or -1 when it unmounts (AGT-007).
@@ -194,4 +226,23 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		registry.Close(id)
 		return nil, nil
 	})
+}
+
+// consoleFolder is one folder of a console's own as the renderer sends it (AGT-044).
+type consoleFolder struct {
+	Path     string `json:"path"`
+	Writable bool   `json:"writable"`
+}
+
+// ownFolders reads the `extra_folders` a console is opened or previewed with; none when absent.
+func ownFolders(p bridge.Params) ([]extradirs.Dir, error) {
+	sent, err := bridge.ArgOr(p, "extra_folders", []consoleFolder{})
+	if err != nil {
+		return nil, err
+	}
+	own := make([]extradirs.Dir, 0, len(sent))
+	for _, folder := range sent {
+		own = append(own, extradirs.Dir{Path: folder.Path, Writable: folder.Writable})
+	}
+	return own, nil
 }

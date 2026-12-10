@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ArrowUpCircle, CircleCheck, RefreshCw } from "lucide-react";
+import { ArrowUpCircle, CircleCheck, RefreshCw, TriangleAlert } from "lucide-react";
 import { Button } from "../common/Button";
 import { Select } from "../common/Select";
 import { GroupCard } from "./GroupCard";
@@ -105,6 +105,14 @@ function CliRow({ cli }: { cli: AgentCliStatus }) {
           </Button>
         )}
       </span>
+      {cli.other_installs.length > 0 && (
+        <p role="note" className="flex w-full items-start gap-1.5 text-badge text-[var(--cf-warning)]">
+          <TriangleAlert size={11} aria-hidden className="mt-0.5 shrink-0" />
+          <span className="break-all">
+            {t("agentCli.otherInstalls", { path: cli.path, others: cli.other_installs.join(", ") })}
+          </span>
+        </p>
+      )}
     </li>
   );
 }

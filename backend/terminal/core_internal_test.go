@@ -208,7 +208,7 @@ func TestScannerTellsPrintedOutputFromControl(t *testing.T) {
 func TestCoalesce(t *testing.T) {
 	t.Run("a short read goes out alone, at once", func(t *testing.T) {
 		output := make(chan chunk, 4)
-		data, closed := coalesce(chunk{data: "a"}, output)
+		data, closed := coalesce(chunk{data: "a"}, output, coalesceWait)
 		assert.Equal(t, "a", data)
 		assert.False(t, closed)
 	})
@@ -217,22 +217,32 @@ func TestCoalesce(t *testing.T) {
 		output := make(chan chunk, 4)
 		output <- chunk{data: "b"}
 		output <- chunk{data: "c"}
-		data, _ := coalesce(chunk{data: "a"}, output)
+		data, _ := coalesce(chunk{data: "a"}, output, coalesceWait)
 		assert.Equal(t, "abc", data)
 	})
 
-	t.Run("after a full read it waits briefly for the rest", func(t *testing.T) {
+	t.Run("after a full read it waits for the rest", func(t *testing.T) {
+		// The wait is generous so a loaded machine cannot fire it before the tail is sent; the
+		// call still returns as soon as the tail, a short read, arrives.
 		output := make(chan chunk, 4)
-		time.AfterFunc(coalesceWait/4, func() { output <- chunk{data: "tail"} })
-		data, _ := coalesce(chunk{data: "head", full: true}, output)
+		time.AfterFunc(time.Millisecond, func() { output <- chunk{data: "tail"} })
+		data, closed := coalesce(chunk{data: "head", full: true}, output, 10*time.Second)
 		assert.Equal(t, "headtail", data)
+		assert.False(t, closed)
+	})
+
+	t.Run("after a full read it gives up when nothing more comes", func(t *testing.T) {
+		output := make(chan chunk, 4)
+		data, closed := coalesce(chunk{data: "head", full: true}, output, coalesceWait)
+		assert.Equal(t, "head", data)
+		assert.False(t, closed)
 	})
 
 	t.Run("a closed channel is reported after its data", func(t *testing.T) {
 		output := make(chan chunk, 4)
 		output <- chunk{data: "last"}
 		close(output)
-		data, closed := coalesce(chunk{data: "x", full: true}, output)
+		data, closed := coalesce(chunk{data: "x", full: true}, output, coalesceWait)
 		assert.Equal(t, "xlast", data)
 		assert.True(t, closed)
 	})
@@ -243,7 +253,7 @@ func TestCoalesce(t *testing.T) {
 		for range 40 {
 			output <- chunk{data: piece, full: true}
 		}
-		data, _ := coalesce(chunk{data: piece, full: true}, output)
+		data, _ := coalesce(chunk{data: piece, full: true}, output, coalesceWait)
 		assert.Equal(t, maxBatchBytes, len(data))
 		assert.NotEmpty(t, output, "the rest waits for the next batch")
 	})

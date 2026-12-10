@@ -69,14 +69,28 @@ func TestAConsoleIsToldTheWorkspacesInstructions(t *testing.T) {
 	assert.Empty(t, none)
 }
 
-func TestClaudeIsGrantedAStagingFolderWithOnlyTheEnabledSkills(t *testing.T) {
+// AGT-045: a console's skills are a plugin folder, which Claude Code loads without asking.
+func TestClaudeIsHandedAPluginWithOnlyTheEnabledSkills(t *testing.T) {
 	source, ws := consoleFixture(t)
+	// Until 3.49.0 they were staged here, as a folder to grant: it goes with the first staging.
+	legacy := source.legacySkillsPath(ws)
+	require.NoError(t, os.MkdirAll(filepath.Join(legacy, ".claude", "skills", "review"), 0o700))
+	// A skill that approves tools for itself keeps that in a console, where the person is.
+	approving := "---\nname: review\nallowed-tools: Bash(git log:*)\n---\n"
+	require.NoError(t, os.WriteFile(
+		filepath.Join(source.paths.WorkspaceSkills(ws), ".claude", "skills", "review", "SKILL.md"), []byte(approving), 0o600))
 
 	dir, err := source.Skills(t.Context(), "/w/repo", ws, "claude")
 	require.NoError(t, err)
 	require.NotEmpty(t, dir)
-	assert.FileExists(t, filepath.Join(dir, ".claude", "skills", "review", "SKILL.md"))
-	assert.NoDirExists(t, filepath.Join(dir, ".claude", "skills", "old"))
+	assert.Equal(t, source.SkillsPath(ws), dir, "the folder the preview names")
+	assert.FileExists(t, filepath.Join(dir, ".claude-plugin", "plugin.json"))
+	staged, err := os.ReadFile(filepath.Join(dir, "skills", "review", "SKILL.md"))
+	require.NoError(t, err)
+	assert.Equal(t, approving, string(staged), "as installed, approvals and all")
+	assert.NoDirExists(t, filepath.Join(dir, "skills", "old"))
+	assert.NoDirExists(t, legacy)
+	assert.NotEqual(t, source.SkillsPluginPath(ws), dir, "not an unattended turn's, which drops the approvals")
 	assert.True(t, strings.HasPrefix(dir, filepath.Join(source.paths.Base(), "agents")), "nothing written into the repository")
 
 	again, err := source.Skills(t.Context(), "/w/repo", ws, "claude")

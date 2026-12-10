@@ -12,7 +12,7 @@ import {
 import { onGitDone, onTerminalExit, onTerminalState } from "../lib/ipc/events";
 import type { TerminalStatus, WorktreeSync } from "../types/domain";
 import { mayAdvance, startAdvanced } from "../lib/agents/worktreeFollow";
-import { cliOfCommand, restartDecision } from "../lib/agents/cliRestart";
+import { cliOfCommand } from "../lib/agents/cliRestart";
 import {
   BUILTIN_PRESETS,
   PRESETS_SETTING,
@@ -21,7 +21,14 @@ import {
   serializeUserPresets,
   type AgentPreset,
 } from "../lib/agents/presets";
-import { AGENTS_SETTING, parseAgents, serializeAgents, type AgentSessionRecord, type AgentWorktreeRef } from "../lib/agents/persist";
+import {
+  AGENTS_SETTING,
+  parseAgents,
+  serializeAgents,
+  type AgentSessionRecord,
+  type AgentWorktreeRef,
+  type ConsoleFolder,
+} from "../lib/agents/persist";
 import { initialTaskFor, takesRepoContext } from "../lib/agents/context";
 import { attentionKind, NOTIFY_SETTING, notifyEnabled, type AttentionKind } from "../lib/agents/attention";
 import { host } from "../lib/bridge/host";
@@ -65,6 +72,8 @@ export interface LaunchRequest {
   existingWorktree?: AgentWorktreeRef | undefined;
   /** The command for this first launch only, in place of the preset's: resuming a conversation by id. */
   openingCommand?: string | undefined;
+  /** Folders of the console's own, beside the workspace's, for a command that takes them (AGT-044). */
+  extraFolders?: readonly ConsoleFolder[] | undefined;
 }
 
 interface AgentsState {
@@ -118,17 +127,19 @@ interface AgentsState {
   followBase: (key: string, checkOnly?: boolean) => Promise<WorktreeSync | null>;
 
   /**
-   * Consoles waiting to be restarted onto a CLI that was updated while they were busy (AGT-042),
-   * by console key: which CLI, the version it moved to, and when.
+   * Consoles still running the binary from before their CLI was updated (AGT-042), by console key:
+   * which CLI, the version it moved to, and when. Only said, never acted on: the person restarts.
    */
   pendingRestarts: Record<string, { cli: string; version: string; since: number }>;
   /**
    * A CLI changed version (CodeFlow updated it, or its own updater did): every open console running
-   * it is restarted onto the new binary, resuming its conversation, as soon as that cuts no turn.
+   * it is marked, and stays as it is until the person restarts it.
    */
-  cliUpdated: (cli: string, version: string) => Promise<void>;
-  /** Restarts whichever pending console may be restarted now. */
-  retryRestarts: () => Promise<void>;
+  cliUpdated: (cli: string, version: string) => void;
+  /** Stops a console and starts it again, in the conversation it had: onto the updated CLI. */
+  restartNow: (key: string) => Promise<void>;
+  /** The same for every marked console, one after another. */
+  restartPending: () => Promise<void>;
 
   init: () => Promise<void>;
   /** Goes to the agents view and opens the new-console dialog on a context folder (AGT-029). */
@@ -158,21 +169,6 @@ interface AgentsState {
   /** Sends input typed into `key` — to every synced console when `key` is one of them. */
   write: (key: string, data: string) => void;
   savePresets: (presets: AgentPreset[]) => Promise<void>;
-}
-
-/**
- * Looks at the pending restarts again every half minute while there are any: a console whose state
- * is a guess turns quiet without reporting anything (AGT-042).
- */
-let restartTimer: ReturnType<typeof setInterval> | null = null;
-function armRestartTimer() {
-  const any = Object.keys(useAgentsStore.getState().pendingRestarts).length > 0;
-  if (any && restartTimer === null) {
-    restartTimer = setInterval(() => void useAgentsStore.getState().retryRestarts(), 30_000);
-  } else if (!any && restartTimer !== null) {
-    clearInterval(restartTimer);
-    restartTimer = null;
-  }
 }
 
 /** Every preset, the user's after the built-in ones. */
@@ -233,6 +229,15 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
   const update = (key: string, patch: Partial<AgentSession>) =>
     set((s) => ({ sessions: s.sessions.map((session) => (session.key === key ? { ...session, ...patch } : session)) }));
 
+  /** A console that stopped no longer runs the old binary: its mark goes (AGT-042). */
+  const unmark = (key: string | undefined) => {
+    if (!key || !get().pendingRestarts[key]) return;
+    set((s) => {
+      const { [key]: _gone, ...rest } = s.pendingRestarts;
+      return { pendingRestarts: rest };
+    });
+  };
+
   const presetById = (id: string) => allPresets(get().userPresets).find((p) => p.id === id);
 
   /** Notes when a Go session was opened: the start of the time it is given to report (TASK-031). */
@@ -283,37 +288,23 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
     worktreeSyncs: {},
     pendingRestarts: {},
 
-    cliUpdated: async (cli, version) => {
+    cliUpdated: (cli, version) => {
       const since = Date.now();
       const pending = { ...get().pendingRestarts };
       for (const session of get().sessions) {
         if (session.sessionId && cliOfCommand(session.command) === cli) pending[session.key] = { cli, version, since };
       }
       set({ pendingRestarts: pending });
-      await get().retryRestarts();
     },
 
-    retryRestarts: async () => {
-      const now = Date.now();
-      const due: string[] = [];
-      const pending = { ...get().pendingRestarts };
-      for (const [key, entry] of Object.entries(pending)) {
-        const session = get().sessions.find((s) => s.key === key);
-        const status = session?.sessionId ? get().statuses[session.sessionId] : undefined;
-        const decision = restartDecision(status, entry.since, now);
-        if (decision === "later") continue;
-        // Taken off the list before the restart is awaited, so a state arriving meanwhile cannot
-        // start a second one.
-        delete pending[key];
-        if (decision === "restart") due.push(key);
-      }
-      set({ pendingRestarts: pending });
-      armRestartTimer();
+    restartNow: async (key) => {
+      await get().stop(key);
+      await get().start(key);
+    },
+
+    restartPending: async () => {
       // One at a time, for the same reason `startAll` is: each start resolves the user's shell.
-      for (const key of due) {
-        await get().stop(key);
-        await get().start(key);
-      }
+      for (const key of Object.keys(get().pendingRestarts)) await get().restartNow(key);
     },
 
     followBase: async (key, checkOnly = false) => {
@@ -396,13 +387,19 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         await onTerminalState((status) => {
           const before = get().statuses[status.id]?.state;
           set((s) => ({ statuses: { ...s.statuses, [status.id]: status } }));
+          // The conversation the console's agent says it is in: what its next start resumes (AGT-043).
+          if (status.agent_session) {
+            const held = get().sessions.find((session) => session.sessionId === status.id);
+            if (held && held.agentSession !== status.agent_session) {
+              update(held.key, { agentSession: status.agent_session });
+              persist();
+            }
+          }
           // A turn ended: the worktree may follow its base now, before the next one (AGT-041).
           if (before === "running" && status.state !== "running") {
             const key = get().sessions.find((session) => session.sessionId === status.id)?.key;
             if (key) void get().followBase(key);
           }
-          // A console waiting to move onto an updated CLI may be restarted now that its turn ended.
-          if (Object.keys(get().pendingRestarts).length > 0) void get().retryRestarts();
           if (status.state === "attention" && before !== "attention") announceAttention(status.id);
           const kind = attentionKind(before, status.state);
           if (kind) notifySystem(status.id, kind);
@@ -420,6 +417,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
           for (const session of get().sessions) if (session.worktree) void get().followBase(session.key);
         });
         await onTerminalExit(({ id }) => {
+          unmark(get().sessions.find((session) => session.sessionId === id)?.key);
           set((s) => ({ sessions: s.sessions.map((session) => (session.sessionId === id ? { ...session, sessionId: null } : session)) }));
           persist();
         });
@@ -464,6 +462,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       initialTask,
       existingWorktree,
       openingCommand,
+      extraFolders,
     }) => {
       let runIn = existingWorktree?.path ?? cwd;
       let worktreeRef: AgentSession["worktree"] = existingWorktree ?? null;
@@ -481,6 +480,8 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       // Kept with the session, so every start of it is on them (AGT-036); Go leaves a command that
       // is neither CLI as it was written.
       const engine = { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+      // The console's own folders, kept with it like its model: every start hands them over again.
+      const own = extraFolders?.length && takesRepoContext(preset.command) ? { extraFolders: [...extraFolders] } : {};
       // The task rides on this launch only; the session below stores the preset's own command.
       // An opening command resumes a conversation: it is whole as it is, and takes no task.
       const task = openingCommand ? "" : initialTaskFor(preset.command, initialTask ?? "");
@@ -492,6 +493,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         shellIntegration: true,
         ...context,
         ...engine,
+        ...own,
       });
       opened(sessionId);
       const key = newKey();
@@ -507,6 +509,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         ...context,
         ...(context.agentId && agentName ? { agentName } : {}),
         ...engine,
+        ...own,
       };
       // A console maximized when another is launched gives the screen to the new one: focused but
       // hidden behind the old one would read as nothing having opened.
@@ -531,6 +534,8 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         agentId: session.agentId,
         ...(session.model ? { model: session.model } : {}),
         ...(session.effort ? { effort: session.effort } : {}),
+        ...(session.agentSession ? { resumeSession: session.agentSession } : {}),
+        ...(session.extraFolders ? { extraFolders: session.extraFolders } : {}),
       });
       opened(sessionId);
       update(key, { sessionId });
@@ -567,6 +572,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       // keeps the pane honest if the event was missed.
       await closeTerminal(session.sessionId).catch(() => {});
       update(key, { sessionId: null });
+      unmark(key);
       persist();
     },
 

@@ -61,7 +61,7 @@ func (a agentContext) SkillsPlugin(ctx context.Context, workspaceID string) (str
 	}
 
 	staging := dest + ".new-" + uuid.NewString()[:8]
-	if err := a.buildSkillsPlugin(workspaceID, enabled, staging); err != nil {
+	if err := a.buildSkillsPlugin(workspaceID, enabled, staging, false); err != nil {
 		_ = os.RemoveAll(staging) // best effort: the build error is the one to report
 		return "", err
 	}
@@ -80,9 +80,10 @@ func (a agentContext) SkillsPlugin(ctx context.Context, workspaceID string) (str
 	return dest, nil
 }
 
-// buildSkillsPlugin writes the plugin into dir: its manifest, then each skill without what it
-// approves for itself.
-func (a agentContext) buildSkillsPlugin(workspaceID string, names []string, dir string) error {
+// buildSkillsPlugin writes the plugin into dir: its manifest, then each skill — with what it
+// approves for itself only when approvals says so: a console's, where the person is (AGT-045), not
+// an unattended turn's.
+func (a agentContext) buildSkillsPlugin(workspaceID string, names []string, dir string, approvals bool) error {
 	manifest := filepath.Join(dir, ".claude-plugin", "plugin.json")
 	if err := os.MkdirAll(filepath.Dir(manifest), platform.DirPerm); err != nil {
 		return fmt.Errorf("creating the skills plugin: %w", err)
@@ -94,6 +95,9 @@ func (a agentContext) buildSkillsPlugin(workspaceID string, names []string, dir 
 		skill := filepath.Join(dir, "skills", name)
 		if err := workspaces.CopySkill(a.paths, workspaceID, name, skill); err != nil {
 			return fmt.Errorf("staging the skill %s: %w", name, err)
+		}
+		if approvals {
+			continue
 		}
 		if err := dropApprovals(filepath.Join(skill, "SKILL.md")); err != nil {
 			return fmt.Errorf("staging the skill %s: %w", name, err)
