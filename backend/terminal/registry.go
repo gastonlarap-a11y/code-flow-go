@@ -88,6 +88,8 @@ type Options struct {
 	// Protected are the workspace's protected commands (AGT-030): the console's settings ask the
 	// person before running one — and before a commit or a push, whatever this holds (AGT-039).
 	Protected []string
+	// Allow are rules the console's settings let through without asking (ConsoleExtras.Allow).
+	Allow []string
 }
 
 // agentEnvironment is what an agent console adds to the shell's environment (AGT-006).
@@ -317,7 +319,7 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 			// Antigravity reports no state, and is held to the same things by settings of its
 			// own. Failing to write them costs the rules, like the hooks above, never the console.
 			held := protected.AntigravityRules(protected.Held(opts.Protected))
-			if settled, settingsErr := prepareAgySettings(typed, dir, extradirs.AntigravityDeny(opts.Folders), held, r.agyFile(agyUserSettingsFile)); settingsErr == nil {
+			if settled, settingsErr := prepareAgySettings(typed, dir, extradirs.AntigravityDeny(opts.Folders), held, opts.Allow, r.agyFile(agyUserSettingsFile)); settingsErr == nil {
 				typed = settled
 			}
 		}

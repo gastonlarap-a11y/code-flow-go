@@ -17,12 +17,12 @@ says how to install it — and the class diagram is still written, only unchecke
 
 - `backend/archify/` — finding the CLI and pinning the repository (`cli.go`, `repo.go`), validating
   and rendering (`render.go`), the viewer (`viewer.go`), the class diagram (`classdoc.go`), the AI's
-  diagrams (`generate.go`, `answer.go`, `ground.go`, `prompts/`), the suggestions (`suggest.go`) and
-  the commands (`commands.go`)
+  diagrams (`generate.go`, `answer.go`, `ground.go`, `prompts/`), the suggestions (`suggest.go`),
+  whether the cited code changed (`stale.go`) and the commands (`commands.go`)
 - `main.go` — the viewer composed into the asset server
 - `frontend/src/lib/archify/` · `frontend/src/state/archifyStore.ts` · `archifyDrawStore.ts` ·
   `frontend/src/components/diagram/ArchifyPane.tsx` · `ArchifyRefineDialog.tsx` ·
-  `frontend/src/components/codemap/map/AiDiagramDialog.tsx`
+  `AiDiagramDialog.tsx` · `ClassDiagramDialog.tsx`
 
 ---
 
@@ -88,13 +88,17 @@ browser* hands the page to the system's browser — only a page inside the viewe
 **Implementation**: `frontend/src/lib/archify/documents.ts` · `save.ts` ·
 `frontend/src/state/archifyStore.ts` · `frontend/src/components/diagram/DiagramView.tsx` ·
 `backend/diagram/documents.go`
-**Behaviour**: a document is saved as `codemap/<slug>-<type>.archify.json` — the slug from its
+**Behaviour**: a document is saved as `<folder>/<slug>-<type>.archify.json` — the folder the
+dialog that made it was given (DIAG-021): `codemap` unless the person chose another, the project's
+root when the field was emptied; the slug from its
 title, accents dropped, lower case, `-` between words, 60 characters at most, `diagram` when nothing
-is left — and **never over another**: a name already taken tries `-2`, `-3`… up to `-20`, and the
-file is created before it is written. The diagram editor lists these documents beside its Mermaid
+is left — and **never over another**: a name already taken in that folder, whatever its case, tries
+`-2`, `-3`… up to `-20`, and the file is created before it is written. The diagram editor lists these documents beside its Mermaid
 ones (DIAG-002) and opens one in the viewer instead of the canvas. Its bar offers *Adjust with AI*
 and its undo (ARCHIFY-008), *Draw it again*, *Open in the browser* and an export: the interactive
-page (`.html`, self-contained) or the document (`.archify.json`).
+page (`.html`, self-contained) or the document (`.archify.json`). It is moved and deleted like any
+document of the editor (DIAG-020, DIAG-021), and the editor says when the code it cites has changed
+(ARCHIFY-011).
 **Inputs / outputs**: the editor's file commands; ARCHIFY-003's render.
 **Edge cases**: without Archify the editor shows the install command, with a copy button and *Draw
 it again*. A document closed while it was being drawn is not shown.
@@ -103,9 +107,10 @@ it again*. A document closed while it was being drawn is not shown.
 
 ### ARCHIFY-006 The class diagram, from the map
 **Implementation**: `backend/archify/classdoc.go` · `classroute.go` · `backend/repomap/types.go` ·
-`frontend/src/components/codemap/map/MapView.tsx`
-**Behaviour**: the «Map» view's *Class diagram* draws the types of the picked card, else of the
-open folder, else of the repository — classes, abstract classes, interfaces, enums, records,
+`frontend/src/components/diagram/ClassDiagramDialog.tsx` · `frontend/src/lib/archify/classDiagram.ts`
+**Behaviour**: the diagram editor's *New → of classes* (DIAG-022) draws the types of the scope it
+is given — a folder or a file, the repository when it is empty; the «Map» view's *Class diagram*
+opens the same dialog with the picked card, else the open folder, as that scope — classes, abstract classes, interfaces, enums, records,
 mixins, Go structs as classes — with their fields and methods (signatures cut to their parameters
 and result), and four relations, the strongest kept when two types have several: **inheritance**
 (extends, and an embedded interface), **realization** (implements, Dart's `with`), **composition** (a
@@ -141,8 +146,9 @@ does not type-check. A build without grammars offers no class diagram.
 
 ### ARCHIFY-007 Diagrams an AI draws by reading the repository
 **Implementation**: `backend/archify/generate.go` · `answer.go` · `ground.go` · `prompts/` ·
-`frontend/src/components/codemap/map/AiDiagramDialog.tsx` · `frontend/src/state/archifyDrawStore.ts`
-**Behaviour**: the «Map» view's *Draw a diagram with AI* asks for one of five kinds —
+`frontend/src/components/diagram/AiDiagramDialog.tsx` · `frontend/src/state/archifyDrawStore.ts`
+**Behaviour**: the diagram editor's *New → with AI* (DIAG-022) — and the «Map» view's *Draw a
+diagram with AI*, which opens the same dialog — asks for one of five kinds —
 architecture, workflow, sequence, data flow, lifecycle — about a topic the user types, picks from
 the suggestions (ARCHIFY-009) or asked before, or leaves empty for the model to choose. The model
 is briefed with this app's own prompt for the kind, the JSON Schema **of the user's own install**
@@ -162,15 +168,20 @@ document, which is then made ready:
 4. **Archify validates it** (ARCHIFY-003). What it refuses goes back to the model with Archify's
    own messages and the document — in the same conversation when the engine keeps one, with the
    original brief again when it does not — **twice at most**; a third refusal is the run's error.
-The accepted document is saved (ARCHIFY-005) under its own title and opened in the diagram editor.
+The accepted document is saved (ARCHIFY-005) under its own title, in the folder the dialog was
+given, and opened in the diagram editor — when the project it was drawn for is still the one on
+screen (DIAG-019). **A folder that cannot take it does not cost the diagram**: when saving into the
+chosen folder fails — a file of that name, a link that leaves the repository — it is saved into
+`codemap` instead and one toast says both, the folder's refusal and where the diagram is. With
+`codemap` itself the folder, or refusing too, the failure is the run's.
 **Inputs / outputs**: `archify_generate({rootPath, kind, topic, runId, language})` →
 `{ document, title, diagram_type, rounds }`, `rounds` counting the repairs. Nothing is written by
 the command; the renderer saves what it answers. Refusals: an unknown kind, no engine, Archify not
 installed (its schema is the brief), AI-057, and `archify would not draw this diagram: <its
 problems>`.
 **Edge cases**: one run per repository at a time. The run belongs to the repository, not to the
-dialog: closing the dialog leaves it running, reopening it shows the run's log and its stop, and the
-diagram opens when it is ready. A stop is not reported as a failure. The topics asked for are kept,
+dialog: closing the dialog leaves it running, reopening it shows the run's log, its stop and the
+folder it was given (DIAG-021), and the diagram opens when it is ready. A stop is not reported as a failure. The topics asked for are kept,
 six per kind, in the app setting `archify_recent_topics` (a JSON object of lists), on this machine
 only.
 **Frontend dependency**: `archifyGenerate`, `AiRunLog`.
@@ -233,6 +244,48 @@ file index to disk, so that server starts from what the app already knows (REPOM
 credential reaches the run's environment (SEC-007).
 **Frontend dependency**: none.
 **Markers**: none
+
+### ARCHIFY-011 Saying when the code a document cites has changed
+**Implementation**: `backend/archify/stale.go` · `backend/archify/commands.go` ·
+`frontend/src/state/archifyStore.ts` (`loadStale`) · `frontend/src/components/diagram/DiagramView.tsx` ·
+`ArchifyPane.tsx`
+**Behaviour**: a document that cites anything pins the commit its citations were checked against
+(`meta.repository.revision`, CODEMAP-017) and names a file in each. So whether the code under a
+diagram moved is asked of git: **the cited files that differ between that commit and the folder as
+it is now** — committed since, staged or only edited, deleted included. One that has any is
+**stale**. The diagram editor asks about every Archify document whenever it reads the folder's
+list, each time the module is shown, and when the window comes back while it is — the module stays
+mounted behind the others, and the code changes elsewhere: in the editor, by an agent, in another
+app — and about one again each time it is drawn. A stale document carries *· out of date* after its
+name in the picker, and when open, a band over the drawing — *N of the M files it cites changed
+since `<short commit>`*, the files themselves on hover — with *Adjust with AI* (ARCHIFY-008) beside
+it. Nothing is said about a document that is current, or that cannot be asked about.
+The band comes and goes with what git answers; the dialog it opened does not. It stays until the
+person closes it or another document is shown, and does not come back by itself when the document
+is out of date again.
+**Inputs / outputs**: `archify_stale(rootPath: string, paths: string[])` →
+`[]{ path, state, revision, cited, changed }`, one a path in the order asked: `state` is `current`,
+`stale` or `unknown`; `revision` the pinned commit or `""`; `cited` how many different files the
+document cites; `changed` the stale ones, sorted, `[]` never `null`. It is **`unknown`**, not an
+error, for a document that cannot be read (missing, outside the repository, over ARCHIFY-003's
+2 MiB, not JSON), that pins no commit, that cites no file, whose commit this clone does not have,
+and in a folder that is not a checkout.
+**Edge cases**: a `revision` that is not 7 to 64 hexadecimal characters is not a commit's id and is
+never handed to git, where one starting with `-` would be read as an option. A cited path that is
+absolute or climbs out with `..` is not a file of the repository and is not asked about. `sources`
+are gathered wherever in the document they are — each diagram type keeps its elements under names
+of its own. Git is asked once per commit, however many documents pin it, with `--relative` so both
+the paths asked about and those answered are the document's own. At most 200 documents are read in
+one call; the rest are `unknown`. Asking is a read-only `git diff --name-only`: nothing is drawn,
+no model runs, and nothing in the repository is written.
+**Frontend dependency**: `archifyStale`; the store keeps the answers by path for the folder, so
+closing a document leaves the picker's marks.
+**Markers**: none
+
+**What it does not say.** That a cited file changed is not that the diagram is wrong — a comment
+edited in a cited file makes it stale. Only someone reading both knows, which is why the band
+offers the adjustment rather than making it. A Mermaid document (`16-diagrams.md`) pins no commit
+and cites nothing, so nothing can be said of one.
 
 ## Deliberately not in this version
 

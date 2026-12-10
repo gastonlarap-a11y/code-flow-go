@@ -55,7 +55,7 @@ const maxDocumentBytes = 2 << 20
 // ErrDocumentOutside is a document path that leaves the repository.
 var ErrDocumentOutside = errors.New("the document is not inside the repository")
 
-// Register adds the Archify commands (ARCHIFY-002 … ARCHIFY-009). None needs the database, and none
+// Register adds the Archify commands (ARCHIFY-002 … ARCHIFY-011). None needs the database, and none
 // writes into the repository: the renderer saves what they answer.
 func Register(r *bridge.Registry, deps Deps) {
 	r.Add("archify_status", func(_ context.Context, p bridge.Params) (any, error) {
@@ -84,6 +84,18 @@ func Register(r *bridge.Registry, deps Deps) {
 			return nil, err
 		}
 		return cli.Render(ctx, deps.Runtime(), root, document, deps.ViewDir)
+	})
+
+	r.Add("archify_stale", func(ctx context.Context, p bridge.Params) (any, error) {
+		rootPath, err := bridge.Arg[string](p, "rootPath")
+		if err != nil {
+			return nil, err
+		}
+		paths, err := bridge.Arg[[]string](p, "paths")
+		if err != nil {
+			return nil, err
+		}
+		return Stale(ctx, deps.Runtime(), rootPath, paths), nil
 	})
 
 	r.Add("archify_class_diagram", func(ctx context.Context, p bridge.Params) (any, error) {

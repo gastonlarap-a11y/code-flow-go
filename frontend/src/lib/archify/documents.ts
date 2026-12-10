@@ -13,10 +13,15 @@ export function isArchifyDocument(path: string): boolean {
   return path.toLowerCase().endsWith(ARCHIFY_SUFFIX);
 }
 
-/** The name a document is saved as for a slug and a diagram type: `codemap/checkout-sequence.archify.json`. */
-export function archifyDocumentPath(slug: string, diagramType: string, attempt = 1): string {
+/**
+ * The name a document is saved as for a slug and a diagram type:
+ * `codemap/checkout-sequence.archify.json`. `folder` is where the person chose to keep it
+ * (DIAG-021) — `""` for the project's root — and the code map's folder when they chose nothing.
+ */
+export function archifyDocumentPath(slug: string, diagramType: string, attempt = 1, folder: string = ARCHIFY_FOLDER): string {
   const suffix = attempt > 1 ? `-${attempt}` : "";
-  return `${ARCHIFY_FOLDER}/${slug}-${diagramType}${suffix}${ARCHIFY_SUFFIX}`;
+  const name = `${slug}-${diagramType}${suffix}${ARCHIFY_SUFFIX}`;
+  return folder === "" ? name : `${folder}/${name}`;
 }
 
 /** A file name a person would choose, from whatever a title says. */

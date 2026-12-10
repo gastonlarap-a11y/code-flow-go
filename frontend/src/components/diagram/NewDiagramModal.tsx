@@ -7,6 +7,9 @@ import { confirmAction } from "../../state/confirmStore";
 import { DOCUMENT_EXTENSION, useDiagramStore } from "../../state/diagramStore";
 import type { DiagramDocument } from "../../lib/diagram/model";
 import type { TranslationKey } from "../../lib/i18n/translations";
+import { ARCHIFY_FOLDER } from "../../lib/archify/documents";
+import { inFolder, knownFolders, normalizeFolder, type FolderError } from "../../lib/documentPath";
+import { DestinationField } from "./DestinationField";
 
 /** Why the name was refused, as the key that says so in the user's language. */
 const ERROR_KEYS = {
@@ -15,6 +18,7 @@ const ERROR_KEYS = {
   absolute: "diagram.error.absolute",
   invalidChar: "diagram.error.invalidChar",
   exists: "diagram.error.exists",
+  unlisted: "diagram.error.unlisted",
 } as const satisfies Record<string, TranslationKey>;
 
 /**
@@ -25,6 +29,9 @@ const ERROR_KEYS = {
  *
  * `contents` is what an import hands over: the same dialog names the file either way, so importing
  * cannot overwrite the document that is open.
+ *
+ * Where it goes is a field of its own (DIAG-021). A folder written into the name still works, as
+ * it always has, and is read inside the folder chosen.
  */
 export function NewDiagramModal({
   rootPath,
@@ -38,11 +45,25 @@ export function NewDiagramModal({
   const t = useT();
   const createDocument = useDiagramStore((s) => s.createDocument);
   const dirty = useDiagramStore((s) => s.dirty);
+  const documents = useDiagramStore((s) => s.documents);
   const [name, setName] = useState("");
+  const [folder, setFolder] = useState("");
+  const [invalidFolder, setInvalidFolder] = useState<FolderError | null>(null);
   const [error, setError] = useState<keyof typeof ERROR_KEYS | null>(null);
   const [creating, setCreating] = useState(false);
 
   const submit = async () => {
+    const destination = normalizeFolder(folder);
+    if (!destination.ok) {
+      setInvalidFolder(destination.reason);
+      return;
+    }
+    // An empty name is the name's refusal, not a document called after its folder.
+    if (name.trim() === "") {
+      setError("empty");
+      return;
+    }
+
     // Creating replaces whatever is open, so it is a document switch and asks the question a
     // switch asks (DIAG-009). Without this the work on the open diagram goes silently.
     if (dirty && !(await confirmAction(t("diagram.discardConfirm"), true, t("diagram.discard")))) {
@@ -50,7 +71,7 @@ export function NewDiagramModal({
     }
 
     setCreating(true);
-    const failure = await createDocument(rootPath, name, contents);
+    const failure = await createDocument(rootPath, inFolder(destination.folder, name.trim()), contents);
     setCreating(false);
     if (failure === null) {
       onClose();
@@ -94,6 +115,18 @@ export function NewDiagramModal({
             {DOCUMENT_EXTENSION} · {t("diagram.nameFolderHint")}
           </span>
         </label>
+
+        <DestinationField
+          rootPath={rootPath}
+          value={folder}
+          onChange={(next) => {
+            setFolder(next);
+            setInvalidFolder(null);
+          }}
+          folders={knownFolders(documents, [ARCHIFY_FOLDER])}
+          error={invalidFolder}
+          disabled={creating}
+        />
 
         {error !== null && (
           <p role="alert" className="text-body text-[var(--cf-danger)]">

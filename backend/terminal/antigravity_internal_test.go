@@ -86,7 +86,7 @@ func TestAnAntigravityConsoleIsHeldByItsSessionsSettings(t *testing.T) {
 	t.Run("the rules are written and handed over right behind the program", func(t *testing.T) {
 		dir := t.TempDir()
 
-		command, err := prepareAgySettings("agy --model 'x'", dir, deny, ask, "")
+		command, err := prepareAgySettings("agy --model 'x'", dir, deny, ask, nil, "")
 
 		require.NoError(t, err)
 		assert.Equal(t, "agy --settings '"+filepath.Join(dir, agySettingsFile)+"' --model 'x'", command)
@@ -103,7 +103,7 @@ func TestAnAntigravityConsoleIsHeldByItsSessionsSettings(t *testing.T) {
 		require.NoError(t, os.WriteFile(saved, []byte(`{"agentMode":"plan","permissions":{
 			"allow":["command(git status)"],"ask":["command(git push)","command(npm publish)"],"deny":["command(sudo)"]}}`), 0o600))
 
-		_, err := prepareAgySettings("agy", dir, deny, ask, saved)
+		_, err := prepareAgySettings("agy", dir, deny, ask, nil, saved)
 
 		require.NoError(t, err)
 		assert.Equal(t, agyPermissions{
@@ -118,7 +118,7 @@ func TestAnAntigravityConsoleIsHeldByItsSessionsSettings(t *testing.T) {
 		broken := filepath.Join(t.TempDir(), agyUserSettingsFile)
 		require.NoError(t, os.WriteFile(broken, []byte(`{"permissions": [`), 0o600))
 
-		_, err := prepareAgySettings("agy", dir, nil, ask, broken)
+		_, err := prepareAgySettings("agy", dir, nil, ask, nil, broken)
 
 		require.NoError(t, err)
 		assert.Equal(t, agyPermissions{Ask: ask}, read(t, dir))
@@ -133,7 +133,7 @@ func TestAnAntigravityConsoleIsHeldByItsSessionsSettings(t *testing.T) {
 		t.Run(tt.name+" is left as written", func(t *testing.T) {
 			dir := t.TempDir()
 
-			command, err := prepareAgySettings(tt.command, dir, deny, ask, "")
+			command, err := prepareAgySettings(tt.command, dir, deny, ask, nil, "")
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.command, command)
@@ -151,10 +151,28 @@ func TestAnAntigravityConsoleIsHeldByItsSessionsSettings(t *testing.T) {
 		return settings
 	}
 
+	// AGT-018: the code map's tools are let through, beside the person's own allowed rules.
+	t.Run("the allowed rules join the person's own", func(t *testing.T) {
+		dir := t.TempDir()
+		saved := filepath.Join(t.TempDir(), agyUserSettingsFile)
+		require.NoError(t, os.WriteFile(saved, []byte(`{"permissions":{"allow":["command(git status)","mcp(codemap/*)"]}}`), 0o600))
+
+		_, err := prepareAgySettings("agy", dir, nil, nil, AgyServerRules("codemap"), saved)
+
+		require.NoError(t, err)
+		raw, err := os.ReadFile(filepath.Join(dir, agySettingsFile))
+		require.NoError(t, err)
+		var settings struct {
+			Permissions agyPermissions `json:"permissions"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &settings))
+		assert.Equal(t, agyPermissions{Allow: []string{"command(git status)", "mcp(codemap/*)", "mcp(codeflow_codemap/*)"}}, settings.Permissions)
+	})
+
 	t.Run("with no rules to hold, agy is still kept out of the alternate screen", func(t *testing.T) {
 		dir := t.TempDir()
 
-		command, err := prepareAgySettings("agy", dir, nil, nil, "")
+		command, err := prepareAgySettings("agy", dir, nil, nil, nil, "")
 
 		require.NoError(t, err)
 		assert.Equal(t, "agy --settings '"+filepath.Join(dir, agySettingsFile)+"'", command)
@@ -164,7 +182,7 @@ func TestAnAntigravityConsoleIsHeldByItsSessionsSettings(t *testing.T) {
 	t.Run("the screen setting rides beside the rules", func(t *testing.T) {
 		dir := t.TempDir()
 
-		_, err := prepareAgySettings("agy", dir, deny, ask, "")
+		_, err := prepareAgySettings("agy", dir, deny, ask, nil, "")
 
 		require.NoError(t, err)
 		settings := screenOf(t, dir)
@@ -179,7 +197,7 @@ func TestAnAntigravityConsoleIsHeldByItsSessionsSettings(t *testing.T) {
 		t.Run("with nothing else to say, nothing is written", func(t *testing.T) {
 			dir := t.TempDir()
 
-			command, err := prepareAgySettings("agy", dir, nil, nil, saved)
+			command, err := prepareAgySettings("agy", dir, nil, nil, nil, saved)
 
 			require.NoError(t, err)
 			assert.Equal(t, "agy", command)
@@ -189,7 +207,7 @@ func TestAnAntigravityConsoleIsHeldByItsSessionsSettings(t *testing.T) {
 		t.Run("beside rules, the file does not name a screen", func(t *testing.T) {
 			dir := t.TempDir()
 
-			_, err := prepareAgySettings("agy", dir, deny, ask, saved)
+			_, err := prepareAgySettings("agy", dir, deny, ask, nil, saved)
 
 			require.NoError(t, err)
 			assert.NotContains(t, screenOf(t, dir), "altScreenMode")

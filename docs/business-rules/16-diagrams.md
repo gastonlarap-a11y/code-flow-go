@@ -18,11 +18,12 @@ is the primary way in.
 
 **The rules were written against the JSON format this module shipped with, and the ids are stable
 (`00-conventions.md`).** `DIAG-001` … `DIAG-013` keep their numbers and say what they now say;
-`DIAG-014` … `DIAG-017` are what the move to Mermaid added.
+`DIAG-014` … `DIAG-017` are what the move to Mermaid added, and `DIAG-020` … `DIAG-022` what made
+this module the place where a repository's diagrams are kept: deleted, placed, moved and made.
 
 ## Scope
 
-- `backend/diagram/documents.go`, `backend/diagram/commands.go`
+- `backend/diagram/documents.go`, `backend/diagram/commands.go` — listing and deleting
 - `backend/shared/docwalk/docwalk.go` — shared with `15-dbml.md`, owned here jointly
 - `frontend/src/lib/diagram/mermaid/` — `emit.ts` and `parse.ts`, the format
 - `frontend/src/lib/diagram/` — the model, the catalogue, the geometry, the layout, the exporters
@@ -51,7 +52,7 @@ things that outweigh it: a diagram is versioned in git beside the code it descri
 in the same pull request as the change it explains, and a model asked about the repository reads the
 diagram without going through this app at all.
 
-### DIAG-002 Finding a folder's diagrams is the only thing the backend does
+### DIAG-002 Finding a folder's diagrams is what the backend does
 **Implementation**: `backend/diagram/documents.go` · `backend/diagram/commands.go` ·
 `backend/shared/docwalk/docwalk.go`
 **Behaviour**: `diagram_list_documents` walks the folder for files whose name ends in `.mmd` — or
@@ -69,6 +70,9 @@ not cost the user every document in the tree. A cancelled call answers the cance
 half a listing.
 **Frontend dependency**: `frontend/src/lib/ipc/commands.ts` (`diagramListDocuments`).
 **Markers**: none.
+
+It was the only thing the backend did until a document could be deleted (`DIAG-020`); reading,
+writing, creating and moving one are still the file commands every module uses.
 
 **`.mmd` is Mermaid's own extension**, not something invented here, which is the whole argument for
 it: an editor colours the file, a viewer draws it, a diff reads it, and nothing needs to be told
@@ -515,14 +519,16 @@ is gone, and with it 2.3 MB, `flow.ts`, `ShapeNode.tsx`, `ShapeEdge.tsx` and `ca
 `frontend/src/components/diagram/NewDiagramModal.tsx`
 **Behaviour**: A document's name may name a folder: typing `procesos/alta-cliente` creates the
 folder and the file in it. The picker groups what it lists by folder, with the project root first
-and unheaded and each folder a heading over the file names inside it. The "new diagram" field says
-so, because nothing else did.
+and unheaded and each folder a heading over the file names inside it. The folder has a field of its
+own beside the name (`DIAG-021`); one typed into the name still works and is joined after it.
 **Inputs / outputs**: `groupByFolder(paths)` → `{ folder: string | null; paths: string[] }[]`, root
 first, otherwise in the order the backend's sorted listing arrived.
 **Edge cases**: a project with no folders is one unheaded group and looks exactly as it did before
 grouping existed. A nested folder is its own heading spelled in full (`ventas/2026`), never indented
 under its parent. A document created in a folder is **titled with its name, not its path** —
-`procesos/aprobacion` names a folder and a document, and only the second half is the title.
+`procesos/aprobacion` names a folder and a document, and only the second half is the title. A
+folder typed into the name that the listing never reads (`build/…`, `node_modules/…`) is refused
+like one in the folder field (`DIAG-021`), and nothing is written.
 **Frontend dependency**: `components/common/Select.tsx`, whose `SelectGroup` support already
 existed and was unused.
 **Markers**: none. `15-dbml.md` shares all of this: the same rules, the same helper, and its picker
@@ -537,7 +543,8 @@ as two equal strings is a folder nobody can see they have.
 something this repository already answers three ways: the Editor module has a real file explorer,
 moving a file is `git mv`, and the schema designer wrote the decision down first — *"a select rather
 than a tree: these are a handful of files, and the picker is not the feature"*. A second tree would
-compete with the one that exists.
+compete with the one that exists. Choosing a folder (`DIAG-021`) did not change this: it is a field
+and the system's own folder dialog, not a tree kept in this view.
 
 ### DIAG-019 Another module can hand the editor a document to open
 **Implementation**: `frontend/src/state/diagramStore.ts` (`openWhenShown`, `takePendingOpen`) ·
@@ -545,6 +552,11 @@ compete with the one that exists.
 **Behaviour**: a module that has just written a diagram — the code map's *Open as a diagram*
 (`18-code-map.md`, CODEMAP-016) — names it with `openWhenShown(path)` and switches to this module.
 When the editor next loads the project's documents it opens that one, once.
+An Archify document is handed over with the project it was saved into
+(`showArchifyDocument(rootPath, path)`, `frontend/src/lib/archify/save.ts`) and is opened **only
+when that project is the one on screen**: a diagram a model draws is ready minutes after it was
+asked for (ARCHIFY-007), and in another project its path names nothing, or another document. The
+person is left where they are; the toast that said where it was saved has already told them.
 **Inputs / outputs**: `pendingOpen: string | null` — set by `openWhenShown`, read and cleared by
 `takePendingOpen` after `loadDocuments`.
 **Edge cases**: `reset` keeps it — switching module resets the editor, and the switch is exactly
@@ -552,6 +564,106 @@ what has to happen between naming the document and opening it. A document that c
 read fails like any other that cannot be opened — a toast — and the editor stays on its list.
 **Frontend dependency**: this is it.
 **Markers**: none
+
+### DIAG-020 A document is deleted from the editor, and only a document
+**Implementation**: `backend/diagram/documents.go` (`DeleteDocument`) · `backend/diagram/commands.go` ·
+`frontend/src/components/diagram/DiagramView.tsx`
+**Behaviour**: the bar's *Delete* removes the open document — a Mermaid one or an Archify one —
+from the disk. It asks first, naming the file and saying that one not in a commit cannot be
+recovered; cancelled, nothing happens. Deleted, the document is closed, the list is read again and
+a toast says so. With no document open the button is disabled.
+**Inputs / outputs**: `diagram_delete_document(rootPath: string, relPath: string)` → nothing. It
+refuses, and deletes nothing, for: a name that does not end in `.mmd` or `.archify.json`
+(case-insensitively — the suffixes `DIAG-002` lists, and a name that is only the suffix is not one)
+— `not a diagram document: <path>`; a path that is absolute or climbs out with `..` — `path escapes
+the folder: <path>`; a root that cannot be opened — `no such folder: <path>`; a file that is not
+there — `no such document: <path>`; and a directory or a symbolic link named like a document —
+`not a diagram document: <path>`.
+**Edge cases**: the folder is opened as an `os.Root`, so a path that reaches outside it through a
+symlinked folder is refused by the operating system's own lookup rather than by comparing strings.
+A symbolic link is refused, not followed: what it points to may be anywhere. The folder a deleted
+document leaves empty stays. A document that could not be deleted stays open, and the refusal is a
+toast.
+**Frontend dependency**: `diagramDeleteDocument`, `confirmAction`.
+**Markers**: none
+
+**Why a command of its own, and why so narrow.** Nothing in this app deleted a file from a
+repository — the Editor's explorer does not, and `backend/files` has no command for it. A general
+"delete this path" handed to the renderer would be a way to delete anything in a repository from a
+view about diagrams; this one can remove a document this module lists and nothing else, which is
+all the button needs.
+
+### DIAG-021 Where a document goes is chosen, and a document can be moved
+**Implementation**: `frontend/src/lib/documentPath.ts` (`normalizeFolder`, `inFolder`,
+`relativeFolder`, `knownFolders`) · `frontend/src/components/diagram/DestinationField.tsx` ·
+`MoveDocumentModal.tsx` · `NewDiagramModal.tsx` · `AiDiagramDialog.tsx` · `ClassDiagramDialog.tsx` ·
+`frontend/src/lib/archify/save.ts`
+**Behaviour**: every dialog that makes a document has a **Folder** field. It is text, relative to
+the project, empty for the project's root; it suggests the folders that already hold documents,
+with `codemap`; and *Choose folder…* opens the system's folder dialog on the project, where a new
+folder can also be made. A folder typed that does not exist is created with the document. A blank
+diagram starts in the root, as it always did; a diagram a model draws and a class diagram start in
+`codemap` (ARCHIFY-005).
+- **Moving.** The bar's *Move to…* asks for a folder with the same field, starting at the one the
+  open document is in, creates it when it is missing, moves the file there and opens it from its new
+  place. A Mermaid document with unsaved changes is not moved — a toast says to save it first —
+  because the file on disk is not yet what the canvas shows.
+**Inputs / outputs**: `normalizeFolder(input)` → `{ ok: true, folder }`, `""` for the root, with
+`\` read as `/` and repeated or trailing separators dropped, or the refusal — an absolute path, a
+`..`, a character no file system takes, or `unlisted`: a folder the listing never reads (below).
+`relativeFolder(rootPath, absolute)` → the folder relative
+to the project, `""` for the project itself, `null` for one outside it. The move is the file
+commands' own: `list_dir` to learn whether the folder is there, `create_dir`, `move_path`.
+- **A folder the listing never reads is refused.** `DIAG-002` prunes build and dependency
+  directories by name — `.git`, `node_modules`, `bin`, `obj`, `dist`, `build`, `out`, `target`,
+  `.venv`, `venv`, `__pycache__`, `vendor`, `.next`, `.nuxt`, `.svelte-kit`, `.gradle`, `.idea`,
+  `.vs`, `Pods`, `DerivedData` — and the file commands take any folder, so a document made in one
+  or moved into one would be written and then listed by nothing. A destination with one of those
+  names anywhere along it is refused under the field, typed, suggested or chosen in the system's
+  dialog, before anything is written. The names are compared whole and as written, the way the
+  walk compares them: `builds` and `Build` are taken. `UNLISTED_FOLDERS` in `documentPath.ts` is a
+  copy of the walk's list, and `backend/shared/docwalk/prune_internal_test.go` fails when the two
+  differ.
+**Edge cases**: a folder chosen in the dialog that is outside the project is refused under the
+field, and the field keeps what it had. A refusal the backend gives — a document of that name
+already in the folder — is shown in the dialog, which stays open. A name that carries a folder of
+its own (`DIAG-018`) is joined after the field's. *Move* is off while the field names the folder
+the document is already in, however it is spelled (`codemap/`): `move_path` answers that as a
+success, and nothing was moved. A dialog opened again while a model draws shows the folder that
+run was given, not the one a new run would start with — the field is off until it ends.
+**Frontend dependency**: `pickFolderIn`, `listDir`, `createDir`, `movePath`, `createFile`.
+**Markers**: none
+
+### DIAG-022 Documents are made here; the map only starts them
+**Implementation**: `frontend/src/components/diagram/DiagramView.tsx` · `NewDiagramModal.tsx` ·
+`AiDiagramDialog.tsx` · `ClassDiagramDialog.tsx` · `frontend/src/lib/archify/classDiagram.ts` ·
+`frontend/src/components/codemap/map/MapView.tsx`
+**Behaviour**: the bar's **New** offers the three ways a document comes to exist: **blank** — a
+Mermaid canvas (`DIAG-001`); **with AI** — one of Archify's five kinds, drawn by a model reading
+the repository (ARCHIFY-007); and **of classes** — the types of the repository or of one folder,
+read from the map's index (ARCHIFY-006). Each is a dialog of this module with the folder field of
+`DIAG-021`, and each opens what it made.
+The code map's «Map» view keeps its two buttons as shortcuts: *Class diagram* and *Draw a diagram
+with AI* open these same dialogs, the first with the picked card or the open folder already as its
+scope. The map draws nothing itself and saves nothing.
+**Inputs / outputs**: none of its own.
+**Edge cases**: the class diagram's scope is a folder or a file relative to the project, empty for
+the whole repository; what the backend refuses — a scope with no types, Archify's complaint — is
+shown in the dialog, which stays open — and cannot be closed while it draws, since a refusal said
+in a closed dialog is said nowhere. **New** and **Export** are selects used as menus: the
+control is as wide as its word and its list as wide as what it offers (`Select`'s `fitOptions`),
+growing away from the nearer edge of the window — a list as wide as the control cut every option
+to the width of "New". *Open as a diagram* in the «Symbols» view (CODEMAP-016) is
+not one of these: it writes a flowchart of what is on screen in one click, into `codemap/`, and
+*Move to…* places it afterwards.
+**Frontend dependency**: `drawClassDiagram`, `useArchifyDrawStore`.
+**Markers**: none
+
+**Why the line is here.** The two modules had grown the same verbs: the map drew and saved
+diagrams, the editor listed and showed them, and neither could delete or place one. The map is what
+is computed from the code and never kept; a diagram is a file someone decided to keep. So
+everything about the file — making it, where it lives, moving it, deleting it, whether the code
+under it moved since (ARCHIFY-011) — is this module's, and the map hands over what is picked.
 
 ---
 

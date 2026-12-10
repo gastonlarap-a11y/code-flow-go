@@ -16,4 +16,9 @@ describe("Archify documents", () => {
     expect(archifyDocumentPath("shop", "class", 3)).toBe("codemap/shop-class-3.archify.json");
     expect(archifyExportName("codemap/shop-class.archify.json")).toBe("shop-class");
   });
+
+  it("go into the folder that was chosen, the project's root included", () => {
+    expect(archifyDocumentPath("shop", "class", 1, "docs/diagramas")).toBe("docs/diagramas/shop-class.archify.json");
+    expect(archifyDocumentPath("shop", "class", 2, "")).toBe("shop-class-2.archify.json");
+  });
 });

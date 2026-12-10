@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import * as api from "../lib/ipc/commands";
+import { ARCHIFY_FOLDER } from "../lib/archify/documents";
 import { saveArchifyDocument, showArchifyDocument } from "../lib/archify/save";
 import { RECENT_TOPICS_KEY, parseTopics, pushTopic, type RecentTopics } from "../lib/archify/topics";
 import { isCancellation, newRunId, useAiRunStore } from "./aiRunStore";
@@ -16,6 +17,8 @@ import type { ArchifyAiKind } from "../types/domain";
 export interface DrawRun {
   runId: string;
   kind: ArchifyAiKind;
+  /** Where the diagram will be kept, so a dialog opened again meanwhile says the same (DIAG-021). */
+  folder: string;
 }
 
 interface ArchifyDrawState {
@@ -26,10 +29,15 @@ interface ArchifyDrawState {
   /** Reads the topics asked for before. Once is enough: this store is their only writer. */
   loadRecent: () => Promise<void>;
   /**
-   * Asks for a diagram, saves it into the repository and opens it. Answers where it was saved, or
-   * null when it was not — refused, failed (said in a toast) or stopped by the user.
+   * Asks for a diagram, saves it into the repository — in `folder`, the code map's when none is
+   * named (DIAG-021) — and opens it. Answers where it was saved, or null when it was not: refused,
+   * failed (said in a toast) or stopped by the user.
+   *
+   * A folder that turns out not to take a file — a file of that name, a link that leaves the
+   * repository — does not cost the diagram: it is kept in the code map's folder instead, and the
+   * toast says both.
    */
-  draw: (request: { rootPath: string; projectName: string; kind: ArchifyAiKind; topic: string; language: string }) => Promise<string | null>;
+  draw: (request: { rootPath: string; projectName: string; kind: ArchifyAiKind; topic: string; language: string; folder?: string }) => Promise<string | null>;
 }
 
 export const useArchifyDrawStore = create<ArchifyDrawState>((set, get) => ({
@@ -50,10 +58,10 @@ export const useArchifyDrawStore = create<ArchifyDrawState>((set, get) => ({
     }
   },
 
-  draw: async ({ rootPath, projectName, kind, topic, language }) => {
+  draw: async ({ rootPath, projectName, kind, topic, language, folder }) => {
     if (get().runs[rootPath]) return null;
     const runId = newRunId("archify");
-    set({ runs: { ...get().runs, [rootPath]: { runId, kind } } });
+    set({ runs: { ...get().runs, [rootPath]: { runId, kind, folder: folder ?? ARCHIFY_FOLDER } } });
     useAiRunStore.getState().start(runId);
 
     const recent = pushTopic(get().recent, kind, topic);
@@ -65,9 +73,19 @@ export const useArchifyDrawStore = create<ArchifyDrawState>((set, get) => ({
 
     try {
       const drawn = await api.archifyGenerate({ rootPath, kind, topic: topic.trim(), runId, language });
-      const path = await saveArchifyDocument(rootPath, drawn.title || projectName, drawn.diagram_type, drawn.document);
-      useToastStore.getState().pushToast(translate("codemap.map.ai.saved", { path }), "success");
-      showArchifyDocument(path);
+      const name = drawn.title || projectName;
+      let path: string;
+      try {
+        path = await saveArchifyDocument(rootPath, name, drawn.diagram_type, drawn.document, folder);
+        useToastStore.getState().pushToast(translate("codemap.map.ai.saved", { path }), "success");
+      } catch (e) {
+        if (folder === undefined || folder === ARCHIFY_FOLDER) throw e;
+        // Minutes of a model's work, and the folder was the only thing wrong with them.
+        path = await saveArchifyDocument(rootPath, name, drawn.diagram_type, drawn.document);
+        const reason = e instanceof Error ? e.message : String(e);
+        pushErrorToast(translate("codemap.map.ai.savedElsewhere", { folder: folder === "" ? "/" : folder, reason, path }));
+      }
+      showArchifyDocument(rootPath, path);
       return path;
     } catch (e) {
       // A stop is the user's own decision, not a failure to report.

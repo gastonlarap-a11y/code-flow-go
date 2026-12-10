@@ -6,6 +6,7 @@ import { BouncingDots } from "../common/BouncingDots";
 import { Button } from "../common/Button";
 import { IconButton } from "../common/IconButton";
 import { Select } from "../common/Select";
+import { Tooltip } from "../common/Tooltip";
 import * as api from "../../lib/ipc/commands";
 import { archifyExportName } from "../../lib/archify/documents";
 import { copyText } from "../../lib/ui/useCopy";
@@ -43,61 +44,99 @@ export function ArchifyPane() {
   const error = useArchifyStore((s) => s.error);
   const render = useArchifyStore((s) => s.render);
   const openSettings = useUiStore((s) => s.openSettings);
+  const path = useArchifyStore((s) => s.path);
+  const staleness = useArchifyStore((s) => (s.path === null ? null : (s.stale[s.path] ?? null)));
+  // The adjustment the band offers, for the document it was asked of. Kept apart from the band,
+  // which comes and goes with what git answers: a dialog that left with it would come back by
+  // itself the next time the document was out of date. Another document on screen lets go of it.
+  const [refiningFor, setRefiningFor] = useState<string | null>(null);
+  if (refiningFor !== null && refiningFor !== path) setRefiningFor(null);
+  const refineDialog = refiningFor !== null && refiningFor === path && <ArchifyRefineDialog path={refiningFor} onClose={() => setRefiningFor(null)} />;
 
   if (error !== null) {
     return (
-      <Notice icon={TriangleAlert} title={t("diagram.archify.failed")} subtitle={error}>
-        <Button onClick={() => void render()}>{t("diagram.archify.redraw")}</Button>
-      </Notice>
+      <>
+        <Notice icon={TriangleAlert} title={t("diagram.archify.failed")} subtitle={error}>
+          <Button onClick={() => void render()}>{t("diagram.archify.redraw")}</Button>
+        </Notice>
+        {refineDialog}
+      </>
     );
   }
   if (status !== null && !status.installed) {
     return (
-      <Notice icon={Waypoints} title={t("diagram.archify.notInstalled")} subtitle={t("diagram.archify.notInstalledHint")}>
-        <div className="flex flex-col items-center gap-2">
-          <code className="rounded-control bg-[var(--cf-surface-raised)] px-2 py-1 font-mono text-ui text-[var(--cf-text)]">{status.install}</code>
-          <div className="flex gap-2">
-            <Button
-              icon={Copy}
-              onClick={() =>
-                void copyText(status.install).then(
-                  () => useToastStore.getState().pushToast(t("diagram.archify.copied"), "success"),
-                  (e: unknown) => pushErrorToast(String(e)),
-                )
-              }
-            >
-              {t("diagram.archify.copyInstall")}
+      <>
+        {refineDialog}
+        <Notice icon={Waypoints} title={t("diagram.archify.notInstalled")} subtitle={t("diagram.archify.notInstalledHint")}>
+          <div className="flex flex-col items-center gap-2">
+            <code className="rounded-control bg-[var(--cf-surface-raised)] px-2 py-1 font-mono text-ui text-[var(--cf-text)]">{status.install}</code>
+            <div className="flex gap-2">
+              <Button
+                icon={Copy}
+                onClick={() =>
+                  void copyText(status.install).then(
+                    () => useToastStore.getState().pushToast(t("diagram.archify.copied"), "success"),
+                    (e: unknown) => pushErrorToast(String(e)),
+                  )
+                }
+              >
+                {t("diagram.archify.copyInstall")}
+              </Button>
+              <Button onClick={() => void render()}>{t("diagram.archify.redraw")}</Button>
+            </div>
+            <Button variant="ghost" size="sm" icon={PackageCheck} onClick={() => openSettings("requirements")}>
+              {t("requirements.seeAll")}
             </Button>
-            <Button onClick={() => void render()}>{t("diagram.archify.redraw")}</Button>
           </div>
-          <Button variant="ghost" size="sm" icon={PackageCheck} onClick={() => openSettings("requirements")}>
-            {t("requirements.seeAll")}
-          </Button>
-        </div>
-      </Notice>
+        </Notice>
+      </>
     );
   }
   if (page === null) {
     return (
       <div className="flex h-full items-center justify-center text-body text-[var(--cf-text-muted)]">
         <BouncingDots label={t("diagram.archify.rendering")} />
+        {refineDialog}
       </div>
     );
   }
   return (
-    <div className="relative h-full w-full">
-      <iframe
-        key={`${page.view_url}:${theme}`}
-        title={t("diagram.archify.frameTitle")}
-        sandbox="allow-scripts"
-        src={`${page.view_url}?theme=${theme}`}
-        className="h-full w-full border-0 bg-[var(--cf-bg)]"
-      />
-      {rendering && (
-        <span className="absolute right-3 top-3 rounded-control bg-[var(--cf-surface-raised)] px-2 py-1 text-ui text-[var(--cf-text-muted)] shadow-[var(--cf-shadow-near)]">
-          {t("diagram.archify.rendering")}
-        </span>
+    <div className="flex h-full w-full flex-col">
+      {/* The code under the drawing moved (ARCHIFY-011). Said over it, with the way to mend it:
+          whether the diagram still holds is for whoever reads both to say. */}
+      {staleness?.state === "stale" && path !== null && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center gap-2 border-b border-[var(--cf-border)] bg-[color-mix(in_oklab,var(--cf-warning)_8%,transparent)] px-3 py-1 text-ui text-[var(--cf-text)]"
+        >
+          <TriangleAlert size={12} className="shrink-0 text-[var(--cf-warning)]" aria-hidden />
+          <Tooltip label={t("diagram.archify.staleFiles", { files: staleness.changed.join(", ") })} placement="bottom">
+            <span className="min-w-0 truncate" tabIndex={0}>
+              {t("diagram.archify.stale", { changed: staleness.changed.length, cited: staleness.cited, revision: staleness.revision.slice(0, 7) })}
+            </span>
+          </Tooltip>
+          <span className="ml-auto shrink-0">
+            <Button size="sm" icon={Wand2} onClick={() => setRefiningFor(path)}>
+              {t("diagram.archify.refine")}
+            </Button>
+          </span>
+        </div>
       )}
+      {refineDialog}
+      <div className="relative min-h-0 flex-1">
+        <iframe
+          key={`${page.view_url}:${theme}`}
+          title={t("diagram.archify.frameTitle")}
+          sandbox="allow-scripts"
+          src={`${page.view_url}?theme=${theme}`}
+          className="h-full w-full border-0 bg-[var(--cf-bg)]"
+        />
+        {rendering && (
+          <span className="absolute right-3 top-3 rounded-control bg-[var(--cf-surface-raised)] px-2 py-1 text-ui text-[var(--cf-text-muted)] shadow-[var(--cf-shadow-near)]">
+            {t("diagram.archify.rendering")}
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -161,6 +200,7 @@ export function ArchifyActions() {
         value=""
         ariaLabel={t("diagram.export.action")}
         size="sm"
+        fitOptions
         placeholder={t("diagram.export.action")}
         options={[
           { value: "html", label: t("diagram.archify.exportHtml") },

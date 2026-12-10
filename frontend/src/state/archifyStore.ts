@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import * as api from "../lib/ipc/commands";
 import { isCancellation, newRunId, useAiRunStore } from "./aiRunStore";
-import type { ArchifyRendered, ArchifyStatus } from "../types/domain";
+import { isArchifyDocument } from "../lib/archify/documents";
+import { pushErrorToast } from "./toastStore";
+import type { ArchifyRendered, ArchifyStaleness, ArchifyStatus } from "../types/domain";
 
 /**
  * The Archify document open in the diagram editor (ARCHIFY-005): which one, what the user's install
@@ -25,6 +27,14 @@ interface ArchifyState {
   /** The adjustment being asked of the AI, while it runs. */
   refineRunId: string | null;
 
+  /**
+   * What is known of each document's citations against the code as it is now (ARCHIFY-011), by
+   * path, for the folder in `staleRoot`. It is the folder's rather than the open document's — the
+   * picker marks every document — so opening and closing one leaves it alone.
+   */
+  stale: Record<string, ArchifyStaleness>;
+  staleRoot: string | null;
+
   /** Shows a document: checks the install, then draws it. */
   open: (rootPath: string, path: string) => Promise<void>;
   /** Draws the open document again — after it changed on disk, or after Archify was installed. */
@@ -36,8 +46,17 @@ interface ArchifyState {
   refine: (instruction: string, language: string) => Promise<boolean>;
   /** Writes back the text the last adjustment replaced, and draws it. */
   undo: () => Promise<void>;
+  /**
+   * Asks which of these documents of a folder cite code that changed since they were drawn. What
+   * is known is replaced by the answer; with `merge`, the answer is added to it — one document
+   * asked about again, the rest left as they were.
+   */
+  loadStale: (rootPath: string, paths: readonly string[], merge?: boolean) => Promise<void>;
   close: () => void;
 }
+
+/** What a folder's documents are known to be, which outlives the document that is open. */
+const NOTHING_KNOWN = { stale: {} as Record<string, ArchifyStaleness>, staleRoot: null as string | null };
 
 const INITIAL = {
   rootPath: null,
@@ -54,6 +73,7 @@ let renderSeq = 0;
 
 export const useArchifyStore = create<ArchifyState>((set, get) => ({
   ...INITIAL,
+  ...NOTHING_KNOWN,
 
   open: async (rootPath, path) => {
     set({ ...INITIAL, rootPath, path });
@@ -75,6 +95,9 @@ export const useArchifyStore = create<ArchifyState>((set, get) => ({
       const page = await api.archifyRender(rootPath, path);
       if (seq !== renderSeq) return;
       set({ status, page, rendering: false });
+      // Drawn again is often changed on disk — an adjustment pins a new commit — so what was known
+      // of this one document is asked again.
+      void get().loadStale(rootPath, [path], true);
     } catch (error: unknown) {
       if (seq !== renderSeq) return;
       set({ rendering: false, page: null, error: error instanceof Error ? error.message : String(error) });
@@ -112,6 +135,25 @@ export const useArchifyStore = create<ArchifyState>((set, get) => ({
     await api.writeFileText(rootPath, path, previous);
     set({ previous: null });
     await get().render();
+  },
+
+  loadStale: async (rootPath, paths, merge = false) => {
+    // Another folder's documents are not this one's, whichever way it was asked.
+    if (get().staleRoot !== rootPath) set({ stale: {}, staleRoot: rootPath });
+    const asked = paths.filter(isArchifyDocument);
+    if (asked.length === 0) {
+      if (!merge) set({ stale: {} });
+      return;
+    }
+    try {
+      const answers = await api.archifyStale(rootPath, asked);
+      // The folder was left while git answered.
+      if (get().staleRoot !== rootPath) return;
+      const fresh = Object.fromEntries(answers.map((answer) => [answer.path, answer]));
+      set({ stale: merge ? { ...get().stale, ...fresh } : fresh });
+    } catch (e) {
+      pushErrorToast(String(e));
+    }
   },
 
   close: () => {

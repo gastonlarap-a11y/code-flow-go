@@ -328,7 +328,7 @@ func (a agentContext) stageForClaude(workspaceID string, skills []workspaces.Ski
 // rows, and never one the repository tracks — that is the project's own skill, not CodeFlow's.
 func (a agentContext) syncForCodex(ctx context.Context, root, workspaceID string, skills []workspaces.Skill) error {
 	repo := git.NewRunner(root)
-	exclude := excludeFile(ctx, repo)
+	exclude, anchor := excludeFile(ctx, repo), excludeAnchor(ctx, repo)
 
 	for _, skill := range skills {
 		rel := path.Join(".agents", "skills", skill.SkillName)
@@ -350,12 +350,119 @@ func (a agentContext) syncForCodex(ctx context.Context, root, workspaceID string
 			return fmt.Errorf("copying the skill %s: %w", skill.SkillName, err)
 		}
 		if exclude != "" {
-			if err := ensureLine(exclude, "/"+rel+"/"); err != nil {
+			if err := ensureLine(exclude, anchor+rel+"/"); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// AntigravityPlugin writes the plugin that hands servers to an Antigravity console in root
+// (AGT-018): `.agents/plugins/codeflow/` with its manifest and its servers, kept out of `git
+// status` through the repository's `info/exclude`, and rewritten at every launch so it says what
+// the workspace holds now.
+//
+// It is the folder's, not the console's: every Antigravity console opened there loads it. It is
+// never written over something that is not CodeFlow's — a folder of that name the repository
+// tracks, one whose manifest CodeFlow did not write, or a path through a link or a file — and that
+// is answered as blocked instead, with nothing handed. The code map's tools are allowed without
+// asking; the workspace's servers ask as any other server would.
+func (a agentContext) AntigravityPlugin(ctx context.Context, root string, servers []terminal.MCPServer, write bool) ([]string, string, error) {
+	if len(servers) == 0 {
+		return []string{}, "", nil
+	}
+	if blocked, err := pluginBlocked(ctx, root); err != nil || blocked {
+		return []string{}, terminal.AgyPluginDir, err
+	}
+	allow := make([]string, 0, 2)
+	for _, server := range servers {
+		if server.Name == codemap.MCPServerName {
+			allow = append(allow, terminal.AgyServerRules(server.Name)...)
+		}
+	}
+	if !write {
+		return allow, "", nil
+	}
+
+	manifest, config, err := terminal.AgyPluginFiles(servers)
+	if err != nil {
+		return nil, "", err
+	}
+	folder, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, "", fmt.Errorf("opening the console's folder: %w", err)
+	}
+	defer func() { _ = folder.Close() }()
+	dir := filepath.FromSlash(terminal.AgyPluginDir)
+	if err := folder.MkdirAll(dir, platform.DirPerm); err != nil {
+		return nil, "", fmt.Errorf("creating %s: %w", terminal.AgyPluginDir, err)
+	}
+	// The exclusion first: a plugin that briefly shows in `git status` is a file someone commits.
+	repo := git.NewRunner(root)
+	if exclude := excludeFile(ctx, repo); exclude != "" {
+		if err := ensureLine(exclude, excludeAnchor(ctx, repo)+terminal.AgyPluginDir+"/"); err != nil {
+			return nil, "", err
+		}
+	}
+	// The manifest before the servers: it is what says the folder is CodeFlow's, so a launch that
+	// fails between the two leaves a folder the next one still takes for its own.
+	files := []struct {
+		name    string
+		content []byte
+	}{{"plugin.json", manifest}, {"mcp_config.json", config}}
+	for _, file := range files {
+		if err := folder.WriteFile(filepath.Join(dir, file.name), file.content, platform.FilePerm); err != nil {
+			return nil, "", fmt.Errorf("writing %s/%s: %w", terminal.AgyPluginDir, file.name, err)
+		}
+	}
+	return allow, "", nil
+}
+
+// pluginBlocked reports whether CodeFlow's plugin folder in root is taken by something that is not
+// CodeFlow's: anything along its path that is not a plain folder (a link could lead out of root),
+// a manifest it did not write, a folder that holds something without its manifest, or files the
+// repository tracks.
+//
+// A folder with nothing in it is nobody's. It is what a launch leaves when it fails after making
+// the folder and before writing the manifest, and taking it for another's would keep every later
+// console in that folder from its servers.
+func pluginBlocked(ctx context.Context, root string) (bool, error) {
+	parts := strings.Split(terminal.AgyPluginDir, "/")
+	for i := range parts {
+		info, err := os.Lstat(filepath.Join(root, filepath.Join(parts[:i+1]...)))
+		if os.IsNotExist(err) {
+			return false, nil // nothing there yet: CodeFlow's to make
+		}
+		if err != nil {
+			return false, fmt.Errorf("reading %s: %w", terminal.AgyPluginDir, err)
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return true, nil
+		}
+	}
+	dir := filepath.Join(root, filepath.FromSlash(terminal.AgyPluginDir))
+	manifest, err := os.ReadFile(filepath.Join(dir, "plugin.json")) //nolint:gosec // the path is checked above, link by link
+	switch {
+	case os.IsNotExist(err):
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return false, fmt.Errorf("reading %s: %w", terminal.AgyPluginDir, err)
+		}
+		if len(entries) > 0 {
+			return true, nil
+		}
+	case err != nil:
+		return false, fmt.Errorf("reading %s/plugin.json: %w", terminal.AgyPluginDir, err)
+	case !terminal.IsCodeFlowPlugin(manifest):
+		return true, nil
+	}
+	// Outside a repository nothing is tracked; ls-files then fails, and that is not a refusal.
+	tracked, err := git.NewRunner(root).Run(ctx, "ls-files", "--", terminal.AgyPluginDir)
+	if err != nil {
+		return false, fmt.Errorf("checking whether %s is tracked: %w", terminal.AgyPluginDir, err)
+	}
+	return !tracked.Failed() && strings.TrimSpace(tracked.Stdout) != "", nil
 }
 
 // excludeFile is the repository's `info/exclude` — the shared one from a worktree, which is what
@@ -374,6 +481,24 @@ func excludeFile(ctx context.Context, repo git.Runner) string {
 	}
 	return file
 }
+
+// excludeAnchor is what an `info/exclude` line for a path under the runner's folder starts with.
+//
+// Git reads that file from the checkout's top, so a console's folder below the top is named from
+// there (`/services/api/`): anchored at the top alone, the line would match nothing and what
+// CodeFlow wrote would show in `git status`. At the top, and outside a repository, it is `/`.
+func excludeAnchor(ctx context.Context, repo git.Runner) string {
+	result, err := repo.Run(ctx, "rev-parse", "--show-prefix")
+	if err != nil || result.Failed() {
+		return "/"
+	}
+	// The folder's own name is not a pattern: `apps/[web]` has to match itself. Only the line's end
+	// is git's; a space is part of a name.
+	return "/" + excludeLiteral.Replace(strings.TrimRight(result.Stdout, "\r\n"))
+}
+
+// excludeLiteral escapes what `gitignore` would read as a wildcard.
+var excludeLiteral = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
 
 // ensureLine appends line to file unless a line already says it.
 func ensureLine(file, line string) error {

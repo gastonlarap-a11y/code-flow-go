@@ -51,6 +51,11 @@ const SIZE = {
  * only offers the OS's grey/blue highlight), and the chevron sits with proper spacing instead of
  * jammed against the edge. Supports flat option lists and grouped options, keyboard navigation,
  * and renders the menu in a portal so it's never clipped by a modal or scroll container.
+ *
+ * `fitOptions` is for a select used as a menu — a trigger that says the verb ("New", "Export") and
+ * is only as wide as that word. Its list is then as wide as its longest option instead of as wide
+ * as the trigger, which cut every option to the verb's width; it opens toward whichever side of
+ * the window has the room.
  */
 export function Select({
   value,
@@ -61,6 +66,7 @@ export function Select({
   size = "md",
   className = "",
   ariaLabel,
+  fitOptions = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -70,13 +76,16 @@ export function Select({
   size?: keyof typeof SIZE | undefined;
   className?: string;
   ariaLabel?: string;
+  /** The list is as wide as its longest option, never narrower than the trigger. */
+  fitOptions?: boolean;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [pos, setPos] = useState<{
-    left: number;
+    left?: number;
+    right?: number;
     width: number;
     maxHeight: number;
     top?: number;
@@ -96,13 +105,15 @@ export function Select({
     // Prefer opening downward; flip up only when there's clearly more room above.
     const below = spaceBelow >= 200 || spaceBelow >= spaceAbove;
     const maxHeight = Math.min(288, (below ? spaceBelow : spaceAbove) - 12);
+    // A list wider than its trigger grows away from the nearer edge of the window.
+    const fromRight = fitOptions && rect.left + rect.width / 2 > window.innerWidth / 2;
     setPos({
-      left: rect.left,
+      ...(fromRight ? { right: window.innerWidth - rect.right } : { left: rect.left }),
       width: rect.width,
       maxHeight: Math.max(120, maxHeight),
       ...(below ? { top: rect.bottom + 4 } : { bottom: window.innerHeight - rect.top + 4 }),
     });
-  }, []);
+  }, [fitOptions]);
 
   // Position on open, and keep it pinned to the trigger while scrolling/resizing.
   useLayoutEffect(() => {
@@ -268,7 +279,8 @@ export function Select({
             style={{
               position: "fixed",
               left: pos.left,
-              width: pos.width,
+              right: pos.right,
+              ...(fitOptions ? { minWidth: pos.width, width: "max-content", maxWidth: "calc(100vw - 16px)" } : { width: pos.width }),
               top: pos.top,
               bottom: pos.bottom,
               maxHeight: pos.maxHeight,

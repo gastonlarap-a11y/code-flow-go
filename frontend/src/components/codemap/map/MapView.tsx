@@ -5,16 +5,14 @@ import { EmptyState } from "../../common/EmptyState";
 import { IconButton } from "../../common/IconButton";
 import { Tabs, type TabOption } from "../../common/Tabs";
 import { Tooltip } from "../../common/Tooltip";
-import * as api from "../../../lib/ipc/commands";
-import { saveArchifyDocument, showArchifyDocument } from "../../../lib/archify/save";
 import { FOLDER_CARDS, drawnFirst, groupColors } from "../../../lib/repomap/labels";
 import { useArchifyDrawStore } from "../../../state/archifyDrawStore";
 import { useRepoMapStore, type MapMode } from "../../../state/repomapStore";
-import { useLanguageStore, useT } from "../../../state/languageStore";
-import { pushErrorToast, useToastStore } from "../../../state/toastStore";
+import { useT } from "../../../state/languageStore";
 import { useUiStore } from "../../../state/uiStore";
 import type { RepoMapNode } from "../../../types/domain";
-import { AiDiagramDialog } from "./AiDiagramDialog";
+import { AiDiagramDialog } from "../../diagram/AiDiagramDialog";
+import { ClassDiagramDialog } from "../../diagram/ClassDiagramDialog";
 import { MapCanvas } from "./MapCanvas";
 import { MapPanel } from "./MapPanel";
 
@@ -91,23 +89,10 @@ export function MapView({ rootPath, projectName }: { rootPath: string; projectNa
   const crumbs = mode === "folders" && focus !== "" ? focus.split("/") : [];
 
   // What a class diagram is drawn of: the picked card, else the open folder, else the repository.
-  const language = useLanguageStore((s) => s.language);
-  const [drawingClasses, setDrawingClasses] = useState(false);
+  // The map only says of what: the diagram editor's own dialog draws it and asks where to keep it
+  // (DIAG-022).
   const classScope = selectedNode?.id ?? (viewMode === "folders" ? (current?.graph.focus ?? "") : "");
-  const drawClasses = async () => {
-    setDrawingClasses(true);
-    try {
-      const diagram = await api.archifyClassDiagram(rootPath, classScope, language);
-      const name = classScope === "" ? projectName : classScope.slice(classScope.lastIndexOf("/") + 1);
-      const path = await saveArchifyDocument(rootPath, name, "class", diagram.document);
-      useToastStore.getState().pushToast(t("codemap.map.classDiagramSaved", { path }), "success");
-      showArchifyDocument(path);
-    } catch (e) {
-      pushErrorToast(e instanceof Error ? e.message : String(e));
-    } finally {
-      setDrawingClasses(false);
-    }
-  };
+  const [classesOpen, setClassesOpen] = useState(false);
 
   // A diagram the AI is drawing of this repository; its dialog can be closed and reopened meanwhile.
   const [aiOpen, setAiOpen] = useState(false);
@@ -161,9 +146,8 @@ export function MapView({ rootPath, projectName }: { rootPath: string; projectNa
             label="codemap.map.classDiagram"
             labelParams={{ scope: classScope === "" ? projectName : classScope }}
             icon={Boxes}
-            pending={drawingClasses}
             disabled={current === null || !current.build.grammars}
-            onClick={() => void drawClasses()}
+            onClick={() => setClassesOpen(true)}
           />
           <IconButton label="codemap.map.ai.open" icon={Sparkles} pending={aiRunning} disabled={current === null} onClick={() => setAiOpen(true)} />
           <IconButton label="codemap.refresh" icon={RefreshCw} pending={loading && current !== null} onClick={() => void refresh()} />
@@ -213,6 +197,7 @@ export function MapView({ rootPath, projectName }: { rootPath: string; projectNa
         <MapPanel rootPath={rootPath} selectedNode={selectedNode} hidden={hidden} />
       </div>
       {aiOpen && <AiDiagramDialog rootPath={rootPath} projectName={projectName} onClose={() => setAiOpen(false)} />}
+      {classesOpen && <ClassDiagramDialog rootPath={rootPath} projectName={projectName} scope={classScope} onClose={() => setClassesOpen(false)} />}
     </div>
   );
 }

@@ -4,7 +4,12 @@ import {
   documentName,
   documentTitle,
   groupByFolder,
+  inFolder,
+  knownFolders,
   normalizeDocumentPath,
+  normalizeFolder,
+  relativeFolder,
+  unlistedFolder,
 } from "./documentPath";
 
 const DBML = ".dbml";
@@ -179,5 +184,92 @@ describe("groupByFolder", () => {
 
   it("answers nothing for nothing", () => {
     expect(groupByFolder([])).toEqual([]);
+  });
+});
+
+describe("normalizeFolder", () => {
+  it.each([
+    ["", ""],
+    ["   ", ""],
+    ["procesos", "procesos"],
+    [" docs/diagramas/ ", "docs/diagramas"],
+    ["docs\\diagramas", "docs/diagramas"],
+    ["./docs//ventas", "docs/ventas"],
+  ])("reads %j as the folder %j", (typed, folder) => {
+    expect(normalizeFolder(typed)).toEqual({ ok: true, folder });
+  });
+
+  it.each([
+    ["../fuera", "escapes"],
+    ["docs/../../fuera", "escapes"],
+    ["/Users/someone/docs", "absolute"],
+    ["C:\\docs", "invalidChar"],
+    ["docs?", "invalidChar"],
+  ])("refuses %j as %s", (typed, reason) => {
+    expect(normalizeFolder(typed)).toEqual({ ok: false, reason });
+  });
+});
+
+// DIAG-021: the picker never reads these, so a document put in one would be written and then lost.
+describe("a folder the picker never reads", () => {
+  it.each([
+    ["build", "build"],
+    ["docs/build", "build"],
+    ["dist/diagramas", "dist"],
+    ["web/node_modules/pkg", "node_modules"],
+    ["vendor", "vendor"],
+    [".git/info", ".git"],
+  ])("refuses %j, for %j", (typed, folder) => {
+    expect(normalizeFolder(typed)).toEqual({ ok: false, reason: "unlisted" });
+    expect(unlistedFolder(typed)).toBe(folder);
+  });
+
+  // Compared as the walk compares them: whole names, as written.
+  it.each(["builds", "Build", "docs/outline", "target-state", "codemap", ""])("takes %j", (typed) => {
+    expect(normalizeFolder(typed).ok).toBe(true);
+    expect(unlistedFolder(typed)).toBeNull();
+  });
+});
+
+describe("inFolder", () => {
+  it("puts a name in a folder, and leaves it alone in the root", () => {
+    expect(inFolder("docs/ventas", "alta")).toBe("docs/ventas/alta");
+    expect(inFolder("", "alta")).toBe("alta");
+  });
+});
+
+describe("relativeFolder", () => {
+  it.each([
+    ["/repo", "/repo", ""],
+    ["/repo", "/repo/", ""],
+    ["/repo/", "/repo/docs", "docs"],
+    ["/repo", "/repo/docs/ventas/", "docs/ventas"],
+    ["C:\\work\\repo", "C:\\work\\repo\\docs\\ventas", "docs/ventas"],
+  ])("under %j, %j is %j", (root, absolute, folder) => {
+    expect(relativeFolder(root, absolute)).toBe(folder);
+  });
+
+  // A string prefix is not a parent: `/repo-backup` starts with `/repo` and is another folder.
+  it.each([
+    ["/repo", "/repo-backup"],
+    ["/repo", "/repo-backup/docs"],
+    ["/repo", "/other"],
+    ["/repo/docs", "/repo"],
+  ])("under %j, %j is outside", (root, absolute) => {
+    expect(relativeFolder(root, absolute)).toBeNull();
+  });
+});
+
+describe("knownFolders", () => {
+  it("lists each folder that holds a document once, with the ones added, in order", () => {
+    expect(knownFolders(["a.mmd", "ventas/x.mmd", "ventas/y.mmd", "codemap/z.archify.json"], ["codemap", "docs", ""])).toEqual([
+      "codemap",
+      "docs",
+      "ventas",
+    ]);
+  });
+
+  it("answers nothing for a project with no folders", () => {
+    expect(knownFolders(["a.mmd"])).toEqual([]);
   });
 });

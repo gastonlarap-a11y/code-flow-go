@@ -20,7 +20,8 @@ import (
 // code map, and the MCP servers the user configured for the workspace. The agent queries them when
 // it needs to instead of being handed the repository up front, which is what keeps this cheap.
 //
-// Only the two CLIs whose command line takes a server are handed one. Antigravity is handed the
+// Claude and Codex take their servers on the command line. Antigravity takes none there: it is
+// handed them as a plugin of CodeFlow's own in the console's folder (AntigravityPlugin), and the
 // rest of the context its own way (antigravity.go). Everything else runs unchanged.
 
 // MCPServer is one server an agent console is given.
@@ -74,6 +75,11 @@ type ContextSource interface {
 	// folders of the console itself (AGT-044), touching nothing: the preview asks for them too. A
 	// folder of the console's own that may not be handed to an agent is an error, said as it is.
 	Folders(ctx context.Context, root, workspaceID string, own []extradirs.Dir) (FolderGrant, error)
+	// AntigravityPlugin hands servers to an Antigravity console in root as a plugin of CodeFlow's
+	// own inside it (AGT-018), written only when write is set — the preview asks without. It
+	// answers the rules that let the console call the code map without asking, or the
+	// folder-relative path that stood in the way, in which case nothing is handed.
+	AntigravityPlugin(ctx context.Context, root string, servers []MCPServer, write bool) (allow []string, blocked string, err error)
 }
 
 // FolderGrant is the context folders a console is handed (AGT-028).
@@ -114,6 +120,9 @@ type ConsoleExtras struct {
 	// SkillsDir is the workspace's skills laid out as a plugin, handed to Claude with
 	// `--plugin-dir` (AGT-045).
 	SkillsDir string
+	// Allow are rules the console's settings let through without asking: the code map's tools,
+	// for an Antigravity console it was handed to.
+	Allow []string
 	// Opening is the same text for Antigravity, which has no place for it but its first message.
 	Opening string
 	// OpeningWaitsForTask: Opening says nothing worth a message of its own, and is told only
@@ -154,6 +163,14 @@ func withContext(ctx context.Context, source ContextSource, command, root, works
 	extras, err := prepareExtras(ctx, source, agentCLI(command), root, workspaceID, agentID, own)
 	if err != nil {
 		return "", ConsoleExtras{}, err
+	}
+	// Antigravity reads its servers from files, not its command line: a plugin of CodeFlow's own in
+	// the folder. With or without a workspace, as Claude gets the map without one.
+	if agentCLI(command) == agyCLI {
+		handed, _ := agyServers(servers)
+		if extras.Allow, _, err = source.AntigravityPlugin(ctx, root, handed, true); err != nil {
+			return "", ConsoleExtras{}, err
+		}
 	}
 	plan, err := planContext(command, servers, source.ConfigPath(root), extras)
 	if err != nil {
@@ -344,7 +361,8 @@ func planContext(command string, servers []MCPServer, configPath string, extras 
 	case agyCLI:
 		// Every folder, one flag each (`--add-dir … (repeatable)`): outside its workspace agy asks
 		// before it reads in some modes and before it writes in all. The ones to read only are
-		// held by the session's settings (prepareAgySettings). No server: agy takes none here.
+		// held by the session's settings (prepareAgySettings). No server: agy takes none here, and
+		// is handed them as a plugin in its folder (withContext).
 		for _, folder := range extras.Folders {
 			flags = append(flags, "--add-dir "+shellQuote(folder.Path))
 		}
@@ -354,6 +372,20 @@ func planContext(command string, servers []MCPServer, configPath string, extras 
 		plan.Command = program + " " + strings.Join(flags, " ") + rest
 	}
 	return plan, nil
+}
+
+// agyServers splits servers into those an Antigravity console can be handed and those it cannot:
+// a server with an environment would leave its credentials in a file inside the repository.
+func agyServers(servers []MCPServer) (handed, skipped []MCPServer) {
+	handed, skipped = make([]MCPServer, 0, len(servers)), make([]MCPServer, 0)
+	for _, server := range servers {
+		if len(server.Env) > 0 {
+			skipped = append(skipped, server)
+			continue
+		}
+		handed = append(handed, server)
+	}
+	return handed, skipped
 }
 
 // ClaudeMCPConfig is servers as the JSON file Claude Code reads with `--mcp-config`. One encoding

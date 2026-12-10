@@ -127,7 +127,7 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		}
 		return registry.OpenWith(ctx, Options{
 			Cwd: cwd, Command: command, Task: task, Preamble: extras.openingFor(task), ShellIntegration: integration, Cols: cols, Rows: rows, Agent: true,
-			Folders: extras.Folders, Protected: extras.Protected,
+			Folders: extras.Folders, Protected: extras.Protected, Allow: extras.Allow,
 		})
 	})
 

@@ -99,6 +99,30 @@ type fakeSource struct {
 	agents map[string]string
 	// base is the branch the console's worktree was made from (AGT-041).
 	base string
+	// servers replaces the one secret server the source answers by default.
+	servers []MCPServer
+	// blocked is what stands in the way of Antigravity's plugin; plugin records what it was asked.
+	blocked string
+	plugin  *[]pluginCall
+}
+
+type pluginCall struct {
+	servers []string
+	write   bool
+}
+
+func (f fakeSource) AntigravityPlugin(_ context.Context, _ string, servers []MCPServer, write bool) ([]string, string, error) {
+	names := make([]string, 0, len(servers))
+	for _, server := range servers {
+		names = append(names, server.Name)
+	}
+	if f.plugin != nil {
+		*f.plugin = append(*f.plugin, pluginCall{servers: names, write: write})
+	}
+	if f.blocked != "" {
+		return []string{}, f.blocked, nil
+	}
+	return AgyServerRules("codemap"), "", nil
 }
 
 func (f fakeSource) WorktreeBase(context.Context, string) string { return f.base }
@@ -145,6 +169,9 @@ func TestAConsoleIsToldTheAgentItWorksAs(t *testing.T) {
 }
 
 func (f fakeSource) Servers(context.Context, string, string) ([]MCPServer, error) {
+	if f.servers != nil {
+		return f.servers, nil
+	}
 	return []MCPServer{secretServer}, nil
 }
 func (f fakeSource) ConfigPath(string) string { return filepath.Join(f.dir, "agents", "mcp.json") }
@@ -521,6 +548,59 @@ func TestAConsoleInAWorktreeIsToldToFollowItsBase(t *testing.T) {
 		assert.NotContains(t, string(raw), "worktree was made from")
 		assert.Empty(t, baseNote(""))
 	})
+}
+
+// AGT-018: Antigravity is handed the map and the workspace's servers as a plugin in its folder —
+// those with an environment left out, since their credentials would sit in the repository — and
+// its settings let the map's tools through. Nothing about them goes on its command line.
+func TestAnAntigravityConsoleIsHandedItsServersAsAPlugin(t *testing.T) {
+	calls := []pluginCall{}
+	source := fakeSource{dir: t.TempDir(), servers: []MCPServer{codemapServer, plainServer, secretServer}, plugin: &calls}
+
+	for _, workspaceID := range []string{"ws-1", ""} {
+		calls = calls[:0]
+		command, extras, err := withContext(t.Context(), source, "agy --mode auto", "/w", workspaceID, "", nil, true)
+		require.NoError(t, err)
+		assert.Equal(t, []pluginCall{{servers: []string{"codemap", "docs"}, write: true}}, calls, "with or without a workspace")
+		assert.Equal(t, AgyServerRules("codemap"), extras.Allow)
+		assert.NotContains(t, command, "codemap")
+		assert.NotContains(t, command, "jira")
+	}
+
+	t.Run("a folder that is not CodeFlow's: nothing allowed", func(t *testing.T) {
+		blocked := source
+		blocked.blocked = AgyPluginDir
+		_, extras, err := withContext(t.Context(), blocked, "agy", "/w", "ws-1", "", nil, true)
+		require.NoError(t, err)
+		assert.Empty(t, extras.Allow)
+	})
+
+	t.Run("another CLI is not handed a plugin", func(t *testing.T) {
+		calls = calls[:0]
+		_, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "", nil, true)
+		require.NoError(t, err)
+		assert.Empty(t, calls)
+		assert.Empty(t, extras.Allow)
+	})
+}
+
+func TestThePreviewSaysWhatAnAntigravityConsoleIsHanded(t *testing.T) {
+	calls := []pluginCall{}
+	source := fakeSource{dir: t.TempDir(), servers: []MCPServer{codemapServer, plainServer, secretServer}, plugin: &calls}
+
+	preview, err := previewContext(t.Context(), source, "agy", "/w", "ws-1", nil, true, true)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"codemap", "docs"}, preview.Servers)
+	assert.Equal(t, []string{"jira"}, preview.SkippedServers, "its credentials would sit in the repository")
+	assert.Empty(t, preview.ServersBlocked)
+	assert.Equal(t, []pluginCall{{servers: []string{"codemap", "docs"}, write: false}}, calls, "asked, not written")
+
+	source.blocked = AgyPluginDir
+	preview, err = previewContext(t.Context(), source, "agy", "/w", "ws-1", nil, true, true)
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, preview.Servers)
+	assert.Equal(t, []string{"codemap", "docs", "jira"}, preview.SkippedServers)
+	assert.Equal(t, AgyPluginDir, preview.ServersBlocked)
 }
 
 // AGT-044: a console's own folders are handed over with the workspace's context or without it.

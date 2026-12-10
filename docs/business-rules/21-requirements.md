@@ -100,7 +100,7 @@ Code command was the npm one and Codex's was `winget` on every platform.
 
 ### REQ-005 A feature says what it lacks where it is
 **Implementation**: `frontend/src/components/common/RequirementNotice.tsx` ·
-`frontend/src/components/codemap/map/AiDiagramDialog.tsx` · `frontend/src/components/diagram/ArchifyPane.tsx` ·
+`frontend/src/components/diagram/AiDiagramDialog.tsx` · `frontend/src/components/diagram/ArchifyPane.tsx` ·
 `frontend/src/components/codemap/SymbolsView.tsx`
 **Behaviour**: before the person presses the button, not as the error after it:
 - *Draw a diagram with AI* checks Node.js and Archify when it opens and, for the first one lacking —

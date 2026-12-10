@@ -42,12 +42,14 @@ func write(t *testing.T, root string, parts ...string) {
 	require.NoError(t, os.WriteFile(path, []byte(`{"schema":"codeflow.diagram/1"}`), 0o600))
 }
 
-func TestTheOneCommandIsRegistered(t *testing.T) {
+func TestTheTwoCommandsAreRegistered(t *testing.T) {
 	registry := registryFor(t)
 
-	_, found := registry.Lookup("diagram_list_documents")
-	assert.True(t, found)
-	assert.Equal(t, 1, registry.Len(), "the editor is one command; everything else is a file command")
+	for _, name := range []string{"diagram_list_documents", "diagram_delete_document"} {
+		_, found := registry.Lookup(name)
+		assert.True(t, found, name)
+	}
+	assert.Equal(t, 2, registry.Len(), "finding documents and deleting one; everything else is a file command")
 }
 
 func TestListDocumentsFindsOnlyDiagrams(t *testing.T) {
@@ -114,4 +116,89 @@ func TestAFolderThatIsNotOneIsRefused(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no such folder: ")
+}
+
+func TestDeleteDocumentRemovesOnlyADocument(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	write(t, outside, "secret.mmd")
+
+	write(t, root, "checkout.mmd")
+	write(t, root, "flows", "Onboarding.MMD")
+	write(t, root, "codemap", "shop-class.archify.json")
+	write(t, root, "package.json")
+	write(t, root, "folder.mmd", "inside.txt")
+	require.NoError(t, os.Symlink(filepath.Join(outside, "secret.mmd"), filepath.Join(root, "link.mmd")))
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "away")))
+
+	tests := []struct {
+		name    string
+		relPath string
+		refusal string // "" when the document is deleted
+		stays   string // what must still exist after a refusal
+	}{
+		{name: "a Mermaid document", relPath: "checkout.mmd"},
+		{name: "in a folder, whatever the case of its suffix", relPath: "flows/Onboarding.MMD"},
+		{name: "an Archify document", relPath: "codemap/shop-class.archify.json"},
+		{
+			name: "a file that is not a document", relPath: "package.json",
+			refusal: "not a diagram document: package.json", stays: filepath.Join(root, "package.json"),
+		},
+		{name: "a name that is only the suffix", relPath: ".mmd", refusal: "not a diagram document: .mmd"},
+		{
+			name: "a directory named like one", relPath: "folder.mmd",
+			refusal: "not a diagram document: folder.mmd", stays: filepath.Join(root, "folder.mmd", "inside.txt"),
+		},
+		{
+			name: "a link named like one", relPath: "link.mmd",
+			refusal: "not a diagram document: link.mmd", stays: filepath.Join(outside, "secret.mmd"),
+		},
+		{
+			name: "a path that climbs out", relPath: "../" + filepath.Base(outside) + "/secret.mmd",
+			refusal: "path escapes the folder", stays: filepath.Join(outside, "secret.mmd"),
+		},
+		{
+			name: "an absolute path", relPath: filepath.Join(outside, "secret.mmd"),
+			refusal: "path escapes the folder", stays: filepath.Join(outside, "secret.mmd"),
+		},
+		{
+			name: "through a linked folder", relPath: "away/secret.mmd",
+			refusal: "away/secret.mmd", stays: filepath.Join(outside, "secret.mmd"),
+		},
+		{name: "one that is not there", relPath: "gone.mmd", refusal: "no such document: gone.mmd"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := diagram.DeleteDocument(root, test.relPath)
+
+			if test.refusal == "" {
+				require.NoError(t, err)
+				assert.NoFileExists(t, filepath.Join(root, filepath.FromSlash(test.relPath)))
+				return
+			}
+			require.ErrorContains(t, err, test.refusal)
+			if test.stays != "" {
+				assert.FileExists(t, test.stays)
+			}
+		})
+	}
+
+	assert.DirExists(t, filepath.Join(root, "flows"), "the folder a document sat in stays")
+}
+
+func TestDeleteDocumentThroughTheCommand(t *testing.T) {
+	registry := registryFor(t)
+	root := t.TempDir()
+	write(t, root, "checkout.mmd")
+
+	result, err := invoke(t, registry, "diagram_delete_document", map[string]any{"rootPath": root, "relPath": "checkout.mmd"})
+	require.NoError(t, err)
+	assert.Nil(t, result)
+	assert.NoFileExists(t, filepath.Join(root, "checkout.mmd"))
+
+	_, err = invoke(t, registry, "diagram_delete_document", map[string]any{"rootPath": filepath.Join(root, "missing"), "relPath": "a.mmd"})
+	require.ErrorContains(t, err, "no such folder")
+
+	_, err = invoke(t, registry, "diagram_delete_document", map[string]any{"rootPath": root})
+	require.ErrorContains(t, err, "relPath")
 }

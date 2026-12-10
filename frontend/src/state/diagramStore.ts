@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import * as api from "../lib/ipc/commands";
 import { pushErrorToast } from "./toastStore";
-import { documentTitle, normalizeDocumentPath, type DocumentPathError } from "../lib/documentPath";
+import { documentFolder, documentTitle, normalizeDocumentPath, unlistedFolder, type DocumentPathError } from "../lib/documentPath";
 import {
   amend,
   canRedo,
@@ -83,7 +83,7 @@ interface DiagramState {
     rootPath: string,
     name: string,
     contents?: DiagramDocument,
-  ) => Promise<DocumentPathError | "exists" | null>;
+  ) => Promise<DocumentPathError | "exists" | "unlisted" | null>;
   save: (rootPath: string) => Promise<void>;
   /** What the editor pane calls on every keystroke. */
   setSource: (source: string) => void;
@@ -190,6 +190,9 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
     if (!normalized.ok) return normalized.reason;
 
     const { relPath } = normalized;
+    // A folder the picker never reads (DIAG-021), whether it came from the folder field or was
+    // typed into the name: the document would be written and never listed.
+    if (unlistedFolder(documentFolder(relPath) ?? "") !== null) return "unlisted";
     // Case-insensitively, because macOS and Windows both are: `Checkout` and `checkout` are one
     // file there, and `create_file` would overwrite rather than refuse.
     const taken = get().documents.some((d) => d.toLowerCase() === relPath.toLowerCase());

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { ArchifyRendered, ArchifyStatus } from "../types/domain";
+import type { ArchifyRendered, ArchifyStaleness, ArchifyStatus } from "../types/domain";
 
 const installed: ArchifyStatus = { installed: true, version: "3.1.0", has_class: true, install: "npx skills add tt-a1i/archify -g" };
 const page: ArchifyRendered = { view_url: "/archify-view/abc.html", html_path: "/data/view/abc.html", report: "{}" };
@@ -16,7 +16,17 @@ const archifyRefine = vi.fn((_request: { rootPath: string; path: string; instruc
   Promise.resolve({ document: '{"v":2}', title: "Shop", diagram_type: "architecture", rounds: 0 }),
 );
 
+const staleness = (path: string, state: ArchifyStaleness["state"], changed: string[] = []): ArchifyStaleness => ({
+  path,
+  state,
+  revision: "7205a7b926394034fbc08776d0de460f5023d698",
+  cited: 3,
+  changed,
+});
+const archifyStale = vi.fn((_root: string, paths: readonly string[]) => Promise.resolve(paths.map((path) => staleness(path, "current"))));
+
 vi.mock("../lib/ipc/commands", () => ({
+  archifyStale: (root: string, paths: readonly string[]) => archifyStale(root, paths),
   archifyStatus: (root: string) => archifyStatus(root),
   archifyRender: (root: string, path: string) => archifyRender(root, path),
   readFileText: (root: string, path: string) => readFileText(root, path),
@@ -28,6 +38,8 @@ const { useArchifyStore } = await import("./archifyStore");
 
 beforeEach(() => {
   useArchifyStore.getState().close();
+  useArchifyStore.setState({ stale: {}, staleRoot: null });
+  archifyStale.mockClear();
   archifyStatus.mockClear();
   archifyRender.mockClear();
   archifyRefine.mockClear();
@@ -117,5 +129,49 @@ describe("adjusting with AI", () => {
     await useArchifyStore.getState().open("/repo", path);
     expect(await useArchifyStore.getState().refine("   ", "en")).toBe(false);
     expect(archifyRefine).not.toHaveBeenCalled();
+  });
+
+  test("asks git about a folder's Archify documents only, and keeps what it answers by path", async () => {
+    archifyStale.mockResolvedValueOnce([staleness("codemap/a.archify.json", "stale", ["api/orders.go"]), staleness("docs/b.archify.json", "current")]);
+    await useArchifyStore.getState().loadStale("/repo", ["checkout.mmd", "codemap/a.archify.json", "docs/b.archify.json"]);
+
+    expect(archifyStale).toHaveBeenCalledWith("/repo", ["codemap/a.archify.json", "docs/b.archify.json"]);
+    expect(useArchifyStore.getState().stale["codemap/a.archify.json"]?.changed).toEqual(["api/orders.go"]);
+    expect(useArchifyStore.getState().stale["docs/b.archify.json"]?.state).toBe("current");
+
+    // Closing the open document is not leaving the folder: the picker still marks the others.
+    useArchifyStore.getState().close();
+    expect(Object.keys(useArchifyStore.getState().stale)).toHaveLength(2);
+  });
+
+  test("asks again about the one document it drew, and leaves the rest as they were", async () => {
+    archifyStale.mockResolvedValueOnce([staleness("codemap/a.archify.json", "stale", ["api/orders.go"]), staleness("docs/b.archify.json", "stale", ["web/page.ts"])]);
+    await useArchifyStore.getState().loadStale("/repo", ["codemap/a.archify.json", "docs/b.archify.json"]);
+
+    await useArchifyStore.getState().open("/repo", "codemap/a.archify.json");
+    await vi.waitFor(() => expect(useArchifyStore.getState().stale["codemap/a.archify.json"]?.state).toBe("current"));
+    expect(archifyStale).toHaveBeenLastCalledWith("/repo", ["codemap/a.archify.json"]);
+    expect(useArchifyStore.getState().stale["docs/b.archify.json"]?.state).toBe("stale");
+  });
+
+  test("forgets one folder's documents when another is asked about, and asks nothing for a folder with none", async () => {
+    await useArchifyStore.getState().loadStale("/repo", ["codemap/a.archify.json"]);
+    expect(useArchifyStore.getState().staleRoot).toBe("/repo");
+
+    await useArchifyStore.getState().loadStale("/other", ["checkout.mmd"]);
+    expect(useArchifyStore.getState().stale).toEqual({});
+    expect(useArchifyStore.getState().staleRoot).toBe("/other");
+    expect(archifyStale).toHaveBeenCalledTimes(1);
+  });
+
+  test("drops an answer for a folder that was left while git was asked", async () => {
+    let answer: (value: ArchifyStaleness[]) => void = () => {};
+    archifyStale.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const asked = useArchifyStore.getState().loadStale("/repo", ["codemap/a.archify.json"]);
+    await useArchifyStore.getState().loadStale("/other", []);
+
+    answer([staleness("codemap/a.archify.json", "stale", ["api/orders.go"])]);
+    await asked;
+    expect(useArchifyStore.getState().stale).toEqual({});
   });
 });

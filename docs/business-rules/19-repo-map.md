@@ -245,6 +245,10 @@ languages on hover — a search over declarations, and a refresh.
 - **The states**: indexing, a folder that cannot be read (with the reason), a repository with no code
   to draw, a build without grammars, and code files past the bound — the last two said in a band
   over the canvas.
+- **Diagrams are started here and made in the diagram editor** (DIAG-022): *Class diagram* — of the
+  picked card, else of the open folder — and *Draw a diagram with AI* open that module's own
+  dialogs, where the folder the document goes into is chosen. This view draws no document and
+  saves none.
 - The way each repository was last drawn — the mode and the folder — is remembered for the session,
   and forgotten when the last project closes. An answer for a folder the user has already left is
   dropped rather than drawn.
