@@ -832,8 +832,7 @@ is in a directory that is denied by your permission settings") and created one i
 Codex 0.153.2: `codex sandbox -c 'sandbox_mode="read-only"'` read a file outside its working
 directory; `--add-dir` is listed by both `codex` and `codex exec`.
 **Not verified**: a Codex turn writing to a folder granted with `--add-dir` (the account had no
-model to run one with). Windows. A turn over ACP (AI-063) is not handed the folders as flags — it
-is told about them in its system prompt only.
+model to run one with). Windows.
 
 ### AGT-029 A console can be opened in a context folder
 **Implementation**: `frontend/src/components/agents/NewAgentDialog.tsx` ·
@@ -916,7 +915,7 @@ permissions to use Bash, but you haven't granted it yet" — so the rule is read
 and before the mode. **Not measured**: the prompt itself in an interactive console, which has
 nobody to answer it in a test (the documentation's word: code.claude.com/docs/en/permission-modes
 lists "tools matched by an explicit ask rule" among what no mode approves by itself); the same
-rule under `--dangerously-skip-permissions`; an ACP turn of another engine.
+rule under `--dangerously-skip-permissions`.
 **Frontend dependency**: Settings → Agent consoles → "Protected commands" (`WorkspacePromptEditor`
 on the kind); `CommandPreview`.
 **Markers**: none

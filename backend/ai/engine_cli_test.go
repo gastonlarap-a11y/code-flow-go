@@ -322,6 +322,54 @@ func TestOpenCodeReadsItsEventStream(t *testing.T) {
 	assert.Equal(t, "ses_abc", result.SessionID)
 }
 
+// A read-only turn runs under OpenCode's planning agent; nothing else asks for it.
+func TestOpenCodeRunsAReadOnlyTurnAsThePlanAgent(t *testing.T) {
+	assert.Contains(t, argsOf(ai.OpenCodeCommands{}, ai.Invocation{PlanMode: true}), "--agent plan")
+	assert.NotContains(t, argsOf(ai.OpenCodeCommands{}, ai.Invocation{}), "--agent")
+}
+
+// Every step reports its own tokens and cost; the run's are their sum, cache reads apart.
+func TestOpenCodeAddsUpWhatEveryStepSpent(t *testing.T) {
+	stream := strings.Join([]string{
+		`{"type":"step_finish","sessionID":"ses_1","part":{"reason":"tool-calls","cost":0.01,"tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":1000,"write":10}}}}`,
+		`{"type":"text","sessionID":"ses_1","part":{"text":"done"}}`,
+		`{"type":"step_finish","sessionID":"ses_1","part":{"reason":"stop","cost":0.02,"tokens":{"input":50,"output":10,"reasoning":0,"cache":{"read":2000,"write":0}}}}`,
+	}, "\n")
+
+	result, err := ai.OpenCodeInterpreter{Binary: "opencode"}.Interpret(stream, "", 0)
+
+	require.NoError(t, err)
+	require.NotNil(t, result.Usage)
+	assert.Equal(t, int64(100+20+5+10+50+10), result.Usage.BilledTokens)
+	assert.Equal(t, int64(3000), result.Usage.CachedTokens)
+	assert.InDelta(t, 0.03, result.Usage.CostUSD, 1e-9)
+}
+
+// A run whose steps reported nothing is unmeasured, never free.
+func TestOpenCodeWithoutStepsReportsNoUsage(t *testing.T) {
+	result, err := ai.OpenCodeInterpreter{Binary: "opencode"}.
+		Interpret(`{"type":"text","sessionID":"ses_1","part":{"text":"done"}}`, "", 0)
+
+	require.NoError(t, err)
+	assert.Nil(t, result.Usage)
+}
+
+// A failed run still cost what it cost. Its session is not handed back, as before: a stale one
+// would be re-sent on the next turn.
+func TestAFailedOpenCodeRunKeepsWhatItSpent(t *testing.T) {
+	stream := strings.Join([]string{
+		`{"type":"step_finish","sessionID":"ses_2","part":{"cost":0.5,"tokens":{"input":10,"output":1,"cache":{"read":0,"write":0}}}}`,
+		`{"type":"error","sessionID":"ses_2","error":{"name":"Boom","data":{"message":"went wrong"}}}`,
+	}, "\n")
+
+	result, err := ai.OpenCodeInterpreter{Binary: "opencode"}.Interpret(stream, "", 1)
+
+	require.Error(t, err)
+	assert.Empty(t, result.SessionID)
+	require.NotNil(t, result.Usage)
+	assert.InDelta(t, 0.5, result.Usage.CostUSD, 1e-9)
+}
+
 // opencode can emit an error event on an otherwise zero-exit run — an expired provider token does
 // exactly that — so the status alone would report success and hand back an empty reply.
 func TestAnErrorEventBeatsACleanExitStatus(t *testing.T) {
