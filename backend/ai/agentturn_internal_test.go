@@ -320,3 +320,10 @@ func TestWhatARunWasRefusedIsKept(t *testing.T) {
 		assert.Nil(t, result.Refused)
 	})
 }
+
+// A read-only turn starts in the planning mode, which is what holds OpenCode to reading (AI-063);
+// a turn that may write does not.
+func TestOnlyAReadOnlyTurnStartsInPlanMode(t *testing.T) {
+	assert.True(t, agentInvocation("opencode", AgentTurn{Prompt: "judge", ReadOnly: true}, "").PlanMode)
+	assert.False(t, agentInvocation("opencode", AgentTurn{Prompt: "do it"}, "").PlanMode)
+}

@@ -326,7 +326,7 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > El estado gana `exact`, `asking`, `asking_tool` y `agent_session` (el id que tomará `--resume`
 > en B2). Verificado en la app real: `idle` → `running` → `waiting_input` exactos, una pregunta
 > del agente → `attention` en un segundo, `/exit` → vuelve a inferirse, carpeta borrada al cerrar.
-> ACP para OpenCode llegó en 3.26.0 (`AI-063`, opcional: `agent_transport=acp`).
+> ACP para OpenCode llegó en 3.26.0 (`AI-063`, opcional) y se quitó el 2026-12-09 (ver B2).
 > **Sin medir**: Windows; un diálogo de permiso de herramienta no se provocó en la prueba real.
 
 ### B2. Tareas y tablero
@@ -383,6 +383,11 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > Lo que mostró: OpenCode no pide permiso para nada por defecto, así que lo que sostiene un
 > turno de solo lectura es su modo `plan` (una regla del modo, no un sandbox). Sin medir: una
 > petición de permiso y un costo distinto de cero. Sigue siendo opcional.
+> **Quitado el 2026-12-09.** `opencode run --format json` ya da lo que ACP aportaba: cada
+> `step_finish` trae tokens y costo, y `--agent plan` pone un turno de solo lectura en el mismo
+> modo. Se borró el transporte y el ajuste `agent_transport`; esas dos cosas pasaron al camino
+> `run` (AI-063). Se perdió responder permisos uno por uno (OpenCode no los pide por defecto),
+> `session/cancel` al detener y la línea `▸` por herramienta en el registro.
 
 1. Paquete nuevo `backend/agenttasks/`: tabla `agent_tasks` (objetivo, proyecto, preset, modelo,
    worktree, rama, estado, `engine_session_id`, tokens, costo, timestamps) + `agent_task_turns`.

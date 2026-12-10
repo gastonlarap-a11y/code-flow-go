@@ -67,6 +67,9 @@ type Invocation struct {
 	// DenyCommands are shell command patterns the run is refused (AGT-030). Only Claude Code can
 	// be held to them; every other engine is told and no more.
 	DenyCommands []string
+	// PlanMode starts the engine in its planning mode, where it reads and does not edit (AI-063).
+	// OpenCode alone has one on its command line; elsewhere it is ignored.
+	PlanMode bool
 	// SkillsPlugin is a folder holding skills laid out as a Claude Code plugin, loaded for this
 	// run only (AI-068). Claude Code alone takes one; elsewhere it is ignored.
 	SkillsPlugin string

@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { AgentPermissionsSetting } from "./AgentPermissionsSetting";
-import { AgentTransportSetting } from "./AgentTransportSetting";
 import { ContextFoldersSettings } from "./ContextFoldersSettings";
 import { PipelineAutoResumeSetting } from "./PipelineAutoResumeSetting";
 import { UsageHeadlineSetting } from "./UsageHeadlineSetting";
@@ -41,7 +40,6 @@ export function AgentConsoleSettings() {
         />
         {t("agents.notifySetting")}
       </label>
-      <AgentTransportSetting />
       <PipelineAutoResumeSetting />
       <UsageHeadlineSetting />
       <h4 className="mb-1 text-body font-semibold">{t("settings.agentInstructions")}</h4>

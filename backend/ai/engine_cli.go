@@ -411,6 +411,11 @@ func (o OpenCodeCommands) BuildCommand(inv Invocation) []string {
 	if inv.AutoApproveEdits {
 		args = append(args, "--auto")
 	}
+	// The planning agent denies edits by its own rules: what holds a read-only agent turn, since
+	// nothing else bounds this CLI (AI-063).
+	if inv.PlanMode {
+		args = append(args, "--agent", openCodePlanAgent)
+	}
 	if inv.WorkingDir != "" {
 		args = append(args, "--dir", inv.WorkingDir)
 	}
@@ -423,6 +428,9 @@ func (o OpenCodeCommands) BuildCommand(inv Invocation) []string {
 	return args
 }
 
+// openCodePlanAgent is the agent OpenCode ships that reads and plans without editing.
+const openCodePlanAgent = "plan"
+
 // StdinPayload is empty: the CLI does not read stdin.
 func (OpenCodeCommands) StdinPayload(Invocation) string { return "" }
 
@@ -431,7 +439,17 @@ type openCodeEvent struct {
 	Type      string `json:"type"`
 	SessionID string `json:"sessionID"`
 	Part      struct {
-		Text string `json:"text"`
+		Text   string   `json:"text"`
+		Cost   *float64 `json:"cost"`
+		Tokens *struct {
+			Input     int64 `json:"input"`
+			Output    int64 `json:"output"`
+			Reasoning int64 `json:"reasoning"`
+			Cache     struct {
+				Read  int64 `json:"read"`
+				Write int64 `json:"write"`
+			} `json:"cache"`
+		} `json:"tokens"`
 	} `json:"part"`
 	Error struct {
 		Name string `json:"name"`
@@ -455,14 +473,15 @@ type OpenCodeInterpreter struct{ Binary string }
 // opencode can emit one on an otherwise zero-exit run — an expired provider token does exactly
 // that — so the status alone would report success and hand the caller an empty reply.
 func (o OpenCodeInterpreter) Interpret(stdout, stderr string, exitCode int) (Result, error) {
-	texts, failure, session, parsed := parseOpenCodeEvents(stdout)
+	texts, failure, session, parsed, spent := parseOpenCodeEvents(stdout)
 
+	// What a failed run spent is kept with it: the caller charges a failed turn too.
 	if failure != "" {
-		return Result{}, errors.New(Classify(withStaleSessionHint(failure), false))
+		return Result{Usage: spent}, errors.New(Classify(withStaleSessionHint(failure), false))
 	}
 	if exitCode != 0 {
 		detail := FailureDetail(o.Binary, exitCode, stdout, stderr)
-		return Result{}, errors.New(Classify(withStaleSessionHint(detail), false))
+		return Result{Usage: spent}, errors.New(Classify(withStaleSessionHint(detail), false))
 	}
 
 	// No parseable event at all: a build that ignored the format flag. Plain stdout is the reply,
@@ -470,7 +489,7 @@ func (o OpenCodeInterpreter) Interpret(stdout, stderr string, exitCode int) (Res
 	if !parsed {
 		return Result{Text: strings.TrimSpace(stdout)}, nil
 	}
-	return Result{Text: strings.Join(texts, "\n"), SessionID: session}, nil
+	return Result{Text: strings.Join(texts, "\n"), SessionID: session, Usage: spent}, nil
 }
 
 // withStaleSessionHint rewrites the CLI's own bare message, matched anywhere and case-insensitively.
@@ -485,7 +504,10 @@ func withStaleSessionHint(detail string) string {
 //
 // Including an error event: a failed run can still report which session it failed in, which is
 // what lets the next turn avoid reusing it.
-func parseOpenCodeEvents(stdout string) (texts []string, failure, session string, parsed bool) {
+//
+// Usage is the sum of every `step_finish`: one a model call, each reporting its own tokens and
+// cost. Nil when no step reported either — an unmeasured run must not read as a free one.
+func parseOpenCodeEvents(stdout string) (texts []string, failure, session string, parsed bool, spent *Usage) {
 	texts = make([]string, 0, 8)
 
 	for line := range strings.SplitSeq(stdout, "\n") {
@@ -509,9 +531,31 @@ func parseOpenCodeEvents(stdout string) (texts []string, failure, session string
 			}
 		case "error":
 			failure = combineOpenCodeError(event)
+		case "step_finish":
+			spent = addOpenCodeStep(spent, event)
 		}
 	}
-	return texts, failure, session, parsed
+	return texts, failure, session, parsed, spent
+}
+
+// addOpenCodeStep adds one step's account to the run's. Fresh input excludes cache reads, which
+// are kept apart as every engine's are; reasoning is billed as output.
+func addOpenCodeStep(spent *Usage, event openCodeEvent) *Usage {
+	tokens, cost := event.Part.Tokens, event.Part.Cost
+	if tokens == nil && cost == nil {
+		return spent
+	}
+	if spent == nil {
+		spent = &Usage{}
+	}
+	if tokens != nil {
+		spent.BilledTokens += max(tokens.Input, 0) + max(tokens.Output, 0) + max(tokens.Reasoning, 0) + max(tokens.Cache.Write, 0)
+		spent.CachedTokens += max(tokens.Cache.Read, 0)
+	}
+	if cost != nil {
+		spent.CostUSD += max(*cost, 0)
+	}
+	return spent
 }
 
 func combineOpenCodeError(event openCodeEvent) string {
