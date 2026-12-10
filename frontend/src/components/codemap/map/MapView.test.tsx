@@ -81,6 +81,10 @@ const findCard = (id: string) =>
   screen.findByRole("button", { name: new RegExp(`^${id.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")} — `) });
 
 beforeEach(() => {
+  // jsdom has no Popover API, and the tooltips call it. A click hovers its button first, so on a
+  // slow runner a tooltip's 300 ms delay can run out before the test does (CI, PR #125).
+  HTMLElement.prototype.showPopover = () => {};
+  HTMLElement.prototype.hidePopover = () => {};
   vi.clearAllMocks();
   useRepoMapStore.getState().reset();
   useUiStore.setState({ activeView: "codemap", pendingEditorPath: null, pendingEditorLine: null });
