@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -226,7 +227,7 @@ func TestTheContextFoldersAnAgentIsHanded(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	grant, err := agentContext{store: store}.Folders(t.Context(), repo, ws.ID)
+	grant, err := agentContext{store: store}.Folders(t.Context(), repo, ws.ID, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []extradirs.Dir{{Path: docs}, {Path: notes, Writable: true}}, grant.Dirs)
 	assert.ElementsMatch(t, []terminal.SkippedFolder{
@@ -272,7 +273,7 @@ func TestTheContextFoldersAnAgentIsHanded(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		grant, err := agentContext{store: store}.Folders(t.Context(), repo, ws.ID)
+		grant, err := agentContext{store: store}.Folders(t.Context(), repo, ws.ID, nil)
 		require.NoError(t, err)
 		assert.Contains(t, grant.Dirs, extradirs.Dir{Path: records}, "to a console")
 		assert.Contains(t, grant.Note, records+" — (no description given) (read only for you")
@@ -297,12 +298,12 @@ func TestTheContextFoldersAnAgentIsHanded(t *testing.T) {
 		assert.Equal(t, want, place.Protected(t.Context(), repo))
 		assert.Empty(t, place.Protected(t.Context(), t.TempDir()), "a repository that is no project has no workspace to ask")
 
-		grant, err := agentContext{store: store}.Folders(t.Context(), repo, ws.ID)
+		grant, err := agentContext{store: store}.Folders(t.Context(), repo, ws.ID, nil)
 		require.NoError(t, err)
 		assert.Equal(t, want, grant.Protected)
 
 		require.NoError(t, store.SetWorkspacePrompt(t.Context(), ws.ID, workspaces.ProtectedCommandsKind, ""))
-		grant, err = agentContext{store: store}.Folders(t.Context(), repo, ws.ID)
+		grant, err = agentContext{store: store}.Folders(t.Context(), repo, ws.ID, nil)
 		require.NoError(t, err)
 		assert.NotNil(t, grant.Protected)
 		assert.Empty(t, grant.Protected)
@@ -377,10 +378,78 @@ func TestTheContextFoldersAnAgentIsHanded(t *testing.T) {
 	})
 
 	t.Run("no workspace, no folders, and never a nil list", func(t *testing.T) {
-		none, err := agentContext{store: store}.Folders(t.Context(), repo, "")
+		none, err := agentContext{store: store}.Folders(t.Context(), repo, "", nil)
 		require.NoError(t, err)
 		assert.NotNil(t, none.Dirs)
 		assert.Empty(t, none.Dirs)
 		assert.Empty(t, none.Note)
+	})
+}
+
+// AGT-044: a console's own folders come after the workspace's, under the same rules.
+func TestAConsolesOwnFoldersJoinTheWorkspaces(t *testing.T) {
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	store := workspaces.NewStore(db, storage.SystemClock{})
+	ws, err := store.CreateWorkspace(t.Context(), "Flow", "folder", "teal", nil)
+	require.NoError(t, err)
+
+	repo, shared, mine, written := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	_, err = store.UpsertContextFolder(t.Context(), nil, workspaces.ContextFolder{WorkspaceID: ws.ID, Path: shared, Purpose: "Architecture", Enabled: true})
+	require.NoError(t, err)
+	gone := filepath.Join(t.TempDir(), "gone")
+	own := []extradirs.Dir{
+		{Path: mine},
+		{Path: written, Writable: true},
+		{Path: shared, Writable: true}, // the workspace's already: it stays as the workspace has it
+		{Path: mine},                   // twice
+		{Path: gone},
+		{Path: filepath.Join(repo, "sub")},
+	}
+	require.NoError(t, os.Mkdir(filepath.Join(repo, "sub"), 0o700))
+
+	grant, err := agentContext{store: store}.Folders(t.Context(), repo, ws.ID, own)
+	require.NoError(t, err)
+	assert.Equal(t, []extradirs.Dir{{Path: shared}, {Path: mine}, {Path: written, Writable: true}}, grant.Dirs)
+	assert.ElementsMatch(t, []terminal.SkippedFolder{
+		{Path: gone, Reason: "missing"}, {Path: filepath.Join(repo, "sub"), Reason: "inside"},
+	}, grant.Skipped)
+	assert.Contains(t, grant.Note, mine+" — added for this console (read only")
+	assert.Contains(t, grant.Note, written+" — added for this console (you may change files in it)")
+
+	t.Run("with no workspace they are all there is", func(t *testing.T) {
+		grant, err := agentContext{store: store}.Folders(t.Context(), repo, "", own[:1])
+		require.NoError(t, err)
+		assert.Equal(t, []extradirs.Dir{{Path: mine}}, grant.Dirs)
+		assert.Empty(t, grant.Protected)
+	})
+
+	t.Run("an unattended turn is handed none of them", func(t *testing.T) {
+		grant, err := grantFolders(t.Context(), store, ws.ID, repo, nil)
+		require.NoError(t, err)
+		assert.Equal(t, []extradirs.Dir{{Path: shared}}, grant.Dirs)
+	})
+
+	t.Run("a folder no agent may be handed is refused, and says which", func(t *testing.T) {
+		home, err := os.UserHomeDir()
+		require.NoError(t, err)
+		for name, test := range map[string]struct {
+			path string
+			want error
+		}{
+			"the home":    {home, workspaces.ErrContextFolderTooWide},
+			"credentials": {filepath.Join(home, ".ssh"), workspaces.ErrContextFolderCredentials},
+			"not a path":  {"docs", workspaces.ErrContextFolderPath},
+		} {
+			t.Run(name, func(t *testing.T) {
+				if _, statErr := os.Stat(test.path); errors.Is(test.want, workspaces.ErrContextFolderCredentials) && statErr != nil {
+					t.Skip("no such folder on this machine")
+				}
+				_, err := agentContext{store: store}.Folders(t.Context(), repo, ws.ID, []extradirs.Dir{{Path: test.path}})
+				require.ErrorIs(t, err, test.want)
+				assert.Contains(t, err.Error(), test.path)
+			})
+		}
 	})
 }

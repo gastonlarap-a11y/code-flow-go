@@ -128,6 +128,9 @@ type Registry struct {
 	// antigravityHome is agy's own folder — its saved settings and its history — which an
 	// Antigravity console is resumed and held by; "" reads neither.
 	antigravityHome string
+	// claudeProjects is where Claude Code keeps its conversations, which a Claude console is
+	// resumed from by id (AGT-043); "" leaves `--continue` as typed.
+	claudeProjects string
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -163,10 +166,20 @@ func (r *Registry) protects(command string) bool {
 	return r.hooks.enabled() && (hookable(command) || agyHoldable(command)) && runtime.GOOS != "windows"
 }
 
+// namesFolders reports whether a console started with command is handed its folders in its
+// settings rather than on its line (AGT-045): one that carries the settings its hooks come in.
+func (r *Registry) namesFolders(command string) bool {
+	return r.hooks.enabled() && hookable(command)
+}
+
 // UseAntigravityHome names agy's own folder (AntigravityHome). Call it once, before any session is
 // opened. Without it an Antigravity console is still started: `--continue` stays as it was typed,
 // and its settings carry CodeFlow's rules without the person's saved ones beside them.
 func (r *Registry) UseAntigravityHome(dir string) { r.antigravityHome = dir }
+
+// UseClaudeProjects names the folder Claude Code keeps its conversations in (ClaudeProjects). Call
+// it once, before any session is opened. Without it a Claude console's `--continue` stays as typed.
+func (r *Registry) UseClaudeProjects(dir string) { r.claudeProjects = dir }
 
 // agyFile is the path of one of agy's own files, "" when its folder was not named.
 func (r *Registry) agyFile(name string) string {
@@ -180,6 +193,12 @@ func (r *Registry) agyFile(name string) string {
 // Antigravity, the conversation of that folder rather than agy's most recent one (AGT-010).
 func (r *Registry) resumed(command, cwd string) string {
 	return agyResume(command, cwd, r.agyFile(agyHistoryFile))
+}
+
+// resumedIn is the same for a console that knows which conversation was its own: Claude is told
+// that one by id rather than left to take its folder's latest (AGT-043).
+func (r *Registry) resumedIn(command, cwd, session string) string {
+	return claudeResume(r.resumed(command, cwd), cwd, session, r.claudeProjects)
 }
 
 // OnAgentTurn has fn told each time an agent says a turn began in one of the consoles (AGT-027),
@@ -290,7 +309,7 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 		// Held, not the workspace's list alone: a console opened with no workspace context still
 		// asks before it records or sends anything (AGT-039).
 		ask := protected.ClaudeRules(protected.Held(opts.Protected))
-		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir, extradirs.ClaudeDeny(opts.Folders), ask); hookErr == nil {
+		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir, extradirs.ClaudeDeny(opts.Folders), ask, opts.Folders); hookErr == nil {
 			typed, hookDir = hooked, dir
 			// Names a folder, not a credential (SEC-007): it is how the tools an agent is handed
 			// find the console they were called from.

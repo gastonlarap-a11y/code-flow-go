@@ -21,25 +21,81 @@ export function toneFor(percent: number | null): UsageTone {
   return "success";
 }
 
-/**
- * What the collapsed pill shows: the single most pressing thing measured.
- *
- * The highest share of any learned ceiling, because that is the number that decides whether
- * somebody is about to be cut off mid-task. When nothing has a ceiling yet there is no percentage
- * to show at all, and the pill falls back to the resting state rather than inventing one.
- */
-export function headline(snapshot: UsageSnapshot | null): { percent: number | null; tone: UsageTone } {
-  if (snapshot === null) return { percent: null, tone: "neutral" };
+/** Which window of a provider a number belongs to. */
+export type HeadlineWindow = "session" | "week";
 
-  let highest: number | null = null;
-  for (const provider of snapshot.providers) {
-    for (const window of [provider.session, provider.week]) {
-      if (window?.percent == null) continue;
-      if (highest === null || window.percent > highest) highest = window.percent;
+/**
+ * What the person asked the collapsed pill to show (the `usage_headline` setting): one provider's
+ * window, or the highest of several. `any` is every provider, `highest` either window.
+ */
+export interface HeadlineChoice {
+  provider: string;
+  window: HeadlineWindow | "highest";
+}
+
+/** Claude's open session: the limit that is spent and given back within a working day. */
+export const DEFAULT_HEADLINE: HeadlineChoice = { provider: "claude", window: "session" };
+
+export const HEADLINE_KEY = "usage_headline";
+export const ANY_PROVIDER = "any";
+const HEADLINE_WINDOWS: readonly HeadlineChoice["window"][] = ["session", "week", "highest"];
+
+/** Reads the stored `provider:window`; anything else is the default. */
+export function parseHeadline(stored: string | null | undefined): HeadlineChoice {
+  const [provider = "", window = ""] = (stored ?? "").trim().toLowerCase().split(":");
+  // A cast only to ask the list whether it holds the word; the answer narrows it.
+  const known = HEADLINE_WINDOWS.find((w) => w === window);
+  if (!/^[a-z0-9_-]+$/.test(provider) || !known) return DEFAULT_HEADLINE;
+  return { provider, window: known };
+}
+
+export const serializeHeadline = (choice: HeadlineChoice) => `${choice.provider}:${choice.window}`;
+
+/** What the pill's number is a share of, so it can say so: null when it shows none. */
+export interface HeadlineSource {
+  provider: string;
+  window: HeadlineWindow;
+}
+
+function highestOf(
+  providers: readonly UsageProvider[],
+  windows: readonly HeadlineWindow[],
+): { percent: number; source: HeadlineSource } | null {
+  let highest: { percent: number; source: HeadlineSource } | null = null;
+  for (const provider of providers) {
+    for (const window of windows) {
+      const percent = provider[window]?.percent;
+      if (percent == null) continue;
+      if (highest === null || percent > highest.percent) highest = { percent, source: { provider: provider.provider, window } };
     }
   }
+  return highest;
+}
 
-  return { percent: highest, tone: toneFor(highest) };
+/**
+ * What the collapsed pill shows: the window the person chose — Claude's open session unless they
+ * say otherwise.
+ *
+ * When that window has no percentage — the provider is not installed, or reports none — the pill
+ * falls back to the highest share of any ceiling, the number that decides whether somebody is
+ * about to be cut off mid-task, rather than going blank beside limits that are being spent. When
+ * nothing has a ceiling at all there is no percentage to show, and the pill rests rather than
+ * inventing one. `source` says which window the number is, since it may not be the one asked for.
+ */
+export function headline(
+  snapshot: UsageSnapshot | null,
+  choice: HeadlineChoice = DEFAULT_HEADLINE,
+): { percent: number | null; tone: UsageTone; source: HeadlineSource | null } {
+  if (snapshot === null) return { percent: null, tone: "neutral", source: null };
+
+  const both: readonly HeadlineWindow[] = ["session", "week"];
+  const chosen = highestOf(
+    snapshot.providers.filter((p) => choice.provider === ANY_PROVIDER || p.provider === choice.provider),
+    choice.window === "highest" ? both : [choice.window],
+  );
+  const shown = chosen ?? highestOf(snapshot.providers, both);
+
+  return { percent: shown?.percent ?? null, tone: toneFor(shown?.percent ?? null), source: shown?.source ?? null };
 }
 
 /** Whether a provider has anything at all to draw, so an empty row is never rendered. */

@@ -5,7 +5,11 @@ import { translate } from "../../state/languageStore";
 import type { Project, Workspace } from "../../types/domain";
 
 // The one module that reaches Go; nothing here should. The usage pill polls it on mount.
-vi.mock("../../lib/ipc/commands", () => ({ usageSnapshot: vi.fn(() => new Promise(() => {})) }));
+// The usage pill asks for its measurements and for which window it shows; neither answers here.
+vi.mock("../../lib/ipc/commands", () => ({
+  usageSnapshot: vi.fn(() => new Promise(() => {})),
+  getSetting: vi.fn(() => new Promise(() => {})),
+}));
 
 const { useWorkspaceStore } = await import("../../state/workspaceStore");
 const { useRepoStore } = await import("../../state/repoStore");

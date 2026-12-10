@@ -1,4 +1,4 @@
-// Package agentcli keeps the agents' CLIs up to date (CLI-001…CLI-006).
+// Package agentcli keeps the agents' CLIs up to date (CLI-001…CLI-007).
 //
 // The person installs claude, codex, agy or opencode themselves; this finds which installer each
 // came from, reads the version it runs and the latest one published, and updates it with that same
@@ -76,6 +76,10 @@ type Status struct {
 	SelfUpdating bool `json:"self_updating"`
 	// CanUpdate: there is a command to update this install.
 	CanUpdate bool `json:"can_update"`
+	// OtherInstalls are other copies of the same CLI on the search path, each a different install
+	// from Path (CLI-007): a shell that orders its path differently runs one of those, so what is
+	// read and updated here may not be what a console runs. Never nil.
+	OtherInstalls []string `json:"other_installs"`
 }
 
 // Result is what an update did.
@@ -96,7 +100,10 @@ type Service struct {
 	Find func(binary string) (string, bool)
 	// Resolve follows symlinks, so a shim on the search path names the install behind it.
 	Resolve func(path string) (string, error)
-	Run     Runner
+	// All answers every place a binary is found on the search path, the one Find answers first
+	// (ai.FindAllOnPath). Nil: no other install is looked for.
+	All func(binary string) []string
+	Run Runner
 	// Registry is the npm registry's base URL.
 	Registry string
 	HTTP     *http.Client
@@ -122,7 +129,7 @@ func (s *Service) Statuses(ctx context.Context) []Status {
 }
 
 func (s *Service) status(ctx context.Context, cli CLI) Status {
-	st := Status{ID: cli.ID, Name: cli.Name}
+	st := Status{ID: cli.ID, Name: cli.Name, OtherInstalls: []string{}}
 	path, found := s.Find(cli.Binary)
 	if !found {
 		return st
@@ -133,6 +140,7 @@ func (s *Service) status(ctx context.Context, cli CLI) Status {
 	if resolved, err := s.Resolve(path); err == nil {
 		real = resolved
 	}
+	st.OtherInstalls = s.otherInstalls(cli.Binary, real)
 	st.Method = methodOf(real)
 	st.SelfUpdating = cli.SelfUpdating && st.Method == MethodNative
 	st.CanUpdate = updateCommand(cli, st.Method, path, real, s.Find) != nil
@@ -142,6 +150,29 @@ func (s *Service) status(ctx context.Context, cli CLI) Status {
 		st.Outdated = st.Version != "" && newer(latest, st.Version)
 	}
 	return st
+}
+
+// otherInstalls are the places binary is found that are not the install at real (CLI-007): each
+// resolved, so a second shim onto the same install is not counted, and each install named once by
+// the path it was found at. Never nil.
+func (s *Service) otherInstalls(binary, real string) []string {
+	others := []string{}
+	if s.All == nil {
+		return others
+	}
+	seen := map[string]bool{real: true}
+	for _, path := range s.All(binary) {
+		resolved := path
+		if r, err := s.Resolve(path); err == nil {
+			resolved = r
+		}
+		if seen[resolved] {
+			continue
+		}
+		seen[resolved] = true
+		others = append(others, path)
+	}
+	return others
 }
 
 // Update runs the update for one CLI with the installer it came from. One at a time: two installers
@@ -226,7 +257,13 @@ func brewName(real string) string {
 func updateCommand(cli CLI, method, path, real string, find func(string) (string, bool)) []string {
 	switch method {
 	case MethodNpm:
-		npm, ok := find("npm")
+		// The npm beside the binary first: `npm install -g` writes into the prefix of the npm that
+		// runs it, and with two Node installs the first npm on the path may belong to the other one
+		// — the update would then land in an install nobody asked about (CLI-007).
+		npm, ok := find(filepath.Join(filepath.Dir(path), "npm"))
+		if !ok {
+			npm, ok = find("npm")
+		}
 		if !ok || cli.Package == "" {
 			return nil
 		}

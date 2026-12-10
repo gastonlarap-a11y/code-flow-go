@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -113,7 +114,7 @@ func TestAConsoleIsToldTheAgentItWorksAs(t *testing.T) {
 
 	for _, cli := range []string{"claude", "codex"} {
 		t.Run(cli, func(t *testing.T) {
-			command, extras, err := withContext(t.Context(), source, cli, "/w", "ws-1", "a-1")
+			command, extras, err := withContext(t.Context(), source, cli, "/w", "ws-1", "a-1", nil, true)
 			require.NoError(t, err)
 			file := extras.InstructionsFile
 			if cli == "codex" {
@@ -134,7 +135,7 @@ func TestAConsoleIsToldTheAgentItWorksAs(t *testing.T) {
 	}
 
 	t.Run("an agent that is gone leaves the folder's own file", func(t *testing.T) {
-		_, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "gone")
+		_, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "gone", nil, true)
 		require.NoError(t, err)
 		assert.Equal(t, source.InstructionsPath("")+".md", extras.InstructionsFile)
 		raw, err := os.ReadFile(extras.InstructionsFile)
@@ -161,8 +162,17 @@ func (f fakeSource) EnabledSkills(context.Context, string) ([]string, error) {
 	return []string{"review"}, nil
 }
 func (f fakeSource) SkillsPath(string) string { return f.skillsDir }
-func (f fakeSource) Folders(context.Context, string, string) (FolderGrant, error) {
-	return f.folders, nil
+func (f fakeSource) Folders(_ context.Context, _, workspaceID string, own []extradirs.Dir) (FolderGrant, error) {
+	grant := f.folders
+	if workspaceID == "" {
+		grant = FolderGrant{}
+	}
+	// The console's own after the workspace's, each with a line in the note (AGT-044).
+	for _, folder := range own {
+		grant.Dirs = append(slices.Clone(grant.Dirs), folder)
+		grant.Note = strings.TrimSpace(grant.Note + "\nOWN " + folder.Path)
+	}
+	return grant, nil
 }
 
 // The preview types what a launch would, and writes nothing to get there.
@@ -172,13 +182,13 @@ func TestThePreviewMatchesTheLaunchWithoutWritingAnything(t *testing.T) {
 			dir := t.TempDir()
 			source := fakeSource{dir: dir, instructions: "Be brief.", skillsDir: filepath.Join(dir, "skills")}
 
-			preview, err := previewContext(t.Context(), source, cli+" --flag", "/w", "ws-1", false)
+			preview, err := previewContext(t.Context(), source, cli+" --flag", "/w", "ws-1", nil, true, false)
 			require.NoError(t, err)
 			entries, err := os.ReadDir(dir)
 			require.NoError(t, err)
 			assert.Empty(t, entries, "a preview writes nothing")
 
-			launched, _, err := withContext(t.Context(), source, cli+" --flag", "/w", "ws-1", "")
+			launched, _, err := withContext(t.Context(), source, cli+" --flag", "/w", "ws-1", "", nil, true)
 			require.NoError(t, err)
 			assert.Equal(t, launched, preview.Command)
 			assert.Equal(t, []string{"review"}, preview.Skills)
@@ -195,7 +205,7 @@ func TestThePreviewMatchesTheLaunchWithoutWritingAnything(t *testing.T) {
 	}
 
 	t.Run("a command that takes no context is answered as is", func(t *testing.T) {
-		preview, err := previewContext(t.Context(), fakeSource{dir: t.TempDir()}, "opencode", "/w", "ws-1", true)
+		preview, err := previewContext(t.Context(), fakeSource{dir: t.TempDir()}, "opencode", "/w", "ws-1", nil, true, true)
 		require.NoError(t, err)
 		assert.Equal(t, AgentPreview{
 			Command: "opencode", Servers: []string{}, SkippedServers: []string{}, Skills: []string{},
@@ -217,8 +227,8 @@ func TestContextFoldersReachEachCLIInItsOwnWay(t *testing.T) {
 	}{
 		{"claude gets one flag with every folder", "claude --continue", ConsoleExtras{Folders: folders},
 			`claude --add-dir '/work/docs' '/work/it'\''s notes' --continue`},
-		{"the staged skills go first in the same flag", "claude", ConsoleExtras{Folders: folders, SkillsDir: "/a/skills"},
-			`claude --add-dir '/a/skills' '/work/docs' '/work/it'\''s notes'`},
+		{"the staged skills are a plugin, ahead of the folders", "claude", ConsoleExtras{Folders: folders, SkillsDir: "/a/skills"},
+			`claude --plugin-dir '/a/skills' --add-dir '/work/docs' '/work/it'\''s notes'`},
 		{"codex is granted only what it may write to", "codex resume --last", ConsoleExtras{Folders: folders},
 			`codex --add-dir '/work/it'\''s notes' resume --last`},
 		{"codex with nothing writable gets no flag", "codex", ConsoleExtras{Folders: folders[:1]}, "codex"},
@@ -244,7 +254,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 
 	t.Run("after the workspace's own instructions", func(t *testing.T) {
 		source := fakeSource{dir: t.TempDir(), instructions: "Be brief.", folders: grant}
-		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
+		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "", nil, true)
 		require.NoError(t, err)
 		assert.Equal(t, grant.Dirs, extras.Folders, "what the console's settings then protect")
 		assert.Contains(t, command, "--add-dir '/work/docs'")
@@ -257,7 +267,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 
 	t.Run("a workspace with folders and no instructions still says so", func(t *testing.T) {
 		source := fakeSource{dir: t.TempDir(), folders: grant}
-		command, _, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
+		command, _, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "", nil, true)
 		require.NoError(t, err)
 		assert.Contains(t, command, "--append-system-prompt-file")
 
@@ -272,7 +282,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 			Skipped: grant.Skipped,
 			Note:    grant.Note,
 		}}
-		preview, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", true)
+		preview, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", nil, true, true)
 		require.NoError(t, err)
 		assert.Equal(t, []PreviewFolder{
 			{Path: "/work/docs", Protected: true},
@@ -282,7 +292,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 		assert.False(t, preview.Instructions, "the workspace wrote none of its own")
 		assert.Contains(t, preview.Command, "--append-system-prompt-file", "the note still needs its file")
 
-		unprotected, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", false)
+		unprotected, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", nil, true, false)
 		require.NoError(t, err)
 		assert.False(t, unprotected.ContextFolders[0].Protected, "held to reading by its instructions alone")
 	})
@@ -294,7 +304,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 			Dirs: []extradirs.Dir{}, Skipped: []SkippedFolder{}, Protected: []string{"terraform apply *"},
 		}}
 
-		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
+		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "", nil, true)
 		require.NoError(t, err)
 		// AGT-039: recording and sending the work come first, in every workspace.
 		held := []string{"git commit *", "git push *", "terraform apply *"}
@@ -305,12 +315,12 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 		assert.Contains(t, string(raw), "PROTECTED COMMANDS\n")
 		assert.Contains(t, string(raw), "- git commit *\n- git push *\n- terraform apply *\n")
 
-		preview, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", true)
+		preview, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", nil, true, true)
 		require.NoError(t, err)
 		assert.Equal(t, held, preview.ProtectedCommands)
 		assert.True(t, preview.ProtectedEnforced)
 
-		told, err := previewContext(t.Context(), source, "codex", "/w", "ws-1", false)
+		told, err := previewContext(t.Context(), source, "codex", "/w", "ws-1", nil, true, false)
 		require.NoError(t, err)
 		assert.Equal(t, held, told.ProtectedCommands)
 		assert.False(t, told.ProtectedEnforced, "Codex is only told")
@@ -320,7 +330,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 	// commit or a push, and says so to whichever engine it is.
 	t.Run("a workspace that lists none still keeps recording and sending to the person", func(t *testing.T) {
 		source := fakeSource{dir: t.TempDir()}
-		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
+		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "", nil, true)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"git commit *", "git push *"}, extras.Protected)
 		assert.Contains(t, command, "--append-system-prompt-file")
@@ -328,7 +338,7 @@ func TestTheFoldersNoteRidesWithTheInstructions(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, strings.TrimSpace(heldNote)+"\n", string(raw))
 
-		preview, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", true)
+		preview, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", nil, true, true)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"git commit *", "git push *"}, preview.ProtectedCommands)
 		assert.True(t, preview.ProtectedEnforced)
@@ -348,7 +358,7 @@ func TestInstructionsAndSkillsReachEachCLIInItsOwnWay(t *testing.T) {
 		want    string
 	}{
 		{"claude takes both as flags", "claude --continue",
-			"claude --append-system-prompt-file '/a/instr.md' --add-dir '/a/skills' --continue"},
+			"claude --append-system-prompt-file '/a/instr.md' --plugin-dir '/a/skills' --continue"},
 		{"codex substitutes the TOML file into one -c override", "codex resume --last",
 			`codex -c "developer_instructions=$(cat '/a/it'\''s.toml')" resume --last`},
 		{"anything else is left alone", "opencode", "opencode"},
@@ -372,7 +382,7 @@ func TestAntigravityIsHandedItsContextItsOwnWay(t *testing.T) {
 		folders: FolderGrant{Dirs: []extradirs.Dir{{Path: "/work/docs"}}, Note: "CONTEXT FOLDERS\n/work/docs"},
 	}
 
-	command, extras, err := withContext(t.Context(), source, "agy", "/w", "ws-1", "a-1")
+	command, extras, err := withContext(t.Context(), source, "agy", "/w", "ws-1", "a-1", nil, true)
 
 	require.NoError(t, err)
 	assert.Equal(t, "agy --add-dir '/work/docs'", command, "no server and no instructions on the line")
@@ -386,7 +396,7 @@ func TestAntigravityIsHandedItsContextItsOwnWay(t *testing.T) {
 	assert.Empty(t, entries, "nothing is written for it before the session has a folder")
 
 	t.Run("the preview says what it gets and what it does not", func(t *testing.T) {
-		preview, err := previewContext(t.Context(), source, "agy", "/w", "ws-1", true)
+		preview, err := previewContext(t.Context(), source, "agy", "/w", "ws-1", nil, true, true)
 
 		require.NoError(t, err)
 		assert.Equal(t, "agy --add-dir '/work/docs'", preview.Command)
@@ -403,7 +413,7 @@ func TestAntigravityIsHandedItsContextItsOwnWay(t *testing.T) {
 		assert.False(t, extras.OpeningWaitsForTask)
 		assert.Equal(t, extras.Opening, extras.openingFor(""), "instructions are worth a message of their own")
 
-		_, bare, err := withContext(t.Context(), fakeSource{dir: t.TempDir()}, "agy", "/w", "ws-1", "")
+		_, bare, err := withContext(t.Context(), fakeSource{dir: t.TempDir()}, "agy", "/w", "ws-1", "", nil, true)
 		require.NoError(t, err)
 		assert.Contains(t, bare.Opening, "PROTECTED COMMANDS")
 		assert.True(t, bare.OpeningWaitsForTask)
@@ -412,7 +422,7 @@ func TestAntigravityIsHandedItsContextItsOwnWay(t *testing.T) {
 	})
 
 	t.Run("a conversation picked up is not told again", func(t *testing.T) {
-		preview, err := previewContext(t.Context(), source, "agy --conversation abc12345", "/w", "ws-1", true)
+		preview, err := previewContext(t.Context(), source, "agy --conversation abc12345", "/w", "ws-1", nil, true, true)
 
 		require.NoError(t, err)
 		assert.True(t, preview.InstructionsSkipped)
@@ -425,7 +435,7 @@ func TestTheInstructionsNeverReachTheCommandLine(t *testing.T) {
 	for _, cli := range []string{"claude", "codex"} {
 		t.Run(cli, func(t *testing.T) {
 			source := fakeSource{dir: t.TempDir(), instructions: secretish}
-			command, _, err := withContext(t.Context(), source, cli, "/w", "ws-1", "")
+			command, _, err := withContext(t.Context(), source, cli, "/w", "ws-1", "", nil, true)
 			require.NoError(t, err)
 			assert.NotContains(t, command, "Never push")
 
@@ -473,7 +483,7 @@ func TestTheConfigurationFileIsReadableByItsOwnerOnly(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte("{}"), 0o644)) // left wider by something before
 
-	command, _, err := withContext(t.Context(), source, "claude", "/w", "", "")
+	command, _, err := withContext(t.Context(), source, "claude", "/w", "", "", nil, true)
 	require.NoError(t, err)
 	assert.Contains(t, command, "--mcp-config")
 
@@ -492,7 +502,7 @@ func TestTheConfigurationFileIsReadableByItsOwnerOnly(t *testing.T) {
 func TestAConsoleInAWorktreeIsToldToFollowItsBase(t *testing.T) {
 	t.Run("with a recorded base, last", func(t *testing.T) {
 		source := fakeSource{dir: t.TempDir(), instructions: "Be brief.", base: "main"}
-		_, _, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
+		_, _, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "", nil, true)
 		require.NoError(t, err)
 		raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
 		require.NoError(t, err)
@@ -504,11 +514,81 @@ func TestAConsoleInAWorktreeIsToldToFollowItsBase(t *testing.T) {
 
 	t.Run("without one, nothing", func(t *testing.T) {
 		source := fakeSource{dir: t.TempDir(), instructions: "Be brief."}
-		_, _, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "")
+		_, _, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "", nil, true)
 		require.NoError(t, err)
 		raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
 		require.NoError(t, err)
 		assert.NotContains(t, string(raw), "worktree was made from")
 		assert.Empty(t, baseNote(""))
+	})
+}
+
+// AGT-044: a console's own folders are handed over with the workspace's context or without it.
+func TestAConsolesOwnFoldersAreHandedOver(t *testing.T) {
+	own := []extradirs.Dir{{Path: "/work/mine"}, {Path: "/work/notes", Writable: true}}
+	workspace := FolderGrant{Dirs: []extradirs.Dir{{Path: "/work/docs"}}, Note: "CONTEXT FOLDERS\n- /work/docs"}
+
+	t.Run("after the workspace's, in one flag and one note", func(t *testing.T) {
+		source := fakeSource{dir: t.TempDir(), folders: workspace}
+		command, extras, err := withContext(t.Context(), source, "claude --continue", "/w", "ws-1", "", own, true)
+		require.NoError(t, err)
+		assert.Contains(t, command, "--add-dir '/work/docs' '/work/mine' '/work/notes'")
+		assert.Equal(t, []extradirs.Dir{{Path: "/work/docs"}, {Path: "/work/mine"}, {Path: "/work/notes", Writable: true}}, extras.Folders,
+			"what the console's settings then protect")
+
+		raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
+		require.NoError(t, err)
+		assert.Contains(t, string(raw), "OWN /work/mine")
+	})
+
+	t.Run("without the workspace's context they are all it is handed", func(t *testing.T) {
+		source := fakeSource{dir: t.TempDir(), instructions: "Be brief.", skillsDir: "/skills", folders: workspace, agents: map[string]string{"a-1": "Lead."}}
+		command, extras, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "a-1", own, false)
+		require.NoError(t, err)
+		assert.Equal(t, own, extras.Folders)
+		assert.Empty(t, extras.Protected, "held to nothing of a workspace's")
+		assert.Empty(t, extras.SkillsDir)
+		assert.Contains(t, command, "--add-dir '/work/mine' '/work/notes'")
+		assert.NotContains(t, command, "--mcp-config")
+		assert.NotContains(t, command, "/work/docs")
+
+		raw, err := os.ReadFile(source.InstructionsPath("") + ".md")
+		require.NoError(t, err)
+		assert.Equal(t, "OWN /work/mine\nOWN /work/notes\n", string(raw), "nothing of the workspace's, nor of its agent")
+	})
+
+	t.Run("each CLI takes them its own way", func(t *testing.T) {
+		source := fakeSource{dir: t.TempDir()}
+		codex, _, err := withContext(t.Context(), source, "codex", "/w", "", "", own, false)
+		require.NoError(t, err)
+		assert.Contains(t, codex, "--add-dir '/work/notes'")
+		assert.NotContains(t, codex, "/work/mine", "Codex reads outside its folder without being told")
+
+		agy, _, err := withContext(t.Context(), source, "agy", "/w", "", "", own, false)
+		require.NoError(t, err)
+		assert.Contains(t, agy, "--add-dir '/work/mine'")
+		assert.Contains(t, agy, "--add-dir '/work/notes'")
+	})
+
+	t.Run("the preview shows them, and types the same line", func(t *testing.T) {
+		source := fakeSource{dir: t.TempDir(), folders: workspace}
+		preview, err := previewContext(t.Context(), source, "claude", "/w", "ws-1", own, false, true)
+		require.NoError(t, err)
+		assert.Equal(t, []PreviewFolder{
+			{Path: "/work/mine", Protected: true}, {Path: "/work/notes", Writable: true},
+		}, preview.ContextFolders)
+		assert.Empty(t, preview.Servers)
+		assert.Empty(t, preview.ProtectedCommands)
+
+		launched, _, err := withContext(t.Context(), source, "claude", "/w", "ws-1", "", own, false)
+		require.NoError(t, err)
+		assert.Equal(t, launched, preview.Command)
+	})
+
+	t.Run("none, and nothing changes", func(t *testing.T) {
+		command, extras, err := withContext(t.Context(), fakeSource{dir: t.TempDir()}, "claude", "/w", "", "", nil, false)
+		require.NoError(t, err)
+		assert.Equal(t, "claude", command)
+		assert.Empty(t, extras.Folders)
 	})
 }

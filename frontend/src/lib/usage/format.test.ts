@@ -7,6 +7,8 @@ import {
   formatDuration,
   formatTokens,
   headline,
+  parseHeadline,
+  serializeHeadline,
   minutesUntil,
   minutesUntilExhausted,
   toneFor,
@@ -54,27 +56,48 @@ describe("tone", () => {
 });
 
 describe("what the collapsed pill says", () => {
-  test("the highest share of any ceiling, because that is what cuts you off first", () => {
-    const result = headline(
-      snapshot([
-        { provider: "claude", state: "measured", plan: "pro", session: window({ percent: 40 }), week: null },
-        { provider: "codex", state: "measured", plan: "", session: window({ percent: 82 }), week: null },
-      ]),
-    );
+  const both = snapshot([
+    { provider: "claude", state: "measured", plan: "pro", session: window({ percent: 10 }), week: window({ percent: 95 }) },
+    { provider: "codex", state: "measured", plan: "", session: window({ percent: 82 }), week: null },
+  ]);
 
-    expect(result.percent).toBe(82);
-    expect(result.tone).toBe("warning");
+  test("Claude's open session unless told otherwise, whatever else is higher", () => {
+    const result = headline(both);
+
+    expect(result.percent).toBe(10);
+    expect(result.tone).toBe("success");
+    expect(result.source).toEqual({ provider: "claude", window: "session" });
   });
 
-  test("the week counts too, not only the open block", () => {
-    const result = headline(
-      snapshot([
-        { provider: "claude", state: "measured", plan: "pro", session: window({ percent: 10 }), week: window({ percent: 95 }) },
-      ]),
-    );
+  test("the window and the provider the person chose", () => {
+    expect(headline(both, { provider: "claude", window: "week" })).toMatchObject({ percent: 95, tone: "danger" });
+    expect(headline(both, { provider: "codex", window: "session" }).percent).toBe(82);
+    expect(headline(both, { provider: "claude", window: "highest" }).source).toEqual({ provider: "claude", window: "week" });
+    expect(headline(both, { provider: "any", window: "session" }).source).toEqual({ provider: "codex", window: "session" });
+  });
+
+  test("the highest share of any ceiling when asked for it, because that is what cuts you off first", () => {
+    const result = headline(both, { provider: "any", window: "highest" });
 
     expect(result.percent).toBe(95);
-    expect(result.tone).toBe("danger");
+    expect(result.source).toEqual({ provider: "claude", window: "week" });
+  });
+
+  test("a chosen window with nothing to say gives way to the highest, and says which it is", () => {
+    const result = headline(both, { provider: "codex", window: "week" });
+
+    expect(result.percent).toBe(95);
+    expect(result.source).toEqual({ provider: "claude", window: "week" });
+    expect(headline(both, { provider: "gemini", window: "session" }).percent).toBe(95);
+  });
+
+  test("the setting is read as provider:window, and anything else is the default", () => {
+    expect(parseHeadline("codex:week")).toEqual({ provider: "codex", window: "week" });
+    expect(parseHeadline(" Any:Highest ")).toEqual({ provider: "any", window: "highest" });
+    for (const stored of [null, "", "claude", "claude:month", ":session", "a b:week"]) {
+      expect(parseHeadline(stored)).toEqual({ provider: "claude", window: "session" });
+    }
+    expect(parseHeadline(serializeHeadline({ provider: "gemini", window: "highest" }))).toEqual({ provider: "gemini", window: "highest" });
   });
 
   // Consumption without a ceiling has no percentage, and the pill must not invent one.
@@ -90,7 +113,7 @@ describe("what the collapsed pill says", () => {
   });
 
   test("nothing measured at all is neutral and silent", () => {
-    expect(headline(null)).toEqual({ percent: null, tone: "neutral" });
+    expect(headline(null)).toEqual({ percent: null, tone: "neutral", source: null });
     expect(headline(snapshot([])).percent).toBeNull();
   });
 });

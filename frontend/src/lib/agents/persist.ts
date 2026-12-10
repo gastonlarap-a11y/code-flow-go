@@ -23,6 +23,13 @@ export interface AgentWorktreeRef {
   ofTask?: true;
 }
 
+/** A folder a console is handed beside its own and its workspace's (AGT-044). */
+export interface ConsoleFolder {
+  path: string;
+  /** Whether its agent may change files there; read-only otherwise. */
+  writable: boolean;
+}
+
 export interface AgentSessionRecord {
   /** Stable across runs; the Go session id is not. */
   key: string;
@@ -46,6 +53,14 @@ export interface AgentSessionRecord {
   worktree: AgentWorktreeRef | null;
   /** Whether it is handed the code map and the workspace's MCP servers (AGT-018). */
   repoContext: boolean;
+  /**
+   * The conversation its agent was last in, as the agent names it (AGT-043): what a restart resumes,
+   * so two consoles in one folder each go back to their own. Absent until the agent reports one —
+   * only Claude's hooks do — and in a save from before 3.51.
+   */
+  agentSession?: string | undefined;
+  /** Folders of its own, handed over on every start beside the workspace's (AGT-044); absent for none. */
+  extraFolders?: ConsoleFolder[] | undefined;
   /**
    * The Go session it ran in last, or null when stopped. Only a hint: it is kept on restore when Go
    * still lists that session alive — the renderer reloaded under a running app — and dropped
@@ -113,11 +128,25 @@ function toSession(entry: unknown): AgentSessionRecord | null {
     ...(typeof e.agentId === "string" && e.agentId !== "" && typeof e.agentName === "string" && e.agentName !== "" ? { agentName: e.agentName } : {}),
     ...(typeof e.model === "string" && e.model !== "" ? { model: e.model } : {}),
     ...(typeof e.effort === "string" && e.effort !== "" ? { effort: e.effort } : {}),
+    ...(typeof e.agentSession === "string" && e.agentSession !== "" ? { agentSession: e.agentSession } : {}),
+    ...toFolders(e.extraFolders),
     worktree: toWorktree(e.worktree),
     // Saved before 3.15: off, which is how those consoles ran.
     repoContext: e.repoContext === true,
     sessionId,
   };
+}
+
+function toFolders(value: unknown): { extraFolders?: ConsoleFolder[] } {
+  if (!Array.isArray(value)) return {};
+  const folders: ConsoleFolder[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const f = entry as Record<string, unknown>; // narrowed field by field below
+    if (typeof f.path !== "string" || f.path === "" || folders.some((held) => held.path === f.path)) continue;
+    folders.push({ path: f.path, writable: f.writable === true });
+  }
+  return folders.length > 0 ? { extraFolders: folders } : {};
 }
 
 function toWorktree(value: unknown): AgentWorktreeRef | null {

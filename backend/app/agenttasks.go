@@ -220,7 +220,7 @@ func (w taskWorkplace) Reach(ctx context.Context, repo, dir string) (string, []e
 	if err != nil || workspaceID == "" {
 		return "", nil
 	}
-	grant, err := grantFolders(ctx, w.projects, workspaceID, dir)
+	grant, err := grantFolders(ctx, w.projects, workspaceID, dir, nil)
 	if err != nil || len(grant.Dirs) == 0 {
 		return "", nil
 	}
