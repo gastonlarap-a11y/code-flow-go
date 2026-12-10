@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { monaco } from "../../lib/monacoEditor";
-import { Bug, FileCode, FileSearch, Files, Keyboard, Search, Tags, type LucideIcon } from "lucide-react";
+import { Bug, FileCode, FileSearch, Files, GitBranch, Keyboard, Search, Tags, type LucideIcon } from "lucide-react";
+import { ActivityRail } from "../layout/ActivityRail";
+import { RepoSidePanel } from "../layout/sidebar/RepoSidePanel";
 import { FileTree } from "./FileTree";
 import { FilePalette } from "./FilePalette";
 import { SearchPanel } from "./SearchPanel";
@@ -33,10 +35,8 @@ import { useUiStore } from "../../state/uiStore";
 import { useDebugStore, normalizePath } from "../../state/debugStore";
 import type { TabDrag } from "../../state/tabDragStore";
 import { confirmAction } from "../../state/confirmStore";
-import { ActivePill } from "../common/ActivePill";
 import { IconButton } from "../common/IconButton";
 import { ResizeHandle } from "../common/ResizeHandle";
-import { CARD } from "../common/panelChrome";
 import { EmptyState } from "../common/EmptyState";
 import { useT } from "../../state/languageStore";
 import { pressRailButton, type SidePanel } from "./sidePanel";
@@ -66,6 +66,9 @@ const RAIL_PANELS: { id: SidePanel; icon: LucideIcon; labelKey: TranslationKey }
   { id: "search", icon: Search, labelKey: "editor.searchInProject" },
   { id: "anchors", icon: Tags, labelKey: "anchors.title" },
   { id: "debug", icon: Bug, labelKey: "debug.title" },
+  // The repository's branches, remote, stashes and pull requests, in this same column rather than
+  // a second one beside it (UX-REDESIGN IV.14).
+  { id: "repo", icon: GitBranch, labelKey: "editor.repoPanel" },
 ];
 
 /** The chord Monaco holds for a rail action, already formatted — or `undefined` if it holds none. */
@@ -116,13 +119,14 @@ export function EditorView() {
   const [saving, setSaving] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sidePanel, setSidePanel] = useState<SidePanel>("files");
-  /** The side column folded away, giving its width to the editor. It remembers which panel it
-   * held, so the same rail button opens it as it was. Session-only, like the split. */
-  const [sidePanelOpen, setSidePanelOpen] = useState(true);
+  /** The side column folded away, giving its width to the editor. It is the one side column the
+   * status bar's toggle and ⌘B fold (UX-REDESIGN IV.14), kept across runs; which panel it held is
+   * kept for the session, so the same rail button opens it as it was. */
+  const sidePanelOpen = useUiStore((s) => s.contextPanelOpen);
   const pickSidePanel = (id: SidePanel) => {
     const next = pressRailButton({ panel: sidePanel, open: sidePanelOpen }, id);
     setSidePanel(next.panel);
-    setSidePanelOpen(next.open);
+    if (next.open !== sidePanelOpen) useUiStore.getState().setContextPanelOpen(next.open);
   };
   /** The snapshot being composed, or `null` when the dialog is closed. */
   const [codeSnap, setCodeSnap] = useState<CodeSnapTarget | null>(null);
@@ -435,11 +439,11 @@ export function EditorView() {
       } else if (key === "f" && e.shiftKey) {
         e.preventDefault();
         setSidePanel("search");
-        setSidePanelOpen(true);
+        useUiStore.getState().setContextPanelOpen(true);
       } else if (key === "m" && e.shiftKey) {
         e.preventDefault();
         setSidePanel("anchors");
-        setSidePanelOpen(true);
+        useUiStore.getState().setContextPanelOpen(true);
       } else if (key === "\\") {
         // VS Code's own split binding, so muscle memory carries over.
         e.preventDefault();
@@ -481,6 +485,20 @@ export function EditorView() {
         activePath: g.activePath ? remap(g.activePath) : null,
       })),
     );
+  }, []);
+
+  /** Closes every tab of a file or folder the explorer sent to the trash (FILE-021): the file is
+   * gone from the tree, and a tab still aimed at it would save it back. No "unsaved changes"
+   * question — the person has just confirmed the move, and the trash keeps what was on disk. */
+  const handlePathDeleted = useCallback((path: string) => {
+    const gone = (p: string) => p === path || p.startsWith(`${path}/`);
+    let next = groupsRef.current;
+    for (const group of groupsRef.current) {
+      for (const open of group.paths) if (gone(open)) next = closeTabInGroups(next, group.id, open);
+    }
+    setGroups(next);
+    if (!next.some((g) => g.id === activeGroupIdRef.current)) setActiveGroupId(next[0]!.id);
+    setTabs((prev) => prev.filter((tab) => !gone(tab.path)));
   }, []);
 
   // Splitting (or closing) a group re-divides the row evenly, which is what VS Code does and the
@@ -551,51 +569,49 @@ export function EditorView() {
       <div className="flex min-h-0 flex-1 gap-1.5">
         {/* Activity rail: the panel toggles up top, one-shot actions pinned to the bottom the
             way an editor keeps its settings gear there. */}
-        <div className={`flex w-9 shrink-0 flex-col items-center gap-1 py-1.5 ${CARD}`}>
-          {RAIL_PANELS.map(({ id, icon, labelKey }) => (
-            // The pill and the running-session dot are positioned against this span rather than the
-            // button, so `IconButton` stays the plain primitive it is everywhere else.
-            <span key={id} className="relative flex">
-              {sidePanelOpen && sidePanel === id && <ActivePill layoutId="cf-editor-rail-pill" />}
-              <IconButton
-                label={labelKey}
-                icon={icon}
-                size="md"
-                active={sidePanelOpen && sidePanel === id}
-                // Read, not typed: these chords belong to Monaco, and the rail used to carry them
-                // as a hardcoded suffix that a rebind would have left lying.
-                {...(railChord(labelKey) ? { shortcutLabel: railChord(labelKey)! } : {})}
-                className="relative"
-                onClick={() => pickSidePanel(id)}
-              />
-              {/* A live session is worth seeing from any panel — it's a running process. */}
-              {id === "debug" && debugStatus !== "idle" && (
+        <ActivityRail
+          panels={RAIL_PANELS.map(({ id, icon, labelKey }) => ({
+            id,
+            icon,
+            labelKey,
+            // Read, not typed: these chords belong to Monaco, and the rail used to carry them as a
+            // hardcoded suffix that a rebind would have left lying.
+            shortcutLabel: railChord(labelKey),
+            // A live session is worth seeing from any panel — it's a running process.
+            badge:
+              id === "debug" && debugStatus !== "idle" ? (
                 <span
                   aria-hidden
                   className={`pointer-events-none absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full ${
                     debugStatus === "paused" ? "bg-[var(--cf-warning)]" : "bg-[var(--cf-success)]"
                   }`}
                 />
-              )}
-            </span>
-          ))}
-          {/* Go to file lives here rather than in a strip of its own: it's an action, not a
-              panel, and it has to be reachable with no file open — which the tab bar isn't. */}
-          <IconButton
-            label="editor.goToFile"
-            icon={FileSearch}
-            size="md"
-            {...(railChord("editor.goToFile") ? { shortcutLabel: railChord("editor.goToFile")! } : {})}
-            className="mt-auto"
-            onClick={() => setPaletteOpen(true)}
-          />
-          <IconButton
-            label="shortcuts.title"
-            icon={Keyboard}
-            size="md"
-            onClick={() => useUiStore.getState().toggleShortcutsModal()}
-          />
-        </div>
+              ) : undefined,
+          }))}
+          panel={sidePanel}
+          open={sidePanelOpen}
+          onPick={pickSidePanel}
+          pillId="cf-editor-rail-pill"
+          footer={
+            <>
+              {/* Go to file lives here rather than in a strip of its own: it's an action, not a
+                  panel, and it has to be reachable with no file open — which the tab bar isn't. */}
+              <IconButton
+                label="editor.goToFile"
+                icon={FileSearch}
+                size="md"
+                {...(railChord("editor.goToFile") ? { shortcutLabel: railChord("editor.goToFile")! } : {})}
+                onClick={() => setPaletteOpen(true)}
+              />
+              <IconButton
+                label="shortcuts.title"
+                icon={Keyboard}
+                size="md"
+                onClick={() => useUiStore.getState().toggleShortcutsModal()}
+              />
+            </>
+          }
+        />
         {/* Folded by pressing the rail button of the panel on screen, as in VS Code. */}
         {sidePanelOpen && (
           <>
@@ -627,6 +643,8 @@ export function EditorView() {
                     if (normalized.startsWith(root)) openHit(normalized.slice(root.length), line);
                   }}
                 />
+              ) : sidePanel === "repo" ? (
+                <RepoSidePanel />
               ) : (
                 <FileTree
                   repoPath={project.local_path}
@@ -634,6 +652,7 @@ export function EditorView() {
                   onSelectFile={(path) => void openFile(path)}
                   onOpenFile={(path) => void openFile(path, { pin: true })}
                   onPathMoved={handlePathMoved}
+                  onPathDeleted={handlePathDeleted}
                   changedPaths={changedPaths}
                 />
               )}

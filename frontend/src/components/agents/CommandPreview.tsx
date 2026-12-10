@@ -29,6 +29,7 @@ export function CommandPreview({
   model = "",
   effort = "",
   extraFolders = NO_FOLDERS,
+  planMode = false,
   task,
 }: {
   cwd: string;
@@ -40,27 +41,29 @@ export function CommandPreview({
   effort?: string;
   /** The console's own folders, handed over with or without the context (AGT-044). */
   extraFolders?: readonly ConsoleFolder[];
+  /** The console's agent starts in plan mode (AGT-046). */
+  planMode?: boolean;
   task: string;
 }) {
   const t = useT();
   // Go writes the line whenever it is not the command as the preset has it: with the context, or
-  // on a model or an effort, or with folders of its own — which a console is started on with or
-  // without the context.
-  const asked = withContext || model !== "" || effort !== "" || extraFolders.length > 0;
+  // on a model or an effort, with folders of its own or in plan mode — which a console is started
+  // on with or without the context.
+  const asked = withContext || model !== "" || effort !== "" || extraFolders.length > 0 || planMode;
   const foldersKey = extraFolders.map((f) => `${f.path}:${f.writable}`).join("|");
-  const key = `${cwd}\n${command}\n${workspaceId ?? ""}\n${withContext}\n${model}\n${effort}\n${foldersKey}`;
+  const key = `${cwd}\n${command}\n${workspaceId ?? ""}\n${withContext}\n${model}\n${effort}\n${foldersKey}\n${planMode}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
   useEffect(() => {
     if (!asked) return;
     let alive = true;
-    planAgentCommand(cwd, command, workspaceId, { model, effort, repoContext: withContext, extraFolders })
+    planAgentCommand(cwd, command, workspaceId, { model, effort, repoContext: withContext, extraFolders, planMode })
       .then((preview) => alive && setLoaded({ key, preview }))
       .catch((e: unknown) => alive && setLoaded({ key, error: String(e) }));
     return () => {
       alive = false;
     };
-  }, [cwd, command, workspaceId, withContext, model, effort, extraFolders, asked, key]);
+  }, [cwd, command, workspaceId, withContext, model, effort, extraFolders, planMode, asked, key]);
 
   const current = asked && loaded?.key === key ? loaded : null;
   const base = current && "preview" in current ? current.preview.command : command;

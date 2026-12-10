@@ -46,3 +46,13 @@ func (o *Opener) RevealInFileManager(path string) error {
 	}
 	return a.Env.OpenFileManager(path, false)
 }
+
+// RevealPath opens the folder that holds path in the file manager, with path selected (FILE-022):
+// what the editor's explorer means by "Reveal in Finder" for a file or a folder alike.
+func (o *Opener) RevealPath(path string) error {
+	a := o.app.Load()
+	if a == nil {
+		return errNoWindow
+	}
+	return a.Env.OpenFileManager(path, true)
+}

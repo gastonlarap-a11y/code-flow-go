@@ -61,6 +61,8 @@ export interface AgentSessionRecord {
   agentSession?: string | undefined;
   /** Folders of its own, handed over on every start beside the workspace's (AGT-044); absent for none. */
   extraFolders?: ConsoleFolder[] | undefined;
+  /** Its agent starts in plan mode, on every start (AGT-046); absent for not, and in a save from before 3.51. */
+  planMode?: boolean | undefined;
   /**
    * The Go session it ran in last, or null when stopped. Only a hint: it is kept on restore when Go
    * still lists that session alive — the renderer reloaded under a running app — and dropped
@@ -130,6 +132,7 @@ function toSession(entry: unknown): AgentSessionRecord | null {
     ...(typeof e.effort === "string" && e.effort !== "" ? { effort: e.effort } : {}),
     ...(typeof e.agentSession === "string" && e.agentSession !== "" ? { agentSession: e.agentSession } : {}),
     ...toFolders(e.extraFolders),
+    ...(e.planMode === true ? { planMode: true } : {}),
     worktree: toWorktree(e.worktree),
     // Saved before 3.15: off, which is how those consoles ran.
     repoContext: e.repoContext === true,

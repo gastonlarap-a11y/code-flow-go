@@ -4,6 +4,8 @@ import {
   Code2,
   FileText,
   FolderTree,
+  GitBranch,
+  GitCommitHorizontal,
   List,
   ListMinus,
   ListPlus,
@@ -50,6 +52,17 @@ import { FileRow } from "./FileRow";
 import { ChangesFileTree } from "./ChangesFileTree";
 import { ChangesSelectionBar } from "./ChangesSelectionBar";
 import { UnpushedCommitsSection } from "./UnpushedCommitsSection";
+import { ActivityRail, type RailPanel } from "../layout/ActivityRail";
+import { RepoSidePanel } from "../layout/sidebar/RepoSidePanel";
+import { pressRailButton } from "../editor/sidePanel";
+
+type ChangesSidePanel = "changes" | "repo";
+
+/** What the Changes view's side column can hold. */
+const CHANGES_RAIL: readonly RailPanel<ChangesSidePanel>[] = [
+  { id: "changes", icon: GitCommitHorizontal, labelKey: "changes.changes" },
+  { id: "repo", icon: GitBranch, labelKey: "editor.repoPanel" },
+];
 
 const LIST_MIN = 220;
 const LIST_MAX = 520;
@@ -77,6 +90,10 @@ function firstChangedLine(files: FileDiffInfo[]): number | undefined {
 const NO_ENTRIES: FileStatusEntry[] = [];
 
 export function ChangesPanel() {
+  // The view's one side column (UX-REDESIGN IV.14): shown or folded with the status bar's toggle and
+  // ⌘B, and which panel it holds kept for the session.
+  const sideOpen = useUiStore((s) => s.contextPanelOpen);
+  const [sidePanel, setSidePanel] = useState<ChangesSidePanel>("changes");
   const repoPath = useRepoStore((s) => s.repoPath);
   const status = useRepoStore((s) => s.status);
   const workingDiff = useRepoStore((s) => s.workingDiff);
@@ -407,6 +424,26 @@ export function ChangesPanel() {
           and those conflicts need the same resolution UI. */}
       {(merging || conflicts.length > 0) && <ConflictsBanner />}
       <div className="relative flex min-h-0 flex-1 gap-1.5">
+      {/* One side column, switched by its rail (UX-REDESIGN IV.14): the changes to commit, or the
+          repository's branches, remote, stashes and pull requests — never both side by side. */}
+      <ActivityRail
+        panels={CHANGES_RAIL}
+        panel={sidePanel}
+        open={sideOpen}
+        onPick={(id) => {
+          const next = pressRailButton({ panel: sidePanel, open: sideOpen }, id);
+          setSidePanel(next.panel);
+          if (next.open !== sideOpen) useUiStore.getState().setContextPanelOpen(next.open);
+        }}
+        pillId="cf-changes-rail-pill"
+      />
+      {sideOpen && (
+      <>
+      {sidePanel === "repo" ? (
+        <div style={{ width: listWidth }} className={`flex shrink-0 flex-col overflow-hidden ${CARD}`}>
+          <RepoSidePanel />
+        </div>
+      ) : (
       <div
         style={{ width: listWidth }}
         className={`flex shrink-0 flex-col overflow-hidden ${CARD}`}
@@ -549,6 +586,7 @@ export function ChangesPanel() {
           </Button>
         </div>
       </div>
+      )}
 
       <ResizeHandle
         axis="x"
@@ -558,6 +596,8 @@ export function ChangesPanel() {
         onChange={(w) => setSize("changesListWidth", w)}
         onCommit={(w) => commitSize("changesListWidth", w)}
       />
+      </>
+      )}
 
       <div className={`min-h-0 flex-1 overflow-hidden ${CARD}`}>
         {selection ? (

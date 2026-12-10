@@ -587,11 +587,11 @@ toast.
 **Frontend dependency**: `diagramDeleteDocument`, `confirmAction`.
 **Markers**: none
 
-**Why a command of its own, and why so narrow.** Nothing in this app deleted a file from a
-repository — the Editor's explorer does not, and `backend/files` has no command for it. A general
-"delete this path" handed to the renderer would be a way to delete anything in a repository from a
-view about diagrams; this one can remove a document this module lists and nothing else, which is
-all the button needs.
+**Why a command of its own, and why so narrow.** When this was written nothing in the app deleted a
+file from a repository. The Editor's explorer can now move an entry to the system's trash
+(`trash_path`, FILE-021), behind its own guards; this command stays as it was. It removes a
+document this module lists and nothing else, which is all the button needs, and a view about
+diagrams has no reason to reach for a command that can take any path in a repository.
 
 ### DIAG-021 Where a document goes is chosen, and a document can be moved
 **Implementation**: `frontend/src/lib/documentPath.ts` (`normalizeFolder`, `inFolder`,

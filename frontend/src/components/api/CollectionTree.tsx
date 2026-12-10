@@ -4,7 +4,7 @@ import { Boxes, Copy, FilePlus, FolderPlus, Pencil, Play, Share2, Trash2 } from 
 import { EmptyState } from "../common/EmptyState";
 import { DragGhost } from "../common/DragGhost";
 import { VirtualizedTree } from "../common/VirtualizedTree";
-import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { ContextMenu, type MenuItem } from "../common/ContextMenu";
 import { DraftRow, TreeRow } from "./CollectionTreeRows";
 import { useTreeVirtualizer } from "../../lib/useTreeVirtualizer";
 import { treeIndent } from "../../lib/ui/treeIndent";

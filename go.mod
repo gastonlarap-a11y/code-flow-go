@@ -2,7 +2,7 @@ module github.com/gastonlarap-a11y/code-flow
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/UserNobody14/tree-sitter-dart v0.0.0-20261018035034-0038280b774b

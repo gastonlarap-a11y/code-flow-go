@@ -1,6 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { attentionKind, notifyEnabled } from "./attention";
-import { acceptsInitialTask, contextCliOf, initialTaskFor, shownWithTask, takesRepoContext } from "./context";
+import { acceptsInitialTask, contextCliOf, initialTaskFor, shownWithTask, takesPlanMode, takesRepoContext } from "./context";
+
+describe("a console started in plan mode (AGT-046)", () => {
+  it.each([
+    ["claude", true],
+    ["claude --continue", true],
+    ["/opt/homebrew/bin/claude --model opus", true],
+    ["agy", true],
+    ["agy --continue", true],
+    ["claude -p", false],
+    ["claude mcp list", false],
+    ["agy models", false],
+    ["agy -p hello", false],
+    // Codex has a plan mode but no way to start in it; opencode documents none.
+    ["codex", false],
+    ["opencode", false],
+    ["", false],
+  ])("%j can start in it: %s", (command, want) => {
+    expect(takesPlanMode(command)).toBe(want);
+  });
+});
 
 describe("a console's opening task", () => {
   it.each([

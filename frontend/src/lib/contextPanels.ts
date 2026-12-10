@@ -20,10 +20,13 @@ export type PanelId = "repo" | "api";
 export const MODULE_PANEL: Record<ModuleId, PanelId | null> = {
   home: null,
   graph: "repo",
-  changes: "repo",
+  // Changes and the editor have a side column of their own, switched by their activity rail, and
+  // the repository's contents are one of its panels there: a second column beside it was three
+  // columns before the content (OWN_SIDE_COLUMN).
+  changes: null,
   // The repo panel holds the pull-request list, which is where the PR to review is picked.
   review: "repo",
-  editor: "repo",
+  editor: null,
   // The schema designer carries its own document picker in its toolbar, and the column beside it
   // is where the diagram needs the width. The repo panel would answer a question it is not asking.
   dbml: null,
@@ -46,5 +49,12 @@ export const MODULE_PANEL: Record<ModuleId, PanelId | null> = {
  * for the column says so rather than toggling something nobody can see.
  */
 export function hasContextPanel(view: ModuleId): boolean {
-  return MODULE_PANEL[view] !== null;
+  return MODULE_PANEL[view] !== null || OWN_SIDE_COLUMN.has(view);
 }
+
+/**
+ * The views whose side column is their own, with the repository's contents as one panel of it
+ * (UX-REDESIGN IV.14). The status bar's toggle and ⌘B fold that column, as they fold the context
+ * column elsewhere: one side column per view, and one control for it.
+ */
+export const OWN_SIDE_COLUMN: ReadonlySet<ModuleId> = new Set<ModuleId>(["changes", "editor"]);

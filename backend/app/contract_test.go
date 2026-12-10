@@ -84,6 +84,12 @@ var newSincePort = []string{
 	"diagram_list_documents",
 	"diagram_delete_document",
 
+	// The editor explorer's menu (11-files-search-terminal.md FILE-020..022): renaming in place,
+	// moving to the trash, showing a file selected in the file manager.
+	"rename_path",
+	"trash_path",
+	"reveal_path",
+
 	// The usage indicator (17-usage.md). One command, because the panel draws its four sections
 	// together and a command per section would let them disagree about what "now" means.
 	"usage_snapshot",

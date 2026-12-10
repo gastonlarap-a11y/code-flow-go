@@ -96,6 +96,50 @@ func TestAConsoleIsStartedOnTheModelAndEffortChosenForIt(t *testing.T) {
 	}
 }
 
+// AGT-046: a console started in plan mode has its CLI's own flag for it, right after its name.
+func TestAConsoleIsStartedInPlanModeWhenAskedTo(t *testing.T) {
+	tests := []struct {
+		name, command, want string
+	}{
+		{"claude", "claude", "claude --permission-mode plan"},
+		{"claude, resuming its conversation", "claude --continue", "claude --permission-mode plan --continue"},
+		{"claude, resuming one by id", "claude --resume 'abc12345'", "claude --permission-mode plan --resume 'abc12345'"},
+		{"claude by its path", "/opt/homebrew/bin/claude", "/opt/homebrew/bin/claude --permission-mode plan"},
+		{"agy", "agy", "agy --mode plan"},
+		{"agy, resuming", "agy --continue", "agy --mode plan --continue"},
+		{"the command's own mode wins", "claude --permission-mode acceptEdits", "claude --permission-mode acceptEdits"},
+		{"written with an equals sign too", "claude --permission-mode=auto", "claude --permission-mode=auto"},
+		{"a command that skips permissions keeps doing so", "claude --dangerously-skip-permissions", "claude --dangerously-skip-permissions"},
+		{"agy's own mode wins", "agy --mode auto", "agy --mode auto"},
+		{"codex has no way to start in it", "codex", "codex"},
+		{"opencode documents none", "opencode", "opencode"},
+		{"a shell", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, withPlanMode(tt.command, true))
+		})
+	}
+
+	t.Run("not asked, nothing changes", func(t *testing.T) {
+		assert.Equal(t, "claude --continue", withPlanMode("claude --continue", false))
+	})
+
+	t.Run("beside the model and the effort, in the preview as in the launch", func(t *testing.T) {
+		r := bridge.NewRegistry()
+		Register(r, NewRegistry(nil), fakeSource{dir: t.TempDir()})
+		r.Seal()
+		raw, err := bridge.NewService(r, nil).Invoke(t.Context(), "plan_agent_command",
+			json.RawMessage(`{"cwd":"/w","command":"claude","model":"opus","plan_mode":true,"repo_context":false}`))
+		require.NoError(t, err)
+		encoded, err := json.Marshal(raw)
+		require.NoError(t, err)
+		var preview AgentPreview
+		require.NoError(t, json.Unmarshal(encoded, &preview))
+		assert.Equal(t, "claude --permission-mode plan --model 'opus'", preview.Command)
+	})
+}
+
 // AGT-044, AGT-045: the preview takes the console's own folders, and types the line the console
 // will — with its folders named in its settings when it carries them, on the line when it does not.
 func TestThePreviewTypesTheFoldersWhereTheConsoleWillGetThem(t *testing.T) {

@@ -358,6 +358,7 @@ type fakeOpener struct{ opened, revealed string }
 
 func (f *fakeOpener) OpenFile(path string) error            { f.opened = path; return nil }
 func (f *fakeOpener) RevealInFileManager(path string) error { f.revealed = path; return nil }
+func (f *fakeOpener) RevealPath(path string) error          { f.revealed = path; return nil }
 
 func TestOpenInDefaultAppResolvesThroughTheRepository(t *testing.T) {
 	repo := tempRepo(t)

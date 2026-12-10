@@ -3,6 +3,10 @@ import type { VcsProvider } from "../types/domain";
 import type { ModuleId } from "../lib/modules";
 import type { SettingsSectionId } from "../lib/settingsSections";
 import { pushRecent } from "../lib/ui/recentProjects";
+import { setSetting } from "../lib/ipc/commands";
+
+/** The view's side column shown or folded (`contextPanelOpen`), kept across runs. */
+export const SIDE_OPEN_KEY = "layout_side_open";
 
 /**
  * Which module is on screen.
@@ -73,6 +77,8 @@ interface UiState {
    * at the app root. */
   prLinkModalOpen: boolean;
   toggleContextPanel: () => void;
+  /** Shows or folds the view's side column, and remembers it (UX-REDESIGN IV.14). */
+  setContextPanelOpen: (open: boolean) => void;
   setActiveView: (view: MainView) => void;
   openSettings: (section: SettingsSectionId, hostingProvider?: VcsProvider) => void;
   toggleSettings: () => void;
@@ -93,7 +99,7 @@ interface UiState {
   closePrLinkModal: () => void;
 }
 
-export const useUiStore = create<UiState>((set) => ({
+export const useUiStore = create<UiState>((set, get) => ({
   contextPanelOpen: true,
   // Home rather than the commit graph: the graph answers "what happened in this repository", which
   // is a question you only have once you have chosen one.
@@ -111,7 +117,11 @@ export const useUiStore = create<UiState>((set) => ({
   rememberPaletteItem: (key) => set((s) => ({ paletteRecent: pushRecent(s.paletteRecent, key) })),
   shortcutsModalOpen: false,
   prLinkModalOpen: false,
-  toggleContextPanel: () => set((s) => ({ contextPanelOpen: !s.contextPanelOpen })),
+  toggleContextPanel: () => get().setContextPanelOpen(!get().contextPanelOpen),
+  setContextPanelOpen: (open) => {
+    set({ contextPanelOpen: open });
+    void setSetting(SIDE_OPEN_KEY, open ? "true" : "false").catch(() => {});
+  },
   setActiveView: (view) => set({ activeView: view, settingsOpen: false }),
   // Cleared rather than carried over when no provider is named: keeping the last one meant that
   // after one "you need a GitHub token" hint, every later visit to Integrations kept expanding

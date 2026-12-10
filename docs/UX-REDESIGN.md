@@ -719,6 +719,8 @@ of IV.7; and **the repositories in the column, the open one's sections as a row 
   repository's name, with the local branches open from the start. The row's actions — reveal in
   the file manager, VS Code, move to a workspace, fetch on opening — are the menu of its row in
   the column; adding, cloning and reviewing a pull request from its link sit above the list.
+  Since IV.14 it is a column of its own only in the graph and Reviews; Changes and the editor show
+  the same contents as a panel of their own side column.
 - **A repository says when an agent is waiting in it**: the count of its consoles that want the
   person, beside its name and in its accessible name (`22-agent-terminals.md` AGT-012).
 
@@ -943,4 +945,33 @@ Kept on purpose:
 - **The status bar's ⚡ AI actions.** Only its first item repeats ✨. Its *Review a PR from its link*
   has no other visible entry.
 - **No new "Dim" theme.** GitHub Dark and Nord already sit between the two.
+
+### IV.14 One side column per view, and a menu in the editor's tree (2026-12-10, against 3.50.0)
+
+Asked for by the operator: picking a repository opened its column of branches, remotes and stashes,
+and Changes and the editor each added a column of their own beside it — three columns before the
+content, counting the navigation, in the two views that want the width most. VS Code and GitKraken
+answer the same problem with one side column whose contents an activity rail switches.
+
+What changed:
+
+- **Changes and the editor have one side column** (`lib/contextPanels.ts`: `MODULE_PANEL` is `null`
+  for both, `OWN_SIDE_COLUMN` lists them).
+  - The repository's contents (`RepoDetails`) are one panel of it, *Repository*, behind a
+    `GitBranch` button on the view's rail (`components/layout/sidebar/RepoSidePanel.tsx`).
+  - The editor's rail is now a shared component, `components/layout/ActivityRail.tsx`, because
+    Changes has one too: *Changes* (the list to commit) and *Repository*.
+  - The graph and Reviews keep the context column as it was: they have no column of their own to
+    put it in.
+- **One control folds it.** Pressing the rail button of the panel on screen folds the column, as in
+  the editor before. ⌘B and the status bar's button fold the view's side column in every view that
+  has one — the context column or the view's own — and the state is kept across runs
+  (`layout_side_open`; `contextPanelOpen` used to reset on every start).
+- **Which panel each view shows** is kept for the session, as the editor's was.
+- **The editor's tree has a context menu** (right click, the Menu key or Shift+F10; the
+  repository's own on the empty space): open, open with the default app, new file / new folder,
+  reveal in Finder with the entry selected, open a terminal there, open in VS Code, copy the path
+  or the relative path, rename in place, move to the trash. The three new operations are
+  `11-files-search-terminal.md` FILE-020..022. The menu is the API sidebar's, moved to
+  `components/common/ContextMenu.tsx` now that two areas use it.
 

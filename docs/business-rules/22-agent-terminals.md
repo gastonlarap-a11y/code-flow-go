@@ -1621,3 +1621,56 @@ depend on it.
   layout, approvals kept, the folder from before 3.50.0 removed.
 
 **Markers**: none
+
+### AGT-046 A console's agent starts in plan mode
+**Implementation**: `backend/terminal/engine.go` (`withPlanMode`) · `backend/terminal/commands.go`
+(`open_agent_terminal`, `plan_agent_command`) · `frontend/src/lib/agents/context.ts`
+(`takesPlanMode`) · `frontend/src/state/agentsStore.ts` (`launch`, `start`) ·
+`frontend/src/lib/agents/persist.ts` · `frontend/src/components/agents/NewAgentDialog.tsx`,
+`CommandPreview.tsx`
+**Behaviour**: New in 3.51.0. A console opened from *New agent* starts with its agent in plan mode:
+it reads and proposes before it changes anything. The dialog has a "Start in plan mode" checkbox,
+**checked by default**, offered for a command that can be started that way.
+`open_agent_terminal` and `plan_agent_command` take `plan_mode` (bool, false when absent); with it
+the flag goes **right after the program's name**, beside the model and effort (AGT-036), so it
+holds on a resumed conversation too:
+
+| Program | Flag |
+|---|---|
+| `claude` | `--permission-mode plan` |
+| `agy` | `--mode plan` |
+
+**Measured** (2026-12-10, macOS, in a pty, nothing sent to the model): Claude Code 2.1.341 with
+`permissions.defaultMode: "auto"` in the person's `~/.claude/settings.json` shows "auto mode on"
+without the flag and "plan mode on" with it — the flag wins over the setting — and the same with
+`--resume <id>` on an existing conversation. agy 1.5.28 shows `plan` in its status line with
+`--mode plan`.
+
+- **What the command already says wins.** A preset that names `--permission-mode` (or skips
+  permissions with `--dangerously-skip-permissions` / `--allow-dangerously-skip-permissions`), or an
+  agy preset that names `--mode` or skips permissions, is left as written, also in the
+  `--flag=value` form.
+- **Every start.** The session keeps `planMode` in the saved layout (absent for not), and every
+  start of it — Start, Start all, a restart after a CLI update (AGT-042), a change of agent
+  (AGT-033), the next run of the app — is in plan mode again.
+- **The preview is the line typed**: the dialog asks `plan_agent_command` with the same `plan_mode`.
+
+**Not offered**:
+- **Codex** (0.175): it has a Plan mode, switched inside a session (Shift+Tab, `/plan`), but no flag
+  or documented setting to start in it.
+- **opencode**: its documentation names no way to choose the agent its interactive screen starts
+  with (only `default_agent` in its configuration, which CodeFlow does not write). `--agent plan`
+  is used for its unattended turns (AI-063), not for a console.
+- A command with a subcommand (`claude mcp`, `agy models`) or one that answers once (`-p`).
+- Consoles opened from the task board (TASK-008, AGT-023): they build or continue a task that was
+  already planned, and open as before.
+
+**Why**: a console opened with a question started in whatever mode the person's CLI defaults to —
+`auto`, on the machine that reported it — and began changing things instead of answering.
+**Edge cases**: a session saved before 3.51.0 has no `planMode` and starts as it always did. Plan
+mode is the agent's own: once the person approves a plan inside the console, the agent leaves it
+by itself; the next start of the console is in plan mode again.
+**Test coverage**: `engine_internal_test.go` (`TestAConsoleIsStartedInPlanModeWhenAskedTo`) ·
+`context.test.ts` · `agentsStore.test.ts` · `agents.test.ts` · `NewAgentDialog.test.tsx`.
+**Markers**: none
+

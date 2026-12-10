@@ -611,6 +611,37 @@ describe("agentsStore", () => {
       expect(api.openAgentTerminal.mock.calls[1]![0]).toMatchObject({ command: "claude --continue", extraFolders });
     });
 
+    it("starts in plan mode at launch and again on every start (AGT-046)", async () => {
+      api.openAgentTerminal.mockResolvedValue("go-1");
+
+      const key = await useAgentsStore.getState().launch({
+        preset: { id: "claude", label: "Claude Code", command: "claude", resumeCommand: "claude --continue", worktree: false, builtin: true },
+        cwd: "/w",
+        projectId: null,
+        planMode: true,
+      });
+
+      expect(api.openAgentTerminal.mock.calls[0]![0]).toMatchObject({ planMode: true });
+      expect(useAgentsStore.getState().sessions.find((s) => s.key === key)!.planMode).toBe(true);
+
+      await useAgentsStore.getState().restartNow(key);
+      expect(api.openAgentTerminal.mock.calls[1]![0]).toMatchObject({ command: "claude --continue", planMode: true });
+    });
+
+    it("keeps no plan mode for a program that cannot start in it", async () => {
+      api.openAgentTerminal.mockResolvedValue("go-1");
+
+      const key = await useAgentsStore.getState().launch({
+        preset: { id: "codex", label: "Codex", command: "codex", worktree: false, builtin: true },
+        cwd: "/w",
+        projectId: null,
+        planMode: true,
+      });
+
+      expect(api.openAgentTerminal.mock.calls[0]![0]).not.toHaveProperty("planMode");
+      expect(useAgentsStore.getState().sessions.find((s) => s.key === key)!.planMode).toBeUndefined();
+    });
+
     it("keeps none for a program that takes none", async () => {
       api.openAgentTerminal.mockResolvedValue("go-1");
 

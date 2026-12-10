@@ -97,7 +97,34 @@ func Register(r *bridge.Registry, deps Deps) {
 		return nil, CreateFile(repo, relPath)
 	})
 
+	withRepo("rename_path", func(_ context.Context, repo string, p bridge.Params) (any, error) {
+		relPath, err := bridge.Arg[string](p, "relPath")
+		if err != nil {
+			return nil, err
+		}
+		newName, err := bridge.Arg[string](p, "newName")
+		if err != nil {
+			return nil, err
+		}
+		return RenamePath(repo, relPath, newName)
+	})
+	withRepo("trash_path", func(_ context.Context, repo string, p bridge.Params) (any, error) {
+		relPath, err := bridge.Arg[string](p, "relPath")
+		if err != nil {
+			return nil, err
+		}
+		return nil, TrashPath(repo, relPath)
+	})
+
 	// ---- handing things to the operating system --------------------------------------------------
+
+	withRepo("reveal_path", func(_ context.Context, repo string, p bridge.Params) (any, error) {
+		relPath, err := bridge.ArgOr(p, "relPath", "")
+		if err != nil {
+			return nil, err
+		}
+		return nil, RevealPath(deps.Opener, repo, relPath)
+	})
 
 	withRepo("open_in_default_app", func(_ context.Context, repo string, p bridge.Params) (any, error) {
 		relPath, err := bridge.Arg[string](p, "relPath")

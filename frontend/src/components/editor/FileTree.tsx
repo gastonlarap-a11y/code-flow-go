@@ -12,7 +12,10 @@ import {
 } from "lucide-react";
 import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";
-import { createDir, createFile, listDir, movePath } from "../../lib/ipc/commands";
+import { createDir, createFile, listDir, movePath, renamePath, trashPath } from "../../lib/ipc/commands";
+import { ContextMenu, type MenuItem } from "../common/ContextMenu";
+import { explorerMenuItems, type MenuTarget } from "./fileTreeMenu";
+import { confirmAction } from "../../state/confirmStore";
 import { SkeletonRows } from "../common/Skeleton";
 import type { FileEntry } from "../../types/domain";
 import { fileStatusColor, fileStatusLabelKey } from "../../lib/fileStatus";
@@ -92,6 +95,56 @@ function DraftRow({
   );
 }
 
+/** A row being renamed in place (FILE-020): the name preselected up to its extension, as VS Code does. */
+function RenameRow({
+  entry,
+  depth,
+  onSubmit,
+  onCancel,
+}: {
+  entry: FileEntry;
+  depth: number;
+  onSubmit: (name: string) => void;
+  onCancel: () => void;
+}) {
+  const t = useT();
+  const [name, setName] = useState(entry.name);
+  const { Icon: FileIcon, color } = fileIconFor(name || entry.name);
+  return (
+    <div style={{ paddingLeft: treeIndent(depth) }} className="flex items-center gap-1.5 py-0.5 pr-2 text-body">
+      <span className="w-3 shrink-0" />
+      {entry.is_dir ? (
+        <Folder size={13} className="shrink-0 text-[var(--cf-text-muted)]" />
+      ) : (
+        <FileIcon size={13} className="shrink-0" style={{ color }} />
+      )}
+      <input
+        autoFocus
+        value={name}
+        aria-label={t("editor.renamePlaceholder")}
+        placeholder={t("editor.renamePlaceholder")}
+        onFocus={(e) => {
+          const dot = entry.is_dir ? -1 : entry.name.lastIndexOf(".");
+          e.currentTarget.setSelectionRange(0, dot > 0 ? dot : entry.name.length);
+        }}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            onSubmit(name);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            onCancel();
+          }
+        }}
+        // As with a new entry, clicking away abandons the rename rather than committing it.
+        onBlur={onCancel}
+        className="min-w-0 flex-1 rounded-sm border border-[var(--cf-accent)] bg-[var(--cf-bg)] px-1 py-0 text-body text-[var(--cf-text)] outline-none"
+      />
+    </div>
+  );
+}
+
 function TreeNode({
   entry,
   depth,
@@ -104,6 +157,7 @@ function TreeNode({
   onBeginDrag,
   suppressClick,
   changedPaths,
+  onMenu,
 }: {
   entry: FileEntry;
   depth: number;
@@ -120,6 +174,8 @@ function TreeNode({
   /** True once, right after a drag, so the trailing click doesn't also select the row. */
   suppressClick: () => boolean;
   changedPaths: Map<string, string>;
+  /** Opens the explorer's menu on this row, at a point on screen (FILE-020..022). */
+  onMenu: (entry: FileEntry, x: number, y: number) => void;
 }) {
   const t = useT();
   const isExpanded = entry.is_dir && expanded.has(entry.path);
@@ -162,6 +218,19 @@ function TreeNode({
           else onSelectFile(entry.path);
         }}
         onDoubleClick={() => !entry.is_dir && onOpenFile?.(entry.path)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onMenu(entry, e.clientX, e.clientY);
+        }}
+        // The keyboard's way to the same menu: the Menu key, or Shift+F10.
+        onKeyDown={(e) => {
+          if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+            e.preventDefault();
+            const rect = e.currentTarget.getBoundingClientRect();
+            onMenu(entry, rect.left + 24, rect.bottom);
+          }
+        }}
         style={{ paddingLeft: treeIndent(depth) }}
         // Height is declared, not a by-product of `py-0.5` around the text — that is what makes the
         // density preference possible and the virtualizer's estimate exact.
@@ -213,6 +282,7 @@ export function FileTree({
   onSelectFile,
   onOpenFile,
   onPathMoved,
+  onPathDeleted,
   changedPaths,
 }: {
   repoPath: string;
@@ -224,6 +294,8 @@ export function FileTree({
   /** A file or folder was moved by dragging. The editor uses this to re-point any tab that was
    * showing it, instead of leaving a tab aimed at a path that no longer exists. */
   onPathMoved?: (from: string, to: string) => void;
+  /** A file or folder went to the trash from the menu: the editor closes what it had open of it. */
+  onPathDeleted?: (path: string) => void;
   changedPaths: Map<string, string>;
 }) {
   const t = useT();
@@ -235,6 +307,8 @@ export function FileTree({
   // inside the clicked directory, or alongside the clicked file, or at the root.
   const [focus, setFocus] = useState<{ path: string; isDir: boolean }>({ path: "", isDir: true });
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const childrenRef = useRef(childrenByDir);
   // Listings are async, so a switch to another project can land while one is in flight —
@@ -261,6 +335,8 @@ export function FileTree({
     setExpanded(new Set());
     setFocus({ path: "", isDir: true });
     setDraft(null);
+    setMenu(null);
+    setRenaming(null);
     void listDir(repoPath).then(
       (entries) => {
         if (!cancelled) setChildrenByDir(new Map([["", entries]]));
@@ -382,6 +458,109 @@ export function FileTree({
   );
 
   const cancelDraft = useCallback(() => setDraft(null), []);
+
+  /** A new entry inside `parent`, from the menu: the same inline row the header's buttons start. */
+  const startDraftIn = useCallback(
+    (parent: string, kind: DraftKind) => {
+      setFocus({ path: parent, isDir: true });
+      if (parent) {
+        setExpanded((prev) => new Set(prev).add(parent));
+        if (!childrenRef.current.has(parent)) void loadDir(parent);
+      }
+      setDraft({ parent, kind });
+    },
+    [loadDir],
+  );
+
+  /**
+   * After a folder is renamed or trashed, what the tree remembered under its old path — open
+   * folders and their listings — is moved along (`to`) or dropped (`to` null).
+   */
+  const forgetUnder = useCallback((from: string, to: string | null) => {
+    const remap = (p: string) => (p === from || p.startsWith(`${from}/`) ? (to === null ? null : to + p.slice(from.length)) : p);
+    setExpanded((prev) => new Set([...prev].map(remap).filter((p): p is string => p !== null)));
+    setChildrenByDir((prev) => {
+      const next = new Map<string, FileEntry[]>();
+      for (const [dir, entries] of prev) {
+        const moved = remap(dir);
+        if (moved !== null) next.set(moved, entries);
+      }
+      return next;
+    });
+  }, []);
+
+  const submitRename = useCallback(
+    async (from: string, name: string) => {
+      const trimmed = name.trim();
+      const oldName = from.split("/").pop() ?? from;
+      if (!trimmed || trimmed === oldName) {
+        setRenaming(null);
+        return;
+      }
+      try {
+        const to = await renamePath(repoPath, from, trimmed);
+        if (activeRepoRef.current !== repoPath) return;
+        setRenaming(null);
+        forgetUnder(from, to);
+        await loadDir(parentDir(from));
+        void useRepoStore.getState().refreshStatus();
+        setFocus((prev) => (prev.path === from ? { ...prev, path: to } : prev));
+        onPathMoved?.(from, to);
+      } catch (e) {
+        // The field stays open, as a new entry's does, so the name can be corrected.
+        pushErrorToast(String(e));
+      }
+    },
+    [repoPath, loadDir, forgetUnder, onPathMoved],
+  );
+
+  const trashEntry = useCallback(
+    async (target: MenuTarget) => {
+      const name = target.path.split("/").pop() ?? target.path;
+      const ok = await confirmAction(
+        t(target.isDir ? "editor.trashConfirmDir" : "editor.trashConfirm", { name }),
+        true,
+        t("editor.trashConfirmLabel"),
+      );
+      if (!ok) return;
+      try {
+        await trashPath(repoPath, target.path);
+      } catch (e) {
+        pushErrorToast(String(e));
+        return;
+      }
+      if (activeRepoRef.current !== repoPath) return;
+      forgetUnder(target.path, null);
+      setFocus((prev) => (prev.path === target.path || prev.path.startsWith(`${target.path}/`) ? { path: "", isDir: true } : prev));
+      await loadDir(parentDir(target.path));
+      void useRepoStore.getState().refreshStatus();
+      onPathDeleted?.(target.path);
+    },
+    [repoPath, t, loadDir, forgetUnder, onPathDeleted],
+  );
+
+  /** Opens the explorer's menu on an entry, or on the repository for the tree's empty space. Its
+   * items are built here, when it opens, from what the tree can do at that moment. */
+  const showMenu = useCallback(
+    (target: MenuTarget, x: number, y: number) => {
+      setFocus({ path: target.path, isDir: target.isDir });
+      setMenu({
+        x,
+        y,
+        items: explorerMenuItems(target, repoPath, t, {
+          open: (path) => onOpenFile?.(path),
+          newEntry: startDraftIn,
+          rename: setRenaming,
+          trash: (picked) => void trashEntry(picked),
+        }),
+      });
+    },
+    [repoPath, t, onOpenFile, startDraftIn, trashEntry],
+  );
+  const openMenu = useCallback(
+    (entry: FileEntry, x: number, y: number) => showMenu({ path: entry.path, isDir: entry.is_dir }, x, y),
+    [showMenu],
+  );
 
   const handleSelectFile = useCallback(
     (path: string) => {
@@ -526,8 +705,20 @@ export function FileTree({
         // Dropping on that same empty space moves to the repo root.
         className={treeOverDir === "" ? "ring-1 ring-inset ring-[var(--cf-accent)]" : ""}
         sizerProps={{ "data-cf-treesizer": "" }}
+        // Right-clicking the empty space is the repository's own menu.
+        onContextMenu={(e) => {
+          e.preventDefault();
+          showMenu({ path: "", isDir: true }, e.clientX, e.clientY);
+        }}
         renderRow={(row) =>
-          row.kind === "draft" && draft ? (
+          row.kind === "entry" && renaming === row.entry.path ? (
+            <RenameRow
+              entry={row.entry}
+              depth={row.depth}
+              onSubmit={(name) => void submitRename(row.entry.path, name)}
+              onCancel={() => setRenaming(null)}
+            />
+          ) : row.kind === "draft" && draft ? (
             <DraftRow kind={draft.kind} depth={row.depth} onSubmit={submitDraft} onCancel={cancelDraft} />
           ) : row.kind === "empty" ? (
             <p
@@ -549,6 +740,7 @@ export function FileTree({
               onBeginDrag={beginDrag}
               suppressClick={takeSuppressedClick}
               changedPaths={changedPaths}
+              onMenu={openMenu}
             />
           ) : null
         }
@@ -556,6 +748,10 @@ export function FileTree({
         {/* Only while the first listing is in flight: `undefined` hands rendering back to the rows. */}
         {rootEntries ? undefined : <SkeletonRows count={10} className="cf-fade-in" />}
       </VirtualizedTree>
+
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.items} />
+      )}
 
       {treeDrag && treeOrigin && (
         <DragGhost

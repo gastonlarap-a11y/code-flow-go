@@ -16,7 +16,7 @@ import { PanelHeader } from "../common/PanelHeader";
 import { Tabs, type TabOption } from "../common/Tabs";
 import { ResizeHandle } from "../common/ResizeHandle";
 import { CollectionTree } from "./CollectionTree";
-import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { ContextMenu, type MenuItem } from "../common/ContextMenu";
 import { MethodBadge } from "./MethodBadge";
 import { HistoryList } from "./HistoryList";
 import { CARD } from "../common/panelChrome";
