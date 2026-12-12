@@ -37,9 +37,9 @@ import { commandFor } from "../../lib/requirements";
 import { usePlatform } from "../../lib/platform";
 import { CommandLine } from "./CommandLine";
 import { Field } from "./Field";
-import { FIELD_INPUT } from "./fieldStyles";
 import { ModelField } from "./modelPicker";
 import { CUSTOM_MODEL, customModelPlaceholder, modelOptionsFor, parseModel } from "./modelOptions";
+import { TextField } from "../common/TextField";
 
 const providerKey = (providerId: string, suffix: string) => `${providerId}_${suffix}`;
 
@@ -154,7 +154,8 @@ function ApiKeyField({ providerId, onSaved }: { providerId: string; onSaved: () 
           </div>
         ) : (
           <div className="flex gap-1.5">
-            <input
+            <TextField
+              look="settings"
               {...field}
               type="password"
               value={draft}
@@ -163,7 +164,7 @@ function ApiKeyField({ providerId, onSaved }: { providerId: string; onSaved: () 
               placeholder="sk-…"
               autoComplete="off"
               spellCheck={false}
-              className={`${FIELD_INPUT} flex-1 font-mono`}
+              className="flex-1 font-mono"
             />
             <Button variant="primary" disabled={busy || !draft.trim()} onClick={() => void save()}>
               {t("common.save")}
@@ -432,12 +433,13 @@ function ProviderRow({ provider }: { provider: AiProviderOption }) {
               >
                 {(field) => (
                   <div className="flex gap-1.5">
-                    <input
+                    <TextField
+                      look="settings"
                       {...field}
                       value={binaryPath}
                       onChange={(e) => setBinaryPath(e.target.value)}
                       onBlur={(e) => void saveBinary(e.target.value)}
-                      className={`${FIELD_INPUT} flex-1 font-mono`}
+                      className="flex-1 font-mono"
                     />
                     {!isEndpoint && (
                       <Button
@@ -557,7 +559,8 @@ function ProviderRow({ provider }: { provider: AiProviderOption }) {
                   )}
 
                   <div className="mt-2 flex gap-1.5">
-                    <input
+                    <TextField
+                      look="settings"
                       value={customTool}
                       onChange={(e) => setCustomTool(e.target.value)}
                       onKeyDown={(e) => {
@@ -569,7 +572,7 @@ function ProviderRow({ provider }: { provider: AiProviderOption }) {
                         setCustomTool("");
                       }}
                       placeholder={t("settings.addCustomTool")}
-                      className={`${FIELD_INPUT} flex-1 font-mono`}
+                      className="flex-1 font-mono"
                     />
                     <button
                       onClick={() => {

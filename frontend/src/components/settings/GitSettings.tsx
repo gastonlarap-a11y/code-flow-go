@@ -7,8 +7,8 @@ import { pushErrorToast } from "../../state/toastStore";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
 import { Field } from "./Field";
-import { FIELD_INPUT } from "./fieldStyles";
 import { WorkspaceGitIdentities } from "./WorkspaceGitIdentities";
+import { TextField } from "../common/TextField";
 
 export function GitSettings() {
   const t = useT();
@@ -69,21 +69,21 @@ export function GitSettings() {
       <div className="mb-1.5 flex items-end gap-2">
         <Field label={t("settings.name")}>
           {(field) => (
-            <input
+            <TextField
+              look="settings"
               {...field}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className={FIELD_INPUT}
             />
           )}
         </Field>
         <Field label={t("settings.email")}>
           {(field) => (
-            <input
+            <TextField
+              look="settings"
               {...field}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className={FIELD_INPUT}
             />
           )}
         </Field>

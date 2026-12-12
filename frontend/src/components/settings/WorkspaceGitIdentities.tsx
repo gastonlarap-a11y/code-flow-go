@@ -6,7 +6,7 @@ import type { Workspace } from "../../types/domain";
 import { Button } from "../common/Button";
 import { Chip } from "../common/Chip";
 import { Field } from "./Field";
-import { FIELD_INPUT } from "./fieldStyles";
+import { TextField } from "../common/TextField";
 
 /**
  * One row per workspace: its commit-identity override, or "use default" when it has none (WS-008).
@@ -71,23 +71,23 @@ function WorkspaceIdentityRow({ workspace }: { workspace: Workspace }) {
       <div className="flex items-end gap-2">
         <Field label={t("settings.name")}>
           {(field) => (
-            <input
+            <TextField
+              look="settings"
               {...field}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={t("settings.gitWorkspaceUseDefault")}
-              className={FIELD_INPUT}
             />
           )}
         </Field>
         <Field label={t("settings.email")}>
           {(field) => (
-            <input
+            <TextField
+              look="settings"
               {...field}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder={t("settings.gitWorkspaceUseDefault")}
-              className={FIELD_INPUT}
             />
           )}
         </Field>

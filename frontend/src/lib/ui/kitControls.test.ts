@@ -1,4 +1,4 @@
-import { buttonVariants, dialogContentVariants, selectTriggerVariants } from "@galarap/ui";
+import { buttonVariants, dialogContentVariants, inputVariants, selectTriggerVariants, textareaVariants } from "@galarap/ui";
 import controlStylesSource from "./controlStyles.ts?raw";
 import kitControlsSource from "./kitControls.ts?raw";
 import { describe, expect, test } from "vitest";
@@ -8,6 +8,7 @@ import {
   CONTEXT_MENU_POSITIONER_CLASS,
   CONTEXT_MENU_SEPARATOR_CLASS,
   contextMenuItemClass,
+  FIELD_LOOKS,
   fitListAlign,
   kitButtonStyle,
   MODAL_BACKDROP_CLASS,
@@ -20,6 +21,8 @@ import {
   SELECT_TRIGGER_SIZE,
   selectItemClass,
   selectPopupClass,
+  textAreaClass,
+  textFieldClass,
 } from "./kitControls";
 
 /**
@@ -274,5 +277,87 @@ describe("CodeFlow's floating menu drawn on the kit's menu", () => {
     }
     expect(classes(contextMenuItemClass(true))).toContain("data-highlighted:text-[var(--cf-danger)]");
     expect(classes(contextMenuItemClass(false))).toContain("data-highlighted:text-[var(--cf-text)]");
+  });
+});
+
+/**
+ * The kit field box's classes that survive the merge and change nothing on screen. CodeFlow's
+ * fields carried the same width and border width; the rest is stated one by one.
+ */
+const FIELD_ACCOUNTED_FOR = new Set([
+  // CodeFlow's fields had these very classes.
+  "w-full",
+  "border",
+  // `transition-none` leaves nothing for a duration or an easing to time.
+  "duration-(--ui-duration-fast)",
+  "ease-(--ui-ease-out)",
+  // An outline of width 2 and style none: `focus-within:outline-none` / `focus-visible:outline-none`
+  // displaces the kit's `outline-solid`, and the accent border (or `card`'s ring) marks focus.
+  "focus-within:outline-2",
+  "focus-within:outline-offset-(--ui-focus-ring-offset)",
+  "focus-within:outline-ring",
+  "focus-visible:outline-2",
+  "focus-visible:outline-offset-(--ui-focus-ring-offset)",
+  "focus-visible:outline-ring",
+  // The `<textarea>`'s own `outline-none`, which CodeFlow's fields carried too.
+  "outline-none",
+  // The wrapper lays out the `<input>` and the clear button, which `TextField` never renders: one child.
+  "items-center",
+  "gap-1",
+  // Base UI sets `data-invalid` only inside a field that failed validation, and the kit's textarea
+  // reads `aria-invalid`; CodeFlow sets neither on these fields.
+  "has-data-invalid:border-danger",
+  "has-data-invalid:focus-within:outline-danger",
+  "aria-invalid:border-danger",
+  "aria-invalid:focus-visible:outline-danger",
+]);
+
+describe("CodeFlow's text fields drawn on the kit's Input and Textarea", () => {
+  const merged = {
+    input: (look: (typeof FIELD_LOOKS)[number]) => inputVariants({ size: "md", className: textFieldClass(look) }),
+    textarea: (look: (typeof FIELD_LOOKS)[number]) => textareaVariants({ size: "md", className: textAreaClass(look) }),
+  };
+  const ours = {
+    input: textFieldClass,
+    textarea: textAreaClass,
+  };
+  const cases = FIELD_LOOKS.flatMap((look) => (["input", "textarea"] as const).map((kind) => [look, kind] as const));
+
+  test.each(cases)("%s %s: the merge keeps every CodeFlow class", (look, kind) => {
+    const kept = new Set(classes(merged[kind](look)));
+    expect(classes(ours[kind](look)).filter((c) => !kept.has(c))).toEqual([]);
+  });
+
+  test.each(cases)("%s %s: no kit class survives that would show", (look, kind) => {
+    const own = new Set(classes(ours[kind](look)));
+    const leftover = classes(merged[kind](look))
+      .filter((c) => !own.has(c))
+      .filter((c) => !FIELD_ACCOUNTED_FOR.has(c));
+    expect(leftover).toEqual([]);
+  });
+
+  test("a caller's layout class goes after the look's and replaces the one it conflicts with", () => {
+    const box = classes(inputVariants({ size: "md", className: textFieldClass("dialog", "flex-1 font-mono") }));
+    expect(box).toContain("flex-1");
+    expect(box).toContain("font-mono");
+    expect(classes(textAreaClass("panel", "resize-y")).at(-1)).toBe("resize-y");
+  });
+
+  test("the type step reaches the <input>, and the box keeps no fixed height", () => {
+    const box = classes(inputVariants({ size: "md", className: textFieldClass("settings") }));
+    expect(box).toContain("[&_[data-slot=input]]:text-(length:--text-body)/(--text-body--line-height)");
+    expect(box).toContain("h-auto");
+    expect(box.some((c) => c.startsWith("h-(--ui-control-height"))).toBe(false);
+  });
+
+  test("focus shows as the accent border, or as the ring on the card look", () => {
+    expect(classes(textFieldClass("dialog"))).toContain("focus-within:border-[var(--cf-accent)]");
+    expect(classes(textFieldClass("card"))).toContain("has-focus-visible:shadow-(--cf-focus-ring)");
+    expect(classes(textAreaClass("card"))).toContain("cf-focusable");
+  });
+
+  test("every class is spelled out in the source", () => {
+    const all = FIELD_LOOKS.flatMap((look) => [textFieldClass(look), textAreaClass(look)]);
+    for (const c of all.flatMap(classes)) expect(kitControlsSource).toContain(c);
   });
 });

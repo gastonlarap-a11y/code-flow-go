@@ -10,8 +10,9 @@ import { useT } from "../../../state/languageStore";
 import { pushErrorToast } from "../../../state/toastStore";
 import { apiSocketioEmit } from "../../../lib/ipc/apiCommands";
 import { JsonEditor, Transcript } from "./shared";
-import { INPUT, isJson } from "./streamHelpers";
+import { isJson } from "./streamHelpers";
 import { LabeledField } from "../LabeledField";
+import { TextField } from "../../common/TextField";
 
 /** Renders exactly what `StreamPanel` shows for the `socketio` protocol: the settings section,
  * the listeners section, the shared transcript, and the composer. */
@@ -53,19 +54,19 @@ function SocketIoSettings({ tabId, locked }: { tabId: string; locked: boolean })
   return (
     <div className="grid grid-cols-3 gap-2">
       <LabeledField label={t("api.socketio.path")}>
-        <input
+        <TextField
+          look="panel"
           value={settings.path}
           disabled={locked}
           onChange={(e) => updateDraft(tabId, { socketio: { ...settings, path: e.target.value } })}
-          className={INPUT}
         />
       </LabeledField>
       <LabeledField label={t("api.socketio.namespace")}>
-        <input
+        <TextField
+          look="panel"
           value={settings.namespace}
           disabled={locked}
           onChange={(e) => updateDraft(tabId, { socketio: { ...settings, namespace: e.target.value } })}
-          className={INPUT}
         />
       </LabeledField>
       <LabeledField label={t("api.socketio.version")}>
@@ -84,12 +85,13 @@ function SocketIoSettings({ tabId, locked }: { tabId: string; locked: boolean })
       </LabeledField>
       <div className="col-span-3">
         <LabeledField label={t("api.socketio.handshakeAuth")}>
-          <input
+          <TextField
+            look="panel"
             value={settings.authJson}
             disabled={locked}
             onChange={(e) => updateDraft(tabId, { socketio: { ...settings, authJson: e.target.value } })}
             placeholder='{"token":"{{authToken}}"}'
-            className={`${INPUT} font-mono ${
+            className={`font-mono ${
               isJson(settings.authJson) ? "" : "border-[var(--cf-danger)]"
             }`}
           />
@@ -139,14 +141,15 @@ function SocketIoListeners({ tabId }: { tabId: string }) {
       )}
 
       <div className="flex items-center gap-1.5">
-        <input
+        <TextField
+          look="panel"
           value={draftName}
           onChange={(e) => setDraftName(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") add();
           }}
           placeholder={t("api.socketio.event")}
-          className={`${INPUT} font-mono`}
+          className="font-mono"
         />
         <Button variant="secondary" size="sm" icon={Plus} className="shrink-0" onClick={add}>
           {t("api.socketio.addListener")}
@@ -186,11 +189,12 @@ function SocketIoComposer({ tabId, connectionId }: { tabId: string; connectionId
   return (
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
-        <input
+        <TextField
+          look="panel"
           value={settings.draftEvent}
           onChange={(e) => updateDraft(tabId, { socketio: { ...settings, draftEvent: e.target.value } })}
           placeholder={t("api.socketio.event")}
-          className={`${INPUT} w-48 font-mono`}
+          className="font-mono"
         />
         {jsonError && <span className="text-badge text-[var(--cf-danger)]">{t("api.ws.invalidJson")}</span>}
         <div className="flex-1" />

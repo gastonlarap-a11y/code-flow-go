@@ -4,9 +4,8 @@ import { Button } from "../common/Button";
 import { useT } from "../../state/languageStore";
 import { answersMessage, recommendedIndex, unanswered, UNANSWERED, type QuestionAnswer } from "../../lib/agents/taskQuestions";
 import type { AgentTaskQuestion } from "../../types/domain";
-
-const FIELD =
-  "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
+import { TextArea } from "../common/TextArea";
+import { TextField } from "../common/TextField";
 
 /**
  * What a step asked, answered by choosing (TASK-041): each question with its choices — the one the
@@ -73,25 +72,26 @@ export function TaskQuestions({
             {question.recommended.trim() !== "" && (
               <p className="text-badge break-words text-[var(--cf-text-muted)]">{t("tasks.questions.recommends", { what: question.recommended.trim() })}</p>
             )}
-            <input
+            <TextField
+              look="dialog"
               type="text"
               value={held.kind === "other" ? held.text : ""}
               onChange={(e) => answer(at, e.target.value === "" ? UNANSWERED : { kind: "other", text: e.target.value })}
               aria-label={t("tasks.questions.other", { n: at + 1 })}
               placeholder={t(question.options.length > 0 ? "tasks.questions.otherPlaceholder" : "tasks.questions.answerPlaceholder")}
-              className={FIELD}
             />
           </section>
         );
       })}
 
-      <textarea
+      <TextArea
+        look="dialog"
         value={note}
         onChange={(e) => setNote(e.target.value)}
         rows={2}
         aria-label={t("tasks.questions.note")}
         placeholder={t("tasks.questions.notePlaceholder")}
-        className={`${FIELD} resize-y`}
+        className="resize-y"
       />
       <div className="flex items-center gap-2">
         <span role="status" className="min-w-0 flex-1 text-badge text-[var(--cf-text-muted)]">

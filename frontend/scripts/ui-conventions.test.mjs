@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
-import { componentFiles, handPickedHovers, nativeTitles, overlaysAsColour, pixelTextSizes, readSource } from "./ui-conventions.mjs";
+import {
+  componentFiles,
+  handDrawnFields,
+  handPickedHovers,
+  nativeTitles,
+  overlaysAsColour,
+  pixelTextSizes,
+  readSource,
+  stringConstants,
+} from "./ui-conventions.mjs";
 
 /**
  * The design-system rules that can be checked without a DOM, checked.
@@ -99,9 +108,119 @@ test("no component paints with an overlay step as if it were a colour", () => {
   assert.deepEqual(offenders, [], "use bg-overlay-hover (index.css):\n" + offenders.join("\n"));
 });
 
+/**
+ * The files that still draw a text field by hand, as W5 left them: a backlog, unlike the title
+ * rule's entry. W5 put the 70 fields that shared a box constant (`FIELD`, `FIELD_INPUT`, `INPUT`) on
+ * `TextField` / `TextArea` with no visible change; these 73 fields each spell a box of their own, and
+ * moving one means measuring its look first (dev-harness, `adopt-ui-kit.md`). The list only shrinks:
+ * a new file may not draw a field, and a file that stops drawing one must leave the list.
+ */
+const HAND_DRAWN_FIELD_BACKLOG = new Set([
+  "agents/AgentPane.tsx",
+  "agents/LineCommentNote.tsx",
+  "ai/ActivityModal.tsx",
+  "ai/ThreadReply.tsx",
+  "api/ApiModal.tsx",
+  "api/ApiSidebar.tsx",
+  "api/CollectionTreeRows.tsx",
+  "api/EnvironmentModal.tsx",
+  "api/GraphqlPanel.tsx",
+  "api/ImportModal.tsx",
+  "api/KeyValueTable.tsx",
+  "api/RequestBuilder.tsx",
+  "api/RequestSettingsPanel.tsx",
+  "api/VariableInput.tsx",
+  "api/stream/MqttPanel.tsx",
+  "api/stream/WebSocketPanel.tsx",
+  "api/stream/shared.tsx",
+  "codemap/AskPanel.tsx",
+  "codemap/SymbolsView.tsx",
+  "codemap/map/MapView.tsx",
+  "dbml/DbmlAiModal.tsx",
+  "dbml/ImportDbmlModal.tsx",
+  "dbml/NewDbmlModal.tsx",
+  "dbml/TableCardParts.tsx",
+  "diagram/AiDiagramDialog.tsx",
+  "diagram/ArchifyRefineDialog.tsx",
+  "diagram/ClassDiagramDialog.tsx",
+  "diagram/DestinationField.tsx",
+  "diagram/DiagramInspector.tsx",
+  "diagram/DiagramPalette.tsx",
+  "diagram/NewDiagramModal.tsx",
+  "editor/DebugPanel.tsx",
+  "editor/FileTree.tsx",
+  "editor/SearchPanel.tsx",
+  "git/ChangesPanel.tsx",
+  "git/ConflictsBanner.tsx",
+  "layout/CloneRepoModal.tsx",
+  "layout/ConnectGithubModal.tsx",
+  "layout/CreatePrModal.tsx",
+  "layout/OpenPrLinkModal.tsx",
+  "layout/WorkspaceMenu.tsx",
+  "layout/sidebar/GitSection.tsx",
+  "settings/ContextFoldersSettings.tsx",
+  "settings/FolderContextSource.tsx",
+  "settings/GitSettings.tsx",
+  "settings/McpSettings.tsx",
+  "settings/ProjectsSettings.tsx",
+  "settings/PromptTemplates.tsx",
+  "settings/ReviewContextEditor.tsx",
+  "settings/SddSettings.tsx",
+  "settings/SkillsSettings.tsx",
+  "settings/WorkspacePromptEditor.tsx",
+  "terminal/TerminalDock.tsx",
+]);
+
+/** Every string constant under `components/`, so a box imported from a sibling is still seen. */
+const sharedConstants = new Map(
+  componentFiles(ROOT, [".ts", ".tsx"]).flatMap((file) => [...stringConstants(readSource(ROOT, file))]),
+);
+
+/** The files that draw a field by hand, with where. `common/` is where the fields themselves live. */
+function handDrawnByFile() {
+  const out = new Map();
+  for (const file of files) {
+    if (file.startsWith("common/")) continue;
+    const hits = handDrawnFields(readSource(ROOT, file), sharedConstants);
+    if (hits.length > 0) out.set(file, hits);
+  }
+  return out;
+}
+
+test("no new component draws a text field's box by hand", () => {
+  const offenders = [];
+  for (const [file, hits] of handDrawnByFile()) {
+    if (HAND_DRAWN_FIELD_BACKLOG.has(file)) continue;
+    for (const hit of hits) offenders.push(`${file}:${hit.line} <${hit.tag} className="… border …">`);
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    "use TextField or TextArea with a look (components/common, lib/ui/kitControls.ts):\n" + offenders.join("\n"),
+  );
+});
+
+test("the hand-drawn field backlog names only files that still draw one", () => {
+  const drawing = handDrawnByFile();
+  const done = [...HAND_DRAWN_FIELD_BACKLOG].filter((f) => !drawing.has(f));
+  assert.deepEqual(done, [], `no hand-drawn field left; take these off HAND_DRAWN_FIELD_BACKLOG: ${done.join(", ")}`);
+});
+
+test("the detector sees a box written on the tag, in a constant, or in a sibling's constant", () => {
+  assert.equal(handDrawnFields('<input className="w-full border px-2" />').length, 1);
+  assert.equal(handDrawnFields('const BOX = "w-full " + "border";\n<textarea className={`${BOX} resize-y`} />').length, 1);
+  assert.equal(handDrawnFields("<input className={INPUT} />", new Map([["INPUT", "rounded border"]])).length, 1);
+  // Not a box: a checkbox, an underline, a border colour alone, a component, an arrow in a handler.
+  assert.equal(handDrawnFields('<input type="checkbox" className="border" />').length, 0);
+  assert.equal(handDrawnFields('<input className="border-b bg-transparent" />').length, 0);
+  assert.equal(handDrawnFields('<input className="border-[var(--cf-border)]" />').length, 0);
+  assert.equal(handDrawnFields('<TextField look="dialog" className="border" />').length, 0);
+  assert.equal(handDrawnFields('<input onChange={(e) => set(e)} placeholder=\'{"a":1}\' />\n<div className="border" />').length, 0);
+});
+
 /** An allowlist naming a file that no longer exists is an exception nobody is taking any more. */
 test("the allowlist names files that exist", () => {
   const present = new Set(files);
-  const stale = [...NATIVE_TITLE_ALLOWED].filter((f) => !present.has(f));
+  const stale = [...NATIVE_TITLE_ALLOWED, ...HAND_DRAWN_FIELD_BACKLOG].filter((f) => !present.has(f));
   assert.deepEqual(stale, [], `allowed files that no longer exist: ${stale.join(", ")}`);
 });

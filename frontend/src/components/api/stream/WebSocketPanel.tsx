@@ -8,8 +8,9 @@ import { useT } from "../../../state/languageStore";
 import { pushErrorToast } from "../../../state/toastStore";
 import { apiWsSend } from "../../../lib/ipc/apiCommands";
 import { JsonEditor, Transcript } from "./shared";
-import { INPUT, isJson, toInt } from "./streamHelpers";
+import { isJson, toInt } from "./streamHelpers";
 import { LabeledField } from "../LabeledField";
+import { TextField } from "../../common/TextField";
 
 /** Renders exactly what `StreamPanel` shows for the `websocket` protocol: the settings section,
  * the shared transcript, and the composer. */
@@ -45,16 +46,17 @@ function WebsocketSettings({ tabId, locked }: { tabId: string; locked: boolean }
   return (
     <div className="grid grid-cols-2 gap-2">
       <LabeledField label={t("api.ws.subprotocols")}>
-        <input
+        <TextField
+          look="panel"
           value={settings.subprotocols}
           disabled={locked}
           onChange={(e) => updateDraft(tabId, { websocket: { ...settings, subprotocols: e.target.value } })}
           placeholder="graphql-ws, json"
-          className={INPUT}
         />
       </LabeledField>
       <LabeledField label={t("api.ws.pingInterval")}>
-        <input
+        <TextField
+          look="panel"
           type="number"
           min={0}
           value={settings.pingIntervalMs}
@@ -62,7 +64,6 @@ function WebsocketSettings({ tabId, locked }: { tabId: string; locked: boolean }
           onChange={(e) =>
             updateDraft(tabId, { websocket: { ...settings, pingIntervalMs: toInt(e.target.value, 0) } })
           }
-          className={INPUT}
         />
       </LabeledField>
     </div>

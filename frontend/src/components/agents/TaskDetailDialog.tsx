@@ -82,12 +82,10 @@ import {
 } from "../../lib/agents/taskDetail";
 import type { TranslationKey } from "../../lib/i18n/translations";
 import type { AgentTask, AgentTaskActivity, AgentTaskQuestion, AgentTaskRun, AgentWorkReport, FileDiffInfo, RepoStatusInfo } from "../../types/domain";
+import { TextArea } from "../common/TextArea";
 
 /** One array for "no line yet", so the log does not see a new one on every render. */
 const NO_LINES: AiRunLine[] = [];
-
-const FIELD =
-  "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
 
 type DetailTab = "journey" | "changes";
 
@@ -301,13 +299,14 @@ export function TaskDetailDialog({
             <p className="text-badge text-[var(--cf-text-muted)]">{t("tasks.plan.hint")}</p>
             {/* Under the journey the plan is the turn right above: said once (TASK-041). */}
             {plan && tab !== "journey" && <Answer text={plan} />}
-            <textarea
+            <TextArea
+              look="dialog"
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               rows={3}
               aria-label={t("tasks.plan.changes")}
               placeholder={t("tasks.plan.changesPlaceholder")}
-              className={`${FIELD} resize-y`}
+              className="resize-y"
             />
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button size="sm" icon={X} pending={sending === "reject"} disabled={sending !== null} onClick={() => void answer("reject")}>
@@ -379,13 +378,14 @@ export function TaskDetailDialog({
                 {task.progress.note}
               </p>
             )}
-            <textarea
+            <TextArea
+              look="dialog"
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               rows={3}
               aria-label={t(halted ? "tasks.pipeline.resume" : "tasks.continue")}
               placeholder={t("tasks.continuePlaceholder")}
-              className={`${FIELD} resize-y`}
+              className="resize-y"
             />
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1 text-badge text-[var(--cf-text-muted)]">
@@ -824,7 +824,8 @@ function Changes({
               </li>
             ))}
           </ul>
-          <textarea
+          <TextArea
+            look="dialog"
             value={commitMessage}
             onChange={(e) => {
               setCommitMessage(e.target.value);
@@ -833,7 +834,7 @@ function Changes({
             rows={4}
             aria-label={t("tasks.deliver.message")}
             placeholder={t("tasks.deliver.messagePlaceholder")}
-            className={`${FIELD} resize-y font-mono`}
+            className="resize-y font-mono"
           />
           <div className="flex items-center gap-2">
             <span role="status" className="min-w-0 flex-1 text-badge text-[var(--cf-success)]">

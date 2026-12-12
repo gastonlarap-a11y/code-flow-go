@@ -8,14 +8,14 @@ import { join, relative } from "node:path";
  * `ui-conventions.test.mjs` for what it is for and why the exemption list is allowed to exist.
  */
 
-/** Every `.tsx` under a directory, depth-first, as repo-relative paths. */
-export function componentFiles(root) {
+/** Every `.tsx` under a directory (or every file with one of `extensions`), as repo-relative paths. */
+export function componentFiles(root, extensions = [".tsx"]) {
   const out = [];
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith(".tsx")) out.push(path);
+      else if (extensions.some((extension) => entry.name.endsWith(extension))) out.push(path);
     }
   };
   walk(root);
@@ -104,4 +104,62 @@ export function pixelTextSizes(source) {
 
 export function readSource(root, file) {
   return readFileSync(join(root, file), "utf8");
+}
+
+/** Where a DOM text field opens: `<input` or `<textarea`, not `<TextField`. */
+const FIELD_OPEN = /<(input|textarea)(?=[\s/>])/g;
+
+/** `type`s of `<input>` that are not a text box: they have no box to draw. */
+const NOT_A_BOX = /\btype=["'](?:checkbox|radio|range|file|color|hidden)["']/;
+
+/** The 1px box itself, as a class among others; `border-b` and the colours alone do not draw one. */
+const BOX_BORDER = /(?:^|[\s"'`{}])border(?=[\s"'`{}]|$)/;
+
+/**
+ * The offset just past a JSX tag's closing `>` (or `/>`), skipping braces and quoted strings, so an
+ * arrow (`=>`) or a placeholder like `'{"token":…}'` does not end it early.
+ */
+function tagEnd(source, from) {
+  let depth = 0;
+  for (let i = from; i < source.length; i++) {
+    const c = source[i];
+    if (c === '"' || c === "'" || c === "`") {
+      const close = source.indexOf(c, i + 1);
+      if (close === -1) return source.length;
+      i = close;
+    } else if (c === "{") depth++;
+    else if (c === "}") depth--;
+    else if (c === ">" && depth === 0) return i + 1;
+  }
+  return source.length;
+}
+
+/** The string constants a file declares (`const FIELD = "…" + "…";`, exported or not), by name. */
+export function stringConstants(source) {
+  const out = new Map();
+  for (const match of source.matchAll(/\bconst ([A-Z][A-Z0-9_]*)\s*=\s*((?:"[^"\n]*"\s*\+?\s*)+);/g)) {
+    out.set(match[1], [...match[2].matchAll(/"([^"\n]*)"/g)].map((m) => m[1]).join(""));
+  }
+  return out;
+}
+
+/**
+ * Text fields drawn by hand: a DOM `<input>` or `<textarea>` that draws its own bordered box, with
+ * the classes written on the tag or in a string constant — of the same file, or one of `shared`,
+ * the constants of every other file, since the boxes W5 replaced were imported from a sibling
+ * (`fieldStyles.ts`, `streamHelpers.ts`). Since W5 a field's box is `TextField` / `TextArea` with one
+ * of the looks in `lib/ui/kitControls.ts`.
+ */
+export function handDrawnFields(source, shared = new Map()) {
+  const constants = new Map([...shared, ...stringConstants(source)]);
+  const hits = [];
+  for (const match of source.matchAll(FIELD_OPEN)) {
+    const tag = source.slice(match.index, tagEnd(source, match.index));
+    if (NOT_A_BOX.test(tag)) continue;
+    const resolved = tag.replace(/\b[A-Z][A-Z0-9_]*\b/g, (name) => constants.get(name) ?? name);
+    if (BOX_BORDER.test(resolved)) {
+      hits.push({ tag: match[1], line: source.slice(0, match.index).split("\n").length });
+    }
+  }
+  return hits;
 }

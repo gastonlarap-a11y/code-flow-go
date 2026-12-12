@@ -5,13 +5,13 @@ import { IconButton } from "../common/IconButton";
 import { Tooltip } from "../common/Tooltip";
 import { Field } from "./Field";
 import { FetchOnOpenSelect } from "./FetchOnOpenSelect";
-import { FIELD_INPUT } from "./fieldStyles";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { ColorSwatchPicker } from "../common/ColorSwatchPicker";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
 import { confirmAction } from "../../state/confirmStore";
 import { useT } from "../../state/languageStore";
 import { copyText } from "../../lib/ui/useCopy";
+import { TextField } from "../common/TextField";
 
 /**
  * The inline name field, for the one thing a workspace could never do: be renamed.
@@ -246,12 +246,12 @@ export function ProjectsSettings() {
       <div className="mt-4 flex items-end gap-1.5 border-t border-[var(--cf-border)] pt-3">
         <Field label={t("settings.addWorkspace")}>
           {(field) => (
-            <input
+            <TextField
+              look="settings"
               {...field}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder={t("settings.newWorkspaceNamePlaceholder")}
-              className={FIELD_INPUT}
             />
           )}
         </Field>

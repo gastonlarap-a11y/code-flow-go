@@ -20,6 +20,7 @@ import { confirmAction } from "../../state/confirmStore";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import { DBML_DRIVERS, type DbmlConnection, type DbmlDriver } from "../../types/domain";
+import { TextField } from "../common/TextField";
 
 /** A connection being edited. Distinct from the saved shape by carrying a password. */
 interface Draft {
@@ -64,9 +65,6 @@ function draftOf(connection: DbmlConnection): Draft {
     password: "",
   };
 }
-
-const FIELD =
-  "cf-focusable w-full rounded-control border border-[var(--cf-border)] bg-[var(--cf-bg)] px-2 py-1.5 text-body text-[var(--cf-text)] outline-none disabled:opacity-60";
 
 /**
  * Tools → DB connections: defining, testing and deleting the databases the schema designer can read
@@ -279,12 +277,12 @@ function DraftForm({
       <div className="flex gap-2">
         <label className="flex min-w-0 flex-1 flex-col gap-1.5">
           <span className="text-relaxed text-[var(--cf-text)]">{t("dbml.db.name")}</span>
-          <input
+          <TextField
+            look="card"
             value={draft.name}
             onChange={(e) => set({ name: e.target.value })}
             disabled={disabled}
             placeholder={t("dbml.db.namePlaceholder")}
-            className={FIELD}
           />
         </label>
         <label className="flex w-48 flex-col gap-1.5">
@@ -307,12 +305,13 @@ function DraftForm({
         <div className="flex items-end gap-2">
           <label className="flex min-w-0 flex-1 flex-col gap-1.5">
             <span className="text-relaxed text-[var(--cf-text)]">{t("dbml.db.file")}</span>
-            <input
+            <TextField
+              look="card"
               value={draft.filePath}
               onChange={(e) => set({ filePath: e.target.value })}
               disabled={disabled}
               placeholder="/ruta/a/base.db"
-              className={`${FIELD} font-mono`}
+              className="font-mono"
             />
           </label>
           <Button variant="secondary" disabled={disabled} onClick={() => void pick()}>
@@ -324,21 +323,21 @@ function DraftForm({
           <div className="flex gap-2">
             <label className="flex min-w-0 flex-1 flex-col gap-1.5">
               <span className="text-relaxed text-[var(--cf-text)]">{t("dbml.db.host")}</span>
-              <input
+              <TextField
+                look="card"
                 value={draft.host}
                 onChange={(e) => set({ host: e.target.value })}
                 disabled={disabled}
-                className={FIELD}
               />
             </label>
             <label className="flex w-28 flex-col gap-1.5">
               <span className="text-relaxed text-[var(--cf-text)]">{t("dbml.db.port")}</span>
-              <input
+              <TextField
+                look="card"
                 value={draft.port}
                 onChange={(e) => set({ port: e.target.value.replace(/\D/g, "") })}
                 disabled={disabled}
                 inputMode="numeric"
-                className={FIELD}
               />
             </label>
           </div>
@@ -346,21 +345,21 @@ function DraftForm({
           <div className="flex gap-2">
             <label className="flex min-w-0 flex-1 flex-col gap-1.5">
               <span className="text-relaxed text-[var(--cf-text)]">{t("dbml.db.database")}</span>
-              <input
+              <TextField
+                look="card"
                 value={draft.database}
                 onChange={(e) => set({ database: e.target.value })}
                 disabled={disabled}
-                className={FIELD}
               />
             </label>
             <label className="flex min-w-0 flex-1 flex-col gap-1.5">
               <span className="text-relaxed text-[var(--cf-text)]">{t("dbml.db.username")}</span>
-              <input
+              <TextField
+                look="card"
                 value={draft.username}
                 onChange={(e) => set({ username: e.target.value })}
                 disabled={disabled}
                 autoComplete="off"
-                className={FIELD}
               />
             </label>
           </div>
@@ -368,14 +367,14 @@ function DraftForm({
           <div className="flex items-end gap-2">
             <label className="flex min-w-0 flex-1 flex-col gap-1.5">
               <span className="text-relaxed text-[var(--cf-text)]">{t("dbml.db.password")}</span>
-              <input
+              <TextField
+                look="card"
                 type="password"
                 value={draft.password}
                 onChange={(e) => set({ password: e.target.value })}
                 disabled={disabled}
                 autoComplete="new-password"
                 placeholder={draft.id === null ? "" : t("dbml.db.passwordKept")}
-                className={FIELD}
               />
             </label>
             {/* The checkbox carries no label of its own; wrapping it is what associates the two. */}

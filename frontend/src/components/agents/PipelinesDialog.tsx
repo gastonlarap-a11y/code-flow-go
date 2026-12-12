@@ -28,9 +28,8 @@ import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useT } from "../../state/languageStore";
 import { pushErrorToast } from "../../state/toastStore";
 import type { AgentPipeline } from "../../types/domain";
-
-const FIELD =
-  "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
+import { TextArea } from "../common/TextArea";
+import { TextField } from "../common/TextField";
 
 const KIND_LABEL = {
   plan: "tasks.pipelines.kind.plan",
@@ -152,11 +151,11 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
             <legend className="px-1 text-[var(--cf-text-muted)]">{t(draft.id ? "tasks.pipelines.edit" : "tasks.pipelines.new")}</legend>
             <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
               {t("tasks.pipelines.name")}
-              <input
+              <TextField
+                look="dialog"
                 value={draft.name}
                 onChange={(e) => change({ ...draft, name: e.target.value })}
                 aria-label={t("tasks.pipelines.name")}
-                className={FIELD}
                 maxLength={80}
               />
             </label>
@@ -168,12 +167,12 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
                   <li key={index} className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-2">
                     <div className="flex items-center gap-2">
                       <span className="w-5 shrink-0 text-badge tabular-nums text-[var(--cf-text-muted)]">{index + 1}</span>
-                      <input
+                      <TextField
+                        look="dialog"
                         value={step.id}
                         onChange={(e) => change(changeStep(draft, index, { id: e.target.value }))}
                         aria-label={t("tasks.pipelines.stepId")}
                         placeholder={t("tasks.pipelines.stepId")}
-                        className={FIELD}
                         maxLength={40}
                       />
                       <IconButton label="tasks.pipelines.moveUp" icon={ArrowUp} disabled={index === 0} onClick={() => change(moveStep(draft, index, -1))} />
@@ -252,14 +251,14 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
                       {step.kind !== "plan" && step.kind !== "context" && (
                         <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
                           {t("tasks.pipelines.retries")}
-                          <input
+                          <TextField
+                            look="dialog"
                             type="number"
                             min={0}
                             max={8}
                             value={step.retries}
                             onChange={(e) => change(changeStep(draft, index, { retries: boundedInt(e.target.value, 0, 8) }))}
                             aria-label={t("tasks.pipelines.retries")}
-                            className={FIELD}
                           />
                         </label>
                       )}
@@ -296,12 +295,13 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
                     {step.kind === "context" && (
                       <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
                         {t("tasks.pipelines.folderPrompt")}
-                        <textarea
+                        <TextArea
+                          look="dialog"
                           value={step.prompt}
                           onChange={(e) => change(changeStep(draft, index, { prompt: e.target.value }))}
                           rows={3}
                           placeholder={t("tasks.pipelines.folderPromptPlaceholder")}
-                          className={`${FIELD} resize-y`}
+                          className="resize-y"
                         />
                         <span className="text-badge">{t("tasks.pipelines.folderHint")}</span>
                       </label>
@@ -310,14 +310,15 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
                     {maySignal(step.kind) && (
                       <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
                         {t("tasks.pipelines.stepPrompt")}
-                        <textarea
+                        <TextArea
+                          look="dialog"
                           value={step.prompt}
                           onChange={(e) => change(changeStep(draft, index, { prompt: e.target.value }))}
                           rows={3}
                           // Characters, where the limit is bytes: the backend says so for text that is over in bytes alone.
                           maxLength={STEP_PROMPT_LIMIT}
                           placeholder={t(step.kind === "plan" ? "tasks.pipelines.stepPrompt.planPlaceholder" : "tasks.pipelines.stepPrompt.workPlaceholder")}
-                          className={`${FIELD} resize-y`}
+                          className="resize-y"
                         />
                         <span className="text-badge">{t(step.kind === "plan" ? "tasks.pipelines.stepPrompt.planHint" : "tasks.pipelines.stepPrompt.workHint")}</span>
                       </label>
@@ -345,26 +346,26 @@ export function PipelinesDialog({ onClose }: { onClose: () => void }) {
             <div className="grid grid-cols-2 gap-2">
               <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
                 {t("tasks.pipelines.maxMinutes")}
-                <input
+                <TextField
+                  look="dialog"
                   type="number"
                   min={0}
                   max={1440}
                   value={draft.max_minutes}
                   onChange={(e) => change({ ...draft, max_minutes: boundedInt(e.target.value, 0, 1440) })}
                   aria-label={t("tasks.pipelines.maxMinutes")}
-                  className={FIELD}
                 />
               </label>
               <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
                 {t("tasks.pipelines.maxUsd")}
-                <input
+                <TextField
+                  look="dialog"
                   type="number"
                   min={0}
                   max={1000}
                   value={draft.max_usd}
                   onChange={(e) => change({ ...draft, max_usd: boundedInt(e.target.value, 0, 1000) })}
                   aria-label={t("tasks.pipelines.maxUsd")}
-                  className={FIELD}
                 />
               </label>
             </div>

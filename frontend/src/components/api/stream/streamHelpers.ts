@@ -7,9 +7,6 @@ type Translate = ReturnType<typeof useT>;
 
 export type ConnectionStatus = "connecting" | "open" | "closed" | "error";
 
-export const INPUT =
-  "w-full rounded-md border border-[var(--cf-border)] bg-transparent px-2 py-1 text-ui outline-none focus:border-[var(--cf-accent)] disabled:opacity-50";
-
 export function statusLabel(status: ConnectionStatus, t: Translate): string {
   switch (status) {
     case "connecting":

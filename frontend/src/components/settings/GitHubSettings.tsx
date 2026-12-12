@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Check, KeyRound, Trash2 } from "lucide-react";
 import { Button } from "../common/Button";
 import { Field } from "./Field";
-import { FIELD_INPUT } from "./fieldStyles";
 import { deleteGithubToken, githubAuthenticatedUser, setGithubToken } from "../../lib/ipc/commands";
 import {
   GITHUB_COM,
@@ -14,6 +13,7 @@ import {
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import type { GithubConnection } from "../../types/domain";
+import { TextField } from "../common/TextField";
 
 export function GitHubSettings() {
   const t = useT();
@@ -110,23 +110,23 @@ export function GitHubSettings() {
       <div className="space-y-2">
         <Field label={t("settings.githubHostLabel")} hint={t("settings.githubHostHint")}>
           {(field) => (
-            <input
+            <TextField
+              look="settings"
               {...field}
               value={host}
               onChange={(e) => setHost(e.target.value)}
               placeholder={GITHUB_COM}
-              className={FIELD_INPUT}
             />
           )}
         </Field>
         <Field label={t("settings.personalAccessToken")}>
           {(field) => (
-            <input
+            <TextField
+              look="settings"
               {...field}
               type="password"
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              className={FIELD_INPUT}
             />
           )}
         </Field>
