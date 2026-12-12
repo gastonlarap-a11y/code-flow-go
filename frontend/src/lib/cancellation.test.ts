@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isCancellation } from "./cancellation";
+import { absorbCancellation, isCancellation } from "./cancellation";
 
 describe("isCancellation", () => {
   it("recognises Monaco's cancellation, which is what switching work items raised", () => {
@@ -35,5 +35,30 @@ describe("isCancellation", () => {
     for (const reason of [undefined, null, "Canceled", 0, {}, { name: "Canceled" }]) {
       expect(isCancellation(reason)).toBe(false);
     }
+  });
+});
+
+describe("absorbCancellation", () => {
+  const rejection = (reason: unknown) => {
+    const event = { reason, prevented: false, preventDefault() { event.prevented = true; } };
+    return event;
+  };
+
+  // What WKWebView raised on every click once Monaco had loaded: its WebKit clipboard workaround
+  // cancels the previous pending write. Unmarked, the engine logged each one as unhandled.
+  it("marks a cancellation handled, so the engine does not report it", () => {
+    const canceled = new Error("Canceled");
+    canceled.name = "Canceled";
+    const event = rejection(canceled);
+
+    expect(absorbCancellation(event)).toBe(true);
+    expect(event.prevented).toBe(true);
+  });
+
+  it("leaves a failure to the net and to the engine", () => {
+    const event = rejection(new Error("DB_CONNECTION_REFUSED: Login failed for user 'sa'."));
+
+    expect(absorbCancellation(event)).toBe(false);
+    expect(event.prevented).toBe(false);
   });
 });

@@ -46,3 +46,21 @@ export function isCancellation(reason: unknown): boolean {
   if (!(reason instanceof Error)) return false;
   return reason.name === monacoCancellation || reason.name === wailsCancellation;
 }
+
+/**
+ * Settles a cancellation at the global rejection net: true, and the rejection marked handled, when
+ * it was one; false, untouched, otherwise.
+ *
+ * Returning early was not enough. A rejection the net lets through unmarked still reaches the
+ * engine's own report, and WKWebView logs every one as "Unhandled Promise Rejection: Canceled".
+ * Monaco produces them there on every click and key press once it has loaded, not only when an
+ * editor is disposed: on WebKit its clipboard service starts a `navigator.clipboard.write` on each
+ * `click` and `keydown`, so that a later copy inside the editor still counts as a user gesture,
+ * and cancels the previous one — a promise nobody else holds. That workaround is what makes
+ * copying from the editor work in WebKit, so it stays; its cancellations are marked handled here.
+ */
+export function absorbCancellation(event: Pick<PromiseRejectionEvent, "reason" | "preventDefault">): boolean {
+  if (!isCancellation(event.reason)) return false;
+  event.preventDefault();
+  return true;
+}
