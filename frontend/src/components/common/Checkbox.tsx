@@ -1,4 +1,5 @@
-import { Check } from "lucide-react";
+import { Checkbox as KitCheckbox } from "@galarap/ui";
+import { CHECKBOX_CLASS } from "../../lib/ui/kitControls";
 
 interface CheckboxProps {
   checked: boolean;
@@ -7,29 +8,21 @@ interface CheckboxProps {
   className?: string;
 }
 
-// A real (invisible) checkbox input sits under a styled decorative box, so keyboard
-// focus, screen readers, and "click the label text to toggle" all keep working for free.
+/**
+ * `@galarap/ui`'s checkbox — Base UI's: a focusable `role="checkbox"` element with a hidden native
+ * input beside it — drawn as CodeFlow's (`CHECKBOX_CLASS` in `lib/ui/kitControls.ts`).
+ *
+ * Keyboard focus, screen readers and "click the label text to toggle" keep working: Base UI names
+ * the control after a `<label>` that wraps it, and a click on that label reaches the hidden input.
+ * `className` is for layout (`mt-1`) and is merged with the box's own classes.
+ */
 export function Checkbox({ checked, onChange, disabled, className = "" }: CheckboxProps) {
   return (
-    <span className={`relative inline-flex h-4 w-4 shrink-0 ${className}`}>
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.checked)}
-        className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-      />
-      <span
-        aria-hidden
-        className="pointer-events-none flex h-4 w-4 items-center justify-center rounded-[4px] border transition-colors duration-100 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--cf-accent)] peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-[var(--cf-surface)]"
-        style={{
-          borderColor: checked ? "var(--cf-accent)" : "var(--cf-border)",
-          backgroundColor: checked ? "var(--cf-accent)" : "transparent",
-          opacity: disabled ? 0.4 : 1,
-        }}
-      >
-        {checked && <Check size={11} strokeWidth={3} className="text-white" />}
-      </span>
-    </span>
+    <KitCheckbox
+      checked={checked}
+      onCheckedChange={(next) => onChange(next)}
+      disabled={disabled}
+      className={className ? `${CHECKBOX_CLASS} ${className}` : CHECKBOX_CLASS}
+    />
   );
 }

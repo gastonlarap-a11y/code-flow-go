@@ -4,6 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { translate } from "../../state/languageStore";
 import type { ContextFolder } from "../../types/domain";
+import { chooseOption } from "../common/selectTesting";
 
 const docs: ContextFolder = {
   id: "f1",
@@ -78,18 +79,16 @@ describe("ContextFoldersSettings", () => {
     render(<ContextFoldersSettings />);
     await listed();
     const mode = () => {
-      const found = screen.getAllByRole("button").find((button) => button.getAttribute("aria-haspopup") === "listbox");
+      const found = screen.getAllByRole("combobox").find((box) => box.getAttribute("aria-haspopup") === "listbox");
       if (!found) throw new Error("no select on screen");
       return found;
     };
     expect(mode().textContent).toContain(t("settings.contextFolderWriteNever"));
 
-    await userEvent.click(mode());
-    await userEvent.click(screen.getByRole("option", { name: t("settings.contextFolderWriteClosing") }));
+    await chooseOption(mode(), t("settings.contextFolderWriteClosing"));
     await vi.waitFor(() => expect(api.upsertContextFolder).toHaveBeenLastCalledWith("f1", { ...docs, writable: true, closing_only: true }));
 
-    await userEvent.click(mode());
-    await userEvent.click(screen.getByRole("option", { name: t("settings.contextFolderWriteAlways") }));
+    await chooseOption(mode(), t("settings.contextFolderWriteAlways"));
     await vi.waitFor(() => expect(api.upsertContextFolder).toHaveBeenLastCalledWith("f1", { ...docs, writable: true, closing_only: false }));
   });
 

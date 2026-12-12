@@ -1,7 +1,9 @@
+import { Button as KitButton } from "@galarap/ui";
 import { Loader2, type LucideIcon } from "lucide-react";
 import type { ButtonHTMLAttributes } from "react";
 import { Tooltip } from "./Tooltip";
-import { iconButtonStyle, type ControlSize, type ControlVariant } from "../../lib/ui/controlStyles";
+import type { ControlSize, ControlVariant } from "../../lib/ui/controlStyles";
+import { kitButtonStyle } from "../../lib/ui/kitControls";
 import { useT } from "../../state/languageStore";
 import { useShortcutChord } from "../../lib/useShortcutHint";
 import type { TranslationKey } from "../../lib/i18n/translations";
@@ -23,6 +25,9 @@ type NativeButtonProps = Omit<
  *
  * Sizes come from `lib/ui/controlStyles.ts`: 24px in dense zones, 28px in decide zones, icons at
  * 14px and 16px. The app's most common icon button today is a 20px box holding a 12px glyph.
+ *
+ * The element is `@galarap/ui`'s `Button` in its square sizes, drawn with those classes — see
+ * `lib/ui/kitControls.ts`.
  */
 export function IconButton({
   label,
@@ -68,30 +73,36 @@ export function IconButton({
    * Leave it `undefined` for a button that just does something.
    */
   active?: boolean;
-  /** Appended for layout only. */
+  /** For layout only; merged with the button's own classes, as in `Button`. */
   className?: string;
 } & NativeButtonProps) {
   const t = useT();
   const chord = useShortcutChord();
-  const style = iconButtonStyle(variant, size);
+  // The accent goes after the variant's colour and is `!important`, so it wins whatever order
+  // Tailwind emits the two utilities in; tailwind-merge keeps both because the `!` sets them apart.
+  const style = kitButtonStyle(
+    variant,
+    size,
+    "icon",
+    [active ? "!text-[var(--cf-accent)]" : "", className ?? ""].filter(Boolean).join(" "),
+  );
   const text = t(label, labelParams);
   const Glyph = pending ? Loader2 : Icon;
 
   return (
     <Tooltip label={text} shortcut={shortcut ? chord(shortcut) : shortcutLabel} disabled={!tooltip}>
-      <button
-        type="button"
+      <KitButton
+        variant={style.variant}
+        size={style.size}
         aria-label={text}
         aria-pressed={active}
         disabled={disabled || pending}
         aria-busy={pending || undefined}
-        // The accent goes last so it wins over the variant's own colour regardless of the order
-        // Tailwind happens to emit the two utilities in.
-        className={`${style.className}${active ? " !text-[var(--cf-accent)]" : ""}${className ? ` ${className}` : ""}`}
+        className={style.className}
         {...rest}
       >
         <Glyph size={style.iconSize} className={pending ? "animate-spin" : undefined} aria-hidden />
-      </button>
+      </KitButton>
     </Tooltip>
   );
 }

@@ -172,7 +172,10 @@ export function NavigationSidebar() {
         style={{ width: compact ? NAV_RAIL : navWidth }}
         className={`flex shrink-0 flex-col overflow-hidden ${CARD}`}
       >
-        <div className="shrink-0 space-y-0.5 p-1.5">
+        {/* `pb-2`, not the `p-1.5` it looks like it should be: the last item has always stood 2px
+            above the edge, because each item's tooltip used to leave a hidden sibling behind it
+            for `space-y-0.5` to space. The tooltip renders elsewhere now; the 2px stay. */}
+        <div className="shrink-0 space-y-0.5 p-1.5 pb-2">
           {availableInGroup(null, null).map((module) => (
             <NavItem
               key={module.id}
@@ -264,7 +267,8 @@ export function NavigationSidebar() {
         <div
           role="group"
           aria-label={t("nav.groupTools")}
-          className="shrink-0 space-y-0.5 border-t border-[var(--cf-border)] p-1.5"
+          // `pb-2` for the same 2px as the group above.
+          className="shrink-0 space-y-0.5 border-t border-[var(--cf-border)] p-1.5 pb-2"
         >
           {!compact && (
             <div aria-hidden className={`px-2 py-1 ${EYEBROW}`}>

@@ -77,10 +77,13 @@ const BUTTON_SIZE = {
   sm: { className: "h-7 gap-1.5 px-2.5 text-ui", icon: 14, target: 28 },
 } as const satisfies Record<ControlSize, { className: string; icon: number; target: number }>;
 
-/** Icon-only buttons: a square box, sized to the floor for its zone. */
+/**
+ * Icon-only buttons: a square box, sized to the floor for its zone. `size-*` rather than `h-* w-*`:
+ * the same box, and the one spelling tailwind-merge lets replace the kit's own `size-*`.
+ */
 const ICON_SIZE = {
-  md: { className: "h-7 w-7", icon: 16, target: 28 },
-  sm: { className: "h-6 w-6", icon: 14, target: 24 },
+  md: { className: "size-7", icon: 16, target: 28 },
+  sm: { className: "size-6", icon: 14, target: 24 },
 } as const satisfies Record<ControlSize, { className: string; icon: number; target: number }>;
 
 export interface ControlStyle {

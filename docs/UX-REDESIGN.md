@@ -63,8 +63,8 @@ paired with size. Weights are the one consistent axis (`font-medium`/`font-semib
   67× across 30+ files; the one genuine system-wide convention.
 - **`ActivePill`** (`common/ActivePill.tsx`) — the shared selection indicator (`motion`, formerly framer-motion),
   already reused by the view tabs and Settings nav.
-- **`Select`** (`common/Select.tsx`, 283 lines) — the most mature primitive; keep as the model
-  for how new primitives should feel.
+- **`Select`** (`common/Select.tsx`) — the most mature primitive; keep as the model for how new
+  primitives should feel. Since W2 it stands on the kit's `Select` (see II.3).
 - Solid theme-token borders (no translucent hairline soup), minimal shadows, `cf-orb-*` loading
   animation already respecting `prefers-reduced-motion`.
 
@@ -181,6 +181,61 @@ every visual change ships reviewed, in context.
 ### II.3 New primitives (`components/common/`)
 
 Sketched APIs; all follow `Select.tsx`'s conventions (named export, i18n'd, theme tokens only).
+
+Since the adoption of `@galarap/ui` (wave W1), `Button` and `IconButton` render the kit's `Button`
+and `Checkbox` renders the kit's (Base UI's: a `role="checkbox"` element beside a hidden input).
+Their APIs and their look did not change: `lib/ui/controlStyles.ts` still decides every visible
+value, and `lib/ui/kitControls.ts` hands those classes to the kit and cancels what the kit adds.
+A `className` from a caller is now merged with tailwind-merge rather than appended, so it replaces
+the control's own class of the same group — which is why callers keep to layout.
+`Skeleton` (wave W2) renders the kit's block, which adds `aria-hidden`; `.cf-skeleton` still
+draws it, and wins over the kit's pulse for the same reason as `.cf-focusable` below.
+`Select` (wave W2) renders the kit's `Select` — Base UI's: a `<button role="combobox">`, a listbox
+in a portal and a hidden input beside the trigger — with its props unchanged and its look from
+`kitControls.ts`. The list opens beside the trigger (`alignItemWithTrigger={false}`), below it or
+above when there is no room, at the trigger's width or, with `fitOptions`, its options' width.
+Three things a person can tell apart from before: typeahead, the long list scrolled to the chosen
+option on opening, and a list with nothing chosen opening with no option highlighted until the
+pointer or a key reaches one. `[data-slot="select-positioner"]` sits at `z-index: 9999` in
+`index.css`, above any modal, as the old list did. A component test opens it with
+`common/selectTesting.ts` (from the keyboard: under jsdom a simulated click toggles it erratically).
+`Modal` (wave W3) renders the kit's `Dialog`, with its props unchanged and its look from
+`kitControls.ts`. Base UI traps Tab and gives focus back on closing; the dialog is `trap-focus`, so
+the page is neither scroll-locked nor made inert, as before. Its portal renders into a `<span
+class="contents">` in the modal's own place in the tree, not at the end of `<body>`: the modal stacks
+among its neighbours as the inline overlay it was, so a toast raised while it is open is still drawn
+above its scrim. The scrim (`.cf-scrim`) is painted on the kit's viewport, the panel's parent, as it
+always was — painted on a sibling backdrop its blur moved every pixel of the panel by a level or two.
+What a person can tell apart: the Tab trap wraps one frame later, and arrow, Home and End keys no
+longer leave the panel for window listeners.
+`ContextMenu` (wave W3) renders the kit's `DropdownMenu`, not its `ContextMenu`: Base UI's context
+menu is always modal — it covers the page, so a wheel does not scroll, a click outside does not
+reach what it lands on, and a right click on another row does not reopen the menu there — and
+CodeFlow's never was. Opened at the caller's point with `modal={false}`, held 4px inside the window,
+it keeps its keyboard (now Base UI's, with typeahead), closes before the item runs, and closes on
+Escape, Tab, a click outside, a scroll or a resize, without moving focus. Differences: focus follows
+the pointer onto an item (the ring is suppressed while it is hovered), a `disabled` item — which no
+caller passes — looks disabled and cannot be clicked, and near the window's edge the menu can sit a
+half pixel from where the old clamp put it.
+The toasts (wave W3) are the kit's `Toast` parts. `pushToast`, `pushErrorToast` and `dismissToast`
+keep their signatures but forward to one `createToastManager()` in `toastStore.ts`; the store holds no
+list of its own, and the kit's manager keeps what is raised before `ToastContainer` mounts. The look,
+the place (top right under the header, oldest first), the five seconds, copy on errors, the
+selectable message and the layering (over an open modal, under `ConfirmModal`) are CodeFlow's, from
+`kitControls.ts`; the viewport renders in place, as `Modal` does, and every toast stays up — Base UI
+would hide all but the newest three. Swipe to dismiss is off, so a drag selects the message. What a
+person can tell apart: the pointer or focus on any toast pauses all of them, not only that one; F6
+moves focus to the toasts and each toast is itself a Tab stop; an error is announced through a
+hidden `alert` and the toast is an `alertdialog` (the rest are a `dialog`, announced by the
+viewport's polite live region). That hidden `alert` moves the text and shadow of an error toast by
+one or two colour levels on screen.
+`Tooltip` (wave W4) stands on the kit's `Tooltip`, with its props and its 60 callers unchanged: the
+child becomes the trigger through `render`, the bubble keeps CodeFlow's look from `kitControls.ts`,
+shows after 300ms on hover and at once on keyboard focus, hides on a click, and stays `aria-hidden`
+with no `aria-describedby`. It sits flush against its trigger and may reach the window's edge, as the
+anchored popover did (its `[margin:6px]` lost to `m-0`, so there never was a gap), above every layer
+at `z-[9999]`. What a person can tell apart: Escape now closes it, and Base UI places it on whole
+pixels, so its text can sit a quarter pixel from where CSS anchoring put it.
 
 ```tsx
 // Button.tsx — absorbs the 38 drifted variants.
@@ -319,7 +374,9 @@ Closed in phase D, each against evidence rather than an assertion.
 - [x] **Every interactive element: visible `focus-visible` ring.** `index.css:157-160` defines
   `.cf-focusable`; `lib/ui/controlStyles.ts`'s `BASE` puts it on every `Button` and `IconButton`, so
   the ring is not something a call site can forget. The rows that are not primitives — picker
-  results, workspace entries, the reorder handle — carry it explicitly.
+  results, workspace entries, the reorder handle — carry it explicitly. `.cf-focusable` and
+  `.cf-interactive` stay outside any `@layer`: that is what makes them win over the focus outline
+  and transition of the kit's `Button` underneath (`scripts/kit-controls-css.test.mjs`).
 - [x] **Every icon-only control: tooltip + `aria-label`.** Structural, not audited: `IconButton`'s
   `label` is a required `TranslationKey` feeding both, so an unlabelled icon button does not compile.
   The audit's starting point was 19 controls a screen reader called "button".
@@ -358,7 +415,8 @@ Closed in phase D, each against evidence rather than an assertion.
   `:344` for the rest; `UpdateAlert` reads `useReducedMotion()` before it animates.
 - [x] **Nothing colour-only.** PR state badges carry an icon and a label beside the tone
   (`PrReviewPanel.tsx` `PR_STATE_TONES`); toasts gained `role="alert"` / `role="status"`, so an error
-  is announced rather than only tinted.
+  is announced rather than only tinted (on the kit since W3: an `alert` for an error, the viewport's
+  polite live region for the rest — II.3).
 
 **Open, and deliberately so** — one colour decision, a visual judgement rather than a correction:
 

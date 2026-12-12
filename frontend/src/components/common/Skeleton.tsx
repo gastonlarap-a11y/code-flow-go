@@ -1,7 +1,14 @@
+import { Skeleton as KitSkeleton } from "@galarap/ui";
 import type { CSSProperties } from "react";
 
+/**
+ * `@galarap/ui`'s skeleton, which adds `aria-hidden` to a block that says nothing to a screen
+ * reader, drawn as CodeFlow's: `.cf-skeleton` (`index.css`) is the shimmer, its 6px radius and its
+ * Reduce Motion stop. It sits outside any `@layer`, so it wins over the kit's `animate-pulse`,
+ * `bg-muted` and radius — and over a caller's `rounded-*`, as it always has.
+ */
 export function Skeleton({ className = "", style }: { className?: string; style?: CSSProperties }) {
-  return <div className={`cf-skeleton ${className}`} style={style} />;
+  return <KitSkeleton className={className ? `cf-skeleton ${className}` : "cf-skeleton"} style={style} />;
 }
 
 export function SkeletonRows({ count = 6, className = "" }: { count?: number; className?: string }) {

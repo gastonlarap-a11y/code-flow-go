@@ -14,7 +14,7 @@ vi.mock("../../lib/ipc/commands", () => ({
 vi.mock("../../lib/ipc/events", () => ({ onGitProgress: vi.fn(() => Promise.resolve(() => undefined)) }));
 
 const api = vi.mocked(await import("../../lib/ipc/commands"));
-const { useToastStore } = await import("../../state/toastStore");
+const { ToastContainer } = await import("../common/Toast");
 const { CloneRepoModal } = await import("./CloneRepoModal");
 
 const t = translate;
@@ -39,13 +39,16 @@ describe("CloneRepoModal", () => {
   });
 
   it("says what to do when git has no credentials for the host", async () => {
-    render(<CloneRepoModal workspaceId="ws-achs" initialUrl={URL_} onClose={() => undefined} />);
+    render(
+      <>
+        <CloneRepoModal workspaceId="ws-achs" initialUrl={URL_} onClose={() => undefined} />
+        <ToastContainer />
+      </>,
+    );
     await screen.findAllByText("/Users/me/CodeFlow/repos");
     fireEvent.click(screen.getByRole("button", { name: t("clone.clone") }));
 
-    await vi.waitFor(() => {
-      const last = useToastStore.getState().toasts.at(-1);
-      expect(last?.message).toContain(t("git.missingCredentialsHint"));
-    });
+    const hint = t("git.missingCredentialsHint");
+    await vi.waitFor(() => expect(screen.getAllByText((text) => text.includes(hint)).length).toBeGreaterThan(0));
   });
 });

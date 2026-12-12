@@ -437,7 +437,7 @@ export function VariableInput({
                       label="common.save"
                       icon={Check}
                       pending={saving}
-                      className="shrink-0 text-[var(--cf-success)]"
+                      className="shrink-0"
                       onClick={() => void saveValue(name)}
                     />
                     {/* `X` is right here — this dismisses the inline editor rather than removing

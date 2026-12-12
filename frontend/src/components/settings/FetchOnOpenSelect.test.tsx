@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { translate as t } from "../../state/languageStore";
 import { FetchOnOpenSelect } from "./FetchOnOpenSelect";
+import { chooseOption } from "../common/selectTesting";
 
 beforeEach(() => {
   HTMLElement.prototype.showPopover = () => {};
@@ -15,17 +16,14 @@ afterEach(() => {
   cleanup();
 });
 
-/** The Select's own button: the one that opens a listbox. */
+/** The Select's trigger: the combobox that opens a listbox. */
 const trigger = () => {
-  const found = screen.getAllByRole("button").find((button) => button.getAttribute("aria-haspopup") === "listbox");
+  const found = screen.getAllByRole("combobox").find((box) => box.getAttribute("aria-haspopup") === "listbox");
   if (!found) throw new Error("no select on screen");
   return found;
 };
 
-const pick = (label: string) => {
-  fireEvent.click(trigger());
-  fireEvent.click(screen.getByRole("option", { name: label }));
-};
+const pick = (label: string) => chooseOption(trigger(), label);
 
 // GIT-056: a project's own answer to "fetch when I am opened?".
 describe("FetchOnOpenSelect", () => {
@@ -38,23 +36,23 @@ describe("FetchOnOpenSelect", () => {
     expect(trigger().textContent).toContain(t("fetchOnOpen.default"));
   });
 
-  it("answers with the mode picked, and with null for the setting", () => {
+  it("answers with the mode picked, and with null for the setting", async () => {
     const onChange = vi.fn();
     render(<FetchOnOpenSelect value={null} label="settings.projectFetchOnOpen" onChange={onChange} />);
 
-    pick(t("fetchOnOpen.never"));
+    await pick(t("fetchOnOpen.never"));
     expect(onChange).toHaveBeenLastCalledWith("never");
 
-    pick(t("fetchOnOpen.default"));
+    await pick(t("fetchOnOpen.default"));
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
-  it("for a whole workspace shows no choice of its own, only what it is", () => {
+  it("for a whole workspace shows no choice of its own, only what it is", async () => {
     const onChange = vi.fn();
     render(<FetchOnOpenSelect value={undefined} label="settings.workspaceFetchOnOpen" onChange={onChange} />);
     expect(trigger().textContent).toContain(t("settings.workspaceFetchOnOpen"));
 
-    pick(t("fetchOnOpen.always"));
+    await pick(t("fetchOnOpen.always"));
     expect(onChange).toHaveBeenLastCalledWith("always");
   });
 });
