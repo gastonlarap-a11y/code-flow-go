@@ -62,6 +62,11 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
+/** Vite's per-asset inlining decision: never for a font file, the default for anything else. */
+export function inlineAsset(filePath: string): boolean | undefined {
+  return /\.(woff2?|ttf|otf|eot)$/i.test(filePath) ? false : undefined;
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss(), contentSecurityPolicy()],
@@ -87,6 +92,13 @@ export default defineConfig({
     // No `manualChunks`: Rollup already hoists what several lazy entries share into one chunk, and
     // hand-written chunk boundaries would go stale the moment an import moves.
     chunkSizeWarningLimit: 1000,
+
+    // Fonts always ship as files. Vite inlines any asset under 4 KB as a `data:` URL, and one of
+    // JetBrains Mono's subsets (cyrillic-ext) is that small — but the CSP's `font-src 'self'`
+    // refuses `data:`, so that subset was blocked in every build and its text fell back to
+    // another font. Keeping fonts out of the inliner holds the policy tight instead of widening it.
+    // `undefined` leaves every other asset to Vite's default.
+    assetsInlineLimit: inlineAsset,
   },
 
   // Vitest reads this same config, so tests resolve modules exactly the way the app does. That is
