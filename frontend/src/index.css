@@ -1,4 +1,10 @@
 @import "tailwindcss";
+/* `@galarap/ui`'s tokens: its colour names (`canvas`, `surface`, `fg`…), which Tailwind's palette
+   does not have, and the `--ui-*` scale its components read. It redefines no Tailwind key, so every
+   utility this file and the app already use keeps its value; the bridge below points the kit at
+   CodeFlow's own tokens. `@source` lets Tailwind see the classes inside the kit's components. */
+@import "@galarap/ui/tokens.css";
+@source "../node_modules/@galarap/ui/dist";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -29,6 +35,49 @@
      were `rounded-xl`, and every new surface had to guess which it was. */
   --radius-control: 6px;
   --radius-card: 12px;
+}
+
+/* The kit, drawn with CodeFlow's tokens: its `--ui-*` restated onto the `--cf-*` palette and this
+   file's own scale. On `:root` because a `var()` inside a custom property resolves on the element
+   that declares it, and `:root` is where `codeThemes.applyThemeVars()` and `accentStore` write at run
+   time — so the 21 code themes, the accent and the density reach the kit's components with no code.
+   It comes after the kit's import, so it wins on order. What has no `--cf-*` twin stays the kit's
+   own: `--ui-muted` (CodeFlow washes with `--cf-overlay-hover`), `--ui-accent-hover` (CodeFlow uses
+   `brightness-110`) and the press offset. */
+:root {
+  --ui-canvas: var(--cf-bg);
+  --ui-surface: var(--cf-surface);
+  --ui-surface-overlay: var(--cf-surface-raised);
+  --ui-fg: var(--cf-text);
+  --ui-fg-muted: var(--cf-text-muted);
+  --ui-muted-fg: var(--cf-text-muted);
+  --ui-border: var(--cf-border);
+  /* CodeFlow draws control edges with its hairline. */
+  --ui-border-strong: var(--cf-border);
+  --ui-accent: var(--cf-accent-solid);
+  --ui-accent-fg: var(--cf-accent-on-solid);
+  --ui-ring: var(--cf-accent);
+  --ui-danger: var(--cf-danger);
+  --ui-success: var(--cf-success);
+  --ui-warning: var(--cf-warning);
+  --ui-shadow-lg: var(--cf-shadow);
+
+  --ui-control-height-sm: 28px;
+  --ui-control-height-md: 32px;
+  --ui-radius-md: var(--radius-control);
+  --ui-radius-lg: var(--radius-card);
+  --ui-text-xs: var(--text-badge);
+  --ui-text-sm: var(--text-body);
+  --ui-text-sm--line-height: var(--text-body--line-height);
+  --ui-focus-ring-offset: 0px;
+}
+
+/* The kit's select list sits at `z-50`, the layer CodeFlow's `Modal` scrim uses, and the kit offers
+   no way to raise it. CodeFlow's list sat at 9999 — above any modal, toast or palette — and so does
+   this one. Unlayered, so it wins over the kit's `z-50` utility; `kit-controls-css.test.mjs` keeps it
+   that way. */
+[data-slot="select-positioner"] {
+  z-index: 9999;
 }
 
 /* The palette lives here once, in `light-dark()`, and used to live here three times: a `:root`

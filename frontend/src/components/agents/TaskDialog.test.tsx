@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { AgentLaunchTemplate, AgentPipeline, AgentPipelineStep, AgentTask, AgentTaskLaunch } from "../../types/domain";
 
 // Only the module that reaches Go is mocked.
@@ -18,6 +19,7 @@ import { useWorkspaceStore } from "../../state/workspaceStore";
 import { draftTask } from "../../lib/agents/tasks";
 import { defaultLaunch, lastLaunchKey } from "../../lib/agents/taskLaunch";
 import { TaskDialog } from "./TaskDialog";
+import { chooseOption, openSelect } from "../common/selectTesting";
 
 const step = (id: string, kind: AgentPipelineStep["kind"]): AgentPipelineStep => ({
   id, kind, role: "", check: false, on_fail: "", retries: 0, folder: kind === "context" ? "/ctx/AI.Harness" : "", prompt: "", ask: false, object_to: "",
@@ -40,10 +42,7 @@ const pending = (launch?: Partial<AgentTaskLaunch>): AgentTask => ({
   ...(launch ? { launch: { ...defaultLaunch("claude"), ...launch } } : {}),
 });
 
-const choose = (select: string, option: string) => {
-  fireEvent.click(screen.getByRole("button", { name: select }));
-  fireEvent.click(screen.getByRole("option", { name: option }));
-};
+const choose = (select: string, option: string) => chooseOption(screen.getByRole("combobox", { name: select }), option);
 const summary = () => screen.getByRole("note", { name: "What this will do" }).textContent ?? "";
 
 beforeEach(() => {
@@ -111,8 +110,8 @@ describe("a task's dialog", () => {
   // TASK-033: what is chosen under "Start with" is kept by a save, and shown again.
   it("keeps what it was left on when the task is saved without being started", async () => {
     const view = render(<TaskDialog task={pending()} onClose={() => undefined} />);
-    choose("How", "In the background");
-    choose("What it goes through", "Build and check");
+    await choose("How", "In the background");
+    await choose("What it goes through", "Build and check");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(saved).toHaveLength(1));
@@ -122,8 +121,8 @@ describe("a task's dialog", () => {
     // Opened again on the task as stored: the same choices, not the defaults.
     view.unmount();
     render(<TaskDialog task={saved[0] as AgentTask} onClose={() => undefined} />);
-    expect(screen.getByRole("button", { name: "How" }).textContent).toContain("In the background");
-    expect(screen.getByRole("button", { name: "What it goes through" }).textContent).toContain("Build and check");
+    expect(screen.getByRole("combobox", { name: "How" }).textContent).toContain("In the background");
+    expect(screen.getByRole("combobox", { name: "What it goes through" }).textContent).toContain("Build and check");
     expect(summary()).toContain("2 steps, one after another");
   });
 
@@ -154,32 +153,32 @@ describe("a task's dialog", () => {
   it("opens a new task on what the workspace started last", async () => {
     settings[lastLaunchKey("w1")] = JSON.stringify({ template: "", launch: { ...defaultLaunch("claude"), mode: "background", pipeline: "plain" } });
     render(<TaskDialog task={draftTask("w1", "p1")} onClose={() => undefined} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "What it goes through" }).textContent).toContain("Build and check"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "What it goes through" }).textContent).toContain("Build and check"));
   });
 
   // TASK-020: said where the choice is, before starting — not by the engine after.
-  it("does not offer a race or a team for a pipeline that updates a context folder before its end, and says why", () => {
+  it("does not offer a race or a team for a pipeline that updates a context folder before its end, and says why", async () => {
     render(<TaskDialog task={pending({ mode: "background", pipeline: "midway" })} onClose={() => undefined} />);
     expect(screen.getByText(/is run by one task at a time/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "How many agents" }));
+    await openSelect(screen.getByRole("combobox", { name: "How many agents" }));
     expect(screen.getByRole("option", { name: "A team with a lead" }).getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByRole("option", { name: "One agent" }).getAttribute("aria-disabled")).not.toBe("true");
   });
 
-  it("offers a team for a pipeline that only ends in a context folder, and says the folder is updated once", () => {
+  it("offers a team for a pipeline that only ends in a context folder, and says the folder is updated once", async () => {
     render(<TaskDialog task={pending({ mode: "background", pipeline: "closing" })} onClose={() => undefined} />);
     expect(screen.queryByText(/is run by one task at a time/)).toBeNull();
-    choose("How many agents", "A team with a lead");
+    await choose("How many agents", "A team with a lead");
     expect(summary()).toContain("AI.Harness is updated once from all of it");
   });
 
-  it("closes an open menu on Escape, not the dialog and what was chosen in it", () => {
+  it("closes an open menu on Escape, not the dialog and what was chosen in it", async () => {
     const onClose = vi.fn();
     render(<TaskDialog task={pending({ mode: "background" })} onClose={onClose} />);
-    const how = screen.getByRole("button", { name: "How" });
-    fireEvent.click(how);
+    const how = screen.getByRole("combobox", { name: "How" });
+    await openSelect(how);
     fireEvent.keyDown(how, { key: "Escape" });
-    expect(screen.queryByRole("option")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
     expect(onClose).not.toHaveBeenCalled();
     // With no menu open, Escape is the dialog's.
     fireEvent.keyDown(how, { key: "Escape" });
@@ -206,15 +205,15 @@ describe("a task's dialog", () => {
 
     await waitFor(() => expect(templates).toHaveLength(1));
     expect(templates[0]).toMatchObject({ name: "Build and check, unattended", launch: { mode: "background", pipeline: "plain" } });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Template" }).textContent).toContain("Build and check, unattended"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Template" }).textContent).toContain("Build and check, unattended"));
 
     // Changed for this task: the choices are no longer the template's, and it says none.
-    choose("How", "In a console");
+    await choose("How", "In a console");
     expect(summary()).toContain("Opens a console");
-    expect(screen.getByRole("button", { name: "Template" }).textContent).toContain("None");
+    expect(screen.getByRole("combobox", { name: "Template" }).textContent).toContain("None");
     // Set back, all at once, by choosing it again.
-    choose("Template", "Build and check, unattended");
-    expect(screen.getByRole("button", { name: "How" }).textContent).toContain("In the background");
+    await choose("Template", "Build and check, unattended");
+    expect(screen.getByRole("combobox", { name: "How" }).textContent).toContain("In the background");
     expect(summary()).toContain("2 steps, one after another");
   });
 
@@ -222,7 +221,7 @@ describe("a task's dialog", () => {
     const kept = { ...defaultLaunch("claude"), mode: "background" as const, pipeline: "plain" };
     templates = [{ id: "tpl-1", name: "Build and check, unattended", launch: kept, builtin: false }];
     render(<TaskDialog task={pending(kept)} onClose={() => undefined} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Template" }).textContent).toContain("Build and check, unattended"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Template" }).textContent).toContain("Build and check, unattended"));
   });
 
   // TASK-036: the templates that come with the application name no console preset and no engine,
@@ -241,15 +240,13 @@ describe("a task's dialog", () => {
     render(<TaskDialog task={pending()} onClose={() => undefined} />);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("list_agent_launch_templates", { workspaceId: "w1" }));
 
-    await waitFor(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Template" }));
-      expect(screen.getByRole("option", { name: "Investigate without changing anything" })).toBeTruthy();
-    });
-    fireEvent.click(screen.getByRole("option", { name: "Investigate without changing anything" }));
+    // The built-in template is listed once the templates have loaded; the open list follows.
+    await openSelect(screen.getByRole("combobox", { name: "Template" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Investigate without changing anything" }));
 
     // Recognised by what choosing it does: it names no preset, and the dialog has one.
-    expect(screen.getByRole("button", { name: "Template" }).textContent).toContain("Investigate without changing anything");
-    expect(screen.getByRole("button", { name: "What it goes through" }).textContent).toContain("Investigate → report");
+    expect(screen.getByRole("combobox", { name: "Template" }).textContent).toContain("Investigate without changing anything");
+    expect(screen.getByRole("combobox", { name: "What it goes through" }).textContent).toContain("Investigate → report");
     expect(summary()).toContain("high");
 
     fireEvent.click(screen.getByRole("button", { name: "Templates…" }));
@@ -266,13 +263,13 @@ describe("a task's dialog", () => {
   });
 
   // TASK-035: nothing is written, so there is nothing for a race to compare or a team to merge.
-  it("does not offer a race or a team for a pipeline that only reads, and says why", () => {
+  it("does not offer a race or a team for a pipeline that only reads, and says why", async () => {
     const report: AgentPipeline = { id: "investigate", name: "Investigate → report", steps: [step("report", "plan")], max_minutes: 60, max_usd: 0, builtin: true };
     useAgentTasksStore.setState({ pipelines: [report, plain], pipelinesOf: "w1" });
     render(<TaskDialog task={pending({ mode: "background", pipeline: "investigate" })} onClose={() => undefined} />);
 
     expect(screen.getByText(/only reads leaves nothing to compare or merge/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "How many agents" }));
+    await openSelect(screen.getByRole("combobox", { name: "How many agents" }));
     expect(screen.getByRole("option", { name: "A team with a lead" }).getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByRole("option", { name: "Race: 2 agents at once" }).getAttribute("aria-disabled")).toBe("true");
   });
@@ -291,7 +288,7 @@ describe("a task's dialog", () => {
     expect(warned().length).toBeGreaterThan(0);
   });
 
-  it("asks where it runs, what flow and with what — the flow only for background work", () => {
+  it("asks where it runs, what flow and with what — the flow only for background work", async () => {
     render(<TaskDialog task={pending({ mode: "background" })} onClose={() => undefined} />);
     const within = (group: string, control: string) =>
       screen.getByRole("group", { name: group }).querySelector(`[aria-label="${control}"]`) !== null;
@@ -300,7 +297,7 @@ describe("a task's dialog", () => {
     expect(within("What flow", "How many agents")).toBe(true);
     expect(screen.getByRole("group", { name: "With what" }).contains(screen.getByRole("group", { name: "Model" }))).toBe(true);
 
-    choose("How", "In a console");
+    await choose("How", "In a console");
     expect(screen.queryByRole("group", { name: "What flow" })).toBeNull();
     expect(within("Where it runs", "Runs")).toBe(true);
   });
@@ -309,11 +306,11 @@ describe("a task's dialog", () => {
     render(<TaskDialog task={pending({ mode: "background" })} onClose={() => undefined} />);
     await waitFor(() => expect(useAiModelsStore.getState().byProvider.claude).toBeDefined());
     // The field's own select, the first of its group: the effort's is beside it.
-    const model = screen.getByRole("group", { name: "Model" }).querySelector("button");
+    const model = screen.getByRole("group", { name: "Model" }).querySelector<HTMLElement>("[role=combobox]");
     if (!model) throw new Error("no model field");
-    fireEvent.click(model);
+    await openSelect(model);
     // What the engine itself listed, beside the built-in ones.
-    fireEvent.click(await screen.findByRole("option", { name: "zeta-9" }));
+    await userEvent.click(await screen.findByRole("option", { name: "zeta-9" }));
     fireEvent.click(screen.getByRole("button", { name: "Save and start" }));
     await waitFor(() => expect(started).toHaveLength(1));
     expect(started[0]).toMatchObject({ pipeline: "", model: "zeta-9", effort: "" });
@@ -322,7 +319,7 @@ describe("a task's dialog", () => {
   // TASK-034: the effort is chosen beside the model, from the levels the engine takes.
   it("asks a single turn for the effort chosen, and says so before starting", async () => {
     render(<TaskDialog task={pending({ mode: "background" })} onClose={() => undefined} />);
-    choose("Effort", "High");
+    await choose("Effort", "High");
     expect(summary()).toContain("At high effort.");
     fireEvent.click(screen.getByRole("button", { name: "Save and start" }));
     await waitFor(() => expect(started).toHaveLength(1));
@@ -361,14 +358,14 @@ describe("a task's dialog", () => {
   it("offers no effort for an engine that takes none, and promises none", async () => {
     useAiProviderStore.setState({ taskProviders: { fix: "opencode" } });
     render(<TaskDialog task={pending({ mode: "background", effort: "high" })} onClose={() => undefined} />);
-    expect(screen.queryByRole("button", { name: "Effort" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Effort" })).toBeNull();
     expect(summary()).not.toContain("effort");
   });
 
   it("names an effort for each contender of a race", async () => {
     const none = { provider: "claude", model: "", effort: "" };
     render(<TaskDialog task={pending({ mode: "background", who: "race", contenders: [none, none] })} onClose={() => undefined} />);
-    choose("Contender 2's effort", "Max");
+    await choose("Contender 2's effort", "Max");
     fireEvent.click(screen.getByRole("button", { name: "Save and start" }));
     await waitFor(() => expect(raced).toHaveLength(1));
     expect(raced[0]).toMatchObject({ contenders: [none, { ...none, effort: "max" }] });

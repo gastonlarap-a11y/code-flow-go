@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { translate as t } from "../../state/languageStore";
 import type { Project, ReviewContext } from "../../types/domain";
 import { ReviewContextScope } from "./ReviewContextScope";
+import { chooseOption } from "../common/selectTesting";
 
 beforeEach(() => {
   HTMLElement.prototype.showPopover = () => {};
@@ -49,9 +50,9 @@ const context = (project_id: string): ReviewContext => ({
 
 const projects = [project("a", "Alpha"), project("b", "Beta")];
 
-/** The Select's own button: the one that opens a listbox. */
+/** The Select's trigger: the combobox that opens a listbox. */
 const trigger = () => {
-  const found = screen.getAllByRole("button").find((button) => button.getAttribute("aria-haspopup") === "listbox");
+  const found = screen.getAllByRole("combobox").find((box) => box.getAttribute("aria-haspopup") === "listbox");
   if (!found) throw new Error("no select on screen");
   return found;
 };
@@ -72,16 +73,14 @@ describe("ReviewContextScope", () => {
     expect(screen.getByText(t("settings.contextScopeHint"))).toBeTruthy();
   });
 
-  it("answers with the project picked, and with nothing for the whole workspace", () => {
+  it("answers with the project picked, and with nothing for the whole workspace", async () => {
     const onChange = vi.fn();
     render(<ReviewContextScope context={context("b")} projects={projects} onChange={onChange} />);
 
-    fireEvent.click(trigger());
-    fireEvent.click(screen.getByRole("option", { name: t("settings.contextScopeProject", { name: "Alpha" }) }));
+    await chooseOption(trigger(), t("settings.contextScopeProject", { name: "Alpha" }));
     expect(onChange).toHaveBeenLastCalledWith({ project_id: "a" });
 
-    fireEvent.click(trigger());
-    fireEvent.click(screen.getByRole("option", { name: t("settings.contextScopeWorkspace") }));
+    await chooseOption(trigger(), t("settings.contextScopeWorkspace"));
     expect(onChange).toHaveBeenLastCalledWith({ project_id: "" });
   });
 

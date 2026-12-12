@@ -1,31 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Select } from "./Select";
+import { openSelect } from "./selectTesting";
 
 const options = [
   { value: "blank", label: "Blank diagram" },
   { value: "ai", label: "Diagram with AI…" },
 ];
 
-/** Where the trigger sits in the window: jsdom lays nothing out, so the test says. */
-function triggerAt(left: number, width: number) {
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-    left,
-    right: left + width,
-    width,
-    top: 100,
-    bottom: 124,
-    height: 24,
-    x: left,
-    y: 100,
-    toJSON: () => ({}),
-  });
-}
-
 beforeEach(() => {
-  // jsdom has no layout, so nothing to scroll: the list keeps its highlighted option in view.
+  // jsdom has no layout, so nothing to scroll: the list keeps its chosen option in view.
   Element.prototype.scrollIntoView = () => {};
 });
 
@@ -34,43 +20,73 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The open list's positioner: where Base UI says it put the list. */
+function positioner(): HTMLElement {
+  const found = screen.getByRole("listbox").closest<HTMLElement>('[data-slot="select-positioner"]');
+  if (!found) throw new Error("the list is not inside the select positioner");
+  return found;
+}
+
+/** The surface around the list, which carries the width classes. */
+function popup(): HTMLElement {
+  const found = screen.getByRole("listbox").closest<HTMLElement>('[data-slot="select-content"]');
+  if (!found) throw new Error("the list is not inside the select popup");
+  return found;
+}
+
 describe("Select", () => {
-  it("opens a list as wide as its trigger, and answers the option picked", async () => {
-    triggerAt(200, 320);
+  it("opens a list below its trigger, as wide as it, and answers the option picked", async () => {
     const onChange = vi.fn();
     render(<Select value="" ariaLabel="Kind" options={options} onChange={onChange} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Kind" }));
-    const list = screen.getByRole("listbox");
-    expect(list.style.width).toBe("320px");
-    expect(list.style.left).toBe("200px");
+    await openSelect(screen.getByRole("combobox", { name: "Kind" }));
+    // Beside the trigger, not over it: Base UI marks the item-aligned mode with `data-side="none"`.
+    // Which side jsdom cannot say — its window measures 0×0 — so the placement itself is measured
+    // in a browser (dev-harness `select.mjs`).
+    expect(positioner().getAttribute("data-side")).not.toBe("none");
+    expect(popup().className).toContain("w-(--anchor-width)");
 
     await userEvent.click(screen.getByRole("option", { name: "Diagram with AI…" }));
     expect(onChange).toHaveBeenCalledWith("ai");
-    expect(screen.queryByRole("listbox")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  });
+
+  it("shows the label of the option chosen, and the placeholder for a value no option has", () => {
+    render(<Select value="ai" ariaLabel="Kind" options={options} onChange={vi.fn()} />);
+    expect(screen.getByRole("combobox", { name: "Kind" }).textContent).toBe("Diagram with AI…");
+
+    cleanup();
+    render(<Select value="gone" ariaLabel="Kind" placeholder="Choose one" options={options} onChange={vi.fn()} />);
+    expect(screen.getByRole("combobox", { name: "Kind" }).textContent).toBe("Choose one");
+  });
+
+  it("heads each group with its label, and offers no disabled option", async () => {
+    const onChange = vi.fn();
+    render(
+      <Select
+        value="eu"
+        ariaLabel="Region"
+        onChange={onChange}
+        options={[
+          { label: "Europe", options: [{ value: "eu", label: "Ireland" }, { value: "de", label: "Frankfurt", disabled: true }] },
+          { label: "Americas", options: [{ value: "us", label: "Virginia" }] },
+        ]}
+      />,
+    );
+    await openSelect(screen.getByRole("combobox", { name: "Region" }));
+    expect(screen.getByRole("group", { name: "Europe" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Americas" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Frankfurt" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("option", { name: "Ireland" }).getAttribute("aria-selected")).toBe("true");
   });
 
   // A select used as a menu: the trigger is as wide as its verb, and its options are longer.
   it("fits the list to its options when asked, never narrower than the trigger", async () => {
-    triggerAt(200, 80);
     render(<Select value="" ariaLabel="New" fitOptions options={options} onChange={vi.fn()} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "New" }));
-    const list = screen.getByRole("listbox");
-    expect(list.style.width).toBe("max-content");
-    expect(list.style.minWidth).toBe("80px");
-    expect(list.style.left).toBe("200px");
-    expect(list.style.right).toBe("");
-  });
-
-  it("grows a fitted list away from the window's right edge", async () => {
-    triggerAt(window.innerWidth - 100, 80);
-    render(<Select value="" ariaLabel="Export" fitOptions options={options} onChange={vi.fn()} />);
-
-    await userEvent.click(screen.getByRole("button", { name: "Export" }));
-    const list = screen.getByRole("listbox");
-    expect(list.style.right).toBe("20px");
-    expect(list.style.left).toBe("");
-    expect(list.style.width).toBe("max-content");
+    await openSelect(screen.getByRole("combobox", { name: "New" }));
+    expect(popup().className).toContain("w-max");
+    // The kit's own floor: never narrower than the trigger.
+    expect(popup().className).toContain("min-w-[var(--anchor-width)]");
   });
 });

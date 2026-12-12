@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 
 // Only the module that reaches Go is mocked.
 vi.mock("../../lib/bridge/host", () => ({
@@ -13,10 +13,11 @@ import { invoke } from "../../lib/bridge/host";
 import { translate as t } from "../../state/languageStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
 import { AgentPermissionsSetting } from "./AgentPermissionsSetting";
+import { chooseOption } from "../common/selectTesting";
 
-/** The Select's own button: the one that opens a listbox. */
+/** The Select's trigger: the combobox that opens a listbox. */
 const trigger = () => {
-  const found = screen.getAllByRole("button").find((button) => button.getAttribute("aria-haspopup") === "listbox");
+  const found = screen.getAllByRole("combobox").find((box) => box.getAttribute("aria-haspopup") === "listbox");
   if (!found) throw new Error("no select on screen");
   return found;
 };
@@ -69,8 +70,7 @@ describe("AgentPermissionsSetting", () => {
     const saved = show("");
     await waitFor(() => expect(trigger().textContent).toContain(t("settings.agentPermissionsAuto")));
 
-    fireEvent.click(trigger());
-    fireEvent.click(screen.getByRole("option", { name: t("settings.agentPermissionsRules") }));
+    await chooseOption(trigger(), t("settings.agentPermissionsRules"));
 
     await waitFor(() => expect(saved).toEqual([{ workspaceId: "w1", kind: "agent_permissions", content: "rules" }]));
     expect(trigger().textContent).toContain(t("settings.agentPermissionsRules"));
@@ -80,8 +80,7 @@ describe("AgentPermissionsSetting", () => {
     show("", true);
     await waitFor(() => expect(trigger().textContent).toContain(t("settings.agentPermissionsAuto")));
 
-    fireEvent.click(trigger());
-    fireEvent.click(screen.getByRole("option", { name: t("settings.agentPermissionsRules") }));
+    await chooseOption(trigger(), t("settings.agentPermissionsRules"));
 
     await waitFor(() => expect(trigger().textContent).toContain(t("settings.agentPermissionsAuto")));
   });

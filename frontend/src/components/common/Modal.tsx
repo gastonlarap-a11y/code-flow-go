@@ -1,18 +1,29 @@
-import { useEffect, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { X, type LucideIcon } from "lucide-react";
+import { Dialog as KitDialog, DialogContent as KitDialogContent } from "@galarap/ui";
 import { IconButton } from "./IconButton";
-import { useDialog } from "../../lib/useDialog";
 import { useT } from "../../state/languageStore";
 import type { TranslationKey } from "../../lib/i18n/translations";
+import {
+  MODAL_BACKDROP_CLASS,
+  MODAL_PORTAL_CLASS,
+  MODAL_VIEWPORT_CLASS,
+  modalPanelClass,
+  type ModalSize,
+} from "../../lib/ui/kitControls";
+
+export type { ModalSize } from "../../lib/ui/kitControls";
 
 /**
- * One modal shell, replacing 22 hand-rolled ones.
+ * One modal shell, replacing 22 hand-rolled ones, on the kit's `Dialog` (wave W3 of the adoption).
  *
- * The a11y half was already solved: `lib/useDialog.ts` and `lib/useFocusTrap.ts` give the panel its
- * `role`, its `aria-modal`, its accessible name, a Tab trap and focus restored to whatever opened
- * it — and 20 files already call them. What was still copied into every file was the *chrome*: the
- * backdrop, the Escape handler, the click-outside handler, the heading, and a close `X` that in 14
- * of those files had no label at all. That is what this absorbs.
+ * It began on `lib/useDialog.ts` and `lib/useFocusTrap.ts`, which the dialogs that are not this
+ * shell still use: `role`, `aria-modal`, an accessible name, a Tab trap, focus restored to whatever
+ * opened it. The kit's `Dialog` (Base UI) now does the trap and the restore; what this shell keeps
+ * is the *chrome* — the scrim, the Escape rule, the click outside, the heading, and a labelled close
+ * `X` — and CodeFlow's look, from `lib/ui/kitControls.ts`. What differs from before: the Tab trap
+ * wraps one frame later (Base UI's focus guards), and the arrow, Home and End keys no longer leave
+ * the panel for window listeners.
  *
  * ## Why not `<dialog>`
  *
@@ -22,7 +33,7 @@ import type { TranslationKey } from "../../lib/i18n/translations";
  * invisible and unreachable the moment the dialog is native (`CreatePrModal`, `ConnectGithubModal`,
  * `ConnectAdoModal`, `ExportModal`, `EnvironmentModal`). The same holds for `ColorSwatchPicker`,
  * `ChatModelPicker` and `CodeSnippetPanel`. Revisit this when those four move to the popover API;
- * until then, a positioned `div` and the existing hooks are both correct and cheaper.
+ * until then, positioned elements — Base UI's dialog is not native either — are correct.
  */
 export function Modal({
   title,
@@ -85,73 +96,83 @@ export function Modal({
   children: ReactNode;
 }) {
   const t = useT();
-  const { titleId, dialogProps } = useDialog();
-
-  useEffect(() => {
-    if (!dismissible) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      // An Escape something inside already took — an open menu closing itself — is not the dialog's.
-      if (event.key === "Escape" && !event.defaultPrevented) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dismissible, onClose]);
+  const titleId = useId();
+  // Captured during render, before React applies an `autoFocus` inside the panel — the reason is
+  // in `useFocusTrap`: read any later, it is the dialog's own field.
+  const [opener] = useState(() =>
+    document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  );
+  // Where the dialog's DOM goes: here, in the tree, and not at the end of `<body>`. The modal has
+  // always stacked among its neighbours as the inline overlay it was — a toast raised while it is
+  // open is drawn above its scrim because `ToastContainer` comes later in the document.
+  // State, not a ref: Base UI reads the container when the portal mounts, which is before a ref is
+  // set, and falls back to `<body>`. So the dialog mounts one render after its host.
+  const [host, setHost] = useState<HTMLSpanElement | null>(null);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center cf-scrim pt-24"
-      onClick={dismissible ? onClose : undefined}
-      {...(fileDropTarget ? { "data-file-drop-target": "" } : {})}
-    >
-      <div
-        {...dialogProps}
-        // The panel is inside the scrim, so without this every click on the dialog would dismiss it.
-        onClick={(event) => event.stopPropagation()}
-        className={`flex flex-col ${WIDTH[size]} max-w-[92vw] cf-dialog-enter overflow-hidden rounded-[var(--radius-card)] border border-[var(--cf-border)] bg-[var(--cf-surface-raised)] shadow-[var(--cf-shadow)]${
-          scroll ? " max-h-[80vh]" : ""
-        }${scroll && fill ? " h-[80vh]" : ""}`}
-      >
-        <div className="flex shrink-0 items-center gap-2 border-b border-[var(--cf-border)] px-4 py-3">
-          {Icon && <Icon size={16} className="shrink-0 text-[var(--cf-text-muted)]" aria-hidden />}
-          <div className="min-w-0 flex-1">
-            {/* A real heading, not a styled div: it is what `aria-labelledby` points at. */}
-            <h2 id={titleId} className="truncate text-body font-semibold text-[var(--cf-text)]">
-              {titleText ?? (title ? t(title, titleParams) : "")}
-            </h2>
-            {subtitle && (
-              <p className="truncate text-badge text-[var(--cf-text-muted)]">{subtitle}</p>
-            )}
+    <span ref={setHost} className="contents">
+      {host && (
+        <KitDialog
+          open
+          // Focus stays inside, as before; the page is neither scroll-locked nor made inert, because
+          // CodeFlow's modal never did either and a toast's Copy button stays clickable over it.
+          modal="trap-focus"
+          disablePointerDismissal={!dismissible}
+          onOpenChange={(open, details) => {
+            if (open || !dismissible) return;
+            // An Escape something inside already took — an open menu closing itself — is not the dialog's.
+            if (details.reason === "escape-key" && details.event.defaultPrevented) return;
+            onClose();
+          }}
+        >
+          <KitDialogContent
+            aria-modal
+            aria-labelledby={titleId}
+            // An `autoFocus` field inside keeps the focus it took; otherwise the first control has it.
+            initialFocus={() => {
+              const active = document.activeElement;
+              return active instanceof HTMLElement && active.closest("[data-slot=dialog-content]") ? active : true;
+            }}
+            finalFocus={() => opener ?? true}
+            // The panel's clicks stay in the panel: in React they would otherwise reach whatever
+            // rendered the modal — a tree row, a card — through the portal.
+            onClick={(event) => event.stopPropagation()}
+            portalProps={{ container: host, className: MODAL_PORTAL_CLASS }}
+            backdropProps={{ className: MODAL_BACKDROP_CLASS }}
+            viewportProps={{
+              className: MODAL_VIEWPORT_CLASS,
+              // The webview reports a file drop only over an element carrying this attribute.
+              ...(fileDropTarget ? { "data-file-drop-target": "" } : {}),
+            }}
+            className={modalPanelClass(size, scroll, fill)}
+          >
+            <div className="flex shrink-0 items-center gap-2 border-b border-[var(--cf-border)] px-4 py-3">
+              {Icon && <Icon size={16} className="shrink-0 text-[var(--cf-text-muted)]" aria-hidden />}
+              <div className="min-w-0 flex-1">
+                {/* A real heading, not a styled div: it is what `aria-labelledby` points at. */}
+                <h2 id={titleId} className="truncate text-body font-semibold text-[var(--cf-text)]">
+                  {titleText ?? (title ? t(title, titleParams) : "")}
+                </h2>
+                {subtitle && (
+                  <p className="truncate text-badge text-[var(--cf-text-muted)]">{subtitle}</p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {toolbar}
+              {dismissible && <IconButton label="common.close" icon={X} onClick={onClose} />}
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {toolbar}
-            {dismissible && <IconButton label="common.close" icon={X} onClick={onClose} />}
-          </div>
-        </div>
 
-        <div className={`px-4 py-4${scroll ? " min-h-0 flex-1 overflow-auto" : ""}`}>{children}</div>
+          <div className={`px-4 py-4${scroll ? " min-h-0 flex-1 overflow-auto" : ""}`}>{children}</div>
 
-        {footer && (
-          <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--cf-border)] px-4 py-3">
-            {footer}
-          </div>
-        )}
-      </div>
-    </div>
+          {footer && (
+            <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--cf-border)] px-4 py-3">
+              {footer}
+            </div>
+          )}
+        </KitDialogContent>
+      </KitDialog>
+      )}
+    </span>
   );
 }
-
-/**
- * The sizes the app actually uses, named. The steps come from what the modals were already set to
- * as arbitrary Tailwind classes — `max-w-2xl` through `max-w-5xl` — so the names replace the
- * guessing without changing any panel's width by more than a few pixels.
- */
-export type ModalSize = "sm" | "md" | "lg" | "xl" | "2xl" | "3xl";
-
-const WIDTH = {
-  sm: "w-[380px]",
-  md: "w-[460px]",
-  lg: "w-[672px]",
-  xl: "w-[768px]",
-  "2xl": "w-[896px]",
-  "3xl": "w-[1024px]",
-} as const satisfies Record<ModalSize, string>;

@@ -1,14 +1,20 @@
+import { Button as KitButton } from "@galarap/ui";
 import { Loader2, type LucideIcon } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Tooltip } from "./Tooltip";
-import { buttonStyle, type ControlSize, type ControlVariant } from "../../lib/ui/controlStyles";
+import type { ControlSize, ControlVariant } from "../../lib/ui/controlStyles";
+import { kitButtonStyle } from "../../lib/ui/kitControls";
 
 type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className" | "children">;
 
 /**
  * The app's button. Every visual decision lives in `lib/ui/controlStyles.ts`, which is where the
  * 38 drifted copies of "the primary button" are reconciled and where the hit-target and icon floors
- * are enforced by a test.
+ * are enforced by a test. The element itself is `@galarap/ui`'s `Button`, drawn with those classes —
+ * see `lib/ui/kitControls.ts`.
+ *
+ * The in-flight spinner is CodeFlow's, not the kit's `loading`: the kit adds a spinner beside the
+ * label and the button widens while it runs; here it takes the icon's place.
  *
  * `children` is required and is the visible label. A button that shows only an icon is a different
  * component — `IconButton` — because it needs a label prop it cannot do without.
@@ -44,25 +50,29 @@ export function Button({
    */
   tooltip?: string;
   children: ReactNode;
-  /** Appended, not merged — for layout only (`w-full`, `mt-2`), never to restyle the button. */
+  /**
+   * For layout only (`w-full`, `mt-2`), never to restyle the button. The kit merges it with the
+   * button's own classes, so a class here replaces the button's class of the same group.
+   */
   className?: string;
 } & NativeButtonProps) {
-  const style = buttonStyle(variant, size);
+  const style = kitButtonStyle(variant, size, "text", className);
   const Leading = pending ? Loader2 : Icon;
 
   const button = (
-    <button
-      type="button"
+    <KitButton
+      variant={style.variant}
+      size={style.size}
       disabled={disabled || pending}
       aria-busy={pending || undefined}
-      className={`${style.className}${className ? ` ${className}` : ""}`}
+      className={style.className}
       {...rest}
     >
       {Leading && (
         <Leading size={style.iconSize} className={pending ? "animate-spin" : undefined} aria-hidden />
       )}
       {children}
-    </button>
+    </KitButton>
   );
 
   if (!tooltip) return button;

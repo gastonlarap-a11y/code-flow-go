@@ -30,6 +30,11 @@ trustPolicyExclude:
   # downgrade. Pinned to that one version; it reaches the tree only through Babel, which
   # eslint-plugin-react-hooks pulls in as a dev dependency.
   - semver@6.3.1
-# No `minimumReleaseAgeExclude`: every pinned version is older than the one-day policy. If one is
-# ever needed, pnpm writes the entry on its own when `pnpm add` asks for a version younger than the
-# policy — give it a reason here, or it was not reviewed.
+# If a `minimumReleaseAgeExclude` entry is ever needed, pnpm writes it on its own when `pnpm add`
+# asks for a version younger than the policy — give it a reason here, or it was not reviewed.
+minimumReleaseAgeExclude:
+  # The owner's own UI kit, published from its CI with provenance (SLSA) at 2026-12-12 03:11 UTC;
+  # its owner waived the one-day wait for this one version. Pinned to it, and only it: the kit's own
+  # dependencies still go through the policy. Remove once 0.10.0 is a day old — not before, because
+  # `--frozen-lockfile` also rejects a lockfile entry the policy does not accept.
+  - '@galarap/ui@0.10.0'

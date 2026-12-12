@@ -134,8 +134,8 @@ describe("NewAgentDialog", () => {
   it("starts the agent in plan mode unless unchecked, and the preview is asked so (AGT-046)", async () => {
     render(<NewAgentDialog onClose={() => {}} />);
 
-    const plan = screen.getByRole("checkbox", { name: t("agents.planMode") }) as HTMLInputElement;
-    expect(plan.checked).toBe(true);
+    const plan = screen.getByRole("checkbox", { name: t("agents.planMode") });
+    expect(plan.getAttribute("aria-checked")).toBe("true");
     await waitFor(() => expect(vi.mocked(planAgentCommand).mock.calls.at(-1)?.[3]).toMatchObject({ planMode: true }));
     pressLaunch();
     await waitFor(() => expect(launch).toHaveBeenLastCalledWith(expect.objectContaining({ planMode: true })));

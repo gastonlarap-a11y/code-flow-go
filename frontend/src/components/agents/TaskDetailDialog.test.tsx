@@ -327,8 +327,7 @@ describe("a run stopped because its step was refused something", () => {
     const fields = screen.getAllByRole("textbox", { name: "Rules to add" });
     // The DOM's own type for a text field.
     expect(fields.map((field) => (field as HTMLTextAreaElement).value)).toEqual(["docker ps *\nhead *", "pnpm install *"]);
-    // The checkbox's own type.
-    expect(screen.getAllByRole("checkbox").map((box) => (box as HTMLInputElement).checked)).toEqual([true, false]);
+    expect(screen.getAllByRole("checkbox").map((box) => box.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     // What it waits for is said at the top, and the box to "resume" with no decision is not offered.
     expect(screen.getByRole("region", { name: "Waiting on you" }).textContent).toContain("It was refused 2 thing(s): allow them or go on without.");
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();

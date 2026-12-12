@@ -4,6 +4,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { translate } from "../../state/languageStore";
 import type { ArchifyRendered, ArchifyStaleness, Project } from "../../types/domain";
+import { chooseOption, openSelect } from "../common/selectTesting";
 
 vi.mock("../../lib/monacoEditor", () => ({ Editor: () => null, OVERFLOW_SAFE_OPTIONS: {}, monaco: {} }));
 vi.mock("../../lib/ipc/apiCommands", () => ({ apiPickFile: vi.fn(), apiReadTextFile: vi.fn() }));
@@ -165,10 +166,14 @@ describe("DiagramView", () => {
     expect(api.createDir).not.toHaveBeenCalled();
     expect(api.movePath).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: translate("diagram.cancel") }));
+    // The dialog hands focus back to what opened it a moment after closing; a list opened before
+    // that would lose focus and close.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: translate("diagram.moveDocument") })),
+    );
 
     // Chosen in the system's dialog, it is refused the same way.
-    await userEvent.click(screen.getByRole("button", { name: translate("diagram.new.action") }));
-    await userEvent.click(await screen.findByRole("option", { name: translate("diagram.new.blank") }));
+    await chooseOption(screen.getByRole("combobox", { name: translate("diagram.new.action") }), translate("diagram.new.blank"));
     const name = screen.getByRole("textbox", { name: new RegExp(translate("diagram.nameLabel")) });
     await userEvent.type(name, "alta-cliente");
     api.pickFolderIn.mockResolvedValueOnce("/repo/dist/docs");
@@ -210,8 +215,7 @@ describe("DiagramView", () => {
     render(<DiagramView />);
     await vi.waitFor(() => expect(useDiagramStore.getState().documents).toHaveLength(1));
 
-    await userEvent.click(screen.getByRole("button", { name: translate("diagram.new.action") }));
-    await userEvent.click(await screen.findByRole("option", { name: translate("diagram.new.blank") }));
+    await chooseOption(screen.getByRole("combobox", { name: translate("diagram.new.action") }), translate("diagram.new.blank"));
     await userEvent.type(screen.getByRole("textbox", { name: new RegExp(translate("diagram.nameLabel")) }), "alta-cliente");
 
     api.pickFolderIn.mockResolvedValueOnce("/elsewhere/docs");
@@ -234,8 +238,7 @@ describe("DiagramView", () => {
     render(<DiagramView />);
     await vi.waitFor(() => expect(useDiagramStore.getState().documents).toHaveLength(1));
 
-    await userEvent.click(screen.getByRole("button", { name: translate("diagram.new.action") }));
-    await userEvent.click(await screen.findByRole("option", { name: translate("diagram.new.classes") }));
+    await chooseOption(screen.getByRole("combobox", { name: translate("diagram.new.action") }), translate("diagram.new.classes"));
     await userEvent.click(screen.getByRole("button", { name: translate("diagram.classes.run") }));
 
     await vi.waitFor(() => expect(api.archifyClassDiagram).toHaveBeenCalledWith("/repo", "", "en"));
@@ -250,8 +253,7 @@ describe("DiagramView", () => {
     let refuse: (reason: Error) => void = () => {};
     api.archifyClassDiagram.mockReturnValueOnce(new Promise((_resolve, reject) => (refuse = reject)));
 
-    await userEvent.click(screen.getByRole("button", { name: translate("diagram.new.action") }));
-    await userEvent.click(await screen.findByRole("option", { name: translate("diagram.new.classes") }));
+    await chooseOption(screen.getByRole("combobox", { name: translate("diagram.new.action") }), translate("diagram.new.classes"));
     await userEvent.click(screen.getByRole("button", { name: translate("diagram.classes.run") }));
 
     const cancel = screen.getByRole("button", { name: translate("diagram.cancel") }) as HTMLButtonElement;
@@ -279,7 +281,7 @@ describe("DiagramView", () => {
     await vi.waitFor(() =>
       expect(api.archifyStale).toHaveBeenCalledWith("/repo", ["codemap/shop-class.archify.json", "codemap/orders-sequence.archify.json"]),
     );
-    await userEvent.click(screen.getByRole("button", { name: translate("diagram.documentPicker") }));
+    await openSelect(screen.getByRole("combobox", { name: translate("diagram.documentPicker") }));
     expect(await screen.findByRole("option", { name: translate("diagram.archify.staleMark", { name: "shop-class.archify.json" }) })).toBeTruthy();
     expect(screen.getByRole("option", { name: "orders-sequence.archify.json" })).toBeTruthy();
     expect(screen.getByRole("option", { name: "checkout.mmd" })).toBeTruthy();
