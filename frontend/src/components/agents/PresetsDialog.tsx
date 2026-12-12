@@ -8,9 +8,7 @@ import { BUILTIN_PRESETS, presetIdFor, presetProblem, type AgentPreset } from ".
 import { useAgentsStore } from "../../state/agentsStore";
 import { useT } from "../../state/languageStore";
 import { pushErrorToast } from "../../state/toastStore";
-
-const FIELD =
-  "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
+import { TextField } from "../common/TextField";
 
 const PROBLEM_KEY = {
   noLabel: "agents.presetNoLabel",
@@ -125,27 +123,29 @@ export function PresetsDialog({ onClose }: { onClose: () => void }) {
           <legend className="px-1 text-[var(--cf-text-muted)]">
             {t(draft.editingId ? "agents.editPreset" : "agents.addPreset")}
           </legend>
-          <input
+          <TextField
+            look="dialog"
             value={draft.label}
             onChange={(e) => setDraft({ ...draft, label: e.target.value })}
             placeholder={t("agents.presetLabel")}
             aria-label={t("agents.presetLabel")}
-            className={FIELD}
             maxLength={40}
           />
-          <input
+          <TextField
+            look="dialog"
             value={draft.command}
             onChange={(e) => setDraft({ ...draft, command: e.target.value })}
             placeholder={t("agents.presetCommand")}
             aria-label={t("agents.presetCommand")}
-            className={`${FIELD} font-mono`}
+            className="font-mono"
           />
-          <input
+          <TextField
+            look="dialog"
             value={draft.resume}
             onChange={(e) => setDraft({ ...draft, resume: e.target.value })}
             placeholder={t("agents.presetResume")}
             aria-label={t("agents.presetResume")}
-            className={`${FIELD} font-mono`}
+            className="font-mono"
           />
           <label className="flex items-center gap-2">
             <Checkbox checked={draft.worktree} onChange={(worktree) => setDraft({ ...draft, worktree })} />

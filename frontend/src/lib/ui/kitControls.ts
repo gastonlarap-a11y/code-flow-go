@@ -2,8 +2,8 @@ import type { ButtonProps } from "@galarap/ui";
 import { buttonStyle, iconButtonStyle, type ControlSize, type ControlVariant } from "./controlStyles";
 
 /**
- * How `Button`, `IconButton`, `Checkbox`, `Select`, `Modal`, `ContextMenu`, `Toast` and `Tooltip` stand on
- * `@galarap/ui` without looking any different.
+ * How `Button`, `IconButton`, `Checkbox`, `Select`, `Modal`, `ContextMenu`, `Toast`, `Tooltip`,
+ * `TextField` and `TextArea` stand on `@galarap/ui` without looking any different.
  *
  * The kit renders the element: the native `<button>`, `type="button"` by default, Base UI's
  * checkbox and select. CodeFlow keeps its look: `controlStyles.ts` still decides every visible value, and
@@ -14,7 +14,7 @@ import { buttonStyle, iconButtonStyle, type ControlSize, type ControlVariant } f
  * that survives and is not accounted for, so a kit upgrade that adds one is caught there, not on
  * screen.
  *
- * Waves W1 to W4 of the adoption; the plan lives outside this repository (dev-harness,
+ * Waves W1 to W5 of the adoption; the plan lives outside this repository (dev-harness,
  * `adopt-ui-kit.md`). Each CodeFlow variant stands on the kit variant it means rather than on the
  * emptiest one, so that if CodeFlow's look and the kit's are ever made to converge, the reset is
  * what goes, not the mapping.
@@ -346,3 +346,138 @@ export const TOOLTIP_POSITIONER_CLASS = "z-[9999]";
 /** The keycap chip after the label. */
 export const TOOLTIP_SHORTCUT_CLASS =
   "ml-1.5 rounded-[4px] border border-[var(--cf-border)] px-1 text-badge text-[var(--cf-text-muted)]";
+
+/**
+ * The five looks a text field has in CodeFlow, each the box one area used to spell for itself (W5):
+ * `dialog` is the agent dialogs' `FIELD`, `compact` the refusal list's, `card` the database
+ * connection form's, `settings` Settings' `FIELD_INPUT` and `panel` the API panels' `INPUT`. Kept
+ * apart on purpose: making them one look would be a visible change, and a decision of its own.
+ */
+export type FieldLook = "dialog" | "compact" | "card" | "settings" | "panel";
+
+export const FIELD_LOOKS = ["dialog", "compact", "card", "settings", "panel"] as const satisfies readonly FieldLook[];
+
+/**
+ * Per look: the box, its text colour, how focus shows, and the disabled opacity it had — none for
+ * the dialog boxes, which never dimmed — once for the kit's wrapper (`has-disabled:`) and once for a
+ * textarea (`disabled:`), each spelled out for Tailwind.
+ */
+const FIELD_LOOK: Record<FieldLook, { box: string; color: string; focus: "border" | "ring"; disabledWrapper: string; disabledArea: string }> = {
+  dialog: {
+    box: "rounded-md border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5",
+    color: "text-[var(--cf-text)]",
+    focus: "border",
+    disabledWrapper: "has-disabled:opacity-100",
+    disabledArea: "disabled:opacity-100",
+  },
+  compact: {
+    box: "rounded-md border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1 font-mono",
+    color: "text-[var(--cf-text)]",
+    focus: "border",
+    disabledWrapper: "has-disabled:opacity-100",
+    disabledArea: "disabled:opacity-100",
+  },
+  card: {
+    box: "rounded-(--radius-control) border-[var(--cf-border)] bg-[var(--cf-bg)] px-2 py-1.5",
+    color: "text-[var(--cf-text)]",
+    focus: "ring",
+    disabledWrapper: "has-disabled:opacity-60",
+    disabledArea: "disabled:opacity-60",
+  },
+  settings: {
+    box: "rounded-md border-[var(--cf-border)] bg-transparent px-2.5 py-1.5",
+    color: "text-inherit",
+    focus: "border",
+    disabledWrapper: "has-disabled:opacity-50",
+    disabledArea: "disabled:opacity-50",
+  },
+  panel: {
+    box: "rounded-md border-[var(--cf-border)] bg-transparent px-2 py-1",
+    color: "text-inherit",
+    focus: "border",
+    disabledWrapper: "has-disabled:opacity-50",
+    disabledArea: "disabled:opacity-50",
+  },
+};
+
+/**
+ * Each look's type step, for the `<input>` inside the kit's wrapper — the kit sets the field's own
+ * size there, so the step has to reach that element — and for a `<textarea>`, which is the element.
+ * Written out, not built: Tailwind only generates a class it finds spelled in the source.
+ */
+const FIELD_INNER_STEP: Record<FieldLook, string> = {
+  dialog: "[&_[data-slot=input]]:text-(length:--text-ui)/(--text-ui--line-height)",
+  compact: "[&_[data-slot=input]]:text-(length:--text-badge)/(--text-badge--line-height)",
+  card: "[&_[data-slot=input]]:text-(length:--text-body)/(--text-body--line-height)",
+  settings: "[&_[data-slot=input]]:text-(length:--text-body)/(--text-body--line-height)",
+  panel: "[&_[data-slot=input]]:text-(length:--text-ui)/(--text-ui--line-height)",
+};
+const FIELD_STEP: Record<FieldLook, string> = {
+  dialog: spellTextStep("text-ui"),
+  compact: spellTextStep("text-badge"),
+  card: spellTextStep("text-body"),
+  settings: spellTextStep("text-body"),
+  panel: spellTextStep("text-ui"),
+};
+
+/**
+ * CodeFlow's text field on the kit's `Input`, whose `className` styles a wrapper around the
+ * `<input>`. The wrapper takes the look's box and loses what the kit adds:
+ * - its fixed height (the box is padding plus line height, as before);
+ * - its shadow and colour transition;
+ * - its `focus-within` outline (`outline-none` displaces the kit's `outline-solid`, as on `Select`).
+ *
+ * It is `inline-flex`, as the `<input>` was inline: a block wrapper would drop the line box a field
+ * sits on. The `<input>` inside takes the look's type step and inherits the wrapper's colour.
+ * Its placeholder goes back to Tailwind's base style, half the text colour, from the kit's muted
+ * colour. Focus shows as the accent border, or the `card` look's ring, which `.cf-focusable` used
+ * to draw on the `<input>`. A disabled field keeps the cursor it inherits and the opacity it had.
+ *
+ * `card`'s radius is spelled `rounded-(--radius-control)`: tailwind-merge does not know
+ * `rounded-control` as a radius, and would keep the kit's beside it.
+ */
+export function textFieldClass(look: FieldLook, extra = ""): string {
+  const l = FIELD_LOOK[look];
+  return [
+    "inline-flex h-auto shadow-none transition-none focus-within:outline-none",
+    l.box,
+    l.color,
+    l.focus === "border" ? "focus-within:border-[var(--cf-accent)]" : "has-focus-visible:shadow-(--cf-focus-ring)",
+    "has-disabled:cursor-[inherit]",
+    l.disabledWrapper,
+    FIELD_INNER_STEP[look],
+    // The kit's `h-full` resolves against a wrapper of no fixed height and shrinks the field to its
+    // font's natural line; `h-auto` gives it back the line height of its type step. `w-full`: a form
+    // control with a percentage width adds nothing to its container's minimum width, which is how
+    // the bare `<input>` could shrink in a row beside a button. With the kit's `flex-1` alone it
+    // adds its intrinsic width (twenty characters), and the box could no longer narrow below it.
+    "[&_[data-slot=input]]:h-auto [&_[data-slot=input]]:w-full",
+    "[&_[data-slot=input]]:text-inherit [&_[data-slot=input]]:placeholder:text-current/50",
+    extra,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * CodeFlow's textarea on the kit's `Textarea`, which is the element itself. It gets the same box
+ * and the same resets as `textFieldClass`, plus three more:
+ * - `inline-block` over the kit's `flex`, which would drop the line box under the field;
+ * - no minimum height, so `rows` decides it;
+ * - the focus mark on the element (`card` keeps `.cf-focusable`).
+ */
+export function textAreaClass(look: FieldLook, extra = ""): string {
+  const l = FIELD_LOOK[look];
+  return [
+    "inline-block min-h-0 shadow-none transition-none focus-visible:outline-none placeholder:text-current/50",
+    l.box,
+    FIELD_STEP[look],
+    l.color,
+    l.focus === "border" ? "focus:border-[var(--cf-accent)]" : "cf-focusable",
+    "disabled:cursor-[inherit]",
+    l.disabledArea,
+    extra,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}

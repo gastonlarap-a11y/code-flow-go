@@ -11,9 +11,7 @@ import type { TranslationKey } from "../../lib/i18n/translations";
 import type { AnalysisFinding } from "../../lib/parseAnalysis";
 import type { AgentWorkReport } from "../../types/domain";
 import type { LucideIcon } from "lucide-react";
-
-const FIELD =
-  "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
+import { TextArea } from "../common/TextArea";
 
 const OUTCOME: Record<CheckOutcome, { icon: LucideIcon; color: string; label: TranslationKey }> = {
   passed: { icon: CircleCheck, color: "var(--cf-success)", label: "agents.check.passed" },
@@ -147,12 +145,13 @@ export function WorkCheckPanel({
 
       <label className="mt-1 flex flex-col gap-1 text-[var(--cf-text-muted)]">
         {t("agents.check.note")}
-        <textarea
+        <TextArea
+          look="dialog"
           value={note}
           onChange={(e) => setNote(e.target.value)}
           rows={2}
           placeholder={t("agents.check.notePlaceholder")}
-          className={`${FIELD} resize-y`}
+          className="resize-y"
         />
       </label>
       <div className="flex flex-wrap items-center gap-3">

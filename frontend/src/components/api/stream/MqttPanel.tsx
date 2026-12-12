@@ -11,8 +11,9 @@ import { pushErrorToast } from "../../../state/toastStore";
 import { apiMqttPublish, apiMqttSubscribe, apiMqttUnsubscribe } from "../../../lib/ipc/apiCommands";
 import type { MqttSubscription } from "../../../types/api";
 import { Transcript } from "./shared";
-import { INPUT, toInt } from "./streamHelpers";
+import { toInt } from "./streamHelpers";
 import { LabeledField } from "../LabeledField";
+import { TextField } from "../../common/TextField";
 
 /** Renders exactly what `StreamPanel` shows for the `mqtt` protocol: the settings section,
  * the subscriptions section, the shared transcript, and the composer. */
@@ -67,21 +68,22 @@ function MqttSettings({ tabId, locked }: { tabId: string; locked: boolean }) {
     <div className="space-y-2">
       <div className="grid grid-cols-4 gap-2">
         <LabeledField label={t("api.mqtt.clientId")}>
-          <input
+          <TextField
+            look="panel"
             value={settings.clientId}
             disabled={locked}
             onChange={(e) => patch({ clientId: e.target.value })}
-            className={`${INPUT} font-mono`}
+            className="font-mono"
           />
         </LabeledField>
         <LabeledField label={t("api.mqtt.keepAlive")}>
-          <input
+          <TextField
+            look="panel"
             type="number"
             min={0}
             value={settings.keepAlive}
             disabled={locked}
             onChange={(e) => patch({ keepAlive: toInt(e.target.value, 60) })}
-            className={INPUT}
           />
         </LabeledField>
         <LabeledField label={t("api.mqtt.version")}>
@@ -110,20 +112,20 @@ function MqttSettings({ tabId, locked }: { tabId: string; locked: boolean }) {
 
       <div className="grid grid-cols-2 gap-2">
         <LabeledField label={t("api.auth.username")}>
-          <input
+          <TextField
+            look="panel"
             value={settings.username}
             disabled={locked}
             onChange={(e) => patch({ username: e.target.value })}
-            className={INPUT}
           />
         </LabeledField>
         <LabeledField label={t("api.auth.password")}>
-          <input
+          <TextField
+            look="panel"
             type="password"
             value={settings.password}
             disabled={locked}
             onChange={(e) => patch({ password: e.target.value })}
-            className={INPUT}
           />
         </LabeledField>
       </div>
@@ -134,20 +136,22 @@ function MqttSettings({ tabId, locked }: { tabId: string; locked: boolean }) {
         </p>
         <div className="grid grid-cols-4 gap-2">
           <LabeledField label={t("api.mqtt.topic")}>
-            <input
+            <TextField
+              look="panel"
               value={settings.lastWill.topic}
               disabled={locked}
               onChange={(e) => patch({ lastWill: { ...settings.lastWill, topic: e.target.value } })}
-              className={`${INPUT} font-mono`}
+              className="font-mono"
             />
           </LabeledField>
           <div className="col-span-2">
             <LabeledField label={t("api.mqtt.payload")}>
-              <input
+              <TextField
+                look="panel"
                 value={settings.lastWill.payload}
                 disabled={locked}
                 onChange={(e) => patch({ lastWill: { ...settings.lastWill, payload: e.target.value } })}
-                className={`${INPUT} font-mono`}
+                className="font-mono"
               />
             </LabeledField>
           </div>
@@ -210,11 +214,12 @@ function MqttSubscriptions({ tabId, connectionId }: { tabId: string; connectionI
       {settings.subscriptions.map((row) => (
         <div key={row.id} className="flex items-center gap-1.5">
           <Checkbox checked={row.enabled} onChange={(checked) => void applyEnabled(row, checked)} />
-          <input
+          <TextField
+            look="panel"
             value={row.topic}
             onChange={(e) => patchRow(row.id, { topic: e.target.value })}
             placeholder="sensors/+/temperature"
-            className={`${INPUT} font-mono`}
+            className="font-mono"
           />
           <div className="w-16 shrink-0">
             <Select
@@ -307,11 +312,12 @@ function MqttComposer({ tabId, connectionId }: { tabId: string; connectionId: st
   return (
     <div className="space-y-1.5">
       <div className="flex items-center gap-2">
-        <input
+        <TextField
+          look="panel"
           value={settings.publishTopic}
           onChange={(e) => patch({ publishTopic: e.target.value })}
           placeholder={t("api.mqtt.topic")}
-          className={`${INPUT} w-64 font-mono`}
+          className="font-mono"
         />
         <div className="w-16 shrink-0">
           <Select

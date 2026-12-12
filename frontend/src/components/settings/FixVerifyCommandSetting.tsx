@@ -3,7 +3,7 @@ import { getSetting, setSetting } from "../../lib/ipc/commands";
 import { fixVerifyCommandKey } from "../../lib/reviewStandard";
 import { useT } from "../../state/languageStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
-import { FIELD_INPUT } from "./fieldStyles";
+import { TextField } from "../common/TextField";
 
 /**
  * The command a project's AI fixes are checked with (AI-062) — its tests, its type check, whatever
@@ -57,7 +57,8 @@ export function FixVerifyCommandSetting() {
           {t("settings.fixVerifyCommand")} <span className="font-mono text-[var(--cf-text-muted)]">· {project.name}</span>
         </span>
         <span className="mt-0.5 block text-relaxed text-[var(--cf-text-muted)]">{t("settings.fixVerifyCommandHint")}</span>
-        <input
+        <TextField
+          look="settings"
           value={ready ? draft : ""}
           disabled={!ready}
           onChange={(e) => setDraft(e.target.value)}
@@ -66,7 +67,7 @@ export function FixVerifyCommandSetting() {
           placeholder="pnpm test"
           autoComplete="off"
           spellCheck={false}
-          className={`${FIELD_INPUT} mt-2 w-full font-mono`}
+          className="mt-2 w-full font-mono"
         />
       </label>
     </div>

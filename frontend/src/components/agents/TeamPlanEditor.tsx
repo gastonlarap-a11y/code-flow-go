@@ -20,9 +20,8 @@ import {
 import { useAgentTasksStore } from "../../state/agentTasksStore";
 import { useT } from "../../state/languageStore";
 import type { AgentTeam } from "../../types/domain";
-
-const FIELD =
-  "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
+import { TextArea } from "../common/TextArea";
+import { TextField } from "../common/TextField";
 
 /**
  * A lead's plan while it waits to be reviewed (TASK-018): every part can be reworded, given to
@@ -72,12 +71,13 @@ export function TeamPlanEditor({ team, onSaved, onRun }: { team: AgentTeam; onSa
       <p className="text-[var(--cf-text-muted)]">{t("tasks.team.plannedHint")}</p>
       <label className="flex flex-col gap-1 text-[var(--cf-text-muted)]">
         {t("tasks.team.summary")}
-        <textarea
+        <TextArea
+          look="dialog"
           value={draft.summary}
           onChange={(e) => change({ ...draft, summary: e.target.value })}
           rows={2}
           aria-label={t("tasks.team.summary")}
-          className={`${FIELD} resize-y`}
+          className="resize-y"
         />
       </label>
 
@@ -88,12 +88,12 @@ export function TeamPlanEditor({ team, onSaved, onRun }: { team: AgentTeam; onSa
             <li key={item.id} className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] p-3">
               <div className="flex items-center gap-2">
                 <span className="w-5 shrink-0 text-badge tabular-nums text-[var(--cf-text-muted)]">{index + 1}</span>
-                <input
+                <TextField
+                  look="dialog"
                   value={item.title}
                   onChange={(e) => change(changePart(draft, index, { title: e.target.value }))}
                   aria-label={t("tasks.team.partTitle")}
                   placeholder={t("tasks.team.partTitle")}
-                  className={FIELD}
                   maxLength={200}
                 />
                 <Select
@@ -111,13 +111,14 @@ export function TeamPlanEditor({ team, onSaved, onRun }: { team: AgentTeam; onSa
                   onClick={() => change(removePart(draft, index))}
                 />
               </div>
-              <textarea
+              <TextArea
+                look="dialog"
                 value={item.goal}
                 onChange={(e) => change(changePart(draft, index, { goal: e.target.value }))}
                 rows={3}
                 aria-label={t("tasks.team.partGoal")}
                 placeholder={t("tasks.team.partGoal")}
-                className={`${FIELD} resize-y`}
+                className="resize-y"
               />
               {choices.length > 0 && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-badge text-[var(--cf-text-muted)]">

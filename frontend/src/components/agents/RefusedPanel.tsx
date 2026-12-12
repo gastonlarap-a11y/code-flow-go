@@ -6,12 +6,7 @@ import { linesOf, type RefusalRow } from "../../lib/agents/refusals";
 import { useT } from "../../state/languageStore";
 import type { TranslationKey } from "../../lib/i18n/translations";
 import type { RefusalStanding } from "../../lib/agents/allowed";
-
-const FIELD =
-  "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1 font-mono text-badge text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
-
-const NOTE_FIELD =
-  "w-full resize-y rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
+import { TextArea } from "../common/TextArea";
 
 /** Why a line that cannot be ticked cannot be. */
 const CLOSED_LABEL: Record<Exclude<RefusalStanding, "open">, TranslationKey> = {
@@ -117,8 +112,8 @@ export function RefusedPanel({
               {row.standing === "open" ? (
                 <label className="flex flex-col gap-0.5">
                   <span className="text-[var(--cf-text-muted)]">{t("tasks.refused.rules")}</span>
-                  <textarea
-                    className={FIELD}
+                  <TextArea
+                    look="compact"
                     rows={Math.max(1, fieldOf(row).split("\n").length)}
                     value={fieldOf(row)}
                     spellCheck={false}
@@ -139,14 +134,14 @@ export function RefusedPanel({
       {open.length > 0 && <p className="text-badge text-[var(--cf-text-muted)]">{t("tasks.detail.refused.ruleHint")}</p>}
 
       {halted && (
-        <textarea
+        <TextArea
+          look="dialog"
           value={note}
           onChange={(event) => setNote(event.target.value)}
           rows={2}
           disabled={locked}
           aria-label={t("tasks.refused.note")}
           placeholder={t("tasks.refused.notePlaceholder")}
-          className={NOTE_FIELD}
         />
       )}
       {error !== "" && (

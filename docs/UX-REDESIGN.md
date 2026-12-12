@@ -236,6 +236,16 @@ with no `aria-describedby`. It sits flush against its trigger and may reach the 
 anchored popover did (its `[margin:6px]` lost to `m-0`, so there never was a gap), above every layer
 at `z-[9999]`. What a person can tell apart: Escape now closes it, and Base UI places it on whole
 pixels, so its text can sit a quarter pixel from where CSS anchoring put it.
+`TextField` and `TextArea` (wave W5) render the kit's `Input` (an `<input>` inside a bordered
+wrapper, which takes `className`) and `Textarea`, each with a `look` that names one of the five boxes
+CodeFlow's fields already had — `dialog` (the agent dialogs), `compact` (the refusal list), `card`
+(the database connections form), `settings` and `panel` (the API's streaming and gRPC panels). The
+looks stay five on purpose: making them one would be a visible change and a decision of its own.
+Every other prop reaches the field (`value`, `onChange`, `ref`, `aria-invalid`), focus still turns
+the border accent (or draws `card`'s ring), and a caller's `className` is layout only. Base UI gives
+the `<input>` an `id` of its own; nothing else a person can tell apart changes. The 70 fields that
+shared a box constant moved; the 73 that each spell their own box are a backlog that
+`scripts/ui-conventions.test.mjs` only lets shrink, and a new component may not draw one.
 
 ```tsx
 // Button.tsx — absorbs the 38 drifted variants.

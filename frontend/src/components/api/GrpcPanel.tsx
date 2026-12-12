@@ -34,6 +34,7 @@ import { resolveRequest } from "../../lib/api/send";
 import { resolveKeyValues } from "../../lib/api/variables";
 import { apiCancelHttp, apiGrpcCall, apiGrpcDescribe, apiPickFile } from "../../lib/ipc/apiCommands";
 import type { GrpcCallKind, GrpcMethodInfo, GrpcResponse, GrpcSettings, KeyValue } from "../../types/api";
+import { TextField } from "../common/TextField";
 
 /**
  * The gRPC workbench: point it at a `.proto` file or at server reflection, pick a service and a
@@ -77,9 +78,6 @@ const GRPC_STATUS_NAMES: Record<number, string> = {
   15: "DATA_LOSS",
   16: "UNAUTHENTICATED",
 };
-
-const INPUT =
-  "w-full rounded-md border border-[var(--cf-border)] bg-transparent px-2 py-1 text-ui outline-none focus:border-[var(--cf-accent)]";
 
 export function GrpcPanel({ tabId }: { tabId: string }) {
   const t = useT();
@@ -221,11 +219,12 @@ export function GrpcPanel({ tabId }: { tabId: string }) {
             <div className="flex min-w-0 flex-1 items-end gap-1.5">
               <div className="min-w-0 flex-1">
                 <LabeledField label={t("api.grpc.protoFile")}>
-                  <input
+                  <TextField
+                    look="panel"
                     value={grpc.protoPath}
                     onChange={(e) => patch({ protoPath: e.target.value })}
                     placeholder="/path/to/service.proto"
-                    className={`${INPUT} font-mono`}
+                    className="font-mono"
                   />
                 </LabeledField>
               </div>
@@ -244,10 +243,11 @@ export function GrpcPanel({ tabId }: { tabId: string }) {
 
           <div className="w-48">
             <LabeledField label={t("api.grpc.authority")}>
-              <input
+              <TextField
+                look="panel"
                 value={grpc.authority}
                 onChange={(e) => patch({ authority: e.target.value })}
-                className={`${INPUT} font-mono`}
+                className="font-mono"
               />
             </LabeledField>
           </div>
@@ -581,13 +581,14 @@ function ImportPaths({
       </span>
       {rows.map((row) => (
         <div key={row.id} className="flex items-center gap-1.5">
-          <input
+          <TextField
+            look="panel"
             value={row.value}
             onChange={(e) =>
               commit(rows.map((other) => (other.id === row.id ? { ...other, value: e.target.value } : other)))
             }
             placeholder="/path/to/protos"
-            className={`${INPUT} font-mono`}
+            className="font-mono"
           />
           <IconButton
             label="api.removeRow"

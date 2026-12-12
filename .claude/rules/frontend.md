@@ -59,6 +59,8 @@ and need no fallback. What WKWebView still does *not* do:
   dialog in place, not at the end of `<body>` (`docs/UX-REDESIGN.md` II.3 says why for both).
   Toasts go through `toastStore`'s manager, which holds no list: a test renders `ToastContainer`
   and reads the screen, where an error's text appears twice (the toast and its hidden `alert`).
+  A bordered text field is `TextField` / `TextArea` with a `look`; `scripts/ui-conventions.test.mjs`
+  refuses a new hand-drawn `<input>` or `<textarea>` box outside `components/common/`.
 - A hover wash is `hover:bg-overlay-hover`; `scripts/ui-conventions.test.mjs` refuses any
   `hover:bg-black/[…]` / `dark:hover:bg-white/[…]` pair.
 - Tests live beside what they test, run with `vitest`. Logic tests are `.test.ts` in the `node`

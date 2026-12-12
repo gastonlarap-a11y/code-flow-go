@@ -46,9 +46,8 @@ import {
   setSetting,
 } from "../../lib/ipc/commands";
 import type { AgentLaunchTemplate, AgentTask, AgentTaskLaunch, WorkspaceAgent } from "../../types/domain";
-
-const FIELD =
-  "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
+import { TextArea } from "../common/TextArea";
+import { TextField } from "../common/TextField";
 
 /** One of the questions "Start with" answers — where it runs, what flow, with what — and its choices. */
 function LaunchGroup({ title, children }: { title: string; children: ReactNode }) {
@@ -345,17 +344,18 @@ export function TaskDialog({
       <div className="flex flex-col gap-3">
         <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
           {t("tasks.title")}
-          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className={FIELD} />
+          <TextField look="dialog" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
         </label>
         <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
           {t("tasks.goal")}
-          <textarea
+          <TextArea
+            look="dialog"
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
             rows={5}
             maxLength={8000}
             placeholder={t("tasks.goalPlaceholder")}
-            className={`${FIELD} resize-y`}
+            className="resize-y"
           />
           <span className="text-badge">{t("tasks.goalHint")}</span>
         </label>
@@ -407,13 +407,13 @@ export function TaskDialog({
               </div>
               {managing && (
                 <div className="flex flex-col gap-2 rounded-md border border-[var(--cf-border)] p-2">
-                  <input
+                  <TextField
+                    look="dialog"
                     value={templateName}
                     onChange={(e) => setTemplateName(e.target.value)}
                     aria-label={t("tasks.template.name")}
                     placeholder={t("tasks.template.namePlaceholder")}
                     maxLength={80}
-                    className={FIELD}
                   />
                   <div className="flex flex-wrap items-center gap-2">
                     <Button size="sm" icon={Save} disabled={templateName.trim() === "" || pending !== null} onClick={() => void keepTemplate("")}>
@@ -477,7 +477,7 @@ export function TaskDialog({
             {launch.worktree && !background && (
               <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
                 {t("agents.worktreeName")}
-                <input value={name} onChange={(e) => setName(e.target.value)} className={FIELD} aria-invalid={!nameValid} />
+                <TextField look="dialog" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!nameValid} />
                 <span className={nameValid ? "text-badge" : "text-badge text-[var(--cf-danger)]"}>
                   {nameValid ? t("agents.worktreeHint", { branch: `agent/${name}` }) : t("agents.worktreeNameInvalid")}
                 </span>
@@ -694,14 +694,15 @@ export function TaskDialog({
               </p>
             )}
             {/* A team goes on with the parts that did not get in: there is nobody to tell anything. */}
-            <textarea
+            <TextArea
+              look="dialog"
               hidden={isTeam(task)}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               rows={3}
               aria-label={t(halted ? "tasks.pipeline.resume" : "tasks.continue")}
               placeholder={t("tasks.continuePlaceholder")}
-              className={`${FIELD} resize-y`}
+              className="resize-y"
             />
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1 text-badge text-[var(--cf-text-muted)]">

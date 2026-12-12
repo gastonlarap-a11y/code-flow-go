@@ -17,9 +17,8 @@ import { IconButton } from "../common/IconButton";
 import { CommandPreview } from "./CommandPreview";
 import { ModelEffortFields } from "../settings/ModelEffortFields";
 import type { Project } from "../../types/domain";
-
-const FIELD =
-  "w-full rounded-md border border-[var(--cf-border)] bg-[var(--cf-surface)] px-2 py-1.5 text-ui text-[var(--cf-text)] outline-none focus:border-[var(--cf-accent)]";
+import { TextArea } from "../common/TextArea";
+import { TextField } from "../common/TextField";
 
 /** How a context folder is told apart from a project in the one "where" list: project ids are UUIDs. */
 const FOLDER = "folder:";
@@ -302,7 +301,7 @@ export function NewAgentDialog({
         {useWorktree && (
           <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
             {t("agents.worktreeName")}
-            <input value={name} onChange={(e) => setName(e.target.value)} className={FIELD} aria-invalid={!nameValid} />
+            <TextField look="dialog" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!nameValid} />
             <span className={nameValid ? "text-badge" : "text-badge text-[var(--cf-danger)]"}>
               {nameValid ? t("agents.worktreeHint", { branch: `agent/${name}` }) : t("agents.worktreeNameInvalid")}
             </span>
@@ -335,19 +334,20 @@ export function NewAgentDialog({
         {takesTask && (
           <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
             {t("agents.initialTask")}
-            <textarea
+            <TextArea
+              look="dialog"
               value={task}
               onChange={(e) => setTask(e.target.value)}
               rows={3}
               placeholder={t("agents.initialTaskPlaceholder")}
-              className={`${FIELD} resize-y`}
+              className="resize-y"
             />
             <span className="text-badge">{t("agents.initialTaskHint")}</span>
           </label>
         )}
         <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
           {t("agents.titleOptional")}
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={preset?.label} className={FIELD} />
+          <TextField look="dialog" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={preset?.label} />
         </label>
         {preset?.command && cwd && (
           <CommandPreview

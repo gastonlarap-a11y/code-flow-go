@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Check, KeyRound, Pencil, Trash2 } from "lucide-react";
 import { Button } from "../common/Button";
 import { Field } from "./Field";
-import { FIELD_INPUT } from "./fieldStyles";
 import { deleteAdoPat } from "../../lib/ipc/commands";
 import {
   addAdoConnection,
@@ -15,6 +14,7 @@ import {
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import type { AdoConnection } from "../../types/domain";
+import { TextField } from "../common/TextField";
 
 const PROBLEM_KEY = { emptyOrg: "settings.adoEmptyOrg", duplicateOrg: "settings.adoDuplicateOrg" } as const;
 
@@ -58,7 +58,7 @@ function ConnectionEditor({
     <div className="space-y-2 rounded-lg border border-[var(--cf-accent)] p-3">
       <Field label={t("settings.organization")}>
         {(field) => (
-          <input {...field} autoFocus value={org} onChange={(e) => setOrg(e.target.value)} className={FIELD_INPUT} />
+          <TextField look="settings" {...field} autoFocus value={org} onChange={(e) => setOrg(e.target.value)} />
         )}
       </Field>
       {problem && (
@@ -68,14 +68,14 @@ function ConnectionEditor({
       )}
       <Field label={t("settings.personalAccessToken")}>
         {(field) => (
-          <input
+          <TextField
+            look="settings"
             {...field}
             type="password"
             autoComplete="off"
             value={pat}
             placeholder={t("settings.keepTokenPlaceholder")}
             onChange={(e) => setPat(e.target.value)}
-            className={FIELD_INPUT}
           />
         )}
       </Field>
@@ -194,17 +194,17 @@ export function AzureDevOpsSettings() {
       <div className="space-y-2">
         <Field label={t("settings.organization")}>
           {(field) => (
-            <input {...field} value={org} onChange={(e) => setOrg(e.target.value)} className={FIELD_INPUT} />
+            <TextField look="settings" {...field} value={org} onChange={(e) => setOrg(e.target.value)} />
           )}
         </Field>
         <Field label={t("settings.personalAccessToken")}>
           {(field) => (
-            <input
+            <TextField
+              look="settings"
               {...field}
               type="password"
               value={pat}
               onChange={(e) => setPat(e.target.value)}
-              className={FIELD_INPUT}
             />
           )}
         </Field>
