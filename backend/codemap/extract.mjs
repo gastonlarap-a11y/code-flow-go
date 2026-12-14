@@ -1,4 +1,4 @@
-// The TypeScript half of CodeFlow's code map (CODEMAP-005). `backend/codemap/ts.go` embeds this
+// The TypeScript half of CoraFlow's code map (CODEMAP-005). `backend/codemap/ts.go` embeds this
 // file and runs it with the user's own Node against the repository's own TypeScript:
 //
 //   node --input-type=module - --root <repo> --project <tsconfig.json> [--project …]   (source on stdin)
@@ -9,7 +9,7 @@
 // (TypeScript 5 and 6) and the native one TypeScript 7 exposes as `typescript/unstable/sync`.
 //
 // Plain JavaScript on purpose: Node runs it as it is, with no build step and no type stripping, on
-// any version CodeFlow can meet.
+// any version CoraFlow can meet.
 
 import { createRequire } from "node:module";
 import path from "node:path";

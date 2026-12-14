@@ -1,6 +1,6 @@
 // Package review owns the durable memory of every completed pull-request review.
 //
-// A run is kept in the database rather than on disk so it travels with `codeflow.db`, and it holds
+// A run is kept in the database rather than on disk so it travels with `coraflow.db`, and it holds
 // the rendered review, the exact diff that was reviewed and the parsed findings. That last part is
 // what a re-review reads back to work out which findings are new, which persist and which were
 // resolved — the feature the whole table exists for.
@@ -19,7 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
 )
 
 // RunSummary is the list row. It is a projection, not a stored shape: `project_name` comes from a

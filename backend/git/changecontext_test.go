@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 )
 
 // The port of ChangeContextTests. This exists because a diff trimmed to three lines either side

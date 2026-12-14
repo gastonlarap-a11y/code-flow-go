@@ -144,7 +144,7 @@ describe("ToastContainer", () => {
 
 /** The kit's classes that stay on a toast and change nothing on screen, each for a stated reason. */
 const ACCOUNTED_FOR = new Set([
-  // CodeFlow's toast had these very classes.
+  // CoraFlow's toast had these very classes.
   "flex",
   "border",
   // Nothing inside a toast is positioned against it.
@@ -154,6 +154,6 @@ const ACCOUNTED_FOR = new Set([
   // `transition-none` leaves nothing for a duration or an easing to time.
   "duration-(--ui-duration-base)",
   "ease-(--ui-ease-out)",
-  // CodeFlow is never right-to-left.
+  // CoraFlow is never right-to-left.
   "rtl:data-starting-style:-translate-x-full",
 ]);

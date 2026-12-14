@@ -319,7 +319,7 @@ export function toPrisma(model: DbmlSchemaModel, provider: PrismaProvider): stri
   );
 
   const lines: string[] = [
-    "// Generated from a DBML document by CodeFlow.",
+    "// Generated from a DBML document by CoraFlow.",
     "",
     "datasource db {",
     `  provider = "${provider}"`,

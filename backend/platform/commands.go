@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 )
 
 // Deps is what this feature needs from the composition root. Every feature package declares one,
@@ -17,7 +17,7 @@ type Deps struct {
 // Register adds this package's commands to the registry.
 //
 // Phase 1 has one. It is here rather than in app because the marker it writes is a filesystem
-// location, and this package owns every path CodeFlow knows.
+// location, and this package owns every path CoraFlow knows.
 func Register(r *bridge.Registry, deps Deps) {
 	r.Add("reset_app_data", func(_ context.Context, _ bridge.Params) (any, error) {
 		return nil, resetAppData(deps.Paths)

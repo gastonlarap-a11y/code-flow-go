@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { translate } from "../../state/languageStore";
 import type { TerminalStatus } from "../../types/domain";
 
@@ -11,6 +11,7 @@ vi.mock("../../lib/ipc/commands", () => ({
   getSetting: vi.fn(() => Promise.resolve(null)),
   setSetting: vi.fn(() => Promise.resolve()),
   listTerminals: vi.fn(() => Promise.resolve([])),
+  listProjects: vi.fn(() => Promise.resolve([])),
   openAgentTerminal: vi.fn(() => Promise.resolve("go-new")),
   worktreeAdd: vi.fn(),
   writeTerminal: vi.fn(() => Promise.resolve()),
@@ -18,6 +19,7 @@ vi.mock("../../lib/ipc/commands", () => ({
 
 const api = vi.mocked(await import("../../lib/ipc/commands"));
 const { useAgentsStore } = await import("../../state/agentsStore");
+const { useWorkspaceStore } = await import("../../state/workspaceStore");
 const { AgentsView } = await import("./AgentsView");
 
 const t = translate;
@@ -40,6 +42,7 @@ const status = (id: string, state: TerminalStatus["state"]) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useWorkspaceStore.setState({ activeWorkspaceId: null });
   useAgentsStore.setState({
     sessions: [session("a", "Builder", null), session("b", "Reviewer", null)],
     statuses: {},
@@ -76,6 +79,29 @@ describe("AgentsView", () => {
       workspaceId: null,
       agentId: null,
     });
+  });
+
+  it("shows the consoles of the workspace in view, and goes to another's from its notification", () => {
+    useWorkspaceStore.setState({ activeWorkspaceId: "flow" });
+    useAgentsStore.setState({
+      sessions: [
+        { ...session("a", "Builder", null), workspaceId: "flow" },
+        { ...session("b", "Reviewer", null), workspaceId: "other" },
+        session("c", "Shell", null),
+      ],
+    });
+    render(<AgentsView />);
+
+    expect(screen.getByRole("region", { name: "Builder" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Shell" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Reviewer" })).toBeNull();
+    // The other workspace's stopped console is not started from here.
+    expect(screen.getByRole("button", { name: t("agents.startAll", { n: 2 }) })).toBeTruthy();
+
+    act(() => useAgentsStore.getState().focus("b"));
+    expect(useWorkspaceStore.getState().activeWorkspaceId).toBe("other");
+    expect(screen.getByRole("region", { name: "Reviewer" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Builder" })).toBeNull();
   });
 
   it("shows one console at a time in the single layout, and switches from the list", () => {

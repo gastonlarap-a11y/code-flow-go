@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/protected"
 )
 
 // allowedCases are the cases the renderer's `parseAllowed` is held to as well: Settings says which

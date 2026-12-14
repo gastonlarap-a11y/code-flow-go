@@ -1,7 +1,7 @@
 /**
  * Where a shape goes when the file does not say (DIAG-016).
  *
- * Mermaid has no coordinates. CodeFlow writes its own in `%% codeflow: pos` comments, but the whole
+ * Mermaid has no coordinates. CoraFlow writes its own in `%% codeflow: pos` comments, but the whole
  * point of the format is that something else can write the file — a model asked for a flowchart, or
  * a person typing into the text pane — and nothing else writes those comments. Without this, every
  * such node lands at the origin, stacked, which is the one case the format exists to serve.

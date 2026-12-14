@@ -250,7 +250,7 @@ describe("a task's dialog", () => {
     expect(summary()).toContain("high");
 
     fireEvent.click(screen.getByRole("button", { name: "Templates…" }));
-    expect(screen.getByText(/comes with CodeFlow and cannot be changed or deleted/)).toBeTruthy();
+    expect(screen.getByText(/comes with CoraFlow and cannot be changed or deleted/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Delete it" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Update/ })).toBeNull();
     // The textbox's value is read as a property: the name is the person's to give.

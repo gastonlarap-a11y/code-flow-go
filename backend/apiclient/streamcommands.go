@@ -3,7 +3,7 @@ package apiclient
 import (
 	"context"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 )
 
 // The streaming commands.

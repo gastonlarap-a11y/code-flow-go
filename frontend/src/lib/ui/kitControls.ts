@@ -6,17 +6,17 @@ import { buttonStyle, iconButtonStyle, type ControlSize, type ControlVariant } f
  * `TextField` and `TextArea` stand on `@galarap/ui` without looking any different.
  *
  * The kit renders the element: the native `<button>`, `type="button"` by default, Base UI's
- * checkbox and select. CodeFlow keeps its look: `controlStyles.ts` still decides every visible value, and
- * those classes go in as `className`. The kit merges `className` with tailwind-merge, so a CodeFlow
- * class replaces the kit's class of the same group. What the kit adds that CodeFlow has no class
- * for is listed here and replaced by a class that paints what CodeFlow paints. `kitControls.test.ts`
+ * checkbox and select. CoraFlow keeps its look: `controlStyles.ts` still decides every visible value, and
+ * those classes go in as `className`. The kit merges `className` with tailwind-merge, so a CoraFlow
+ * class replaces the kit's class of the same group. What the kit adds that CoraFlow has no class
+ * for is listed here and replaced by a class that paints what CoraFlow paints. `kitControls.test.ts`
  * merges every variant and size through the kit's own `buttonVariants` and fails on any kit class
  * that survives and is not accounted for, so a kit upgrade that adds one is caught there, not on
  * screen.
  *
  * Waves W1 to W5 of the adoption; the plan lives outside this repository (dev-harness,
- * `adopt-ui-kit.md`). Each CodeFlow variant stands on the kit variant it means rather than on the
- * emptiest one, so that if CodeFlow's look and the kit's are ever made to converge, the reset is
+ * `adopt-ui-kit.md`). Each CoraFlow variant stands on the kit variant it means rather than on the
+ * emptiest one, so that if CoraFlow's look and the kit's are ever made to converge, the reset is
  * what goes, not the mapping.
  */
 
@@ -24,20 +24,20 @@ type KitVariant = NonNullable<ButtonProps["variant"]>;
 type KitSize = NonNullable<ButtonProps["size"]>;
 
 const KIT_VARIANT: Record<ControlVariant, { variant: KitVariant; reset: string }> = {
-  // The kit's solid button has a drop shadow and its own hover fill; CodeFlow's primary has neither
+  // The kit's solid button has a drop shadow and its own hover fill; CoraFlow's primary has neither
   // and brightens instead (`hover:brightness-110`, which stays).
   primary: { variant: "solid", reset: "shadow-none hover:bg-[var(--cf-accent-solid)]" },
   secondary: { variant: "outline", reset: "shadow-none" },
   ghost: { variant: "ghost", reset: "" },
   danger: { variant: "danger-ghost", reset: "" },
-  // CodeFlow's success and warning are outlined buttons with a coloured label and no fill. The kit's
+  // CoraFlow's success and warning are outlined buttons with a coloured label and no fill. The kit's
   // own `success`/`warning` (0.6.0) are filled, so they stand on its outline instead.
   success: { variant: "outline", reset: "shadow-none bg-transparent" },
   warning: { variant: "outline", reset: "shadow-none bg-transparent" },
 };
 
 /**
- * The kit button's `shrink-0`: CodeFlow's buttons shrink unless a caller says `shrink-0`, and 47 of
+ * The kit button's `shrink-0`: CoraFlow's buttons shrink unless a caller says `shrink-0`, and 47 of
  * them do.
  */
 const KIT_RESET = "shrink";
@@ -54,7 +54,7 @@ function pressReset(extra: string): string {
 }
 
 /**
- * The kit's `whitespace-nowrap`, undone. CodeFlow's buttons inherit `white-space` from where they
+ * The kit's `whitespace-nowrap`, undone. CoraFlow's buttons inherit `white-space` from where they
  * sit, and tailwind-merge has no class for "inherit": `whitespace-normal` would replace the kit's
  * class but wrap a label inside a `nowrap` row. The arbitrary variant `[&]:` matches the same
  * element and is emitted after every plain utility, so it wins over the kit's class. It also wins
@@ -63,7 +63,7 @@ function pressReset(extra: string): string {
 const INHERIT_WHITESPACE = "[&]:[white-space:inherit]";
 
 /**
- * CodeFlow's type steps are its own theme keys (`text-ui`, `text-body`). tailwind-merge only knows
+ * CoraFlow's type steps are its own theme keys (`text-ui`, `text-body`). tailwind-merge only knows
  * Tailwind's (`text-sm`…), so it reads `text-body` as a colour: it would drop the button's text
  * colour for it and keep the kit's font size. Spelled with an explicit `length:` the step is a font
  * size to tailwind-merge and replaces the kit's. Same values; the one difference is that a
@@ -97,9 +97,9 @@ export interface KitButtonStyle {
 }
 
 /**
- * The kit `Button` props that draw CodeFlow's button.
+ * The kit `Button` props that draw CoraFlow's button.
  *
- * `extra` is appended after CodeFlow's classes and merged with them, so a class there replaces the
+ * `extra` is appended after CoraFlow's classes and merged with them, so a class there replaces the
  * button's own class of the same group — the reason callers keep to layout (`w-full`, `ml-auto`).
  */
 export function kitButtonStyle(
@@ -122,7 +122,7 @@ export function kitButtonStyle(
 }
 
 /**
- * CodeFlow's checkbox, drawn on the kit's root: a 16px box with a 4px radius and a hairline edge,
+ * CoraFlow's checkbox, drawn on the kit's root: a 16px box with a 4px radius and a hairline edge,
  * filled with the accent when checked, a white check of 11px at stroke 3 (lucide's `Check` and the
  * kit's check are the same path), 40% opacity when disabled, and a 2px accent ring with a 1px gap on
  * keyboard focus.
@@ -141,10 +141,10 @@ export const CHECKBOX_CLASS = [
 ].join(" ");
 
 /**
- * CodeFlow's select trigger, drawn on the kit's `SelectTrigger`: padding plus line height instead of
- * the kit's fixed height, CodeFlow's border, turning accent on focus and while open, no shadow and
+ * CoraFlow's select trigger, drawn on the kit's `SelectTrigger`: padding plus line height instead of
+ * the kit's fixed height, CoraFlow's border, turning accent on focus and while open, no shadow and
  * no colour transition, and the text colour of where it sits. The kit's chevron is lucide's path at
- * 16px inside a `<span>`; it is drawn at CodeFlow's 15px, as a flex item so the span adds no line
+ * 16px inside a `<span>`; it is drawn at CoraFlow's 15px, as a flex item so the span adds no line
  * box under it, and turns over while the list is open.
  */
 export const SELECT_TRIGGER_CLASS = [
@@ -155,15 +155,15 @@ export const SELECT_TRIGGER_CLASS = [
   "[&_[data-slot=select-icon]_svg]:transition-transform [&[data-popup-open]_[data-slot=select-icon]_svg]:rotate-180",
 ].join(" ");
 
-/** The trigger's padding and type step, per CodeFlow size; the kit's `sm`/`md` are the base. */
+/** The trigger's padding and type step, per CoraFlow size; the kit's `sm`/`md` are the base. */
 export const SELECT_TRIGGER_SIZE = {
   sm: `px-1.5 py-0.5 ${spellTextStep("text-ui")}`,
   md: `px-2.5 py-1.5 ${spellTextStep("text-body")}`,
 } as const;
 
 /**
- * CodeFlow's list on the kit's popup: CodeFlow's raised surface, border and shadow, at most 288px
- * tall, and no grow-in (CodeFlow's list appears at once). `fit` is the `fitOptions` list: as wide as
+ * CoraFlow's list on the kit's popup: CoraFlow's raised surface, border and shadow, at most 288px
+ * tall, and no grow-in (CoraFlow's list appears at once). `fit` is the `fitOptions` list: as wide as
  * its longest option and never narrower than the trigger; otherwise exactly the trigger's width.
  */
 export function selectPopupClass(fit: boolean): string {
@@ -177,7 +177,7 @@ export function selectPopupClass(fit: boolean): string {
 }
 
 /**
- * CodeFlow's option row. The highlight is a soft tint of the accent; the selected option is in the
+ * CoraFlow's option row. The highlight is a soft tint of the accent; the selected option is in the
  * accent, medium weight, highlighted or not, with lucide's check (the kit's is the same path) at
  * 14px; a disabled option is muted and keeps the pointer it says no with.
  */
@@ -205,7 +205,7 @@ export function fitListAlign(trigger: { left: number; width: number }, windowWid
   return trigger.left + trigger.width / 2 > windowWidth / 2 ? "end" : "start";
 }
 
-/** CodeFlow's group heading: the badge step, uppercase, semibold, tracked out, muted. */
+/** CoraFlow's group heading: the badge step, uppercase, semibold, tracked out, muted. */
 export const SELECT_GROUP_LABEL_CLASS = `pt-2 pb-0.5 ${spellTextStep("text-badge")} font-semibold uppercase tracking-wide text-[var(--cf-text-muted)]`;
 
 /**
@@ -226,7 +226,7 @@ const MODAL_WIDTH = {
 
 /**
  * The full-window layer `Modal` places its panel in, and the scrim. The kit's dialog viewport
- * centres the panel and pads the window; CodeFlow's holds it 96px from the top and lets a panel
+ * centres the panel and pads the window; CoraFlow's holds it 96px from the top and lets a panel
  * taller than the window run off its bottom edge rather than scroll the layer.
  *
  * The scrim is painted here and not on the kit's backdrop, because it has always been the panel's
@@ -250,7 +250,7 @@ export const MODAL_PORTAL_CLASS = "absolute";
 export const MODAL_BACKDROP_CLASS = "hidden";
 
 /**
- * CodeFlow's panel on the kit's dialog popup. The kit's padding, gap, colour, radius, border and
+ * CoraFlow's panel on the kit's dialog popup. The kit's padding, gap, colour, radius, border and
  * shadow are replaced; its scale-and-fade entrance gives way to `cf-dialog-enter`, which is
  * unlayered; and `static` undoes its `relative`, so an absolutely placed element inside keeps the
  * containing block it had.
@@ -268,7 +268,7 @@ export function modalPanelClass(size: ModalSize, scroll: boolean, fill: boolean)
 }
 
 /**
- * CodeFlow's floating menu on the kit's context-menu popup: its border, raised surface, shadow,
+ * CoraFlow's floating menu on the kit's context-menu popup: its border, raised surface, shadow,
  * 172px minimum and inherited colour replace the kit's. The kit's height cap and scroll are undone
  * — the menu has always grown to its items — and so is its scale-and-fade entrance, which the menu
  * never had.
@@ -282,7 +282,7 @@ export const CONTEXT_MENU_CLASS = [
 export const CONTEXT_MENU_POSITIONER_CLASS = "z-[9999]";
 
 /**
- * A menu item as CodeFlow draws it: the pointer washes it in the accent (`hover:`), the keyboard
+ * A menu item as CoraFlow draws it: the pointer washes it in the accent (`hover:`), the keyboard
  * rings it (`cf-focusable`, on `:focus-visible`). Base UI highlights an item for both and moves focus
  * to it on hover too, which Chromium counts as `:focus-visible`; so the kit's highlight fill is
  * replaced by nothing, and the ring is dropped while the pointer is on the item — with `!`, because
@@ -301,7 +301,7 @@ export function contextMenuItemClass(danger: boolean): string {
 export const CONTEXT_MENU_SEPARATOR_CLASS = "my-1 h-px bg-[var(--cf-border)]";
 
 /**
- * Where CodeFlow's toasts stack: under the header at the top right, newest last, 8px apart. The kit
+ * Where CoraFlow's toasts stack: under the header at the top right, newest last, 8px apart. The kit
  * pins its viewport to the bottom end at 320px; this undoes that. The viewport catches no pointer
  * itself, so the gaps between toasts stay clickable, as they were.
  */
@@ -309,7 +309,7 @@ export const TOAST_VIEWPORT_CLASS =
   "pointer-events-none fixed inset-e-3 top-14 bottom-auto z-50 flex w-auto max-w-none flex-col gap-2";
 
 /**
- * One toast: CodeFlow's raised surface with a 3px left edge in its type's colour (set inline), 384px
+ * One toast: CoraFlow's raised surface with a 3px left edge in its type's colour (set inline), 384px
  * wide, fading in over 150ms. The kit's slide-in and its fade are reset, as on the modal.
  */
 export const TOAST_CLASS = [
@@ -329,8 +329,8 @@ export const TOAST_MESSAGE_CLASS =
   "min-w-0 flex-1 max-h-40 select-text overflow-y-auto whitespace-pre-wrap break-words text-(length:--text-body) leading-snug text-[var(--cf-text)]";
 
 /**
- * CodeFlow's tooltip bubble, drawn on the kit's `TooltipContent`: the raised surface with a hairline
- * edge, the control radius, CodeFlow's `text-ui` step and text colour, at most 260px wide, fading in
+ * CoraFlow's tooltip bubble, drawn on the kit's `TooltipContent`: the raised surface with a hairline
+ * edge, the control radius, CoraFlow's `text-ui` step and text colour, at most 260px wide, fading in
  * over 150ms and ignoring the pointer. The kit's dark inverted bubble, its scale-in and its fade are
  * reset.
  */
@@ -340,7 +340,7 @@ export const TOOLTIP_CLASS = [
   "transition-none data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:scale-100 data-ending-style:opacity-100",
 ].join(" ");
 
-/** Above every layer of CodeFlow's, ConfirmModal's `z-[60]` included, as the context menu is. */
+/** Above every layer of CoraFlow's, ConfirmModal's `z-[60]` included, as the context menu is. */
 export const TOOLTIP_POSITIONER_CLASS = "z-[9999]";
 
 /** The keycap chip after the label. */
@@ -348,7 +348,7 @@ export const TOOLTIP_SHORTCUT_CLASS =
   "ml-1.5 rounded-[4px] border border-[var(--cf-border)] px-1 text-badge text-[var(--cf-text-muted)]";
 
 /**
- * The five looks a text field has in CodeFlow, each the box one area used to spell for itself (W5):
+ * The five looks a text field has in CoraFlow, each the box one area used to spell for itself (W5):
  * `dialog` is the agent dialogs' `FIELD`, `compact` the refusal list's, `card` the database
  * connection form's, `settings` Settings' `FIELD_INPUT` and `panel` the API panels' `INPUT`. Kept
  * apart on purpose: making them one look would be a visible change, and a decision of its own.
@@ -421,7 +421,7 @@ const FIELD_STEP: Record<FieldLook, string> = {
 };
 
 /**
- * CodeFlow's text field on the kit's `Input`, whose `className` styles a wrapper around the
+ * CoraFlow's text field on the kit's `Input`, whose `className` styles a wrapper around the
  * `<input>`. The wrapper takes the look's box and loses what the kit adds:
  * - its fixed height (the box is padding plus line height, as before);
  * - its shadow and colour transition;
@@ -460,7 +460,7 @@ export function textFieldClass(look: FieldLook, extra = ""): string {
 }
 
 /**
- * CodeFlow's textarea on the kit's `Textarea`, which is the element itself. It gets the same box
+ * CoraFlow's textarea on the kit's `Textarea`, which is the element itself. It gets the same box
  * and the same resets as `textFieldClass`, plus three more:
  * - `inline-block` over the kit's `flex`, which would drop the line box under the field;
  * - no minimum height, so `rows` decides it;

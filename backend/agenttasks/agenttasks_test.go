@@ -13,10 +13,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
 )
 
 // tickingClock answers a later second on every call, so "oldest first" has something to order by.
@@ -35,7 +35,7 @@ func (c *tickingClock) Now() string {
 
 func newStore(t *testing.T) (*agenttasks.Store, *storage.DB) {
 	t.Helper()
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "coraflow.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 

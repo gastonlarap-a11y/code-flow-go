@@ -1,6 +1,6 @@
 ---
 name: new-command
-description: Add one backend command to CodeFlow — handler, registration, the renderer's wrapper, the contract list, the spec row and the tests. Use whenever a feature needs a new command name, or a ported command's behaviour must be matched against its 2.x original.
+description: Add one backend command to CoraFlow — handler, registration, the renderer's wrapper, the contract list, the spec row and the tests. Use whenever a feature needs a new command name, or a ported command's behaviour must be matched against its 2.x original.
 ---
 
 # Adding one command

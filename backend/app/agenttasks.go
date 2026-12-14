@@ -10,14 +10,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/codemap"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
-	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/codemap"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/protected"
+	"github.com/gastonlarap-a11y/coraflow/backend/terminal"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 // taskEngine runs a task's unattended turns on the AI layer (TASK-005): the engine fixes are
@@ -292,7 +292,7 @@ func (w taskWorkplace) Tools(ctx context.Context, repo, root string, readOnly bo
 // writeTurnFile writes content to a file of its own in the temporary folder, readable by this user
 // alone (`os.CreateTemp` makes it 0600), and answers its path and what removes it.
 func writeTurnFile(content []byte) (string, func(), error) {
-	file, err := os.CreateTemp("", "codeflow-turn-mcp-*.json")
+	file, err := os.CreateTemp("", "coraflow-turn-mcp-*.json")
 	if err != nil {
 		return "", nil, fmt.Errorf("creating the turn's MCP configuration: %w", err)
 	}

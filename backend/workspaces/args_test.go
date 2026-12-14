@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 func TestSplitArgs(t *testing.T) {

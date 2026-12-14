@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 )
 
 // The live-connection registry and the two events every transport reports through (API-060).

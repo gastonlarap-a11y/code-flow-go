@@ -1,7 +1,7 @@
 /**
  * What a new console in the agents view runs (22-agent-terminals.md, AGT-010).
  *
- * The built-in presets are the CLIs CodeFlow already drives as AI engines (`aiProviders.ts`), plus
+ * The built-in presets are the CLIs CoraFlow already drives as AI engines (`aiProviders.ts`), plus
  * a plain shell. A preset's command is typed into the shell as its first line (AGT-006), so it
  * resolves through the user's own PATH exactly as it would in their terminal — an agent that is not
  * installed prints the shell's "command not found" in its pane, which is the honest answer.

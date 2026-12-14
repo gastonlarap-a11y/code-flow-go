@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
 )
 
 // Making a run observable and cancellable (AI-011 … AI-013).
@@ -139,7 +139,7 @@ func (r *RunRegistry) Begin(id string, withTrace bool) *Run {
 	return run
 }
 
-// Note writes one line of CodeFlow's own into a run's activity log — between the engine runs of one
+// Note writes one line of CoraFlow's own into a run's activity log — between the engine runs of one
 // operation, when no process is speaking. Nothing is kept: the reply carries what matters.
 func (r *RunRegistry) Note(id, line string) {
 	if r == nil || id == "" {

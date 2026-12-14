@@ -16,7 +16,7 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/jsonextract"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/jsonextract"
 )
 
 // Report is one review's answer.

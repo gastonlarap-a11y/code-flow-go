@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/files"
+	"github.com/gastonlarap-a11y/coraflow/backend/files"
 )
 
 // FILE-020: a rename keeps the entry in its folder, refuses what would overwrite or move it, and

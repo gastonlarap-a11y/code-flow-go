@@ -1,6 +1,6 @@
 # 21 — Requirements: what the features need installed
 
-CodeFlow ships as one binary, but several features drive programs of the user's own: git for every
+CoraFlow ships as one binary, but several features drive programs of the user's own: git for every
 repository feature, Node.js and Go for the code map's symbol view, Archify for the code map's
 diagrams, and an AI engine's command-line tool for everything the AI does. Someone opening the app
 on a new machine — or someone else's — has to be able to read, in the app, what to install for what,

@@ -157,8 +157,8 @@ jobs:
       # (see ci.yml's header): switched off, no Windows runner starts and no `.exe` is built.
       matrix:
         include: ${{ fromJSON(vars.WINDOWS_BUILDS == 'true'
-          && '[{"os":"macos-15","task":"package:mac:dmg","installers":"bin/CodeFlow-*-arm64.dmg"},{"os":"windows-2025","task":"package:win","installers":"bin/CodeFlow-*-x64.exe"}]'
-          || '[{"os":"macos-15","task":"package:mac:dmg","installers":"bin/CodeFlow-*-arm64.dmg"}]') }}
+          && '[{"os":"macos-15","task":"package:mac:dmg","installers":"bin/CoraFlow-*-arm64.dmg"},{"os":"windows-2025","task":"package:win","installers":"bin/CoraFlow-*-x64.exe"}]'
+          || '[{"os":"macos-15","task":"package:mac:dmg","installers":"bin/CoraFlow-*-arm64.dmg"}]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -214,7 +214,7 @@ jobs:
       - name: Check the Windows build needs no MinGW DLL
         if: runner.os == 'Windows'
         shell: bash
-        run: ./.github/scripts/check-windows-dlls.sh bin/CodeFlow.exe
+        run: ./.github/scripts/check-windows-dlls.sh bin/CoraFlow.exe
 
       # The packaged binary answers "is this viable on this machine?" and exits. A build that
       # cannot probe its own environment is not one to upload.
@@ -222,9 +222,9 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            ./bin/CodeFlow.exe --smoke-test
+            ./bin/CoraFlow.exe --smoke-test
           else
-            ./bin/CodeFlow.app/Contents/MacOS/CodeFlow --smoke-test
+            ./bin/CoraFlow.app/Contents/MacOS/CoraFlow --smoke-test
           fi
 
       - name: Check the artefact names and digests
@@ -233,16 +233,16 @@ jobs:
           cd bin
           version="$RELEASE_VERSION"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            expected=("CodeFlow-Setup-$version-x64.exe" "CodeFlow-Setup-$version-x64.exe.sha256" \
-                      "CodeFlow-Portable-$version-x64.exe" "CodeFlow-Portable-$version-x64.exe.sha256")
+            expected=("CoraFlow-Setup-$version-x64.exe" "CoraFlow-Setup-$version-x64.exe.sha256" \
+                      "CoraFlow-Portable-$version-x64.exe" "CoraFlow-Portable-$version-x64.exe.sha256")
           else
-            expected=("CodeFlow-$version-arm64.dmg" "CodeFlow-$version-arm64.dmg.sha256")
+            expected=("CoraFlow-$version-arm64.dmg" "CoraFlow-$version-arm64.dmg.sha256")
           fi
           for name in "${expected[@]}"; do
             [ -f "$name" ] || { echo "::error::$name was not produced"; exit 1; }
           done
           # A digest recorded with a path in it is the v1.7.5 failure in a different shape: the
-          # updater matches the last path segment, so a recorded `bin/CodeFlow…` still matches —
+          # updater matches the last path segment, so a recorded `bin/CoraFlow…` still matches —
           # but a single-entry file is trusted without matching at all, so this checks the content
           # is a digest and a bare name rather than trusting either rule.
           for name in *.sha256; do
@@ -263,16 +263,16 @@ jobs:
         shell: bash
         run: |
           version="$RELEASE_VERSION"
-          name="CodeFlow-$version-arm64.dmg"
+          name="CoraFlow-$version-arm64.dmg"
 
           staging="$RUNNER_TEMP/staging"
           mkdir -p "$staging"
           cp "bin/$name" "bin/$name.sha256" "$staging/"
           xattr -w com.apple.quarantine "0081;00000000;Chrome;" "$staging/$name"
 
-          CODEFLOW_DMG="$staging/$name" bash scripts/install-macos.sh --prefix "$RUNNER_TEMP/apps"
+          CORAFLOW_DMG="$staging/$name" bash scripts/install-macos.sh --prefix "$RUNNER_TEMP/apps"
 
-          app="$RUNNER_TEMP/apps/CodeFlow.app"
+          app="$RUNNER_TEMP/apps/CoraFlow.app"
           [ -d "$app" ] || { echo "::error::the installer produced no bundle"; exit 1; }
           if xattr -p com.apple.quarantine "$app" >/dev/null 2>&1; then
             echo "::error::the installed bundle is quarantined; the installer's reason to exist is gone"
@@ -283,7 +283,7 @@ jobs:
             echo "::error::the bundle declares $got, not $version"; exit 1; }
 
       # A signed SLSA provenance statement per installer: which commit and which workflow run built
-      # it, checkable with `gh attestation verify <file> --repo gastonlarap-a11y/code-flow-go`.
+      # it, checkable with `gh attestation verify <file> --repo gastonlarap-a11y/coraflow`.
       #
       # Beside the `.sha256`, never instead of it. The digest proves the download is the file the
       # release lists and is what every installed updater checks (BOOT-021); this proves where that
@@ -304,7 +304,7 @@ jobs:
             bin/*.sha256
           if-no-files-found: error
 
-      # By name, not by glob. `ls *.exe` also matches `bin/CodeFlow.exe` — the raw build output the
+      # By name, not by glob. `ls *.exe` also matches `bin/CoraFlow.exe` — the raw build output the
       # installer is made *from* — and v3.0.0 went out with 55 MB of it attached, offered to every
       # user beside the three artefacts that mean something. The names are already fixed by §5.5 and
       # already checked above, so listing them is not duplication: it is the same contract, used.
@@ -315,9 +315,9 @@ jobs:
           cd bin
           version="$RELEASE_VERSION"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            names=("CodeFlow-Setup-$version-x64.exe" "CodeFlow-Portable-$version-x64.exe")
+            names=("CoraFlow-Setup-$version-x64.exe" "CoraFlow-Portable-$version-x64.exe")
           else
-            names=("CodeFlow-$version-arm64.dmg")
+            names=("CoraFlow-$version-arm64.dmg")
           fi
           gh release upload "v$version" "${names[@]}" "${names[@]/%/.sha256}" --clobber
         env:

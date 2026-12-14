@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
 )
 
 // REVIEW-048: a replacement is committed by a click, so it survives only when it can be shown to

@@ -2,7 +2,7 @@
 
 ## Contexto
 
-CodeFlow ya tiene las dos bases: un revisor de PR con salida estructurada (3.15, `backend/review`,
+CoraFlow ya tiene las dos bases: un revisor de PR con salida estructurada (3.15, `backend/review`,
 `backend/ai`, `backend/findings`) y una vista de agentes con consolas PTY, worktrees y detección de
 estado (`backend/terminal`, `frontend/src/components/agents`). Lo que falta, comparado con lo que
 hoy hacen las herramientas del rubro:
@@ -318,7 +318,7 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > **Estado: completo para Claude Code** (`AGT-021`). **Cambio respecto del plan**: nada de receptor
 > en loopback. Medido el 2026-12-04, un hook `http` a `127.0.0.1` recibió `HTTP 403` sin llegar al
 > receptor en una máquina cuyo Claude Code aísla la red, mientras que un hook `command` sí corrió.
-> Los hooks ejecutan este mismo binario (`CodeFlow --agent-hook <carpeta>`), que escribe el evento
+> Los hooks ejecutan este mismo binario (`CoraFlow --agent-hook <carpeta>`), que escribe el evento
 > — solo nombre, sesión, tipo de aviso y herramienta, nunca el prompt — en una carpeta de la
 > sesión; el bucle de la sesión la lee cada 200 ms. Sin puerto, sin token, igual en todo sistema.
 > Eventos pedidos: `SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `Notification`, `Stop`,
@@ -334,7 +334,7 @@ de implementar. Doc: `22-agent-terminals.md` (AGT-021+).
 > **Estado: completo** (los turnos en segundo plano llegaron con `TASK-005`). Hecho (punto 5, `AGT-022`): el agente declara su estado con
 > `task_done`, `ask_user` y `notify`, tres herramientas del servidor MCP que toda consola con el
 > mapa ya recibe — sirven a Claude y a Codex. Cada consola de agentes tiene su carpeta y la
-> recibe en `CODEFLOW_AGENT_DIR`; una declaración es un evento más en esa carpeta. El estado gana
+> recibe en `CORAFLOW_AGENT_DIR`; una declaración es un evento más en esa carpeta. El estado gana
 > `declared` y `note`; la lista muestra lo que el agente dijo. Verificado con Claude Code real:
 > `task_done` → «Listo para revisar» con su resumen; `ask_user` → «te necesita» con la pregunta,
 > y se mantiene al terminar el turno.
@@ -502,7 +502,7 @@ repo de plantillas, notas, un repo hermano. Hoy eso exige escribir `--add-dir` a
 explicar en las instrucciones para qué sirve cada una. La Parte C lo vuelve configuración del
 workspace.
 
-**Regla de la parte**: el mecanismo es general. CodeFlow no conoce ningún formato de carpeta en
+**Regla de la parte**: el mecanismo es general. CoraFlow no conoce ningún formato de carpeta en
 particular (ni «harness», ni archivos de proyecto de una empresa): lo particular es el texto que el
 usuario escribe en la configuración, nunca código.
 
@@ -512,7 +512,7 @@ usuario escribe en la configuración, nunca código.
   más puede llegar un agente.
 - **Qué se configura por carpeta**: ruta (selector de carpeta), una línea «para qué sirve / cuándo
   usarla», y un interruptor «el agente puede modificarla» (apagado por defecto).
-- **Qué hace CodeFlow**: pasa cada carpeta a la consola (`--add-dir` en Claude; el equivalente de
+- **Qué hace CoraFlow**: pasa cada carpeta a la consola (`--add-dir` en Claude; el equivalente de
   Codex y Gemini se valida al abrir la fase) y agrega a las instrucciones un bloque generado: la
   lista de carpetas con su «para qué», más tres reglas fijas — decide tú cuándo consultarlas; antes
   de operar en una, lee su `AGENTS.md`/`CLAUDE.md`/`README`; corre sus herramientas desde esa

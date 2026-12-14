@@ -6,7 +6,7 @@ import { Skeleton, SkeletonRows } from "./Skeleton";
 afterEach(cleanup);
 
 describe("Skeleton", () => {
-  it("is the kit's block, hidden from screen readers, carrying CodeFlow's shimmer", () => {
+  it("is the kit's block, hidden from screen readers, carrying CoraFlow's shimmer", () => {
     const { container } = render(<Skeleton className="h-8 w-full" style={{ width: "35%" }} />);
     const block = container.firstElementChild;
     expect(block?.getAttribute("data-slot")).toBe("skeleton");

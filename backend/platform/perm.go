@@ -2,7 +2,7 @@ package platform
 
 import "io/fs"
 
-// DirPerm is the mode every directory CodeFlow creates is made with.
+// DirPerm is the mode every directory CoraFlow creates is made with.
 //
 // 0750, not 0755: {base} holds the user's database, their clones, their work-item mirrors and
 // their review history. None of it is anyone else's business on a shared machine, and nothing
@@ -13,7 +13,7 @@ import "io/fs"
 // change to the user's filesystem that a port has no business making silently.
 const DirPerm fs.FileMode = 0o750
 
-// FilePerm is the mode for files CodeFlow creates itself — logs, the reset marker, scratch.
+// FilePerm is the mode for files CoraFlow creates itself — logs, the reset marker, scratch.
 //
 // 0640 for the same reason: errors.log and shell.log are redacted, but "redacted" is a
 // best-effort filter over a remote host's error bodies, not a guarantee.

@@ -55,7 +55,7 @@ export class ErrorBoundary extends Component<Props, State> {
   override componentDidCatch(error: Error, info: ErrorInfo) {
     // Console rather than a toast: the toast store may be part of what just failed, and the shell's
     // stdout is where the sidecar's own errors already land.
-    console.error(`[codeflow] ${this.props.area} crashed`, error, info.componentStack);
+    console.error(`[coraflow] ${this.props.area} crashed`, error, info.componentStack);
   }
 
   override render() {

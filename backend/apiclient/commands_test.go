@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/apiclient"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/apiclient"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 )
 
 func registryFor(t *testing.T, store *apiclient.Store) *bridge.Registry {

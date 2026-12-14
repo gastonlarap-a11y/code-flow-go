@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
-	"github.com/gastonlarap-a11y/code-flow/backend/review"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/review"
 )
 
 // Why a pull request's CI failed (REVIEW-054) and the answer to one of its threads (REVIEW-055).

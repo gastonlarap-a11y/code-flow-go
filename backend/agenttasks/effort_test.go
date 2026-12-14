@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
 )
 
 // TASK-034: the effort a turn is asked for travels the way its model does, and the turn's row

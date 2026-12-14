@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/files"
+	"github.com/gastonlarap-a11y/coraflow/backend/files"
 )
 
 // FILE-021, for real: the entry leaves the repository and lands in the user's Trash. Not in -short
@@ -23,7 +23,7 @@ func TestTrashMovesToTheUsersTrash(t *testing.T) {
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 	repo := tempRepo(t)
-	name := "codeflow-trash-test-" + filepath.Base(repo) + ".txt"
+	name := "coraflow-trash-test-" + filepath.Base(repo) + ".txt"
 	write(t, repo, name, "x")
 
 	require.NoError(t, files.TrashPath(repo, name))
@@ -46,7 +46,7 @@ func TestTrashTakesASymlinkNotItsTarget(t *testing.T) {
 	require.NoError(t, err)
 	repo, outside := tempRepo(t), t.TempDir()
 	write(t, outside, "target.txt", "x")
-	name := "codeflow-trash-link-" + filepath.Base(repo)
+	name := "coraflow-trash-link-" + filepath.Base(repo)
 	require.NoError(t, os.Symlink(filepath.Join(outside, "target.txt"), filepath.Join(repo, name)))
 
 	require.NoError(t, files.TrashPath(repo, name))

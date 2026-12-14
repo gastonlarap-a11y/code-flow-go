@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/testvectors"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/testvectors"
 )
 
 // The port of UnifiedPatchTests. The fixture's own note is load-bearing: the C# tests assert

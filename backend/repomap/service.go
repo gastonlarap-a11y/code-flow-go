@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 )
 
 // Keeping each open repository's map current (REPOMAP-008).

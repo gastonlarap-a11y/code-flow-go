@@ -6,7 +6,7 @@ import type { UnlistenFn } from "../lib/ipc/events";
 /**
  * Whether the .NET core is answering, and what it said if it is not.
  *
- * The shell has forwarded `codeflow:sidecar-status` since the sidecar became its own process, and
+ * The shell has forwarded `coraflow:sidecar-status` since the sidecar became its own process, and
  * nothing in the renderer ever listened. That is why a core which failed to start looked like an app
  * whose buttons did nothing: every `invoke` rejected with a clear message, each caller dropped it,
  * and the one component that could have said so did not exist.

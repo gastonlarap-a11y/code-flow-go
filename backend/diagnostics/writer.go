@@ -1,4 +1,4 @@
-// Package diagnostics writes the three log files CodeFlow keeps under {base}/logs.
+// Package diagnostics writes the three log files CoraFlow keeps under {base}/logs.
 //
 //   - errors.log  — one line per command that returned an error (BOOT-030, written from bridge.Invoke)
 //   - startup.log — one line per start-up stage that failed (BOOT-030)
@@ -13,7 +13,7 @@
 // Three properties are load-bearing and shared by all of them:
 //
 //   - The directory is a constructor parameter, never a global. Without that the test suite writes
-//     its fixtures into the user's real ~/CodeFlow/logs.
+//     its fixtures into the user's real ~/CoraFlow/logs.
 //   - Writing never fails the caller. A full disk is not a reason to fail the thing that was only
 //     being recorded — least of all a start-up that is already failing.
 //   - Every line is redacted before it reaches the disk.

@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
 )
 
 // The two schemas an engine's answer is held to are written by hand, not inferred from the structs

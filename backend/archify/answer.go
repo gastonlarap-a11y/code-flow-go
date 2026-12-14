@@ -3,7 +3,7 @@ package archify
 import (
 	"errors"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/jsonextract"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/jsonextract"
 )
 
 // Reading the document out of a model's answer (ARCHIFY-007).

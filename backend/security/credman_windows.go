@@ -10,7 +10,7 @@ import (
 
 // The Windows backend, on Credential Manager.
 //
-// The target name is `{service}.{key}` — "com.codeflow.app.github-token:github.com" — which is
+// The target name is `{service}.{key}` — "com.coraflow.app.github-token:github.com" — which is
 // what 2.x's WindowsCredentialManager.cs wrote. That dot is the whole compatibility story:
 // zalando/go-keyring builds its target as `service + ":" + username` instead, so adopting it
 // would make every credential an existing user saved unreadable, silently, while the app reported

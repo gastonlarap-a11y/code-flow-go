@@ -10,11 +10,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
-	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
-	"github.com/gastonlarap-a11y/code-flow/backend/review"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
+	"github.com/gastonlarap-a11y/coraflow/backend/review"
 )
 
 // changedFile is a file with that many added lines.

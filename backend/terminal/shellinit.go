@@ -27,7 +27,7 @@ var integrationScripts = map[string]string{
 
 // integrationDir writes the shell integration scripts once per registry and returns where.
 //
-// A temporary directory rather than one under ~/CodeFlow: the scripts belong to this binary's
+// A temporary directory rather than one under ~/CoraFlow: the scripts belong to this binary's
 // version, and a directory that outlived it would hand an upgraded app's shells an old script.
 type integrationDir struct {
 	mu  sync.Mutex
@@ -41,7 +41,7 @@ func (d *integrationDir) path() (string, error) {
 		return d.dir, nil
 	}
 
-	dir, err := os.MkdirTemp("", "codeflow-shell-")
+	dir, err := os.MkdirTemp("", "coraflow-shell-")
 	if err != nil {
 		return "", fmt.Errorf("create the shell integration directory: %w", err)
 	}
@@ -88,12 +88,12 @@ func withIntegration(shell Shell, env []string, dir string) (Shell, []string, bo
 		if userDir == "" {
 			userDir, _ = os.UserHomeDir() // empty when unknown: the scripts then source nothing
 		}
-		env = append(env, "ZDOTDIR="+filepath.Join(dir, "zsh"), "CODEFLOW_USER_ZDOTDIR="+userDir)
+		env = append(env, "ZDOTDIR="+filepath.Join(dir, "zsh"), "CORAFLOW_USER_ZDOTDIR="+userDir)
 		return shell, env, true
 	case "bash":
 		// A login shell ignores --init-file, so the login is asked for through the script instead.
 		if slices.Contains(shell.Args, "--login") || slices.Contains(shell.Args, "-l") {
-			env = append(env, "CODEFLOW_LOGIN=1")
+			env = append(env, "CORAFLOW_LOGIN=1")
 		}
 		rewritten := Shell{Path: shell.Path, Args: []string{"--init-file", filepath.Join(dir, "bash", "bashrc"), "-i"}}
 		return rewritten, env, true

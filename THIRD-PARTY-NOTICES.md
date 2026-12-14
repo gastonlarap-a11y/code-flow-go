@@ -1,7 +1,7 @@
 # Third-party notices
 
 The code map's drawn view (`backend/repomap`, `docs/business-rules/19-repo-map.md`) links
-tree-sitter and six of its grammars into the CodeFlow binary through cgo. They are distributed under
+tree-sitter and six of its grammars into the CoraFlow binary through cgo. They are distributed under
 the MIT licence, whose terms ask for the copyright notice and the permission notice below to travel
 with every copy.
 

@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 // A workspace's skills for a turn nobody attends (TASK-046, AI-068).
@@ -25,7 +25,7 @@ import (
 const skillsPluginName = "workspace"
 
 // skillsPluginManifest is the plugin's whole manifest; a name is all Claude Code requires.
-const skillsPluginManifest = `{"name": "` + skillsPluginName + `", "description": "The skills of this CodeFlow workspace."}` + "\n"
+const skillsPluginManifest = `{"name": "` + skillsPluginName + `", "description": "The skills of this CoraFlow workspace."}` + "\n"
 
 // SkillsPluginPath is one plugin folder per workspace: its skills are the same whichever turn
 // starts on them.

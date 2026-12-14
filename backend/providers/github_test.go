@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
 )
 
 // The port of GitHubClientTests. A real HTTP server rather than a fake transport: what this client
@@ -127,7 +127,7 @@ func TestEveryRestCallCarriesTheFourHeaders(t *testing.T) {
 	header := host.last().Header
 	assert.Equal(t, "Bearer gho_token", header.Get("Authorization"), "one scheme for both token kinds")
 	assert.Equal(t, "application/vnd.github+json", header.Get("Accept"))
-	assert.Equal(t, "CodeFlow", header.Get("User-Agent"), "GitHub answers 403 with no User-Agent")
+	assert.Equal(t, "CoraFlow", header.Get("User-Agent"), "GitHub answers 403 with no User-Agent")
 	assert.Equal(t, "2022-11-28", header.Get("X-GitHub-Api-Version"), "pinned to a dated snapshot")
 }
 
@@ -700,7 +700,7 @@ func TestResolvingAThreadFindsItsNodeIDThenMutatesIt(t *testing.T) {
 
 	// The REST headers are deliberately absent on this call.
 	assert.Equal(t, "Bearer gho_token", host.requests[0].Header.Get("Authorization"))
-	assert.Equal(t, "CodeFlow", host.requests[0].Header.Get("User-Agent"))
+	assert.Equal(t, "CoraFlow", host.requests[0].Header.Get("User-Agent"))
 	assert.Empty(t, host.requests[0].Header.Get("X-GitHub-Api-Version"), "a REST-only header")
 	assert.Empty(t, host.requests[0].Header.Get("Accept"), "a REST-only header")
 }

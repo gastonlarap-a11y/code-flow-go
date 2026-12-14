@@ -5,8 +5,8 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 )
 
 // ErrNoWorktree is returned when the branch a check names has no worktree to check.
@@ -61,7 +61,7 @@ type Work struct {
 
 // worktreeOf finds the checkout of an agent's branch.
 //
-// Only a worktree CodeFlow made: a command is run there and an engine is pointed at it, and a
+// Only a worktree CoraFlow made: a command is run there and an engine is pointed at it, and a
 // branch name is not reason enough to do either in the user's own checkout.
 func worktreeOf(ctx context.Context, deps Deps, repo, branch string) (string, error) {
 	list := deps.Worktrees

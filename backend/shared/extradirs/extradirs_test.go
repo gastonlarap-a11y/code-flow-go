@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
 )
 
 func TestPaths(t *testing.T) {

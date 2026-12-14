@@ -11,10 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
-	"github.com/gastonlarap-a11y/code-flow/backend/review"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/review"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
 )
 
 // The port of ReviewPostingTests and ReviewPostingFromLinkTests. One property carries the whole

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -25,7 +25,7 @@ func TestAddWorktree(t *testing.T) {
 	assert.FileExists(t, filepath.Join(wt.Path, "README.md"), "the worktree is a full checkout")
 	assert.True(t, strings.HasPrefix(wt.Path, git.WorktreeDir(root, repo.Path)) ||
 		strings.Contains(wt.Path, filepath.Base(git.WorktreeDir(root, repo.Path))),
-		"created under CodeFlow's directory, never inside the repository")
+		"created under CoraFlow's directory, never inside the repository")
 	assert.Empty(t, repo.git("status", "--porcelain"), "the repository's own status is untouched")
 }
 

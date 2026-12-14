@@ -10,7 +10,7 @@ interface CheckboxProps {
 
 /**
  * `@galarap/ui`'s checkbox — Base UI's: a focusable `role="checkbox"` element with a hidden native
- * input beside it — drawn as CodeFlow's (`CHECKBOX_CLASS` in `lib/ui/kitControls.ts`).
+ * input beside it — drawn as CoraFlow's (`CHECKBOX_CLASS` in `lib/ui/kitControls.ts`).
  *
  * Keyboard focus, screen readers and "click the label text to toggle" keep working: Base UI names
  * the control after a `<label>` that wraps it, and a click on that label reaches the hidden input.

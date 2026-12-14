@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
 )
 
 // Reviewing a pull request (AI-023) and the depth it is reviewed at (AI-022).
@@ -178,7 +178,7 @@ func reviewPayload(request ReviewRequest) string {
 
 	if list := findings.DetectedSection(request.Detected); list != "" {
 		payload.WriteString("\nALREADY REPORTED:\n")
-		payload.WriteString("(CodeFlow found these by reading the change and reports them itself. Do not report them again under any category; a different problem on the same lines is still yours to report.)\n")
+		payload.WriteString("(CoraFlow found these by reading the change and reports them itself. Do not report them again under any category; a different problem on the same lines is still yours to report.)\n")
 		payload.WriteString(list)
 	}
 

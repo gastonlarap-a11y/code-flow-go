@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
+	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
 )
 
 // Topics worth drawing, picked from the map (ARCHIFY-009): what a sequence, a lifecycle, a data

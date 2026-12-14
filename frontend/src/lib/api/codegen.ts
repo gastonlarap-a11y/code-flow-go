@@ -102,7 +102,7 @@ function psHereString(s: string): string | null {
 
 const KNOWN_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"];
 
-const BOUNDARY = "----CodeFlowFormBoundary";
+const BOUNDARY = "----CoraFlowFormBoundary";
 
 interface Wire {
   method: string;

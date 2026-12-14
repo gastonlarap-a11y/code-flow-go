@@ -675,7 +675,7 @@ export interface UsageProvider {
 }
 
 /**
- * What the CodeFlow process costs the machine (USAGE-007).
+ * What the CoraFlow process costs the machine (USAGE-007).
  *
  * The Go process only — the renderer runs in a WebView process of its own that nothing here can
  * see, which is why the panel labels this as the process rather than as "the app". `sampled` is
@@ -1050,7 +1050,7 @@ export interface AgentCliStatus {
   version: string;
   latest: string | null;
   outdated: boolean;
-  /** A native install that updates itself; CodeFlow still notices when it did. */
+  /** A native install that updates itself; CoraFlow still notices when it did. */
   self_updating: boolean;
   can_update: boolean;
   /**
@@ -1147,7 +1147,7 @@ export interface AgentCommandPreview {
    * Antigravity's file in the repository. */
   skipped_servers: string[];
   /** The folder that keeps an Antigravity console from being handed any server — one the
-   * repository tracks, or one CodeFlow did not write; "" when nothing does (AGT-018). */
+   * repository tracks, or one CoraFlow did not write; "" when nothing does (AGT-018). */
   servers_blocked: string;
   instructions: boolean;
   /** There are instructions, but this shell cannot hand them to Codex. */
@@ -1210,7 +1210,7 @@ export interface Worktree {
   head: string;
   /** The repository's own checkout — always first, never removable. */
   main: boolean;
-  /** Created by CodeFlow, under its own directory. */
+  /** Created by CoraFlow, under its own directory. */
   managed: boolean;
   /** Commits on the branch not on the main checkout's HEAD. */
   ahead: number;

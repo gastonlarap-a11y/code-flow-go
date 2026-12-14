@@ -27,7 +27,7 @@ export function GitSettings() {
   const [savedIdentity, setSavedIdentity] = useState(false);
 
   // The `.catch` is the point. Without it a failed read left both fields empty and said nothing,
-  // which looks exactly like "CodeFlow did not pick up the git identity I already have configured" —
+  // which looks exactly like "CoraFlow did not pick up the git identity I already have configured" —
   // and is indistinguishable from a machine that genuinely has none.
   useEffect(() => {
     void getGitIdentity().then(

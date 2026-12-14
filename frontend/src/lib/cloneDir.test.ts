@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The one module that reaches Go.
 vi.mock("./ipc/commands", () => ({
-  defaultCloneDir: vi.fn(() => Promise.resolve("/Users/me/CodeFlow/repos")),
+  defaultCloneDir: vi.fn(() => Promise.resolve("/Users/me/CoraFlow/repos")),
   getSetting: vi.fn(() => Promise.resolve(null)),
   setSetting: vi.fn(() => Promise.resolve()),
 }));
@@ -14,7 +14,7 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("cloneDirFor", () => {
   it("uses the app-wide default until the workspace chose a folder", async () => {
-    expect(await cloneDirFor("ws-1")).toBe("/Users/me/CodeFlow/repos");
+    expect(await cloneDirFor("ws-1")).toBe("/Users/me/CoraFlow/repos");
     expect(api.getSetting).toHaveBeenCalledWith("clone_dir:ws-1");
   });
 

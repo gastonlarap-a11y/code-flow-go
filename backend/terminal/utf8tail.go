@@ -29,7 +29,7 @@ func wholeRunes(read []byte) (complete, tail []byte) {
 	return read, nil
 }
 
-// localeEnvironment is the locale a terminal is given when CodeFlow inherits none, which is what an
+// localeEnvironment is the locale a terminal is given when CoraFlow inherits none, which is what an
 // app opened from the Dock gets. Without one the shell runs in the C locale: zsh pads a prompt line
 // of `·` byte by byte, and programs print what is not ASCII as `?`. Only LC_CTYPE, the encoding —
 // never the language of messages, dates or numbers — and never over a locale the user set.

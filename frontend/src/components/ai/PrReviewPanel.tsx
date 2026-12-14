@@ -231,7 +231,7 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
   };
 
   // Existing comment threads on the PR — e.g. from a human reviewer — refetched fresh every
-  // time this PR is opened rather than cached, since they can change outside of CodeFlow at
+  // time this PR is opened rather than cached, since they can change outside of CoraFlow at
   // any time (someone replies, resolves a thread, etc.).
   const [openThreads, setOpenThreads] = useState<PrCommentThread[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(true);
@@ -320,7 +320,7 @@ export function PrReviewSection({ target, pr }: { target: PrTarget; pr: PullRequ
               <p className="text-badge font-semibold uppercase tracking-wide text-[var(--cf-text-muted)]">
                 {openThreads.length > 0 ? t("pr.openComments", { n: openThreads.length }) : t("pr.noComments")}
               </p>
-              {/* The git host is the source of truth for comments and it changes outside CodeFlow
+              {/* The git host is the source of truth for comments and it changes outside CoraFlow
                   (someone replies or resolves a thread), so this lets the user pull the latest
                   without reopening the PR. */}
               <IconButton label="pr.refreshComments" icon={RefreshCw} onClick={() => void loadThreads()} />

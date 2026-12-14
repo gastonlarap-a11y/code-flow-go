@@ -3,8 +3,8 @@ package changereview
 import (
 	"context"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 )
 
 // Register adds `review_changes`.

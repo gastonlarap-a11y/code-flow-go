@@ -34,8 +34,8 @@ export interface Event<T> {
  * `json.RawMessage` a TypeScript type that competes with the hand-written `types/domain.ts`, and
  * `Call.ByName` needs no build step to stay in sync with a registry keyed by string anyway.
  */
-const BRIDGE = "github.com/gastonlarap-a11y/code-flow/backend/bridge.Service";
-const HOST = "github.com/gastonlarap-a11y/code-flow/backend/desktop.HostService";
+const BRIDGE = "github.com/gastonlarap-a11y/coraflow/backend/bridge.Service";
+const HOST = "github.com/gastonlarap-a11y/coraflow/backend/desktop.HostService";
 
 export type Platform = "macos" | "windows" | "linux" | "unknown";
 

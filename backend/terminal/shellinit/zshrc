@@ -1,9 +1,9 @@
-# CodeFlow shell integration (AGT-005), zsh part 3 of 3.
+# CoraFlow shell integration (AGT-005), zsh part 3 of 3.
 #
 # Sources the user's .zshrc, then hands ZDOTDIR back for good — .zlogin and anything the session
 # runs later read the user's own directory — and adds the hooks that mark each prompt and command.
-ZDOTDIR=$CODEFLOW_USER_ZDOTDIR
-unset CODEFLOW_USER_ZDOTDIR
+ZDOTDIR=$CORAFLOW_USER_ZDOTDIR
+unset CORAFLOW_USER_ZDOTDIR
 if [[ -f "$ZDOTDIR/.zshrc" ]]; then
   . "$ZDOTDIR/.zshrc"
 fi
@@ -11,18 +11,18 @@ fi
 # OSC 133 (FinalTerm semantic prompts): A = a prompt starts, C = a command starts,
 # D;<code> = it finished. OSC 7 reports the directory. OSC 633;E carries the command line, escaped
 # the way VS Code's integration does, so the renderer can label the block.
-__codeflow_precmd() {
+__coraflow_precmd() {
   local code=$?
-  if [[ -n $__codeflow_running ]]; then
+  if [[ -n $__coraflow_running ]]; then
     builtin printf '\e]133;D;%s\a' "$code"
-    __codeflow_running=
+    __coraflow_running=
   fi
   builtin printf '\e]7;file://%s%s\a' "$HOST" "$PWD"
   builtin printf '\e]133;A\a'
 }
 
-__codeflow_preexec() {
-  __codeflow_running=1
+__coraflow_preexec() {
+  __coraflow_running=1
   local line=$1
   line=${line//\\/\\\\}
   line=${line//;/\\x3b}
@@ -34,5 +34,5 @@ __codeflow_preexec() {
 }
 
 autoload -Uz add-zsh-hook
-add-zsh-hook precmd __codeflow_precmd
-add-zsh-hook preexec __codeflow_preexec
+add-zsh-hook precmd __coraflow_precmd
+add-zsh-hook preexec __coraflow_preexec

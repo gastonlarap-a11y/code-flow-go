@@ -1,6 +1,6 @@
 package codemap
 
-import "github.com/gastonlarap-a11y/code-flow/backend/archify"
+import "github.com/gastonlarap-a11y/coraflow/backend/archify"
 
 // The user's Archify, as the map's two diagrams use it (CODEMAP-017). Finding, rendering and the
 // repository pin live in package archify; what is here adapts the map's own types to it.

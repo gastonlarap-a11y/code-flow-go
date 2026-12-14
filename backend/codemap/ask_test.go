@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/codemap"
-	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/codemap"
+	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
 )
 
 // fakeAI records what the code map hands the AI layer, and what the MCP configuration said while
@@ -46,7 +46,7 @@ func TestAskHandsTheModelTheMapsFacts(t *testing.T) {
 	service := codemap.NewService(noTools, nil)
 	engine := &fakeAI{answer: "  It stores invoices.  ", sessionOut: "sess-2"}
 
-	answer, err := service.Ask(t.Context(), engine, "/opt/CodeFlow", codemap.AskRequest{
+	answer, err := service.Ask(t.Context(), engine, "/opt/CoraFlow", codemap.AskRequest{
 		RootPath: root, Question: "What is this table for?", Symbol: "invoices",
 		RunID: "run-1", SessionID: "sess-1", Language: "es",
 	})
@@ -70,7 +70,7 @@ func TestAskHandsTheModelTheMapsFacts(t *testing.T) {
 		} `json:"mcpServers"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(engine.mcpConfig), &config))
-	assert.Equal(t, "/opt/CodeFlow", config.MCPServers["codemap"].Command)
+	assert.Equal(t, "/opt/CoraFlow", config.MCPServers["codemap"].Command)
 	assert.Equal(t, []string{"codemap-mcp", "--root", root}, config.MCPServers["codemap"].Args)
 	_, statErr := os.Stat(engine.inv.MCPConfig)
 	assert.True(t, os.IsNotExist(statErr), "the configuration is removed once the run ends")
@@ -103,7 +103,7 @@ func TestAskRefusals(t *testing.T) {
 	require.ErrorIs(t, err, codemap.ErrUnknownSymbol)
 
 	failing := &fakeAI{err: errors.New("claude: not logged in")}
-	_, err = service.Ask(t.Context(), failing, "/opt/CodeFlow", codemap.AskRequest{RootPath: root, Question: "why?"})
+	_, err = service.Ask(t.Context(), failing, "/opt/CoraFlow", codemap.AskRequest{RootPath: root, Question: "why?"})
 	require.EqualError(t, err, "claude: not logged in", "the engine's own message reaches the user unchanged")
 }
 

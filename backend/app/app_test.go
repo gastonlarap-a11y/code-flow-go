@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/app"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/app"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,7 +24,7 @@ func (r *stageRecorder) Record(stage string, failure error) {
 }
 
 func TestRunStagesReportsReadyAndCreatesTheThreeDirectories(t *testing.T) {
-	base := filepath.Join(t.TempDir(), "CodeFlow")
+	base := filepath.Join(t.TempDir(), "CoraFlow")
 	paths := platform.NewPaths(base)
 	log := &stageRecorder{}
 
@@ -42,7 +42,7 @@ func TestRunStagesReportsReadyAndCreatesTheThreeDirectories(t *testing.T) {
 }
 
 func TestRunStagesRunsTheStorageStage(t *testing.T) {
-	paths := platform.NewPaths(filepath.Join(t.TempDir(), "CodeFlow"))
+	paths := platform.NewPaths(filepath.Join(t.TempDir(), "CoraFlow"))
 	opened := false
 
 	state := app.RunStages(paths, nil, func() error { opened = true; return nil })
@@ -55,7 +55,7 @@ func TestRunStagesRunsTheStorageStage(t *testing.T) {
 // opens, and this state is what the renderer's banner shows instead of an app whose buttons all
 // silently do nothing.
 func TestAFailedStageLeavesAReportableStateInsteadOfDying(t *testing.T) {
-	paths := platform.NewPaths(filepath.Join(t.TempDir(), "CodeFlow"))
+	paths := platform.NewPaths(filepath.Join(t.TempDir(), "CoraFlow"))
 	log := &stageRecorder{}
 
 	state := app.RunStages(paths, log, func() error { return errors.New("database is locked") })
@@ -84,7 +84,7 @@ func TestAFailedStageStopsTheSequence(t *testing.T) {
 }
 
 func TestResetMarkerWipesTheBaseDirectory(t *testing.T) {
-	base := filepath.Join(t.TempDir(), "CodeFlow")
+	base := filepath.Join(t.TempDir(), "CoraFlow")
 	paths := platform.NewPaths(base)
 	require.NoError(t, paths.EnsureStartupDirectories())
 	require.NoError(t, os.WriteFile(paths.Database(), []byte("old database"), 0o644))
@@ -100,7 +100,7 @@ func TestResetMarkerWipesTheBaseDirectory(t *testing.T) {
 }
 
 func TestWithoutAMarkerTheDataSurvives(t *testing.T) {
-	paths := platform.NewPaths(filepath.Join(t.TempDir(), "CodeFlow"))
+	paths := platform.NewPaths(filepath.Join(t.TempDir(), "CoraFlow"))
 	require.NoError(t, paths.EnsureStartupDirectories())
 	require.NoError(t, os.WriteFile(paths.Database(), []byte("live database"), 0o644))
 

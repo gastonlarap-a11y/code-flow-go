@@ -296,7 +296,7 @@ func removeEmptyParents(repo, dir string) {
 //     fine from 2.x and would suddenly start failing here without it. Measured: a failing hook
 //     blocks a plain `git commit` and does not block `--no-verify`.
 //   - The author identity is also the **committer**. libgit2's CreateCommit took one signature for
-//     both, so a commit made from CodeFlow has matching author and committer; `--author` alone
+//     both, so a commit made from CoraFlow has matching author and committer; `--author` alone
 //     would leave the committer as whatever the machine's config says.
 func CreateCommit(ctx context.Context, repo, message string, authorName, authorEmail *string) (string, error) {
 	runner := NewRunner(repo)

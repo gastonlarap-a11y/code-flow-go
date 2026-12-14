@@ -54,6 +54,6 @@ of which fails silently when broken:
 
 - Table-driven with named subtests; always run with `-race`.
 - No mocking library — hand-written fakes, as in the C# original. `testify` for `require`/`assert` only.
-- A test never writes into the real `~/CodeFlow`: pass a `t.TempDir()` through `platform.NewPaths`.
+- A test never writes into the real `~/CoraFlow`: pass a `t.TempDir()` through `platform.NewPaths`.
 - `panic` belongs only to composition-time programming errors (a duplicate or late command
   registration). Library code returns errors.

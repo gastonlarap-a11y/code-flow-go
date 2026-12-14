@@ -4,7 +4,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -27,7 +27,7 @@ const (
 func (d *Desktop) newMainWindow() *application.WebviewWindow {
 	win := d.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:      "main",
-		Title:     "CodeFlow",
+		Title:     "CoraFlow",
 		Width:     windowWidth,
 		Height:    windowHeight,
 		MinWidth:  windowMinWidth,
@@ -75,7 +75,7 @@ func (d *Desktop) newMainWindow() *application.WebviewWindow {
 
 // installCloseToBackground makes the window's close button hide it (BOOT-007).
 //
-// CodeFlow keeps terminals, AI runs and stream connections alive across a close; quitting on the
+// CoraFlow keeps terminals, AI runs and stream connections alive across a close; quitting on the
 // red button would drop all of them, which is why 2.x intercepted it and why the tray exists.
 func (d *Desktop) installCloseToBackground() {
 	d.win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -139,6 +139,6 @@ func (d *Desktop) installFileDrop() {
 		if len(paths) == 0 {
 			return
 		}
-		d.app.Event.Emit("codeflow:files-dropped", map[string]any{"paths": paths})
+		d.app.Event.Emit("coraflow:files-dropped", map[string]any{"paths": paths})
 	})
 }

@@ -49,7 +49,7 @@ function flatten(items: SelectItems): SelectOption[] {
  * a real element list, so the open menu can be themed — options highlight in a soft tint of the
  * user's accent color, which a native `<select>` cannot do. Supports flat and grouped options and
  * keyboard navigation with typeahead, and the list sits in a portal so a modal or a scroll container
- * never clips it. It opens below the trigger, or above when there is no room below. CodeFlow's look
+ * never clips it. It opens below the trigger, or above when there is no room below. CoraFlow's look
  * comes from `lib/ui/kitControls.ts`.
  *
  * `fitOptions` is for a select used as a menu — a trigger that says the verb ("New", "Export") and

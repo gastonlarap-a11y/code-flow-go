@@ -47,7 +47,7 @@ export interface CodeTheme {
 export const DARK_THEMES: CodeTheme[] = [
   {
     id: "codeflow-dark",
-    name: "CodeFlow Dark",
+    name: "CoraFlow Dark",
     mode: "dark",
     ui: {
       bg: "#16161d",
@@ -336,7 +336,7 @@ export const DARK_THEMES: CodeTheme[] = [
 export const LIGHT_THEMES: CodeTheme[] = [
   {
     id: "codeflow-light",
-    name: "CodeFlow Light",
+    name: "CoraFlow Light",
     mode: "light",
     // Three steps, as Dark has: the page a shade deeper than the cards, and a raised element (a
     // header strip, a field) a shade off the card rather than the same white, so a card's own

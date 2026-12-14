@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/usage"
+	"github.com/gastonlarap-a11y/coraflow/backend/usage"
 )
 
 // at is a readable instant: `at(9, 30)` is 09:30 on the reference day.

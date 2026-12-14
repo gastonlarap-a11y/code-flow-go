@@ -8,11 +8,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 )
 
 // Invocation is the one provider-neutral call shape (AI-002).

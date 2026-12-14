@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
-	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
 )
 
 // What a change touches and who uses it (REVIEW-051).

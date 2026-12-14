@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -178,8 +178,8 @@ func TestLandingASecondAgentMergesWithWhatTheFirstLeft(t *testing.T) {
 				after, err := git.LandedConflicts(ctx(t), repo.Path)
 				require.NoError(t, err)
 				assert.Equal(t, git.Landing{}, after)
-				assert.NoFileExists(t, filepath.Join(repo.Path, ".git", "CODEFLOW_LANDED"), "the note goes with its conflicts")
-				assert.NotContains(t, repo.git("status", "--porcelain"), "CODEFLOW_LANDED", "and was never in the working tree")
+				assert.NoFileExists(t, filepath.Join(repo.Path, ".git", "CORAFLOW_LANDED"), "the note goes with its conflicts")
+				assert.NotContains(t, repo.git("status", "--porcelain"), "CORAFLOW_LANDED", "and was never in the working tree")
 			}
 		})
 	}
@@ -293,7 +293,7 @@ func TestLandingIsRefused(t *testing.T) {
 			arrange: func(_ *testing.T, repo *testRepo, _ string, wt git.Worktree) (string, string) {
 				return repo.Path, wt.Branch
 			},
-			wantErr: "only a worktree CodeFlow created",
+			wantErr: "only a worktree CoraFlow created",
 		},
 		{
 			name: "from a path that is no worktree",

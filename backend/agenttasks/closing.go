@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
 )
 
 // A group's closing (TASK-020). The context steps a pipeline ends with update folders outside the

@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
-	"github.com/gastonlarap-a11y/code-flow/backend/review"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/review"
 )
 
 // replyQueue answers each request with the next reply, repeating the last, and keeps every

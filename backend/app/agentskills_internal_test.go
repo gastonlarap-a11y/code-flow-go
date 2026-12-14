@@ -10,17 +10,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/codemap"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/codemap"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 // consoleFixture is a workspace with two installed skills, `review` enabled and `old` disabled,
 // and instructions for its consoles.
 func consoleFixture(t *testing.T) (agentContext, string) {
 	t.Helper()
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "coraflow.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	store := workspaces.NewStore(db, storage.SystemClock{})

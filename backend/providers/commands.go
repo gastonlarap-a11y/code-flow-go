@@ -10,10 +10,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/activity"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/activity"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 // Projects is the project row this feature reads, the link columns it writes, and the one app
@@ -494,7 +494,7 @@ func (d Deps) hostFromLinkParam(ctx context.Context, p bridge.Params) (PullReque
 }
 
 // ErrUnreadableLink is what the link commands answer for a URL that is not a pull request.
-var ErrUnreadableLink = errors.New("That isn't a pull-request link CodeFlow can read") //nolint:staticcheck // ST1005: VERBATIM
+var ErrUnreadableLink = errors.New("That isn't a pull-request link CoraFlow can read") //nolint:staticcheck // ST1005: VERBATIM
 
 // withHostSentinels is the generic form of hostSentinels, for a handler that returns a value.
 func withHostSentinels[T any](value T, err error) (any, error) {

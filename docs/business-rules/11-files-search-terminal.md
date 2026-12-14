@@ -454,7 +454,7 @@ change: the start of a character whose remaining bytes are still in the PTY (at 
 held and put in front of the next read, and bytes that can never complete a character are still
 replaced. It was not masked by the emulator — the replacement characters reached xterm and widened
 the line (AGT-001 has the measurement). The same release gives every terminal `LC_CTYPE` when
-CodeFlow inherits no locale (AGT-006, **Locale**).
+CoraFlow inherits no locale (AGT-006, **Locale**).
 
 After the loop exits by any of the three paths above, the thread emits `"terminal:exit"` with
 payload `{ id }` exactly once. This is the **only** way the frontend learns a shell process

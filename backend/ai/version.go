@@ -6,7 +6,7 @@ import (
 	"sync"
 	"unicode"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // Reading an engine CLI's version (AI-016).

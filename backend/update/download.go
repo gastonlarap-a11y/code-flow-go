@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
 )
 
 // Downloading an artefact and checking it against its published digest (BOOT-021).
@@ -88,7 +88,7 @@ func (s *Service) Download(ctx context.Context, assetURL, assetName string) (str
 	// It is what makes "inside Downloads" a property of the handle instead of a property of a
 	// string that was checked once: `safeAssetName` already refused a name that is a path, and
 	// `os.Root` additionally refuses to follow a symlink out of the directory — the case where
-	// `~/Downloads/CodeFlow-Setup-3.0.1-x64.exe` already exists and points somewhere else, which a
+	// `~/Downloads/CoraFlow-Setup-3.0.1-x64.exe` already exists and points somewhere else, which a
 	// name check cannot see at all.
 	if err := os.MkdirAll(s.downloads, platform.DirPerm); err != nil {
 		return "", fmt.Errorf("prepare the downloads directory: %w", err)

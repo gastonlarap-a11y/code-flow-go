@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 )
 
 // A team (TASK-014, TASK-015): a lead reads the repository and breaks the task into parts, each

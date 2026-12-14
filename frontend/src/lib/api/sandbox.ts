@@ -942,7 +942,7 @@ function asyncHash(name: string, work: () => Promise<Uint8Array>): Promise<HashV
   void Object.defineProperty(promise, "toString", {
     value: () => {
       throw new Error(
-        `CryptoJS.${name}() is asynchronous in CodeFlow — write \`(await CryptoJS.${name}(…)).toString()\``,
+        `CryptoJS.${name}() is asynchronous in CoraFlow — write \`(await CryptoJS.${name}(…)).toString()\``,
       );
     },
   });

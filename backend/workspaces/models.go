@@ -1,4 +1,4 @@
-// Package workspaces owns the top of CodeFlow's data model: a workspace, the projects inside it,
+// Package workspaces owns the top of CoraFlow's data model: a workspace, the projects inside it,
 // and the settings, prompts, review contexts, agents and MCP servers scoped to it.
 //
 // A workspace is the unit everything else hangs from. Review contexts, prompts, agents, MCP

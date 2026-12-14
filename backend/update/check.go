@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // Checking the feed (§2.9, BOOT-021).
@@ -19,7 +19,8 @@ import (
 // release feed and not something an install can be pointed at: a configurable update source is a
 // configurable place to be handed a binary from.
 //
-// **It is `code-flow-go`, and 2.7.x's updater reads `code-flow`. The two are not the same feed and
+// **It is `coraflow` — `code-flow-go` until 4.0.0 renamed it, a name GitHub still redirects here, so
+// an install from before reads this same feed — and 2.7.x's updater reads `code-flow`. The two are not the same feed and
 // that is deliberate.** The port's releases are published here (§14 D2 chose it: a 3.x release on
 // `code-flow` becomes `latest` there and offers itself to every 2.7.x install, which is the cutover
 // and has not been made). An app that reads a feed its own releases are not published to is an app
@@ -27,10 +28,10 @@ import (
 // were told `v2.7.1`, found it older than themselves, and said nothing. Correct arithmetic on the
 // wrong shelf.
 //
-// **At the cutover this constant moves back to `code-flow`** and both feeds hold the same releases
-// from then on. It is pinned by a test so the move is a deliberate edit rather than a drift.
+// The cutover was never made: `code-flow` was left deprecated with 2.7.1 as its last release. The
+// constant is pinned by a test so a move is a deliberate edit rather than a drift, and
 // `scripts/install-macos.sh` holds the same repository for the same reason and moves with it.
-const GitHubFeedURL = "https://api.github.com/repos/gastonlarap-a11y/code-flow-go/releases/latest"
+const GitHubFeedURL = "https://api.github.com/repos/gastonlarap-a11y/coraflow/releases/latest"
 
 const (
 	// ghTokenTimeout bounds the `gh auth token` fallback. It is a local process reading a local
@@ -195,7 +196,7 @@ func (s *Service) applyGitHubHeaders(request *http.Request, token, accept string
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Accept", accept)
 	request.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
-	request.Header.Set("User-Agent", "CodeFlow/"+s.version)
+	request.Header.Set("User-Agent", "CoraFlow/"+s.version)
 }
 
 // githubAPIVersion pins the REST behaviour to a dated snapshot.

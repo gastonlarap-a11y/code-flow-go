@@ -591,7 +591,7 @@ function pmRequestObject(view: ExportView, name: string): Json {
   const notes =
     view.protocol === "http" || view.protocol === "graphql"
       ? view.description
-      : [view.description, `[CodeFlow] original protocol: ${view.protocol} (${name})`]
+      : [view.description, `[CoraFlow] original protocol: ${view.protocol} (${name})`]
           .filter(Boolean)
           .join("\n\n");
   if (notes) request.description = notes;
@@ -745,7 +745,7 @@ export function exportEnvironment(env: ApiEnvironment, opts: ExportOptions): str
     })),
     _postman_variable_scope: env.is_global ? "globals" : "environment",
     _postman_exported_at: new Date().toISOString(),
-    _postman_exported_using: "CodeFlow",
+    _postman_exported_using: "CoraFlow",
   });
 }
 

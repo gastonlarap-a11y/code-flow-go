@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/docwalk"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/docwalk"
 )
 
 // Which files a map reads (REPOMAP-002).

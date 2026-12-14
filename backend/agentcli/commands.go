@@ -3,7 +3,7 @@ package agentcli
 import (
 	"context"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 )
 
 // Register adds `agent_cli_status` and `agent_cli_update` (CLI-004). They need no database.

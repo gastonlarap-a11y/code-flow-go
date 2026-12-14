@@ -59,7 +59,7 @@ describe("WorkspaceConfigTransfer", () => {
     render(<WorkspaceConfigTransfer onImported={onImported} />);
     await press("settings.workspaceConfigExport");
 
-    expect(dialog.save).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: "Mi-trabajo-2026.codeflow.json" }));
+    expect(dialog.save).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: "Mi-trabajo-2026.coraflow.json" }));
     expect(api.exportWorkspaceConfig).toHaveBeenCalledWith("w1", "/work/flow.json");
     const said = await screen.findByRole("status");
     expect(said.textContent).toBe(
@@ -113,11 +113,11 @@ describe("WorkspaceConfigTransfer", () => {
   });
 
   it("says why a file was refused, where it shows", async () => {
-    api.importWorkspaceConfig.mockRejectedValueOnce(new Error("that file is not a CodeFlow workspace configuration"));
+    api.importWorkspaceConfig.mockRejectedValueOnce(new Error("that file is not a CoraFlow workspace configuration"));
     render(<WorkspaceConfigTransfer onImported={onImported} />);
     await press("settings.workspaceConfigImport");
 
-    expect((await screen.findByRole("alert")).textContent).toBe("that file is not a CodeFlow workspace configuration");
+    expect((await screen.findByRole("alert")).textContent).toBe("that file is not a CoraFlow workspace configuration");
     expect(onImported).not.toHaveBeenCalled();
   });
 

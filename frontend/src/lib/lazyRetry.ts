@@ -37,7 +37,7 @@ export function reloadForStaleChunk(): boolean {
  * `lazy`, but a failed fetch gets a second chance.
  *
  * Chunk filenames carry a content hash, and this app never reloads its window — `shell/src/main.ts`
- * pins it to `app://codeflow/` for the life of the process. So when an update replaces the renderer
+ * pins it to `app://coraflow/` for the life of the process. So when an update replaces the renderer
  * directory underneath a running window, the entry chunk still asks for hashes that are no longer
  * on disk and the import 404s. That is the failure reported as "the API tool died".
  *

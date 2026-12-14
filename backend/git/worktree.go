@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-// AgentBranchPrefix names the branches CodeFlow creates for agent worktrees (GIT-050).
+// AgentBranchPrefix names the branches CoraFlow creates for agent worktrees (GIT-050).
 //
 // A prefix of its own so they are recognisable in any branch list, and so removing a worktree may
 // delete its branch without ever touching one the user made.
@@ -33,7 +33,7 @@ type Worktree struct {
 	Head   string `json:"head"`
 	// Main is the repository's own checkout, always first.
 	Main bool `json:"main"`
-	// Managed is a worktree CodeFlow created, under its own directory.
+	// Managed is a worktree CoraFlow created, under its own directory.
 	Managed bool `json:"managed"`
 	// Ahead and Behind compare the branch with the main checkout's HEAD: commits the agent made
 	// that are not merged, and commits the main checkout gained since.
@@ -45,7 +45,7 @@ type Worktree struct {
 	Prunable bool `json:"prunable"`
 }
 
-// WorktreeDir is where CodeFlow puts a repository's worktrees: one directory per repository under
+// WorktreeDir is where CoraFlow puts a repository's worktrees: one directory per repository under
 // root, named after it and a hash of its path so two checkouts both called `api` do not collide.
 //
 // Outside the repository on purpose. A worktree inside it would show up in its own status as an
@@ -493,7 +493,7 @@ func localBranchCommit(ctx context.Context, runner Runner, branch string) (strin
 
 // moveBranch points branch at to, only if it still points at from.
 func moveBranch(ctx context.Context, runner Runner, branch, to, from string) error {
-	result, err := runner.RunWrite(ctx, "update-ref", "-m", "merge (CodeFlow worktree)", "refs/heads/"+branch, to, from)
+	result, err := runner.RunWrite(ctx, "update-ref", "-m", "merge (CoraFlow worktree)", "refs/heads/"+branch, to, from)
 	if err != nil {
 		return err
 	}

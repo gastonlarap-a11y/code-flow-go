@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
 )
 
 // The schemas an agent's answer is held to are written as text and read back by Go structs, and

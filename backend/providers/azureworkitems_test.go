@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
 )
 
 // What is left of the port of AzureWorkItemClientTests: the one read a review's user story makes.

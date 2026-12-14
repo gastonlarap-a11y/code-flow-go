@@ -255,7 +255,7 @@ describe("backendAuth becomes a comment, never a fabricated signature", () => {
   test("shell targets prepend the digest note as a # comment on the first line", () => {
     const out = generateSnippet("shell-curl", req({ backendAuth: digest }), OPTS);
     expect(out.split("\n")[0]).toBe(
-      "# CodeFlow adds Digest authentication when sending — this snippet is unauthenticated.",
+      "# CoraFlow adds Digest authentication when sending — this snippet is unauthenticated.",
     );
   });
 
@@ -275,7 +275,7 @@ describe("backendAuth becomes a comment, never a fabricated signature", () => {
       OPTS,
     );
     expect(out.split("\n")[0]).toBe(
-      "# CodeFlow signs this request with AWS Signature V4 when sending — this snippet is unsigned.",
+      "# CoraFlow signs this request with AWS Signature V4 when sending — this snippet is unsigned.",
     );
   });
 
@@ -283,14 +283,14 @@ describe("backendAuth becomes a comment, never a fabricated signature", () => {
     const out = generateSnippet("php-curl", req({ backendAuth: digest }), OPTS);
     const [first, second] = out.split("\n");
     expect(first).toBe("<?php");
-    expect(second).toBe("// CodeFlow adds Digest authentication when sending — this snippet is unauthenticated.");
+    expect(second).toBe("// CoraFlow adds Digest authentication when sending — this snippet is unauthenticated.");
   });
 
   test("the note is translated through the language store", () => {
     useLanguageStore.setState({ language: "es" });
     const out = generateSnippet("shell-curl", req({ backendAuth: digest }), OPTS);
     expect(out.split("\n")[0]).toBe(
-      "# CodeFlow añade autenticación Digest al enviar — este fragmento va sin autenticar.",
+      "# CoraFlow añade autenticación Digest al enviar — este fragmento va sin autenticar.",
     );
   });
 
@@ -370,7 +370,7 @@ describe("body modes beyond the plain cases", () => {
     expect(file.endsWith("< '/tmp/b.bin'")).toBe(true);
   });
 
-  test("hand-assembled multipart announces the fixed CodeFlow boundary", () => {
+  test("hand-assembled multipart announces the fixed CoraFlow boundary", () => {
     const out = generateSnippet(
       "http-raw",
       req({
@@ -379,7 +379,7 @@ describe("body modes beyond the plain cases", () => {
       }),
       OPTS,
     );
-    expect(out).toContain("multipart/form-data; boundary=----CodeFlowFormBoundary");
+    expect(out).toContain("multipart/form-data; boundary=----CoraFlowFormBoundary");
     expect(out).toContain('Content-Disposition: form-data; name="k"');
   });
 });

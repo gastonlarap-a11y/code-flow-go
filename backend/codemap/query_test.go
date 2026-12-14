@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/codemap"
+	"github.com/gastonlarap-a11y/coraflow/backend/codemap"
 )
 
 // sampleGraph is a small repository drawn by hand: a component calls an interface method, which

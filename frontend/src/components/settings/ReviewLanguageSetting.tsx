@@ -9,7 +9,7 @@ import { useT } from "../../state/languageStore";
  * language: a review is read by whoever opens the pull request, not only by who ran it.
  *
  * It changes the AI's sentences and nothing else — the headings and labels of a finding are the
- * same in every language, because they are what CodeFlow reads a review back by.
+ * same in every language, because they are what CoraFlow reads a review back by.
  */
 export function ReviewLanguageSetting() {
   const t = useT();

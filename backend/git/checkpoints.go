@@ -51,10 +51,10 @@ const maxCheckpoints = 20
 // machine user's real full name into the commit. libgit2 failed instead, which is what made 2.x
 // fall back to this pair.
 var checkpointFallbackIdentity = []string{
-	"GIT_AUTHOR_NAME=CodeFlow",
-	"GIT_AUTHOR_EMAIL=codeflow@local",
-	"GIT_COMMITTER_NAME=CodeFlow",
-	"GIT_COMMITTER_EMAIL=codeflow@local",
+	"GIT_AUTHOR_NAME=CoraFlow",
+	"GIT_AUTHOR_EMAIL=coraflow@local",
+	"GIT_COMMITTER_NAME=CoraFlow",
+	"GIT_COMMITTER_EMAIL=coraflow@local",
 }
 
 // Checkpoint is one snapshot and what restoring it would put back right now.
@@ -205,7 +205,7 @@ func writeBack(ctx context.Context, runner Runner, root, commit string, paths []
 		}
 
 		// 0755/0644 rather than platform.DirPerm/FilePerm: these are the user's own source files,
-		// not CodeFlow's data. Tightening a repository's permissions because an undo happened to
+		// not CoraFlow's data. Tightening a repository's permissions because an undo happened to
 		// run is not this feature's business.
 		//
 		// The executable bit is not reapplied, matching 2.x: a file that exists keeps its mode
@@ -282,7 +282,7 @@ func (t tempIndex) env() []string { return []string{"GIT_INDEX_FILE=" + t.path} 
 // The file is deliberately outside the working tree. Inside it, `git add -A` would find the index
 // itself and snapshot it.
 func snapshotIndex(ctx context.Context, runner Runner) (tempIndex, func(), error) {
-	dir, err := os.MkdirTemp("", "codeflow-checkpoint-")
+	dir, err := os.MkdirTemp("", "coraflow-checkpoint-")
 	if err != nil {
 		return tempIndex{}, func() {}, fmt.Errorf("checkpoint index: %w", err)
 	}
@@ -425,7 +425,7 @@ func pruneCheckpoints(ctx context.Context, runner Runner) {
 
 // checkpointIdentity is the environment a snapshot commit is made with.
 //
-// Nothing when the repository has an identity of its own, the CodeFlow fallback when it does not —
+// Nothing when the repository has an identity of its own, the CoraFlow fallback when it does not —
 // **both** halves have to be configured, because that is when libgit2 built a signature and when it
 // did not. A repository with no identity must still be protected, so this cannot be allowed to fail
 // the way committing does.

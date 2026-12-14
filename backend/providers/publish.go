@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
 )
 
 // Publishing a review's findings, the half of each host that writes.

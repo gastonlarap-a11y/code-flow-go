@@ -92,7 +92,7 @@ Linux has neither. Rather than degrade into a store that accepts writes and retu
 `csharp
 private static CredentialStoreException Fail() =>
     new($"no credential store is available on {Environment.OSVersion.Platform}. " +
-        "CodeFlow targets Windows and macOS; it will not fall back to storing secrets in plaintext.");
+        "CoraFlow targets Windows and macOS; it will not fall back to storing secrets in plaintext.");
 `
 
 That is the deliberate difference from CodeFlow 1.7.2, whose credential layer had no backend
@@ -320,13 +320,29 @@ Algorithm, precisely:
 **Implementation**: `backend/security/credentials.go`
 **Behaviour**: All credentials (Azure DevOps PATs, GitHub tokens, AI provider API keys) are
 stored in the OS-native credential store (`CredentialStore`) under the single service name
-`"com.codeflow.app"`. What differs per credential is only the `key` string.
+`"com.coraflow.app"` — `"com.codeflow.app"` until 4.0.0 renamed the app (SEC-001a). What differs
+per credential is only the `key` string.
 **Inputs / outputs**: `entry(key: string) -> Entry`; `CredentialStore`(SERVICE, key)`,
 construction errors stringified.
 **Edge cases**: none — the service name is a compile-time constant, never parameterized.
 **Frontend dependency**: none directly; every stored credential is only reachable through this
 service name, so any C# port must use the exact same string to read pre-existing entries.
 **Markers**: `VERBATIM`
+
+### SEC-001a A credential filed before the rename moves when first read
+**Implementation**: `backend/security/credentials.go` (`Get`, `adoptLegacy`, `Delete`)
+**Behaviour**: a read that finds nothing under `com.coraflow.app` looks under `com.codeflow.app`;
+what it finds there is filed under the new name, removed from the old one, and answered. The key
+formats (SEC-002) do not change, so nothing has to list the keys: each credential moves the first
+time anything asks for it. `Delete` removes the key under both names, so a removed credential cannot
+come back from the old one.
+**Edge cases**: macOS may ask once per credential whether the renamed app may read what the old one
+filed; a refusal is answered as `CREDENTIAL_REFUSED`, and the next read asks again. A secret that
+cannot be filed under the new name is still answered and kept under the old one, to move on the next
+read. Windows Credential Manager targets move the same way (`com.codeflow.app.<key>` →
+`com.coraflow.app.<key>`).
+**Frontend dependency**: none.
+**Markers**: none
 
 ### SEC-002 Deterministic per-credential key formats
 **Implementation**: `backend/security/credentials.go`
@@ -359,7 +375,7 @@ deviation orphans every existing user's stored credentials.
 
 | | Library | Item shape |
 |---|---|---|
-| macOS | `github.com/keybase/go-keychain` | `kSecClassGenericPassword` + service + account, and **nothing else**: no label, no access group, no `kSecUseDataProtectionKeychain`. Every extra attribute becomes part of what a query must match, and 2.x set none — an item written with one is invisible to a query without it, which looks exactly like "the user never saved a token". Rejected `zalando/go-keyring`: it shells out to `/usr/bin/security add-generic-password`, so the item's ACL owner is that binary rather than CodeFlow, and every read would prompt. |
+| macOS | `github.com/keybase/go-keychain` | `kSecClassGenericPassword` + service + account, and **nothing else**: no label, no access group, no `kSecUseDataProtectionKeychain`. Every extra attribute becomes part of what a query must match, and 2.x set none — an item written with one is invisible to a query without it, which looks exactly like "the user never saved a token". Rejected `zalando/go-keyring`: it shells out to `/usr/bin/security add-generic-password`, so the item's ACL owner is that binary rather than CoraFlow, and every read would prompt. |
 | Windows | `github.com/danieljoos/wincred` | Target name `{service}.{key}` — `com.codeflow.app.github-token:github.com`. Rejected `zalando/go-keyring` again: it builds the target as `service + ":" + username`, which would make every credential an existing user saved unreadable, silently. |
 | Linux | none | `ErrUnsupported`, as before (`DIVERGENCE-SEC-c`). |
 
@@ -663,7 +679,7 @@ file). They add nothing to a child's environment (SEC-007).
 tools and the shell redirections it recognises, not a script that writes by itself. Codex has no
 read-only grant and reads outside its folder regardless, so for Codex both the read-only and the
 credential rule are instructions only. No rule is written on Windows (the `//path` form was
-measured on macOS only), nor for a Claude console launched without CodeFlow's settings file; the
+measured on macOS only), nor for a Claude console launched without CoraFlow's settings file; the
 command preview marks such a folder as read-only "by its instructions alone". What an agent reads
 in a folder is sent to its AI engine, and the settings panel says so above the list.
 **Frontend dependency**: `ContextFoldersSettings.tsx`, `CommandPreview.tsx`.
@@ -714,4 +730,4 @@ checklist for the ported equivalent:
 | `DIVERGENCE-SEC-d` | `DIVERGENCE` | Both `get_*` credential commands were **removed** in favour of `has_ado_pat`/`has_github_token`. No command of any family returns a secret now. Neither `get` was carrying its weight — one had no caller, the other used the value as a boolean — so the plaintext left the sidecar for nothing. See SEC-006. |
 | `DIVERGENCE-SEC-b` | `DIVERGENCE` | The API client stores per-collection/per-request auth as plaintext JSON in SQLite (`api_collections.auth`, `api_requests.spec`), while the app's own credentials go through the OS keychain. See SEC-014. |
 | `DIVERGENCE-SEC-e` | `DIVERGENCE` | On macOS the first read of a 2.7.x-written credential by a 3.0 build shows the keychain password prompt: ad-hoc signing makes the partition the build's own `cdhash`, so every build is a new application to the keychain. Once per update, settled with *Always Allow*. Introduced by the Go port; see SEC-002. |
-| `DIVERGENCE-SEC-f` | `DIVERGENCE` | **The restrictive file modes CodeFlow writes are enforced on macOS and not on Windows.** `platform.DirPerm` (0750), `platform.FilePerm` (0640) and the 0600 `mcp.json` — which can carry an MCP server's own credentials in its `env` — are passed to `MkdirAll`/`WriteFile` on both platforms, and on Windows Go maps the mode to the read-only attribute and discards the rest. The file inherits the ACL of the directory above it, which under `C:\CodeFlow` is whatever the installer left. Making them private there needs an explicit ACL through `golang.org/x/sys/windows`, which nothing does today and 2.x did not either, so this is inherited rather than introduced — but it had never been written down, and the test that asserts the modes now skips on Windows saying why rather than quietly passing. Found when the suite first ran on a Windows runner in Phase 9. |
+| `DIVERGENCE-SEC-f` | `DIVERGENCE` | **The restrictive file modes CoraFlow writes are enforced on macOS and not on Windows.** `platform.DirPerm` (0750), `platform.FilePerm` (0640) and the 0600 `mcp.json` — which can carry an MCP server's own credentials in its `env` — are passed to `MkdirAll`/`WriteFile` on both platforms, and on Windows Go maps the mode to the read-only attribute and discards the rest. The file inherits the ACL of the directory above it, which under `C:\CodeFlow` is whatever the installer left. Making them private there needs an explicit ACL through `golang.org/x/sys/windows`, which nothing does today and 2.x did not either, so this is inherited rather than introduced — but it had never been written down, and the test that asserts the modes now skips on Windows saying why rather than quietly passing. Found when the suite first ran on a Windows runner in Phase 9. |

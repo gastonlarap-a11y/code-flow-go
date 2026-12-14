@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/protected"
 )
 
 // One unattended turn of an agent on a task (TASK-005).

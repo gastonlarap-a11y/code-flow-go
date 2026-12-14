@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 )
 
 // A pipeline whose engine ran out of quota waits for it (TASK-016).
@@ -203,7 +203,7 @@ func (r *Runner) ResumePaused() {
 	}
 	for _, task := range tasks {
 		if task.GroupID != "" || !r.autoResumes(ctx) {
-			r.unpause(ctx, task, "CodeFlow was closed while this waited for the engine's quota")
+			r.unpause(ctx, task, "CoraFlow was closed while this waited for the engine's quota")
 			continue
 		}
 		waitCtx, err := r.claim(ctx, task.ID, false)

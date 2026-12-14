@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 	"github.com/syncthing/notify"
 )
 

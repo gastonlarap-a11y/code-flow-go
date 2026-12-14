@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
 )
 
 // Asking the AI about the code, grounded in the map (CODEMAP-014).
@@ -59,7 +59,7 @@ const (
 // writes, nothing that runs a command.
 var askTools = []string{"Read", "Grep", "Glob", "mcp__" + MCPServerName}
 
-const askSystemPrompt = `You answer questions about the repository in the working directory, inside CodeFlow's code map.
+const askSystemPrompt = `You answer questions about the repository in the working directory, inside CoraFlow's code map.
 
 On stdin is what the code map knows about the question's subject. It comes from the compiler — real
 calls, interface dispatch, the hops from TypeScript into Go, the SQL tables read and written — so
@@ -160,7 +160,7 @@ func WriteMCPConfig(executable, root string) (string, func(), error) {
 	if err != nil {
 		return "", func() {}, fmt.Errorf("encoding the code map's MCP configuration: %w", err)
 	}
-	file, err := os.CreateTemp("", "codeflow-codemap-mcp-*.json")
+	file, err := os.CreateTemp("", "coraflow-codemap-mcp-*.json")
 	if err != nil {
 		return "", func() {}, fmt.Errorf("writing the code map's MCP configuration: %w", err)
 	}

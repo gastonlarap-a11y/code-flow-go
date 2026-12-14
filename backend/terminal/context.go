@@ -12,16 +12,16 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/protected"
 )
 
-// An agent console can be handed MCP servers to ask about its repository (AGT-018): CodeFlow's own
+// An agent console can be handed MCP servers to ask about its repository (AGT-018): CoraFlow's own
 // code map, and the MCP servers the user configured for the workspace. The agent queries them when
 // it needs to instead of being handed the repository up front, which is what keeps this cheap.
 //
 // Claude and Codex take their servers on the command line. Antigravity takes none there: it is
-// handed them as a plugin of CodeFlow's own in the console's folder (AntigravityPlugin), and the
+// handed them as a plugin of CoraFlow's own in the console's folder (AntigravityPlugin), and the
 // rest of the context its own way (antigravity.go). Everything else runs unchanged.
 
 // MCPServer is one server an agent console is given.
@@ -75,7 +75,7 @@ type ContextSource interface {
 	// folders of the console itself (AGT-044), touching nothing: the preview asks for them too. A
 	// folder of the console's own that may not be handed to an agent is an error, said as it is.
 	Folders(ctx context.Context, root, workspaceID string, own []extradirs.Dir) (FolderGrant, error)
-	// AntigravityPlugin hands servers to an Antigravity console in root as a plugin of CodeFlow's
+	// AntigravityPlugin hands servers to an Antigravity console in root as a plugin of CoraFlow's
 	// own inside it (AGT-018), written only when write is set — the preview asks without. It
 	// answers the rules that let the console call the code map without asking, or the
 	// folder-relative path that stood in the way, in which case nothing is handed.
@@ -164,7 +164,7 @@ func withContext(ctx context.Context, source ContextSource, command, root, works
 	if err != nil {
 		return "", ConsoleExtras{}, err
 	}
-	// Antigravity reads its servers from files, not its command line: a plugin of CodeFlow's own in
+	// Antigravity reads its servers from files, not its command line: a plugin of CoraFlow's own in
 	// the folder. With or without a workspace, as Claude gets the map without one.
 	if agentCLI(command) == agyCLI {
 		handed, _ := agyServers(servers)
@@ -334,7 +334,7 @@ func planContext(command string, servers []MCPServer, configPath string, extras 
 		if extras.SkillsDir != "" {
 			flags = append(flags, "--plugin-dir "+shellQuote(extras.SkillsDir))
 		}
-		// The folders on the line. A console that carries CodeFlow's settings names them there
+		// The folders on the line. A console that carries CoraFlow's settings names them there
 		// instead, and this flag is taken back off (prepareHooks, AGT-045).
 		if flag := claudeFolderFlag(extras.Folders); flag != "" {
 			flags = append(flags, flag)

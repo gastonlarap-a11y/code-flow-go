@@ -108,9 +108,9 @@ with a zero, because a zero reads as "you have used nothing" and the truth is "n
 Antigravity logs no token counts at all, so there is nothing to measure — and its CLI reports its
 limits happily, so it appears with a percentage, a reset and no token figure. Codex is the mirror
 case: transcripts to count, no limits to ask for. The provider list is the union of the two.
-Since 3.43 a run CodeFlow starts on agy does report what it spent — the `usage` of its JSON answer
+Since 3.43 a run CoraFlow starts on agy does report what it spent — the `usage` of its JSON answer
 (`05-ai-engines.md` AI-037) — and an agent turn's row keeps it like any engine's. That is the run's
-own figure, not a transcript: what the person does in agy outside CodeFlow is still not logged
+own figure, not a transcript: what the person does in agy outside CoraFlow is still not logged
 anywhere readable, so the indicator's state for Antigravity is unchanged.
 **Frontend dependency**: `components/usage/UsageIndicator.tsx` hides a provider with nothing to show.
 **Markers**: none.
@@ -178,7 +178,7 @@ rather than a spike; two readings at the same instant likewise. CPU is clamped t
 **It is not the whole application, and the panel says so.** The renderer runs in a WebView process
 of its own that nothing here can see. Measuring it would need a process-inspection library, which
 could not be added, so rather than publish a total that quietly excludes half of itself the panel
-labels the section "CodeFlow process" and carries a line explaining the omission.
+labels the section "CoraFlow process" and carries a line explaining the omission.
 
 ### USAGE-008 The data figure is the app's own directory
 **Implementation**: `backend/usage/disk.go`
@@ -192,7 +192,7 @@ the app is writing to and is skipped.
 **Markers**: none.
 
 **Bytes, not a share of the disk.** Free space is the operating system's business and moves for
-reasons that have nothing to do with this app; "CodeFlow is holding 3.4 GB" is a fact about CodeFlow
+reasons that have nothing to do with this app; "CoraFlow is holding 3.4 GB" is a fact about CoraFlow
 and the only one that tells somebody whether to clean up.
 
 ### USAGE-009 Activity is counted from what was already being recorded

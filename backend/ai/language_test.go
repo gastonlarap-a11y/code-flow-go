@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
 )
 
 // REVIEW-053: the language of a review is one block appended after every other instruction.
@@ -19,7 +19,7 @@ func TestSpanishIsTheDefaultAndAddsNothingToAPrompt(t *testing.T) {
 	}{
 		{name: "nothing set", rows: nil},
 		{name: "spanish, named", rows: settings{"review_language": "es"}},
-		{name: "a language CodeFlow does not know", rows: settings{"review_language": "tlh"}},
+		{name: "a language CoraFlow does not know", rows: settings{"review_language": "tlh"}},
 	}
 	baseline, engine := scriptedOperations(t, nil, validAnswer)
 	_, err := baseline.Review(t.Context(), "run-0", reviewRequest)

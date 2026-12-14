@@ -264,7 +264,7 @@ function runImport(text: string, format: ImportFormat | null, warnings: string[]
   if (format === "curl") return importCurl(text, warnings);
   if (format === null) {
     warnings.push(
-      "Unrecognized format — expected a Postman, OpenAPI/Swagger, HAR, Insomnia or CodeFlow export, or a cURL command.",
+      "Unrecognized format — expected a Postman, OpenAPI/Swagger, HAR, Insomnia or CoraFlow export, or a cURL command.",
     );
     return empty("codeflow");
   }
@@ -909,7 +909,7 @@ function parseCurlTokens(tokens: string[], warnings: string[]): ApiRequestSpec |
         return;
       case "proxy":
       case "proxy-user":
-        warnings.push("Proxy settings are configured globally in CodeFlow, not per request.");
+        warnings.push("Proxy settings are configured globally in CoraFlow, not per request.");
         return;
       case "cert":
       case "key":
@@ -2225,11 +2225,11 @@ function importNative(doc: Json, warnings: string[]): ImportResult {
   const payload = doc as unknown as Partial<NativeExport>;
   const source = payload.collection;
   if (!isObj(source)) {
-    warnings.push("The CodeFlow export has no collection.");
+    warnings.push("The CoraFlow export has no collection.");
     return { format: "codeflow", collections: [], environments: [], warnings };
   }
   if (num(payload.version, 1) > 1) {
-    warnings.push("This export was written by a newer version of CodeFlow; some fields were ignored.");
+    warnings.push("This export was written by a newer version of CoraFlow; some fields were ignored.");
   }
 
   const folders = (payload.folders ?? []).filter(isObj);

@@ -211,7 +211,7 @@ longer leave the panel for window listeners.
 `ContextMenu` (wave W3) renders the kit's `DropdownMenu`, not its `ContextMenu`: Base UI's context
 menu is always modal — it covers the page, so a wheel does not scroll, a click outside does not
 reach what it lands on, and a right click on another row does not reopen the menu there — and
-CodeFlow's never was. Opened at the caller's point with `modal={false}`, held 4px inside the window,
+CoraFlow's never was. Opened at the caller's point with `modal={false}`, held 4px inside the window,
 it keeps its keyboard (now Base UI's, with typeahead), closes before the item runs, and closes on
 Escape, Tab, a click outside, a scroll or a resize, without moving focus. Differences: focus follows
 the pointer onto an item (the ring is suppressed while it is hovered), a `disabled` item — which no
@@ -221,7 +221,7 @@ The toasts (wave W3) are the kit's `Toast` parts. `pushToast`, `pushErrorToast` 
 keep their signatures but forward to one `createToastManager()` in `toastStore.ts`; the store holds no
 list of its own, and the kit's manager keeps what is raised before `ToastContainer` mounts. The look,
 the place (top right under the header, oldest first), the five seconds, copy on errors, the
-selectable message and the layering (over an open modal, under `ConfirmModal`) are CodeFlow's, from
+selectable message and the layering (over an open modal, under `ConfirmModal`) are CoraFlow's, from
 `kitControls.ts`; the viewport renders in place, as `Modal` does, and every toast stays up — Base UI
 would hide all but the newest three. Swipe to dismiss is off, so a drag selects the message. What a
 person can tell apart: the pointer or focus on any toast pauses all of them, not only that one; F6
@@ -230,7 +230,7 @@ hidden `alert` and the toast is an `alertdialog` (the rest are a `dialog`, annou
 viewport's polite live region). That hidden `alert` moves the text and shadow of an error toast by
 one or two colour levels on screen.
 `Tooltip` (wave W4) stands on the kit's `Tooltip`, with its props and its 60 callers unchanged: the
-child becomes the trigger through `render`, the bubble keeps CodeFlow's look from `kitControls.ts`,
+child becomes the trigger through `render`, the bubble keeps CoraFlow's look from `kitControls.ts`,
 shows after 300ms on hover and at once on keyboard focus, hides on a click, and stays `aria-hidden`
 with no `aria-describedby`. It sits flush against its trigger and may reach the window's edge, as the
 anchored popover did (its `[margin:6px]` lost to `m-0`, so there never was a gap), above every layer
@@ -238,7 +238,7 @@ at `z-[9999]`. What a person can tell apart: Escape now closes it, and Base UI p
 pixels, so its text can sit a quarter pixel from where CSS anchoring put it.
 `TextField` and `TextArea` (wave W5) render the kit's `Input` (an `<input>` inside a bordered
 wrapper, which takes `className`) and `Textarea`, each with a `look` that names one of the five boxes
-CodeFlow's fields already had — `dialog` (the agent dialogs), `compact` (the refusal list), `card`
+CoraFlow's fields already had — `dialog` (the agent dialogs), `compact` (the refusal list), `card`
 (the database connections form), `settings` and `panel` (the API's streaming and gRPC panels). The
 looks stay five on purpose: making them one would be a visible change and a decision of its own.
 Every other prop reaches the field (`value`, `onChange`, `ref`, `aria-invalid`), focus still turns
@@ -975,7 +975,7 @@ from disk") and runs the same `delete_project`; removing the open repository lea
 Another agent proposed four changes. Each claim it made was checked against the code first.
 
 - One claim was wrong: the loose 🔗 in the PROJECTS header had already gone in IV.10.
-- One premise was half right: CodeFlow Light's page was never `#ffffff`. Its cards and raised
+- One premise was half right: CoraFlow Light's page was never `#ffffff`. Its cards and raised
   elements were the same white, though, so a card's regions did not read as regions.
 
 What changed:
@@ -1001,7 +1001,7 @@ What changed:
   - A label that still does not fit is cut with an ellipsis rather than broken onto a second line
     that the 28 px button could not show.
   - Analysis wears `ScanSearch`, no longer the Reviews view's shield.
-- **CodeFlow Light has three steps**, as Dark has: page `#f3f3f8`, card `#ffffff`, raised `#f8f8fb`.
+- **CoraFlow Light has three steps**, as Dark has: page `#f3f3f8`, card `#ffffff`, raised `#f8f8fb`.
 - **The ambient background can be turned off** in Settings → Appearance (`ui_ambient_bg`).
   - It stays on by default: II.4 stands.
   - Off, the panels sit on the plain page colour.

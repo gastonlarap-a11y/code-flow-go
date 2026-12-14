@@ -7,9 +7,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
-	"github.com/gastonlarap-a11y/code-flow/backend/review"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/review"
 )
 
 // REVIEW-042: after the review, its serious findings are put to a reviewer told to refute them.
@@ -228,7 +228,7 @@ func TestTheModelIsToldWhatTheScanAlreadyReports(t *testing.T) {
 	require.NoError(t, err)
 
 	sent := engine.sent(t, 0)
-	assert.Contains(t, sent, "\nALREADY REPORTED:\n(CodeFlow found these by reading the change")
+	assert.Contains(t, sent, "\nALREADY REPORTED:\n(CoraFlow found these by reading the change")
 	assert.Contains(t, sent, "- `focused-test` · src/app.test.ts:5 — Un test enfocado desactiva el resto de la suite\n\nDIFF:\n")
 }
 

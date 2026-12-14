@@ -82,7 +82,7 @@ window.addEventListener("vite:preloadError", (event) => {
 /**
  * External links, opened in the user's browser rather than swallowed by the webview.
  *
- * Electron had two handlers for this: `will-navigate` refused anything outside `app://codeflow/`,
+ * Electron had two handlers for this: `will-navigate` refused anything outside `app://coraflow/`,
  * and `setWindowOpenHandler` sent `target="_blank"` to the system browser. A webview has neither,
  * and in WKWebView a `target="_blank"` link simply does nothing — a dead link, with no error.
  *

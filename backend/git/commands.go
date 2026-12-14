@@ -3,7 +3,7 @@ package git
 import (
 	"context"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 )
 
 // IdentityResolver answers the commit identity a repository on disk should use (WS-008).

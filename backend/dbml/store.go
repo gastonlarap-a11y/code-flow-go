@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
 )
 
 // The two tables this feature owns rows in: `dbml_layouts` and `db_connections` (DBML-005,

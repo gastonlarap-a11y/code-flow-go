@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/security"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/security"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,7 +23,8 @@ func TestKeyFormats(t *testing.T) {
 	assert.Equal(t, "github-token:github.com", security.GitHubTokenKey("github.com"))
 	assert.Equal(t, "ai-api-key:openai", security.AIAPIKey("openai"))
 	assert.Equal(t, "db-password:26946c6f-1234", security.DBPasswordKey("26946c6f-1234"))
-	assert.Equal(t, "com.codeflow.app", security.Service)
+	assert.Equal(t, "com.coraflow.app", security.Service, "renamed in 4.0.0 (SEC-001a)")
+	assert.Equal(t, "com.codeflow.app", security.LegacyService, "what a real 2.7.1 keychain holds")
 }
 
 // No validation, sanitisation or escaping — whatever is passed becomes part of the key verbatim,
@@ -140,14 +141,14 @@ func TestSetReportsAMissingSecretByItsOwnParameterName(t *testing.T) {
 // so a failed test never leaves an item that a later run mistakes for a real credential — and
 // never, under any circumstance, touching a key format the app actually uses.
 //
-//	CODEFLOW_TEST_KEYCHAIN=1 go test ./backend/security/
+//	CORAFLOW_TEST_KEYCHAIN=1 go test ./backend/security/
 func TestRealCredentialStoreRoundTrip(t *testing.T) {
-	if os.Getenv("CODEFLOW_TEST_KEYCHAIN") != "1" {
-		t.Skip("set CODEFLOW_TEST_KEYCHAIN=1 to exercise the real OS credential store")
+	if os.Getenv("CORAFLOW_TEST_KEYCHAIN") != "1" {
+		t.Skip("set CORAFLOW_TEST_KEYCHAIN=1 to exercise the real OS credential store")
 	}
 
 	store := security.NewStore()
-	key := "codeflow-test:" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	key := "coraflow-test:" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	t.Cleanup(func() { _ = store.Delete(key) })
 
 	present, err := store.Has(key)
@@ -185,12 +186,12 @@ func TestRealCredentialStoreRoundTrip(t *testing.T) {
 // An empty value is what a half-finished save leaves behind; Settings showing "configured" for one
 // is worse than showing nothing.
 func TestHasIsFalseForAnEmptySecret(t *testing.T) {
-	if os.Getenv("CODEFLOW_TEST_KEYCHAIN") != "1" {
-		t.Skip("set CODEFLOW_TEST_KEYCHAIN=1 to exercise the real OS credential store")
+	if os.Getenv("CORAFLOW_TEST_KEYCHAIN") != "1" {
+		t.Skip("set CORAFLOW_TEST_KEYCHAIN=1 to exercise the real OS credential store")
 	}
 
 	store := security.NewStore()
-	key := "codeflow-test:" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	key := "coraflow-test:" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	t.Cleanup(func() { _ = store.Delete(key) })
 
 	require.NoError(t, store.Set(key, ""))

@@ -9,7 +9,7 @@ import (
 /*
 What the app's own data occupies (USAGE-008).
 
-Everything CodeFlow keeps lives under one directory — the database, the logs, the cloned
+Everything CoraFlow keeps lives under one directory — the database, the logs, the cloned
 repositories — so the answer is that tree's size. Reported as bytes rather than a percentage of the
 volume: a disk's free space is the operating system's business and changes for reasons that have
 nothing to do with this app, whereas "the app is holding 3.4 GB" is a fact about the app and the

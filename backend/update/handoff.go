@@ -34,7 +34,7 @@ deal with a running application.
 
 The command returns, `updateStore` moves to `ready`, and the user's *Restart* is what quits. On
 macOS the swap has already happened by then and the next launch is the new version; on Windows the
-installer runs while CodeFlow is still running, which the NSIS close-running-app logic covers for
+installer runs while CoraFlow is still running, which the NSIS close-running-app logic covers for
 3.x → 3.y exactly as it covered 2.7.1 → 3.0.0.
 */
 func (s *Service) handOff(ctx context.Context, path string) error {

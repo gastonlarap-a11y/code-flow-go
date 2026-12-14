@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

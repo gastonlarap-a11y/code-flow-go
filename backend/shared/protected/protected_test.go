@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/protected"
 )
 
 func TestParse(t *testing.T) {

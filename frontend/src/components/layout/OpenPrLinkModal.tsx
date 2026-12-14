@@ -49,7 +49,7 @@ function PrPreview({ pr }: { pr: PullRequestSummary }) {
 }
 
 /**
- * "Review a PR from its link" — paste the URL a teammate sent you and CodeFlow works out which
+ * "Review a PR from its link" — paste the URL a teammate sent you and CoraFlow works out which
  * of your repositories it belongs to, links that repository to its host if it wasn't already,
  * and hands the pull request to the normal review pipeline. No hunting through the sidebar, and
  * no need to know which project (or even which workspace) the repo lives in.

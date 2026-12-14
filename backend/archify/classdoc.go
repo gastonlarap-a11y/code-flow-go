@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
+	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
 )
 
 // A class diagram drawn from the map (ARCHIFY-006): the types of a folder or a file with their

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 )
 
 // Deps is what the commands need.

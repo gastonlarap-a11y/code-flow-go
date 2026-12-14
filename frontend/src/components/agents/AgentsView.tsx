@@ -19,6 +19,7 @@ import { Tabs } from "../common/Tabs";
 import { TaskBoard } from "./TaskBoard";
 import { useAgentsStore, needsUser, type AgentSession } from "../../state/agentsStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
+import { inWorkspace } from "../../lib/agents/workspaceScope";
 import { useT } from "../../state/languageStore";
 import { gridShape, usesWebgl, visibleKeys, type AgentLayout } from "../../lib/agents/layout";
 import { displayState, sinceLabel, stateLabel, STATE_RANK, withNote } from "../../lib/agents/status";
@@ -44,14 +45,18 @@ const LAYOUTS: { id: AgentLayout; icon: LucideIcon; label: TranslationKey }[] = 
 ];
 
 /**
- * The agents view (22-agent-terminals.md): every console at once, the ones that want the user first.
+ * The agents view (22-agent-terminals.md): every console of the workspace in view at once (AGT-047),
+ * the ones that want the user first.
  *
- * The list on the left is the whole set, sorted by what needs the user; the grid shows the consoles
+ * The list on the left is that whole set, sorted by what needs the user; the grid shows the consoles
  * the layout fits, each mounted only while it is on screen (AGT-002).
  */
 export function AgentsView() {
   const t = useT();
-  const sessions = useAgentsStore((s) => s.sessions);
+  const allSessions = useAgentsStore((s) => s.sessions);
+  // The consoles of the workspace in view (AGT-047); another's keep running and still notify.
+  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
+  const sessions = useMemo(() => allSessions.filter((s) => inWorkspace(s, activeWorkspaceId)), [allSessions, activeWorkspaceId]);
   const statuses = useAgentsStore((s) => s.statuses);
   const layout = useAgentsStore((s) => s.layout);
   const focusedKey = useAgentsStore((s) => s.focusedKey);
@@ -99,8 +104,9 @@ export function AgentsView() {
   const shown = visibleKeys(order, layout, focusedKey, maximizedKey);
   const shape = gridShape(maximizedKey ? "single" : layout, shown.length);
   const stopped = sessions.filter((s) => !s.sessionId).length;
-  const waiting = sessions.filter((s) => s.sessionId && needsUser(statuses[s.sessionId]));
-  const reviewing = dialog.kind === "worktree" ? sessions.find((s) => s.key === dialog.key) : undefined;
+  // Every workspace's: "Next waiting" goes to one in another workspace too, and focus switches there.
+  const waiting = allSessions.filter((s) => s.sessionId && needsUser(statuses[s.sessionId]));
+  const reviewing = dialog.kind === "worktree" ? allSessions.find((s) => s.key === dialog.key) : undefined;
 
   const goToNextWaiting = () => {
     const next = waiting.find((s) => s.key !== focusedKey) ?? waiting[0];

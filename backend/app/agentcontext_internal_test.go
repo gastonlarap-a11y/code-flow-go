@@ -14,16 +14,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
-	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/terminal"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 func TestAnAgentConsoleGetsTheMapThenTheWorkspacesEnabledServers(t *testing.T) {
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "coraflow.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	store := workspaces.NewStore(db, storage.SystemClock{})
@@ -37,13 +37,13 @@ func TestAnAgentConsoleGetsTheMapThenTheWorkspacesEnabledServers(t *testing.T) {
 		_, err := store.UpsertMCP(t.Context(), nil, m)
 		require.NoError(t, err)
 	}
-	source := agentContext{executable: "/Apps/CodeFlow", store: store, paths: platform.NewPaths(t.TempDir())}
+	source := agentContext{executable: "/Apps/CoraFlow", store: store, paths: platform.NewPaths(t.TempDir())}
 
 	servers, err := source.Servers(t.Context(), "/w/repo", ws.ID)
 	require.NoError(t, err)
 	require.Len(t, servers, 2, "the disabled server and the one shadowing the map are left out")
 	assert.Equal(t, "codemap", servers[0].Name)
-	assert.Equal(t, "/Apps/CodeFlow", servers[0].Command)
+	assert.Equal(t, "/Apps/CoraFlow", servers[0].Command)
 	assert.Equal(t, []string{"codemap-mcp", "--root", "/w/repo"}, servers[0].Args)
 	assert.Equal(t, "jira", servers[1].Name)
 	assert.Equal(t, []string{"--site", "x"}, servers[1].Args)
@@ -66,7 +66,7 @@ func TestAnAgentConsoleGetsTheMapThenTheWorkspacesEnabledServers(t *testing.T) {
 // TASK-037: an unattended turn is started on a file of its own naming the map and — when it
 // writes — the workspace's enabled servers, and the file is gone when the turn is over.
 func TestAnUnattendedTurnIsHandedTheMapAndWhenItWritesTheWorkspacesServers(t *testing.T) {
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "coraflow.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	store := workspaces.NewStore(db, storage.SystemClock{})
@@ -83,7 +83,7 @@ func TestAnUnattendedTurnIsHandedTheMapAndWhenItWritesTheWorkspacesServers(t *te
 	repo, worktree := t.TempDir(), t.TempDir()
 	_, err = store.CreateProject(t.Context(), workspaces.NewProject{WorkspaceID: ws.ID, Name: "repo", LocalPath: repo})
 	require.NoError(t, err)
-	source := agentContext{executable: "/Apps/CodeFlow", store: store, paths: platform.NewPaths(t.TempDir())}
+	source := agentContext{executable: "/Apps/CoraFlow", store: store, paths: platform.NewPaths(t.TempDir())}
 	place := taskWorkplace{projects: store, servers: source.Servers}
 
 	// written is the configuration a turn was started on, as the engine reads it.
@@ -112,7 +112,7 @@ func TestAnUnattendedTurnIsHandedTheMapAndWhenItWritesTheWorkspacesServers(t *te
 
 		config := read(t, box.Config)
 		require.Len(t, config.MCPServers, 2)
-		assert.Equal(t, "/Apps/CodeFlow", config.MCPServers["codemap"].Command)
+		assert.Equal(t, "/Apps/CoraFlow", config.MCPServers["codemap"].Command)
 		assert.Equal(t, []string{"codemap-mcp", "--root", worktree}, config.MCPServers["codemap"].Args,
 			"the map of where the turn works, not of the project's own folder")
 		assert.Equal(t, []string{"--site", "x"}, config.MCPServers["jira"].Args)
@@ -203,7 +203,7 @@ func initRepo(t *testing.T, dir string) {
 // A console and an unattended turn are handed the same context folders (AGT-028): the enabled
 // ones that exist and that the agent does not reach already.
 func TestTheContextFoldersAnAgentIsHanded(t *testing.T) {
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "coraflow.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	store := workspaces.NewStore(db, storage.SystemClock{})
@@ -388,7 +388,7 @@ func TestTheContextFoldersAnAgentIsHanded(t *testing.T) {
 
 // AGT-044: a console's own folders come after the workspace's, under the same rules.
 func TestAConsolesOwnFoldersJoinTheWorkspaces(t *testing.T) {
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "coraflow.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	store := workspaces.NewStore(db, storage.SystemClock{})

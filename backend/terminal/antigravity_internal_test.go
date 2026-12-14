@@ -113,7 +113,7 @@ func TestAnAntigravityConsoleIsHeldByItsSessionsSettings(t *testing.T) {
 		}, read(t, dir))
 	})
 
-	t.Run("saved settings that cannot be read cost nothing of CodeFlow's", func(t *testing.T) {
+	t.Run("saved settings that cannot be read cost nothing of CoraFlow's", func(t *testing.T) {
 		dir := t.TempDir()
 		broken := filepath.Join(t.TempDir(), agyUserSettingsFile)
 		require.NoError(t, os.WriteFile(broken, []byte(`{"permissions": [`), 0o600))
@@ -166,7 +166,7 @@ func TestAnAntigravityConsoleIsHeldByItsSessionsSettings(t *testing.T) {
 			Permissions agyPermissions `json:"permissions"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &settings))
-		assert.Equal(t, agyPermissions{Allow: []string{"command(git status)", "mcp(codemap/*)", "mcp(codeflow_codemap/*)"}}, settings.Permissions)
+		assert.Equal(t, agyPermissions{Allow: []string{"command(git status)", "mcp(codemap/*)", "mcp(coraflow_codemap/*)"}}, settings.Permissions)
 	})
 
 	t.Run("with no rules to hold, agy is still kept out of the alternate screen", func(t *testing.T) {

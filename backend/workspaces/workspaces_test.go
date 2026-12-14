@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -21,7 +21,7 @@ var fixedClock = storage.FixedClock{At: time.Date(2026, 9, 17, 12, 0, 0, 0, time
 
 func newStore(t *testing.T) *workspaces.Store {
 	t.Helper()
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "coraflow.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	return workspaces.NewStore(db, fixedClock)
@@ -463,7 +463,7 @@ func TestSettingsRoundTripAndReportAbsenceAsNull(t *testing.T) {
 // The configured directory wins; the fallback is {base}/repos, which start-up already created.
 func TestDefaultCloneDirPrefersTheSetting(t *testing.T) {
 	store := newStore(t)
-	paths := platform.NewPaths(filepath.Join(t.TempDir(), "CodeFlow"))
+	paths := platform.NewPaths(filepath.Join(t.TempDir(), "CoraFlow"))
 	r := bridge.NewRegistry()
 	workspaces.Register(r, workspaces.Deps{Store: store, Paths: paths})
 	r.Seal()

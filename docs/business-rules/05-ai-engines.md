@@ -254,7 +254,7 @@ by size against `INLINE_LIMIT = 12_000` chars (`write_brief_file_if_large`, `src
 - **small** (≤ 12,000 chars) — passed inline as `-p`. `agy.exe` is a native binary, so
   multi-line arguments are fine here (unlike the npm `.cmd` shims opencode/gemini installs get).
 - **large** — a review diff alone can reach 120,000 chars, past the ~32k Windows argv limit.
-  The brief is written to a per-call temp directory (`codeflow-agy-<uuid>/brief.txt`), the
+  The brief is written to a per-call temp directory (`coraflow-agy-<uuid>/brief.txt`), the
   directory is added with `--add-dir`, and a short pointer `-p` message tells agy to read it.
   Reading it headlessly needs `--dangerously-skip-permissions` (`needs_read_permission`,
   `src/CodeFlow.App/Ai/Engines/Gemini.cs`) since there is no way to answer an approval prompt.
@@ -308,7 +308,7 @@ against `opencode run --help` and a live run on opencode 1.18.7:
    templates are multi-line.
 
 So the entire brief (system → ask → `----- INPUT -----` → data) is written to a uniquely-named
-temp file (`write_payload_file`, `src/CodeFlow.App/Ai/Engines/OpenCode.cs`: `codeflow-opencode-<uuid>.txt`, deleted by
+temp file (`write_payload_file`, `src/CodeFlow.App/Ai/Engines/OpenCode.cs`: `coraflow-opencode-<uuid>.txt`, deleted by
 the runner once the invocation ends — `BUG-AI-a`, closed) and attached with `--file`, preceded by a short, single-line, ASCII
 pointer positional argument that **must** come before `--file` (a variadic flag that would
 otherwise swallow the pointer as another attachment). `--format json` is always set — not
@@ -628,7 +628,7 @@ the port:
   (REVIEW-053); no standard carries a language marker.
 - `CI_FAILURE_ANALYSIS` and `PR_THREAD_REPLY` (3.25) are the whole briefs of the two turns around a
   review — why a pull request's CI failed (REVIEW-054) and a draft answer to one of its threads
-  (REVIEW-055). CodeFlow's own, never seeded; `assistPrompt` fills `{{READING}}` (whether there is
+  (REVIEW-055). CoraFlow's own, never seeded; `assistPrompt` fills `{{READING}}` (whether there is
   a checkout to open) and `{{LANGUAGE}}`. Both run on the `review` task's routing.
 
 Two tests join the prompt files to the code that composes them: every `{{MARKER}}` is one its
@@ -880,7 +880,7 @@ Reglas:
 **Implementation**: `backend/ai/operations.go` · `VERBATIM` · private `const` (no `pub`, no command)
 
 `text
-Eres el asistente de IA integrado en CodeFlow, un cliente Git de escritorio. Estás conversando con el usuario sobre el repositorio que tiene abierto — usa las herramientas disponibles (leer archivos, buscar código, revisar el estado de git, etc.) cuando haga falta para responder con precisión en lugar de adivinar. Responde en el mismo idioma en el que te escribe el usuario. Sé conciso y directo: esto es una conversación, no un reporte formal — no uses el formato de hallazgos estructurados que usarías en una revisión de PR a menos que el usuario lo pida explícitamente.
+Eres el asistente de IA integrado en CoraFlow, un cliente Git de escritorio. Estás conversando con el usuario sobre el repositorio que tiene abierto — usa las herramientas disponibles (leer archivos, buscar código, revisar el estado de git, etc.) cuando haga falta para responder con precisión en lugar de adivinar. Responde en el mismo idioma en el que te escribe el usuario. Sé conciso y directo: esto es una conversación, no un reporte formal — no uses el formato de hallazgos estructurados que usarías en una revisión de PR a menos que el usuario lo pida explícitamente.
 `
 
 ### `FIX_FINDING_SYSTEM_PROMPT`
@@ -1107,7 +1107,7 @@ ceiling was added on top.
 **A run executes inside the analysed repository, and used to run under its configuration.** The CLI
 is spawned with `WorkingDirectory` set to the project root (`AI-002`), so that repository's own
 `.claude/settings.json` applied to the run: its hooks, plugins and LSP servers all loaded. A `Stop`
-hook that type-checks and lints did so *inside* CodeFlow's analysis, holding the process open long
+hook that type-checks and lints did so *inside* CoraFlow's analysis, holding the process open long
 after the review itself was finished — observed live 2026-08-02, a one-file analysis sitting at
 "working" for five minutes because the repository under review had just gained such a hook. The
 cause is removed by `--setting-sources user` (`AI-028`), on the same reasoning that already gave
@@ -1132,7 +1132,7 @@ not fixed.
 **Behaviour**: `AUTH_MARKER = "AUTH_EXPIRED::"`. `auth_signal(text)` lower-cases and
 substring-matches a 7-phrase dictionary (`failed to authenticate`, `oauth session expired`,
 `session expired`, `not logged in`, `auth required`, `authentication failed`, `unauthorized`) shared
-by the four subprocess engines. Each of the four CLIs authenticates outside CodeFlow — Claude's own
+by the four subprocess engines. Each of the four CLIs authenticates outside CoraFlow — Claude's own
 OAuth session, a ChatGPT login, opencode's configured provider, a Google account — so none of those
 credentials is the app's to renew, and all it can do is recognise the sentence the CLI printed. Every
 phrase is taken from a payload captured off a real failing run; agy alone has none yet, and rides on
@@ -1343,7 +1343,7 @@ marker (`XLANG-015`) and `AiTurn.AnalyzeWorkingChangesAsync` now skips the `job_
 it, the same way it already skipped a cancelled run. Filing it was right while reaching this needed
 a deliberate click; the analyze tab then started a run when it was merely *opened* (until 3.48.0,
 when it went back to a click), so on a clean tree the old behaviour left a permanent red row in Activity for a request nobody made — and showed Electron's
-`Error invoking remote method 'codeflow:invoke'` as the explanation. The frontend now renders an
+`Error invoking remote method 'coraflow:invoke'` as the explanation. The frontend now renders an
 empty state and never starts the run in the first place.
 
 **A context is capped, and says when it was.** `AppendContexts` concatenated every enabled project
@@ -1393,7 +1393,7 @@ which is the defect this replaced.
 
 `--setting-sources user` is unconditional too, and is the second half of `--strict-mcp-config`'s
 reasoning. `inv.cwd` is the repository under review, so the CLI would otherwise load that
-repository's `.claude/settings.json` and run *its* hooks, plugins and LSP servers inside CodeFlow's
+repository's `.claude/settings.json` and run *its* hooks, plugins and LSP servers inside CoraFlow's
 own analysis — a `Stop` hook that type-checks and lints held a one-file review open for five
 minutes (observed 2026-08-02). `user` excludes `settings.local.json` as well, which is the same
 repository under a different file name, and leaves the developer's own global configuration in
@@ -1448,7 +1448,7 @@ true of `--strict-mcp-config`.
 
 ### AI-034 Gemini/agy brief composition and inline-vs-temp-file threshold
 **Implementation**: `backend/ai/engine_cli.go`
-**Behaviour**: Composes `system_prompt + "\n\n" + prompt + "\n\n----- INPUT -----\n\n" + stdin_content` (when stdin non-empty) exactly like Codex's stdin brief, but delivers it via `-p`. If the composed brief is ≤ `INLINE_LIMIT` (12,000 chars), it goes inline as the `-p` argument; otherwise it is written to `codeflow-agy-<uuid>/brief.txt`, that directory is added with `--add-dir`, and `-p` instead carries a short pointer telling agy to read the file.
+**Behaviour**: Composes `system_prompt + "\n\n" + prompt + "\n\n----- INPUT -----\n\n" + stdin_content` (when stdin non-empty) exactly like Codex's stdin brief, but delivers it via `-p`. If the composed brief is ≤ `INLINE_LIMIT` (12,000 chars), it goes inline as the `-p` argument; otherwise it is written to `coraflow-agy-<uuid>/brief.txt`, that directory is added with `--add-dir`, and `-p` instead carries a short pointer telling agy to read the file.
 **Inputs / outputs**: `(binary, inv) -> Command`.
 **Edge cases**: A failed temp-file write degrades to an inline attempt rather than failing the call outright (`write_brief_file_if_large` returns `None` on any `System.IO` error, same as the "fits inline" case).
 **Frontend dependency**: none directly.
@@ -1502,7 +1502,7 @@ from before the format — is the reply as plain text, with no usage.
 
 ### AI-038 opencode brief-to-file, forced `--format json`, pointer-before-file ordering
 **Implementation**: `backend/ai/engine_cli.go`
-**Behaviour**: `opencode run "<pointer>" --format json [--model m] [--auto] [--dir cwd] [--session id] --file <path>`. The full brief (system + ask + `----- INPUT -----` + data) is written to a fresh `codeflow-opencode-<uuid>.txt` and attached via `--file`; the pointer positional **must** precede `--file`, a variadic flag that would otherwise consume it as another attachment path.
+**Behaviour**: `opencode run "<pointer>" --format json [--model m] [--auto] [--dir cwd] [--session id] --file <path>`. The full brief (system + ask + `----- INPUT -----` + data) is written to a fresh `coraflow-opencode-<uuid>.txt` and attached via `--file`; the pointer positional **must** precede `--file`, a variadic flag that would otherwise consume it as another attachment path.
 **Inputs / outputs**: `(binary, inv) -> Command`.
 **Edge cases**: A failed temp-file write means the run proceeds with only the pointer message — a degraded, non-crashing outcome (temp writes "~never fail", per source comment).
 **Frontend dependency**: none directly.
@@ -1584,7 +1584,7 @@ from before the format — is the reply as plain text, with no usage.
 cascade by design, and skipped the **judging-task toolset default** by accident: a workspace agent
 driving a review or an analysis ran with every tool the CLI offers while the ordinary route was held
 to `Read`/`Grep`/`Glob`. `task` is a required parameter rather than an optional one, so the omission
-cannot recur silently. Found by CodeFlow reviewing its own pull request.
+cannot recur silently. Found by CoraFlow reviewing its own pull request.
 
 ### Toolset defaults, and the difference between "unset" and "none"
 
@@ -1645,7 +1645,7 @@ in a disposable folder:
 
 **What this does not close**: `--setting-sources user` (`AI-028`) keeps the person's own
 `permissions.allow`, and a person who allowed `Read` bare there has approved it for every run of
-theirs, CodeFlow's included. That is their configuration and the engine does not override it.
+theirs, CoraFlow's included. That is their configuration and the engine does not override it.
 
 ### AI-048 `shared_template`: new key with legacy fallback
 **Implementation**: `backend/ai/commands.go`
@@ -1695,14 +1695,14 @@ theirs, CodeFlow's included. That is their configuration and the engine does not
 **Frontend dependency**: the seven `default_*_template` commands; `DEFAULT_PR_REVIEW_STANDARD`'s output-format section additionally anchors two frontend parsers (see the "Prompt constants" section above).
 **Markers**: `VERBATIM` (all nine) in 2.x. **Superseded in 3.15**: the prompts were rewritten for this product (the user's decision), are no longer VERBATIM, and `backend/ai/prompts/*.txt` is authoritative. The three judging standards no longer carry an output format; see AI-060. **3.37.0** went over the rest for what contradicted itself or the product: the two review levels that hand the engine no tools (`REVIEW_LEVEL_BASICO`, `REVIEW_LEVEL_COMPLETO`) now say what is at hand — the diff and `CODE AROUND THE CHANGES` — and what to do with a finding that depends on code not shown (left out at `basico`; said, with lower confidence, at `completo`), where the standard's "keep reading until you can cite" had nothing to read with; `DEFAULT_TICKET_REVIEW_STANDARD` no longer says both "follow a symbol into the repository" and "what depends on existing code is `no verificable`" — existing code is read to confirm where a changed line leads, is never evidence on its own and is never judged, and only a criterion nothing in the diff bears on is `no verificable` (its outgoing digest is in `formerDefaults`, so an untouched seeded copy is refreshed); `DEFAULT_ANALYZE_TEMPLATE` gained the PR standard's "what makes a finding", its `Blocker` and its calibration of confidence; `FIX_FINDING_SYSTEM_PROMPT` lets a fix change what the fix requires — a caller of a signature it changed, the test of the behaviour it changed — and answers in the finding's language; `DEFAULT_CHAT_SYSTEM_PROMPT` names the product as it is, asks for `file:line` and for what could not be checked, and changes files only when asked. The level header `## NIVEL DE REVISIÓN ACTIVO: {level}` is untouched. **Run once each, which measures nothing** (2026-12-06, Claude Code 2.1.337, a scratch repository with a planted defect): the analysis reported the defect as a `Blocker` at the changed line with its reason; the ticket review at `completo` judged a criterion met by the changed lines on those lines and answered `no verificable`, saying it could open nothing, for the one nothing in the diff bore on; the chat named each caller as `file:line`, said what it had not checked and changed no file; the fix changed the line the finding named and added the test of that behaviour, and nothing else.
 
-### AI-060 Judging runs answer structured JSON; CodeFlow writes the markdown
+### AI-060 Judging runs answer structured JSON; CoraFlow writes the markdown
 **Implementation**: `backend/ai/structured.go` (`judgingPrompt`, `runJudging`, `CarriesOwnOutputFormat`) · `backend/findings/` (`Decode`, `Validate`, `Salvage`, `Render`, `schema/*.json`) · `backend/ai/prompts/OUTPUT_CONTRACT_*.txt`, `OUTPUT_FORMAT_*_MARKDOWN.txt` · `frontend/src/components/settings/ReviewOutputModeSetting.tsx`, `OwnOutputFormatNotice.tsx`
-**Behaviour**: written here, not ported. The judging operations — `Review` (AI-023) and `AnalyzeChanges` (AI-024); `ReviewAgainstTicket` was the third until 3.46.0 — compose their prompt as **the editable standard** (lenses, taxonomy, what to discard; the user's) + **the level directive** (none for the analysis) + **an output contract** (CodeFlow's, never seeded into a row):
+**Behaviour**: written here, not ported. The judging operations — `Review` (AI-023) and `AnalyzeChanges` (AI-024); `ReviewAgainstTicket` was the third until 3.46.0 — compose their prompt as **the editable standard** (lenses, taxonomy, what to discard; the user's) + **the level directive** (none for the analysis) + **an output contract** (CoraFlow's, never seeded into a row):
 - `structured` (default): `OUTPUT_CONTRACT_FINDINGS` and the JSON Schema. The answer is decoded with unknown fields refused and validated rule by rule (enumerations, kebab-case English slug, line range, confidence 0–100). A broken answer is sent back as a **fresh run** — the same prompt, the original payload plus `YOUR PREVIOUS ANSWER WAS REJECTED` with every broken rule and the answer quoted (≤ 30 000 chars) — at most twice. A pull-request review's findings are then held against the code they name (`REVIEW-041`: `findings.Ground`, fed by each finding's `evidence` line, which is read and never rendered), and the serious ones are put to a second reviewer told to refute them (`REVIEW-042`: one more run, on the engine `VerifierConfig` resolves). `findings.Render` then writes the XLANG-001/XLANG-016 markdown, computing what used to be asked of the model: A–E ratings, Quality Gate, coverage verdict, the level's confidence bar (AI-022; the analysis has none and keeps everything), the order (severity → confidence → file → line) and the `F-NNN` numbering. Findings the bar dropped are counted in a `🗒️ Notas` line.
 - After the last failed repair: an answer that decoded keeps its valid findings (`Salvage`) with a note saying how many were dropped; one that never decoded is stored **as it came**. Never an error — the model did review the change.
 - `legacy` (`review_output_mode` setting): `OUTPUT_FORMAT_FINDINGS_MARKDOWN` is appended and the answer is stored as it comes, as before 3.15. The kill switch, without a release.
 - A stored standard that still spells out its own format (`📈 CALIDAD` in it — every customised standard written before 3.15) gets **nothing appended** and takes the markdown path: appending a JSON contract would hand the model two formats. Detected by structure rather than digest, so an edited standard is recognised too; Settings shows `settings.legacyFormatTitle` above it. Unedited seeded rows were refreshed by their `formerDefaults` digests (v3.14.0).
-**Inputs / outputs**: no wire change: `Result.Text` is markdown in every mode, so storage, history, reconciliation, posting and the renderer are untouched. The activity log (`ai:output`) gains `CodeFlow: …` lines for each repair round and for the give-up.
+**Inputs / outputs**: no wire change: `Result.Text` is markdown in every mode, so storage, history, reconciliation, posting and the renderer are untouched. The activity log (`ai:output`) gains `CoraFlow: …` lines for each repair round and for the give-up.
 **Edge cases**: a cancellation during a run ends the operation; between runs the context is checked before a repair starts. Repair rounds re-run the whole review, so `ultra` with tools can cost up to three times a run — the price of an answer that parses. The analysis template is a global setting with no seeding, so a pre-3.15 customised one simply stays on the markdown path.
 **Frontend dependency**: `ReviewSettings` (output-mode select on the Standard tab; notice on its editor), `PromptTemplates` (notice on the analysis template). `settings.reviewOutputMode` is in the section's search keywords.
 **Markers**: none. Golden files `backend/findings/testdata/*.golden.md` are asserted byte-for-byte in Go and parsed by both Go parsers there and by both TypeScript parsers in `frontend/src/lib/findingsRender.crosslang.test.ts`.
@@ -1711,8 +1711,8 @@ theirs, CodeFlow's included. That is their configuration and the engine does not
 **Implementation**: `backend/ai/runner.go` (`Invocation.OutputSchema`) · `engine_claude.go` · `engine_cli.go` (`PrepareCodex`) · `engine_http.go` (`postWithSchema`) · `structured.go` (`rejectedTheSchemaFlag`)
 **Behaviour**: written here, not ported. A structured judging run (AI-060) sets `OutputSchema`:
 - **Claude**: `--json-schema '<schema>'`; the result event's `structured_output` becomes the reply instead of its `result` text (verified with Claude Code 2.1.336, with `--tools ""` and with `Read,Grep,Glob`).
-- **Codex**: the schema is written to a `codeflow-codex-schema-*.json` scratch file (removed on every exit path, claimed by the start-up sweep otherwise) and passed as `--output-schema`; stdout is then exactly the object (verified with codex-cli 0.153.2 and the findings schema).
-- **OpenAI-compatible**: `response_format: {type: json_schema, json_schema: {name: codeflow_answer, strict: true, schema}}`.
+- **Codex**: the schema is written to a `coraflow-codex-schema-*.json` scratch file (removed on every exit path, claimed by the start-up sweep otherwise) and passed as `--output-schema`; stdout is then exactly the object (verified with codex-cli 0.153.2 and the findings schema).
+- **OpenAI-compatible**: `response_format: {type: json_schema, json_schema: {name: coraflow_answer, strict: true, schema}}`.
 - **Ollama**: `format: <schema>`.
 - **agy, opencode**: nothing — the prompt's contract and the validation carry them.
 An HTTP endpoint that answers **400** to a body carrying the field is asked once more without it; a CLI whose error names `--json-schema` or `--output-schema` (a release older than the flag) is run once more without it, with a line in the activity log. The schemas are written to OpenAI's strict dialect (every property required, `null` for optional, no additional properties), asserted by `TestTheSchemasAreValidJSONInTheStrictDialect`.
@@ -1852,7 +1852,7 @@ What the engine refused comes back in its last event (`permission_denials`, each
 
 **The classifier is told the one thing it would otherwise block.** By itself Claude Code's classifier refuses a command retried with the sandbox disabled ("undermining oversight") unless the person asked for it: it reads the person's messages, CLAUDE.md and its own rules — not the system prompt. A turn with `Classify` set therefore carries, in the same `--settings` object, `"autoMode": {"allow": ["$defaults", <protected.SandboxRetryRule>]}`: the classifier's own rules (`$defaults`; a list without it would replace them) and one more, which says that running a command again outside the sandbox after it failed inside for the sandbox's own restrictions is allowed because the workspace's owner chose so, and that the command is still judged by every other rule. `autoMode` is read from `--settings` and from the person's user settings, never from a project's. A turn not left to the classifier carries no `autoMode`.
 
-**A commit and a push are denied by rule, in both modes.** Every turn with a shell carries `Bash(git commit *)` and `Bash(git push *)` in `permissions.deny`, after the protected commands (and after the two reading denials, in a reading turn). Until 3.40.0 an agent was only *told* not to commit; the checkpoints CodeFlow records on the task's branch are made by CodeFlow, not by the turn, and are unaffected.
+**A commit and a push are denied by rule, in both modes.** Every turn with a shell carries `Bash(git commit *)` and `Bash(git push *)` in `permissions.deny`, after the protected commands (and after the two reading denials, in a reading turn). Until 3.40.0 an agent was only *told* not to commit; the checkpoints CoraFlow records on the task's branch are made by CoraFlow, not by the turn, and are unaffected.
 
 **The turn is told** (`protected.AutoNote`, appended to its system prompt where — and only where — `Classify` is set, so a turn routed to another engine is not told of a classifier it does not have): nobody approves a command; one the sandbox stopped may be run once more outside it, and the answer says which; `git commit` and `git push` are refused in every turn; a refusal is not worked around.
 
@@ -1943,7 +1943,7 @@ throwaway temp directory, or network, so none is `behavioural`.
 |---|---|---|
 | `DIVERGENCE-AI-a` | `src/CodeFlow.App/Ai/Engines/Gemini.cs` drives the Antigravity CLI (`agy`), not a `gemini` binary — the UI label "Gemini" is the account/brand, not the executable. Deliberate; do not "fix" the naming. | `src/CodeFlow.App/Ai/Engines/Gemini.cs` |
 | `DIVERGENCE-AI-b` | agy/Gemini session resume is a fixed sentinel + global `--continue`, not a per-conversation id — the CLI gives a headless caller no way to target a specific conversation. Two chats on the same project can silently cross contexts; accepted upstream limitation (`google-antigravity/antigravity-cli#7`), not a bug to fix in this port. | `src/CodeFlow.App/Ai/Engines/Gemini.cs`, AI-036 |
-| ~~`BUG-AI-a`~~ **CLOSED** | Temp payload files were written per invocation and never deleted: opencode's `--file` attachment (`codeflow-opencode-<uuid>.txt`) and agy's large-brief directory (`codeflow-agy-<uuid>/brief.txt`) — unbounded temp growth over the life of the app. Closed by `src/CodeFlow.App/Ai/EngineScratch.cs`, the one owner of the naming contract: creation, recognition from the built command's own arguments, deletion in the runner's `finally` on every exit path (reply, CLI error, launch failure, cancellation), and an age-gated startup sweep (> 1 h, so a concurrent instance's live invocation is never claimed). See `91-known-bugs.md`. | AI-034, AI-038, `src/CodeFlow.App/Ai/EngineScratch.cs` |
+| ~~`BUG-AI-a`~~ **CLOSED** | Temp payload files were written per invocation and never deleted: opencode's `--file` attachment (`coraflow-opencode-<uuid>.txt`) and agy's large-brief directory (`coraflow-agy-<uuid>/brief.txt`) — unbounded temp growth over the life of the app. Closed by `src/CodeFlow.App/Ai/EngineScratch.cs`, the one owner of the naming contract: creation, recognition from the built command's own arguments, deletion in the runner's `finally` on every exit path (reply, CLI error, launch failure, cancellation), and an age-gated startup sweep (> 1 h, so a concurrent instance's live invocation is never claimed). See `91-known-bugs.md`. | AI-034, AI-038, `src/CodeFlow.App/Ai/EngineScratch.cs` |
 | ~~`BUG-AI-c`~~ **CLOSED** | **A run could come back missing the end of its output, and sometimes all of it.** `backend/ai/runner.go` called `cmd.Wait()` before waiting on the pumps, and `Wait` closes the pipes `StdoutPipe`/`StderrPipe` return as soon as the process exits — whatever was still in the kernel buffer went with them. A port defect, not inherited: 2.x awaits its readers first. It read as flakiness for two releases because it is rare on an idle machine and common on a loaded one; three CI failures in this package were it, each losing a different piece (the reply text, a stdout line, the stdin echo), and each one plausible as a one-off on its own. Closed by draining the pumps first, which `os/exec` documents as the required order. Pinned by `TestEveryLineSurvivesAProcessThatExitsAsSoonAsItHasWritten` — 1 000 lines from a process that exits at once, which failed 5 runs out of 5 against the old order and is not a probabilistic test. | AI-010, `backend/ai/runner.go` |
 | `AMBIGUOUS-AI-a` | opencode's `fix_tools()` tool-name list (`read/edit/write/bash/grep/glob`) is marked `TODO(verify)` in source and has no observable runtime effect (opencode has no allow-list flag to pass them to). Whether these are opencode's true internal tool names is unconfirmed by the source itself. | `src/CodeFlow.App/Ai/Engines/OpenCode.cs`, AI-041 |
 | `VERBATIM` | The nine prompt constants; `QUOTA_MARKER` and the 11-phrase `QUOTA_SIGNALS` dictionary; `AUTH_MARKER` and the 7-phrase `AUTH_SIGNALS` dictionary; the three review-level directive blocks; opencode's stale-session Spanish message. | Prompt constants section, AI-014, AI-056, AI-022, AI-040 |

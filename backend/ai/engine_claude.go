@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/protected"
 )
 
 // The Claude CLI (AI-028 … AI-031).
@@ -92,7 +92,7 @@ func (ClaudeCommands) BuildCommand(inv Invocation) []string {
 
 	// `--setting-sources user` keeps the *analysed* repository's own configuration out of the run.
 	// Without it a project's `.claude/settings.json` applied — its hooks, plugins and LSP servers
-	// all loaded — and a Stop hook that type-checks and lints ran inside CodeFlow's analysis,
+	// all loaded — and a Stop hook that type-checks and lints ran inside CoraFlow's analysis,
 	// holding the process open long after the review had finished. Observed live 2026-08-02.
 	args = append(args, "--setting-sources", "user")
 

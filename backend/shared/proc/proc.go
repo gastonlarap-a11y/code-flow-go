@@ -1,4 +1,4 @@
-// Package proc spawns every child process CodeFlow creates: git, claude, codex, agy, opencode,
+// Package proc spawns every child process CoraFlow creates: git, claude, codex, agy, opencode,
 // npx, gh and the shells behind the terminal.
 //
 // It exists because three of its rules are easy to forget once and expensive afterwards:
@@ -7,7 +7,7 @@
 //
 // In 2.x the relationship was the other way round: the .NET core was detached from Electron
 // (BOOT-037). Now the app is the parent of every CLI, so a signal an AI CLI raises against its own
-// process group must not reach CodeFlow. Each child gets its own group — Setpgid on Unix,
+// process group must not reach CoraFlow. Each child gets its own group — Setpgid on Unix,
 // CREATE_NEW_PROCESS_GROUP on Windows — which is also what makes killing the whole tree possible.
 //
 //   - # A cancelled run kills the tree, not the process

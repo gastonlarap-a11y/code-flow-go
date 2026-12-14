@@ -1,6 +1,6 @@
 # BUSINESS_RULES — the specification index
 
-**What CodeFlow does**, written down. This is the only specification the application has;
+**What CoraFlow does**, written down. This is the only specification the application has;
 `src/CodeFlow.App/`, `shell/` and `renderer/` are the implementation that must satisfy it.
 
 This file is the index. The content lives in `business-rules/`.
@@ -87,7 +87,7 @@ This file is the index. The content lives in `business-rules/`.
    governs — the re-review reconciliation rules, the review taxonomy and the depth levels — is
    transcribed into `05-ai-engines.md`, `07-review-pipeline.md` and
    `13-cross-language-contracts.md`. `AMBIGUOUS-REVIEW-a` and `-b` are closed.
-2. Should `C:\CodeFlow` be preserved? Changing it strands every existing Windows user's database
+2. Should `C:\CoraFlow` be preserved? Changing it strands every existing Windows user's database
    and credentials, so removing the hardcoded path means writing a migration, not changing a
    constant.
 3. Should the API client keep storing per-request auth as plaintext JSON in SQLite

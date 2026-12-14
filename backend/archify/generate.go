@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
 )
 
 // Diagrams a model draws by reading the repository (ARCHIFY-007, ARCHIFY-008).

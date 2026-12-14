@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
 )
 
 // Structured review answers (AI-060).
@@ -159,7 +159,7 @@ func (o Operations) answer(ctx context.Context, runID string, config Config, inv
 		}
 
 		o.runs.Note(runID, fmt.Sprintf(
-			"CodeFlow: la respuesta no cumple el formato (%d problema(s)); reparación %d/%d…",
+			"CoraFlow: la respuesta no cumple el formato (%d problema(s)); reparación %d/%d…",
 			len(problems), round, maxRepairRounds))
 
 		// A fresh run with the broken answer and its problems on stdin, after the original
@@ -183,12 +183,12 @@ func (o Operations) answer(ctx context.Context, runID string, config Config, inv
 func (o Operations) giveUp(runID string, report findings.Report, problems []string) (salvaged findings.Report, readable bool) {
 	if strings.TrimSpace(report.Reviewed) == "" && len(report.Findings) == 0 {
 		o.runs.Note(runID, fmt.Sprintf(
-			"CodeFlow: la respuesta no es JSON válido tras %d reparaciones; se muestra tal cual.", maxRepairRounds))
+			"CoraFlow: la respuesta no es JSON válido tras %d reparaciones; se muestra tal cual.", maxRepairRounds))
 		return findings.Report{}, false
 	}
 	salvaged, dropped := findings.Salvage(report)
 	o.runs.Note(runID, fmt.Sprintf(
-		"CodeFlow: tras %d reparaciones quedan %d problema(s); se descartan %d elemento(s) inválido(s).",
+		"CoraFlow: tras %d reparaciones quedan %d problema(s); se descartan %d elemento(s) inválido(s).",
 		maxRepairRounds, len(problems), dropped))
 	if dropped > 0 {
 		salvaged.Notes = append(salvaged.Notes, fmt.Sprintf(
@@ -226,7 +226,7 @@ func (o Operations) settle(ctx context.Context, runID string, config Config, inv
 	report, uncalibrated := findings.Calibrate(report, how.calibration)
 	if note := findings.CalibrationNote(uncalibrated); note != "" {
 		report.Notes = append(report.Notes, note)
-		o.runs.Note(runID, fmt.Sprintf("CodeFlow: historial de descartes — %d hallazgo(s) bajo el listón del repositorio.", len(uncalibrated)))
+		o.runs.Note(runID, fmt.Sprintf("CoraFlow: historial de descartes — %d hallazgo(s) bajo el listón del repositorio.", len(uncalibrated)))
 	}
 
 	if how.verify {

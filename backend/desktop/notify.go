@@ -27,7 +27,7 @@ type notifier struct {
 	onClick func()
 }
 
-var errNotificationsDenied = errors.New("notifications are turned off for CodeFlow in System Settings")
+var errNotificationsDenied = errors.New("notifications are turned off for CoraFlow in System Settings")
 
 func (n *notifier) start() error {
 	n.once.Do(func() {
@@ -64,7 +64,7 @@ func (n *notifier) send(title, body string) error {
 	return n.service.SendNotification(notifications.NotificationOptions{
 		// Unique per notification: one with an existing id replaces it, and two agents waiting are
 		// two things to answer.
-		ID:    "codeflow-" + strconv.FormatInt(time.Now().UnixNano(), 36),
+		ID:    "coraflow-" + strconv.FormatInt(time.Now().UnixNano(), 36),
 		Title: title,
 		Body:  body,
 	})

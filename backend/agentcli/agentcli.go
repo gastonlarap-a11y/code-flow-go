@@ -72,7 +72,7 @@ type Status struct {
 	Version   string  `json:"version"`
 	Latest    *string `json:"latest"`
 	Outdated  bool    `json:"outdated"`
-	// SelfUpdating: the install updates itself; CodeFlow still notices when it did.
+	// SelfUpdating: the install updates itself; CoraFlow still notices when it did.
 	SelfUpdating bool `json:"self_updating"`
 	// CanUpdate: there is a command to update this install.
 	CanUpdate bool `json:"can_update"`

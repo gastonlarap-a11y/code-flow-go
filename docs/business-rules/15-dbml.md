@@ -680,7 +680,7 @@ created. **Every introspector turns connection pooling off.** For the servers it
 socket open to a database the user reads once; for SQLite it is a correctness rule on Windows, where
 `Microsoft.Data.Sqlite`'s default pool keeps the file open after the connection is disposed and an
 open file cannot be moved, replaced or deleted — reading a schema left the user's own database locked
-for as long as CodeFlow ran. Found by running the tests on a real Windows machine, where they could
+for as long as CoraFlow ran. Found by running the tests on a real Windows machine, where they could
 not remove their own temp file.
 **Inputs / outputs**: a connection and its password → a `DbmlSchemaSnapshot`.
 **Edge cases**: each engine reports defaults in its own wrapping and each is unwrapped — PostgreSQL's
@@ -863,7 +863,7 @@ and never a bubble off the bottom of the canvas.
 | `DbmlAssistantTests` (16) | `src/CodeFlow.App/Dbml/DbmlAssistant.cs` | seam — `ScriptedEngine` over the `AiRunner` delegate, no subprocess |
 | `DbmlSnapshotBuilderTests` (17) | `src/CodeFlow.App/Dbml/DbmlSnapshotBuilder.cs` | pure — synthetic rows, so it covers all four engines' assembly |
 | `SqliteIntrospectorTests` (13) | `src/CodeFlow.App/Dbml/Introspectors/SqliteIntrospector.cs` | scenario — a real SQLite file and real `PRAGMA` calls; the file-lock case only bites on Windows |
-| `ServerIntrospectorTests` (4) | `Postgres`/`MySql`/`SqlServerIntrospector.cs` | integration — real servers, **skipped with the reason printed** unless `CODEFLOW_TEST_POSTGRES` / `_MYSQL` / `_SQLSERVER` are set; the class remarks carry the `docker run` lines. `_SQLSERVER=(localdb)\MSSQLLocalDB` runs it with Windows integrated authentication |
+| `ServerIntrospectorTests` (4) | `Postgres`/`MySql`/`SqlServerIntrospector.cs` | integration — real servers, **skipped with the reason printed** unless `CORAFLOW_TEST_POSTGRES` / `_MYSQL` / `_SQLSERVER` are set; the class remarks carry the `docker run` lines. `_SQLSERVER=(localdb)\MSSQLLocalDB` runs it with Windows integrated authentication |
 | `MigrationTests` (table and index counts) | `src/CodeFlow.App/Storage/Schema.cs` | scenario |
 | `parse.test.ts` (8) | `frontend/src/lib/dbml/parse.ts` | boundary over `@dbml/core`, grammar included |
 | `identifiers.test.ts` (3) | `frontend/src/lib/dbml/identifiers.ts` | pure — the key and the quoting rule |

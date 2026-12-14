@@ -23,9 +23,9 @@ const taskkillTimeout = 10 * time.Second
 // applyGroupAttributes gives the child its own process group and no console window.
 //
 // CREATE_NEW_PROCESS_GROUP is the Windows counterpart of Setpgid: a Ctrl+C or Ctrl+Break raised
-// inside an AI CLI's tree stays there instead of reaching CodeFlow.
+// inside an AI CLI's tree stays there instead of reaching CoraFlow.
 //
-// CREATE_NO_WINDOW and HideWindow are the ones whose absence is immediately visible: CodeFlow is a
+// CREATE_NO_WINDOW and HideWindow are the ones whose absence is immediately visible: CoraFlow is a
 // GUI application, and every git call — of which a repository status makes several — would
 // otherwise flash a black console window over the UI.
 func applyGroupAttributes(cmd *exec.Cmd) {
@@ -41,7 +41,7 @@ func applyGroupAttributes(cmd *exec.Cmd) {
 // Windows has no kill(-pgid): a process group only scopes console signals, not termination. A Job
 // Object is the supported way to say "this process and everything it creates", and
 // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE makes closing the handle terminate all of them — including
-// when CodeFlow itself dies unexpectedly, since the handle closes with the process.
+// when CoraFlow itself dies unexpectedly, since the handle closes with the process.
 //
 // It must happen after Start and is best-effort: a failure leaves the taskkill fallback in
 // killTree, which is what 2.x used exclusively.

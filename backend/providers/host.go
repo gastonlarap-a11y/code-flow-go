@@ -84,7 +84,7 @@ const (
 // defaultRequestChangesComment is what a blank "request changes" body becomes on GitHub, which
 // refuses the event without one. Spanish and `VERBATIM`: it is what the reviewer's own pull request
 // will show, and it has been showing exactly this since 2.x.
-const defaultRequestChangesComment = "Cambios solicitados desde CodeFlow."
+const defaultRequestChangesComment = "Cambios solicitados desde CoraFlow."
 
 // unknownActionError names what was asked for rather than failing silently — the renderer sends one
 // of three literals and a fourth means the two sides have drifted.

@@ -69,7 +69,7 @@ async function chooseRemove() {
 }
 
 describe("ProjectRow", () => {
-  it("removes the repository from CodeFlow once the person confirms", async () => {
+  it("removes the repository from CoraFlow once the person confirms", async () => {
     const question = await chooseRemove();
     expect(question).toBe(t("settings.removeProjectConfirm", { name: "setup-project" }));
 

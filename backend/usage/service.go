@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
 )
 
 /*
@@ -91,7 +91,7 @@ type ModelUsage struct {
 	Tokens int64  `json:"tokens"`
 }
 
-// ResourceUsage is what the CodeFlow process costs the machine.
+// ResourceUsage is what the CoraFlow process costs the machine.
 type ResourceUsage struct {
 	CPUPercent  float64 `json:"cpu_percent"`
 	MemoryBytes uint64  `json:"memory_bytes"`

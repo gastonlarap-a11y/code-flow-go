@@ -3,13 +3,13 @@ package ai
 import (
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
 )
 
 // Recognising two states a CLI reports in prose (AI-014, AI-056).
 //
 // Neither is a status code, an exit value or a structured field. Each of these CLIs authenticates
-// outside CodeFlow — Claude's own OAuth session, a ChatGPT login, opencode's configured provider,
+// outside CoraFlow — Claude's own OAuth session, a ChatGPT login, opencode's configured provider,
 // a Google account — and none of those credentials is this app's to renew. All it can do is
 // recognise the sentence the CLI printed and hand the renderer a marker it knows how to present.
 

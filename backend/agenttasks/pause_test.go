@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
 )
 
 // TASK-016: a pipeline whose engine ran out of quota waits for it.

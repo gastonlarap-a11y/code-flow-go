@@ -336,7 +336,7 @@ export const abortMerge = (repoPath: string) => invoke<void>("abort_merge", { re
 
 // ---------- git: worktrees for agents (GIT-050..052) ----------
 
-/** A worktree on a new `agent/<name>` branch, under CodeFlow's own directory. */
+/** A worktree on a new `agent/<name>` branch, under CoraFlow's own directory. */
 export const worktreeAdd = (repoPath: string, name: string, base?: string) =>
   invoke<Worktree>("worktree_add", { repoPath, name, base: base ?? "" });
 

@@ -172,7 +172,7 @@ func parsePort(value string) (int, error) {
 // resolveClientID answers the caller's id, or mints one (API-041).
 //
 // Generated because brokers routinely reject an empty client id outright — and the shape is fixed at
-// `codeflow-` plus eight hex digits, seventeen characters, because some brokers cap the id's length
+// `coraflow-` plus eight hex digits, seventeen characters, because some brokers cap the id's length
 // and a longer one would be refused for a reason nobody could see.
 func resolveClientID(requested string) string {
 	if trimmed := strings.TrimSpace(requested); trimmed != "" {
@@ -183,9 +183,9 @@ func resolveClientID(requested string) string {
 	if _, err := rand.Read(suffix); err != nil {
 		// Unreachable in practice; a fixed id beats refusing to connect, and a collision only
 		// matters against another client that also failed to read randomness.
-		return "codeflow-00000000"
+		return "coraflow-00000000"
 	}
-	return "codeflow-" + hex.EncodeToString(suffix)
+	return "coraflow-" + hex.EncodeToString(suffix)
 }
 
 // protocolLevel maps the requested version onto its wire byte. Anything unrecognised is 3.1.1,

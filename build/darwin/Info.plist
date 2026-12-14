@@ -4,11 +4,11 @@
         <key>CFBundlePackageType</key>
             <string>APPL</string>
         <key>CFBundleName</key>
-            <string>CodeFlow</string>
+            <string>CoraFlow</string>
         <key>CFBundleExecutable</key>
-            <string>CodeFlow</string>
+            <string>CoraFlow</string>
         <key>CFBundleIdentifier</key>
-            <string>com.codeflow.app</string>
+            <string>com.coraflow.app</string>
         <!-- Placeholders. `package:mac` overwrites both with the VERSION it was built with, in the
              copy inside the bundle, before the bundle is signed. Written as 0.0.0 to match the
              Taskfile's own default, so a bundle that escaped that step is obvious rather than
@@ -17,7 +17,7 @@
         <key>CFBundleVersion</key>
             <string>0.0.0</string>
         <key>CFBundleGetInfoString</key>
-            <string>CodeFlow — code review and API workbench</string>
+            <string>CoraFlow — Code, Orchestration, Requests &amp; Agents</string>
         <key>CFBundleShortVersionString</key>
             <string>0.0.0</string>
         <key>CFBundleIconFile</key>

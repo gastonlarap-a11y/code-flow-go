@@ -20,7 +20,7 @@ export function CloneRepoModal({
 }: {
   workspaceId: string;
   /** Prefills the URL field — used when the clone was offered for a specific repository (the
-   * "this pull request's repo isn't in CodeFlow yet" path). */
+   * "this pull request's repo isn't in CoraFlow yet" path). */
   initialUrl?: string;
   onClose: () => void;
   /** Fires with the freshly-added project, before `onClose`, so the caller can continue whatever

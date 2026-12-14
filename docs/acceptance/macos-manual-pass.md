@@ -22,18 +22,18 @@ numbers in the README's performance section.
 
 ### 0.1 The build under test
 
-- [ ] macOS version and Safari version written down here: `macOS ____ · Safari ____ · CodeFlow ____`
+- [ ] macOS version and Safari version written down here: `macOS ____ · Safari ____ · CoraFlow ____`
 - [ ] Installed with the script the release page names, so the result is what users get:
-      `curl -fsSL https://raw.githubusercontent.com/gastonlarap-a11y/code-flow-go/main/scripts/install-macos.sh | bash`
+      `curl -fsSL https://raw.githubusercontent.com/gastonlarap-a11y/coraflow/main/scripts/install-macos.sh | bash`
 - [ ] For §1.6 (the updater) keep the **previous** release's `.dmg` at hand as well
-      (`CODEFLOW_DMG=<path> ./install-macos.sh` installs a given image, digest still checked).
+      (`CORAFLOW_DMG=<path> ./install-macos.sh` installs a given image, digest still checked).
 
 ### 0.2 Protect your real data
 
 Several items below are destructive (`reset_app_data`, discards, merges). Before starting:
 
 ```sh
-cp -Rp ~/CodeFlow ~/CodeFlow.before-acceptance     # restore with: rm -rf ~/CodeFlow && mv ~/CodeFlow.before-acceptance ~/CodeFlow
+cp -Rp ~/CoraFlow ~/CoraFlow.before-acceptance     # restore with: rm -rf ~/CoraFlow && mv ~/CoraFlow.before-acceptance ~/CoraFlow
 ```
 
 Do the git items on throwaway repositories, never on a repository you care about:
@@ -50,7 +50,7 @@ For the provider and review items you need a **throwaway GitHub repository** wit
 ### 0.3 Watch the logs while you work
 
 ```sh
-tail -F ~/CodeFlow/logs/shell.log ~/CodeFlow/logs/errors.log ~/CodeFlow/logs/startup.log
+tail -F ~/CoraFlow/logs/shell.log ~/CoraFlow/logs/errors.log ~/CoraFlow/logs/startup.log
 ```
 
 `shell.log` has every window event and every quit with its reason; `errors.log` one line per
@@ -75,16 +75,16 @@ command that failed; `startup.log` exists only if a start-up stage failed.
 - [ ] Red close button **hides** the window; the process keeps running, terminals and AI runs keep
       going (BOOT-007).
 - [ ] Click the Dock icon while hidden → the window comes back (BOOT-011).
-- [ ] Tray icon is present; left click shows the window; its menu has *Show CodeFlow* and
-      *Quit CodeFlow* (BOOT-012).
+- [ ] Tray icon is present; left click shows the window; its menu has *Show CoraFlow* and
+      *Quit CoraFlow* (BOOT-012).
 - [ ] Fullscreen (⌃⌘F), then close → lands on the desktop, **not a black Space**; Dock click
       restores it (BOOT-009).
 - [ ] Edit menu exists and ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z work in an input and in the editor (BOOT-013).
 - [ ] ⌘W behaves as the Window menu's close (hides) (W12).
 - [ ] ⌘Q quits; `shell.log` shows `[shell] quitting: <reason>` (BOOT-014, BOOT-036).
-- [ ] Tray *Quit CodeFlow* quits, with its own reason in `shell.log`.
+- [ ] Tray *Quit CoraFlow* quits, with its own reason in `shell.log`.
 - [ ] Settings → Quit button quits, with its own reason.
-- [ ] Launch a second time while running (`open -n /Applications/CodeFlow.app`) → the first
+- [ ] Launch a second time while running (`open -n /Applications/CoraFlow.app`) → the first
       window is focused, no second instance stays up.
 - [ ] Right-click in an input or on selected text gives the native menu; right-click on empty
       chrome shows no *Reload* / *Inspect* (W13).
@@ -120,7 +120,7 @@ command that failed; `startup.log` exists only if a start-up stage failed.
 ### 1.4 Diagnostics
 
 - [ ] The version the app reports matches the bundle's:
-      `defaults read /Applications/CodeFlow.app/Contents/Info.plist CFBundleShortVersionString`
+      `defaults read /Applications/CoraFlow.app/Contents/Info.plist CFBundleShortVersionString`
       (it read `3.0.0` by mistake until 3.3.0).
 - [ ] Force a failing command (e.g. checkout a branch that conflicts, §2.3) → one line in
       `errors.log` with the command name, no credential in it (BOOT-030 family, redaction).
@@ -128,7 +128,7 @@ command that failed; `startup.log` exists only if a start-up stage failed.
 ### 1.5 Reset (BOOT-001, BOOT-006, BOOT-017) — destructive, do it last of §1
 
 - [ ] Settings → reset app data → the app quits with a reason in `shell.log`.
-- [ ] Next launch starts empty (no workspaces); `~/CodeFlow` was wiped and recreated.
+- [ ] Next launch starts empty (no workspaces); `~/CoraFlow` was wiped and recreated.
 - [ ] Credentials in the keychain are **still there** (Keychain Access, service of SEC-001) — by
       design, the reset does not touch them.
 - [ ] Restore your data from §0.2 afterwards.
@@ -380,12 +380,12 @@ is free (UTM, or any tool on Apple's Virtualization framework, with the 26.0 res
 Fill the table at the end. Do every measurement on the same machine, on power, with other heavy
 apps closed. Write the machine down: `Mac ____ · RAM ____ · macOS ____`.
 
-The comparison needs 2.7.1 too. Download `CodeFlow-2.7.1-arm64.dmg` from the deprecated
+The comparison needs 2.7.1 too. Download `CoraFlow-2.7.1-arm64.dmg` from the deprecated
 `gastonlarap-a11y/code-flow` releases **with `curl`** (no quarantine flag), and copy the app to
-`~/Applications/CodeFlow-2.7.1.app` so it does not replace 3.x. **2.7.1 must not open your real
+`~/Applications/CoraFlow-2.7.1.app` so it does not replace 3.x. **2.7.1 must not open your real
 data** — 3.x has migrated it; run 2.7.1 only with a throwaway `HOME` as below (2.7.1's core
 resolves its data under `HOME`, which is how `tools/parity` isolates it; Electron's own
-`~/Library/Application Support/CodeFlow` window state is not redirected and is harmless). Also
+`~/Library/Application Support/CoraFlow` window state is not redirected and is harmless). Also
 quit 3.x before measuring 2.7.1 and vice versa.
 
 ### 4.1 Cold start
@@ -403,9 +403,9 @@ until osascript -e "tell application \"System Events\" to (exists process \"$pro
 python3 -c "import time; print(f'{(time.time()-$start)*1000:.0f} ms')"
 ```
 
-- 3.x: `./time-to-window.sh /Applications/CodeFlow.app CodeFlow`, then ⌘Q; repeat 5×.
+- 3.x: `./time-to-window.sh /Applications/CoraFlow.app CoraFlow`, then ⌘Q; repeat 5×.
 - 2.7.1: run it with the throwaway home —
-  `HOME=$(mktemp -d) ~/Applications/CodeFlow-2.7.1.app/Contents/MacOS/CodeFlow &` — and time it the
+  `HOME=$(mktemp -d) ~/Applications/CoraFlow-2.7.1.app/Contents/MacOS/CoraFlow &` — and time it the
   same way by changing the `open -n` line to that command; repeat 5×.
 - **Warm** is runs 2–5. **Cold** is the first launch after a reboot (or after `sudo purge`); take
   one of each version.
@@ -423,20 +423,20 @@ process that belongs to it.
 
 That set is not the same shape on both sides and is the trap of this measurement: the README says
 3.x is "one process", but WKWebView runs the page in WebKit's own processes
-(`com.apple.WebKit.WebContent`, `.Networking`, `.GPU`), which are **not** children of CodeFlow.
+(`com.apple.WebKit.WebContent`, `.Networking`, `.GPU`), which are **not** children of CoraFlow.
 Leaving them out would understate 3.x; 2.7.1's Chromium helpers and .NET core are its children and
 are easy to count.
 
 ```sh
 # 3.x — the app plus the WebKit processes it is responsible for
-app=$(pgrep -x CodeFlow); args="-p $app"
+app=$(pgrep -x CoraFlow); args="-p $app"
 for p in $(pgrep -f 'com.apple.WebKit'); do
   sudo launchctl procinfo "$p" 2>/dev/null | grep -q "responsible pid = $app" && args="$args -p $p"
 done
 echo "$args"; footprint $args
 
 # 2.7.1 — everything under its bundle (Electron helpers and the .NET core)
-footprint $(pgrep -f 'CodeFlow-2.7.1.app' | sed 's/^/-p /')
+footprint $(pgrep -f 'CoraFlow-2.7.1.app' | sed 's/^/-p /')
 ```
 
 These two commands were written from the tools' documentation, not run here. If `launchctl
@@ -459,7 +459,7 @@ time git status --porcelain=v2 -uall >/dev/null                        # the flo
 ```
 
 Measure 3.x in a **`task dev` build** (the packaged build has no Web Inspector, BOOT-040; the Go
-side is the same code): open `~/cf-accept/big` in the app, open Safari → Develop → CodeFlow →
+side is the same code): open `~/cf-accept/big` in the app, open Safari → Develop → CoraFlow →
 Network, refresh the Changes panel, and read the duration of the `POST /wails/runtime` request
 whose body holds `"get_status"` (every bridge call is one such request). Take 5 refreshes, median.
 Also note whether the UI stays responsive while it runs and how long the Changes list takes to
@@ -475,9 +475,9 @@ file.
 
 ### 4.4 Installer and installed size
 
-- Disk image 3.48.0: **20.4 MB** (`CodeFlow-3.48.0-arm64.dmg`, 20 448 497 bytes, from the release
+- Disk image 3.48.0: **20.4 MB** (`CoraFlow-3.48.0-arm64.dmg`, 20 448 497 bytes, from the release
   API). Fill 2.7.1's from its release page.
-- Installed bundle: `du -sh /Applications/CodeFlow.app ~/Applications/CodeFlow-2.7.1.app`
+- Installed bundle: `du -sh /Applications/CoraFlow.app ~/Applications/CoraFlow-2.7.1.app`
   (README has 56 MB vs 440 MB at 3.0.0; re-measure, it has grown since).
 
 ### 4.5 Results
@@ -497,7 +497,7 @@ file.
 
 ## 5. Sign-off
 
-- [ ] §1 and §2 done on `macOS ____`, CodeFlow `____`, date `____`. Failures listed above.
+- [ ] §1 and §2 done on `macOS ____`, CoraFlow `____`, date `____`. Failures listed above.
 - [ ] §3 done on macOS 26.0.
 - [ ] §4 table filled.
 - [ ] `MIGRATION-GO.md` Phase 9 steps 3 and 4 and the README's performance section updated.
@@ -508,7 +508,7 @@ Not runnable today: no Windows build is published. When it is, run §1–§4 on 
 what has no macOS equivalent (`verify` skill, "Do not"):
 
 - Frameless window: caption buttons (`WindowControls.tsx`, BOOT-020), drag region, snap layouts.
-- `C:\CodeFlow` as the data root (BOOT-003), and the NSIS installer's delete-my-data prompt.
+- `C:\CoraFlow` as the data root (BOOT-003), and the NSIS installer's delete-my-data prompt.
 - Terminal is Git Bash, and the exact *Git Bash not found* error without it (FILE-014).
 - `npx` and VS Code through `cmd /C` (WS-005, FILE-006); no console window flashes on any spawn.
 - Ctrl+P / Ctrl+F / Ctrl+0 reach the app (W12).

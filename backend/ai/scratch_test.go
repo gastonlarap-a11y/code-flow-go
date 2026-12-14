@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,8 +32,8 @@ func agedDir(t *testing.T, dir, name string, age time.Duration) string {
 
 func TestSweepRemovesOrphansOfBothShapes(t *testing.T) {
 	dir := t.TempDir()
-	openCode := agedFile(t, dir, "codeflow-opencode-abc.txt", 2*time.Hour)
-	agy := agedDir(t, dir, "codeflow-agy-def", 2*time.Hour)
+	openCode := agedFile(t, dir, "coraflow-opencode-abc.txt", 2*time.Hour)
+	agy := agedDir(t, dir, "coraflow-agy-def", 2*time.Hour)
 
 	removed := ai.SweepOrphans(dir)
 
@@ -42,11 +42,11 @@ func TestSweepRemovesOrphansOfBothShapes(t *testing.T) {
 	assert.NoDirExists(t, agy)
 }
 
-// A development build and an installed CodeFlow can run at the same time, so a young scratch file
+// A development build and an installed CoraFlow can run at the same time, so a young scratch file
 // may be another process's live invocation. Age is the discriminator that needs no coordination.
 func TestSweepLeavesYoungEntriesAlone(t *testing.T) {
 	dir := t.TempDir()
-	live := agedFile(t, dir, "codeflow-opencode-live.txt", 5*time.Minute)
+	live := agedFile(t, dir, "coraflow-opencode-live.txt", 5*time.Minute)
 
 	assert.Equal(t, 0, ai.SweepOrphans(dir))
 	assert.FileExists(t, live)
@@ -75,12 +75,12 @@ func TestIsScratchPath(t *testing.T) {
 		path string
 		want bool
 	}{
-		"an opencode payload":              {filepath.Join(temp, "codeflow-opencode-abc.txt"), true},
-		"an agy brief directory":           {filepath.Join(temp, "codeflow-agy-def"), true},
-		"the file inside an agy directory": {filepath.Join(temp, "codeflow-agy-def", "brief.txt"), true},
+		"an opencode payload":              {filepath.Join(temp, "coraflow-opencode-abc.txt"), true},
+		"an agy brief directory":           {filepath.Join(temp, "coraflow-agy-def"), true},
+		"the file inside an agy directory": {filepath.Join(temp, "coraflow-agy-def", "brief.txt"), true},
 		"another tool's temp file":         {filepath.Join(temp, "something-else.txt"), false},
 		"the temp root itself":             {temp, false},
-		"a matching name outside temp":     {filepath.Join("/not/temp", "codeflow-agy-def"), false},
+		"a matching name outside temp":     {filepath.Join("/not/temp", "coraflow-agy-def"), false},
 		"empty":                            {"", false},
 	} {
 		t.Run(name, func(t *testing.T) {

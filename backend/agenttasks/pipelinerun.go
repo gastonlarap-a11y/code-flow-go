@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
 )
 
 // Running a pipeline (TASK-009, TASK-010): one step after another in the task's worktree, each an

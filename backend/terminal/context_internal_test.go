@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/protected"
 )
 
 // heldNote is what every console with a workspace is told after anything else (AGT-039): that
@@ -23,7 +23,7 @@ import (
 var heldNote = "\n\n" + protected.Note(protected.Held(nil))
 
 var (
-	codemapServer = MCPServer{Name: "codemap", Command: "/Apps/Code Flow/CodeFlow", Args: []string{"codemap-mcp", "--root", "/w/it's"}}
+	codemapServer = MCPServer{Name: "codemap", Command: "/Apps/Code Flow/CoraFlow", Args: []string{"codemap-mcp", "--root", "/w/it's"}}
 	plainServer   = MCPServer{Name: "docs", Command: "npx", Args: []string{"-y", "docs-mcp"}}
 	secretServer  = MCPServer{Name: "jira", Command: "jira-mcp", Env: map[string]string{"JIRA_TOKEN": "s3cret"}}
 )
@@ -55,7 +55,7 @@ func TestPlanContextRewritesOnlyTheCLIsThatTakeServers(t *testing.T) {
 			name:    "codex takes -c overrides before its subcommand, never a server with an environment",
 			command: "codex resume --last",
 			servers: servers,
-			want: `codex -c 'mcp_servers.codemap={command="/Apps/Code Flow/CodeFlow",args=["codemap-mcp","--root","/w/it'\''s"]}'` +
+			want: `codex -c 'mcp_servers.codemap={command="/Apps/Code Flow/CoraFlow",args=["codemap-mcp","--root","/w/it'\''s"]}'` +
 				` -c 'mcp_servers.docs={command="npx",args=["-y","docs-mcp"]}' resume --last`,
 		},
 		{name: "codex with only secret-bearing servers is left alone", command: "codex", servers: []MCPServer{secretServer}, want: "codex"},
@@ -567,7 +567,7 @@ func TestAnAntigravityConsoleIsHandedItsServersAsAPlugin(t *testing.T) {
 		assert.NotContains(t, command, "jira")
 	}
 
-	t.Run("a folder that is not CodeFlow's: nothing allowed", func(t *testing.T) {
+	t.Run("a folder that is not CoraFlow's: nothing allowed", func(t *testing.T) {
 		blocked := source
 		blocked.blocked = AgyPluginDir
 		_, extras, err := withContext(t.Context(), blocked, "agy", "/w", "ws-1", "", nil, true)

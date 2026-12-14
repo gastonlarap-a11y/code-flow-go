@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
 )
 
 // Deps is what this feature needs from the composition root.
@@ -442,14 +442,14 @@ func twoStrings(p bridge.Params, first, second string) (string, string, error) {
 	return a, b, nil
 }
 
-// ReservedMCPName is the name CodeFlow's own code-map server is handed under (CODEMAP-015). A
+// ReservedMCPName is the name CoraFlow's own code-map server is handed under (CODEMAP-015). A
 // workspace server called the same used to be saved and then silently left out of every console;
 // it is refused when saved instead. Mirrors `codemap.MCPServerName`, which this package cannot
 // import without pulling the parser in — `app`'s tests hold the two equal.
 const ReservedMCPName = "codemap"
 
 // ErrReservedMCPName is what saving a server under that name answers.
-var ErrReservedMCPName = errors.New(`"codemap" is reserved for CodeFlow's own code map — choose another name`)
+var ErrReservedMCPName = errors.New(`"codemap" is reserved for CoraFlow's own code map — choose another name`)
 
 // AgentInstructionsKind is the `workspace_prompts.kind` holding what every agent console of the
 // workspace is told on start (AGT-019).

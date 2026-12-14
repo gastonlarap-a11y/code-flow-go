@@ -1,8 +1,8 @@
 package review
 
 import (
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 )
 
 // GroundingSources turns a parsed diff into what a review's findings are checked against

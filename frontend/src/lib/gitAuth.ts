@@ -1,7 +1,7 @@
 import { translate } from "../state/languageStore";
 
 /**
- * What git prints when a host wants credentials and nothing can supply them. CodeFlow runs git
+ * What git prints when a host wants credentials and nothing can supply them. CoraFlow runs git
  * without a terminal and hands it no credential of its own (GIT-033), so the user's credential
  * helper is the only source — and without one git tries to prompt and fails with one of these.
  */

@@ -23,7 +23,7 @@ type loadMode uint8
 
 const (
 	// exportMode reads each dependency's compiler export data: fast, and only possible when this
-	// build of CodeFlow understands the format the user's toolchain wrote.
+	// build of CoraFlow understands the format the user's toolchain wrote.
 	exportMode loadMode = iota + 1
 	// sourceMode type-checks each dependency's declarations from its source, ignoring function
 	// bodies. Slower, and independent of the toolchain's version.
@@ -31,7 +31,7 @@ const (
 )
 
 // errExportFormat is export data this build cannot read: the user's toolchain is newer than the one
-// CodeFlow was built with. The load starts over in source mode.
+// CoraFlow was built with. The load starts over in source mode.
 var errExportFormat = errors.New("export data written by a newer Go toolchain")
 
 // goPackage is one type-checked package of the module, or one of its test variants.

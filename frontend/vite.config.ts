@@ -45,7 +45,7 @@ const CSP = [
  */
 function contentSecurityPolicy(): Plugin {
   return {
-    name: "codeflow-csp",
+    name: "coraflow-csp",
     apply: "build",
     transformIndexHtml(html) {
       return {

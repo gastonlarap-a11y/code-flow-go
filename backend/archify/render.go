@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // Validating and rendering any document the user's Archify accepts (ARCHIFY-002, ARCHIFY-003).
@@ -144,7 +144,7 @@ func (c CLI) Validate(ctx context.Context, rt Runtime, root string, document []b
 	if err != nil {
 		return Report{}, err
 	}
-	dir, err := os.MkdirTemp("", "codeflow-archify-")
+	dir, err := os.MkdirTemp("", "coraflow-archify-")
 	if err != nil {
 		return Report{}, fmt.Errorf("creating a scratch folder: %w", err)
 	}

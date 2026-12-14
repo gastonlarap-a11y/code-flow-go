@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
 )
 
 // The preview is the line a launch types (AGT-020), so it is asked the way a launch is: on the
@@ -160,7 +160,7 @@ func TestThePreviewTypesTheFoldersWhereTheConsoleWillGetThem(t *testing.T) {
 	const own = `"extra_folders":[{"path":"/work/mine","writable":true}]`
 	listed := []PreviewFolder{{Path: "/work/docs"}, {Path: "/work/mine", Writable: true}}
 
-	t.Run("a console without CodeFlow's settings has them on its line", func(t *testing.T) {
+	t.Run("a console without CoraFlow's settings has them on its line", func(t *testing.T) {
 		preview := plan(t, NewRegistry(nil), `{"cwd":"/w","command":"claude","workspace_id":"ws-1",`+own+`}`)
 
 		assert.Contains(t, preview.Command, "--add-dir '/work/docs' '/work/mine'")
@@ -169,7 +169,7 @@ func TestThePreviewTypesTheFoldersWhereTheConsoleWillGetThem(t *testing.T) {
 
 	t.Run("one that carries them has none on its line, and is still told which it gets", func(t *testing.T) {
 		registry := NewRegistry(nil)
-		registry.EnableAgentHooks("/app/CodeFlow", filepath.Join(t.TempDir(), "hooks"))
+		registry.EnableAgentHooks("/app/CoraFlow", filepath.Join(t.TempDir(), "hooks"))
 
 		preview := plan(t, registry, `{"cwd":"/w","command":"claude","workspace_id":"ws-1",`+own+`}`)
 
@@ -190,7 +190,7 @@ func TestThePreviewTypesTheFoldersWhereTheConsoleWillGetThem(t *testing.T) {
 
 	t.Run("Codex and Antigravity keep theirs on the line, settings or not", func(t *testing.T) {
 		registry := NewRegistry(nil)
-		registry.EnableAgentHooks("/app/CodeFlow", filepath.Join(t.TempDir(), "hooks"))
+		registry.EnableAgentHooks("/app/CoraFlow", filepath.Join(t.TempDir(), "hooks"))
 
 		assert.Contains(t, plan(t, registry, `{"cwd":"/w","command":"codex","workspace_id":"ws-1",`+own+`}`).Command, "--add-dir '/work/mine'")
 		assert.Contains(t, plan(t, registry, `{"cwd":"/w","command":"agy","workspace_id":"ws-1",`+own+`}`).Command, "--add-dir '/work/mine'")

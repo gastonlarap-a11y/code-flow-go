@@ -9,7 +9,7 @@ Each came from somewhere different, and each falls behind in its own way.
 - A console that types a CLI into its shell keeps running the old binary until it is started again,
   even after the CLI updated.
 
-This document says how CodeFlow finds each CLI, how it learns what is current, how it updates the
+This document says how CoraFlow finds each CLI, how it learns what is current, how it updates the
 CLI with the installer it came from, and how the open consoles are told about the new version.
 
 **This document is not a port.** There is no C# original, no `BUG-*` to preserve and no
@@ -146,16 +146,16 @@ A CLI is **outdated** when the latest is a higher version, compared number by nu
 
 New in 3.50.0. A machine can hold the same CLI twice — measured on 2026-12-10: Claude Code under
 Homebrew's npm (`/opt/homebrew/bin/claude`) and under a version manager's Node
-(`~/.local/share/mise/installs/node/24/bin/claude`). CodeFlow finds a CLI in its install folders
+(`~/.local/share/mise/installs/node/24/bin/claude`). CoraFlow finds a CLI in its install folders
 before the inherited search path (AI-004); a console's shell uses the search path alone. So the two
-can disagree: CodeFlow read and updated one copy while every console ran the other, and marked the
+can disagree: CoraFlow read and updated one copy while every console ran the other, and marked the
 consoles (AGT-042) for an update to a binary none of them was running.
 
 - **It is said, not resolved.** `agent_cli_status` lists in `other_installs` every other place the
   binary is found on the search path that resolves to a different file than `path`. A second shim
   onto the same install is not another install, and a folder listed twice counts once.
-  Settings → Requirements shows them under the CLI's row, with the one CodeFlow reads, and says to
-  keep only one. CodeFlow removes nothing: which install stays is the person's choice (CLI-001).
+  Settings → Requirements shows them under the CLI's row, with the one CoraFlow reads, and says to
+  keep only one. CoraFlow removes nothing: which install stays is the person's choice (CLI-001).
 - **The search order is not changed.** It is the one an AI run finds its engine by (AI-004).
 - **An npm update goes to the install that was read:** `npm install -g` writes into the prefix of
   the npm that runs it, so the npm beside the binary is the one run. With two Nodes, the first npm

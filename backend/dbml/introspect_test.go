@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/dbml"
+	"github.com/gastonlarap-a11y/coraflow/backend/dbml"
 )
 
 // `XLANG-018`: a database that could not be reached carries a sentinel, so the panel shows the

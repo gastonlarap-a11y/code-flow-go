@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -112,7 +112,7 @@ func TestTurnsBelongToTheirWorktree(t *testing.T) {
 	assert.Equal(t, "package pkg\n", string(content))
 
 	repo.git("worktree", "remove", "--force", worktree)
-	assert.NotContains(t, repo.git("for-each-ref"), "codeflow/turns")
+	assert.NotContains(t, repo.git("for-each-ref"), "coraflow/turns")
 }
 
 func TestOnlyTheLastTurnsAreKept(t *testing.T) {

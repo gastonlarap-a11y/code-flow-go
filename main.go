@@ -1,4 +1,4 @@
-// CodeFlow — a code review and API workbench.
+// CoraFlow — a code review and API workbench.
 //
 // One Go binary hosting a Wails v3 window, replacing the Electron shell and the .NET sidecar of
 // CodeFlow 2.x. This file is composition only: it builds the pieces in dependency order, hands
@@ -12,21 +12,21 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/app"
-	"github.com/gastonlarap-a11y/code-flow/backend/archify"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/codemap"
-	"github.com/gastonlarap-a11y/code-flow/backend/desktop"
-	"github.com/gastonlarap-a11y/code-flow/backend/diagnostics"
-	"github.com/gastonlarap-a11y/code-flow/backend/files"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
-	"github.com/gastonlarap-a11y/code-flow/backend/security"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
-	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/app"
+	"github.com/gastonlarap-a11y/coraflow/backend/archify"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/codemap"
+	"github.com/gastonlarap-a11y/coraflow/backend/desktop"
+	"github.com/gastonlarap-a11y/coraflow/backend/diagnostics"
+	"github.com/gastonlarap-a11y/coraflow/backend/files"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
+	"github.com/gastonlarap-a11y/coraflow/backend/security"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/terminal"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -50,7 +50,7 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--smoke-test" {
 		os.Exit(app.RunSmokeTest(app.DefaultProbes()))
 	}
-	// Same rule for the code map's MCP server (CODEMAP-015): an AI run CodeFlow started launches
+	// Same rule for the code map's MCP server (CODEMAP-015): an AI run CoraFlow started launches
 	// this binary to ask the map questions, and it must serve stdio and nothing else — no window, no
 	// single-instance lock, no write into the user's data.
 	if len(os.Args) > 1 && os.Args[1] == codemap.MCPCommand {
@@ -72,6 +72,9 @@ func main() {
 	}
 
 	paths := platform.DefaultPaths()
+	// 4.0.0 renamed the app and its data folder: the old folder moves before anything — the logs
+	// included — writes under the new one (BOOT-033). A refusal is reported by the storage stage.
+	move, moveErr := platform.MigrateLegacyBase(platform.LegacyPaths(), paths, platform.LegacyRunning)
 	shellLog := diagnostics.NewShellLog(paths.Logs())
 	errorLog := diagnostics.NewErrorLog(paths.Logs())
 	startupLog := diagnostics.NewStartupLog(paths.Logs())
@@ -85,7 +88,16 @@ func main() {
 
 	// First line of every session. A support log that does not say which build wrote it is a log
 	// whose every other line has to be guessed at, and this one costs nothing.
-	shellLog.Info("[shell] CodeFlow " + version + " starting")
+	shellLog.Info("[shell] CoraFlow " + version + " starting")
+	switch {
+	case move.Moved:
+		shellLog.Info("[shell] moved " + move.From + " to " + move.To)
+	case move.Kept:
+		shellLog.Info("[shell] " + move.From + " left in place: " + move.To + " holds data of its own")
+	}
+	if move.Aside != "" {
+		shellLog.Info("[shell] put a start's leftovers aside at " + move.Aside)
+	}
 
 	// macOS only, and before anything is spawned: a GUI app inherits launchd's PATH, not the
 	// user's, so git and every AI CLI would be missing.
@@ -96,11 +108,16 @@ func main() {
 	// great deal more useful than a process that exits before anyone sees why (BOOT-032).
 	var db *storage.DB
 	state := app.RunStages(paths, startupLog, func() error {
+		if moveErr != nil {
+			return moveErr
+		}
 		opened, err := storage.Open(context.Background(), paths.Database())
 		if err != nil {
 			return err
 		}
 		db = opened
+		app.SettleBaseMove(context.Background(), opened, move,
+			func(note string) { shellLog.Info("[shell] " + note) }, func(note string) { shellLog.Error("[shell] " + note) })
 		return nil
 	})
 	if state.Failed() {
@@ -144,8 +161,8 @@ func main() {
 	shell := desktop.New(desktop.Options{ShellLog: shellLog, Paths: paths, State: state, Host: host})
 
 	wailsApp := application.New(application.Options{
-		Name:        "CodeFlow",
-		Description: "Code review and API workbench",
+		Name:        "CoraFlow",
+		Description: "Code, Orchestration, Requests & Agents",
 		Services: []application.Service{
 			// Two observers on one failure: the error log records it, and the usage indicator
 			// notices the ones that mean "out of quota" so it can learn that provider's ceiling
@@ -168,7 +185,7 @@ func main() {
 		Windows: application.WindowsOptions{DisableQuitOnLastWindowClosed: true},
 
 		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID:               "com.codeflow.app",
+			UniqueID:               security.Service, // the bundle identifier and keychain service too (SEC-001)
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) { shell.ShowMain() },
 		},
 

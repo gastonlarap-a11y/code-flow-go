@@ -33,7 +33,7 @@ const (
 // baseConfigKey is the per-branch git setting AddWorktree records the base in. Repository-wide
 // configuration is shared by every worktree, so the hook process, the console and the app all read
 // the same answer from the worktree's path alone.
-func baseConfigKey(branch string) string { return "branch." + branch + ".codeflowBase" }
+func baseConfigKey(branch string) string { return "branch." + branch + ".coraflowBase" }
 
 // maxSyncCommits caps the commits listed with an outcome; the count says how many there were.
 const maxSyncCommits = 20
@@ -291,15 +291,15 @@ func (s WorktreeSync) AgentNote() string {
 	files := noteFiles(s.Files)
 	switch s.Status {
 	case SyncAdvanced:
-		return fmt.Sprintf("CodeFlow: %s moved since this worktree last followed it, and the worktree was fast-forwarded "+
+		return fmt.Sprintf("CoraFlow: %s moved since this worktree last followed it, and the worktree was fast-forwarded "+
 			"to it (%s). Files changed: %s. Read them again before relying on anything you saw of them earlier.",
 			from, plural(s.Behind, "commit"), files)
 	case SyncDiverged:
-		return fmt.Sprintf("CodeFlow: %s has %s this worktree lacks, and this branch has commits of its own, so it was "+
+		return fmt.Sprintf("CoraFlow: %s has %s this worktree lacks, and this branch has commits of its own, so it was "+
 			"not updated. Files that differ: %s. Tell the person before relying on them; whether to merge %s in is "+
 			"theirs to decide.", from, plural(s.Behind, "commit"), files, s.Target)
 	case SyncBlocked:
-		return fmt.Sprintf("CodeFlow: %s has %s this worktree lacks; fast-forwarding was refused because uncommitted "+
+		return fmt.Sprintf("CoraFlow: %s has %s this worktree lacks; fast-forwarding was refused because uncommitted "+
 			"changes here touch the same files: %s. Tell the person before relying on those files.",
 			from, plural(s.Behind, "commit"), files)
 	default:

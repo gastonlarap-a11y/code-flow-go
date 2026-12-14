@@ -1,18 +1,26 @@
+> ### Coming from CodeFlow 3.x
+>
+> 4.0.0 renamed the app, so the updater inside 3.x cannot take this step: it looks for
+> `CodeFlow.app` in the disk image and stops. Once, by hand: quit CodeFlow, run the install command
+> below, delete `/Applications/CodeFlow.app` and open CoraFlow. On its first start it moves
+> `~/CodeFlow` to `~/CoraFlow`, and macOS may ask once for each saved credential whether CoraFlow may
+> read it. From then on it updates itself as before.
+>
 > ### Installing on macOS
 >
 > One command, and the warning below never appears:
 >
 > ```sh
-> curl -fsSL https://raw.githubusercontent.com/gastonlarap-a11y/code-flow-go/main/scripts/install-macos.sh | bash
+> curl -fsSL https://raw.githubusercontent.com/gastonlarap-a11y/coraflow/main/scripts/install-macos.sh | bash
 > ```
 >
 > It downloads this release, checks it against the `.sha256` published beside it, and copies
-> `CodeFlow.app` into `/Applications`. Already downloaded the `.dmg` from this page? Point the same
+> `CoraFlow.app` into `/Applications`. Already downloaded the `.dmg` from this page? Point the same
 > script at it instead of fetching it again — it is verified the same way:
 >
 > ```sh
-> curl -fsSL https://raw.githubusercontent.com/gastonlarap-a11y/code-flow-go/main/scripts/install-macos.sh \
->   | CODEFLOW_DMG=~/Downloads/CodeFlow-{{VERSION}}-arm64.dmg bash -s -- v{{VERSION}}
+> curl -fsSL https://raw.githubusercontent.com/gastonlarap-a11y/coraflow/main/scripts/install-macos.sh \
+>   | CORAFLOW_DMG=~/Downloads/CoraFlow-{{VERSION}}-arm64.dmg bash -s -- v{{VERSION}}
 > ```
 >
 > ### Opening a build downloaded from this page
@@ -29,8 +37,8 @@
 > the app fetches through its own updater carries no such flag and installs without a word, which is
 > why nobody updating in place ever sees this. 2.7.x was exactly the same.
 >
-> **macOS** — "Apple could not verify that CodeFlow.app is free of malware":
-> open **System Settings → Privacy & Security**, scroll to the message naming CodeFlow and click
+> **macOS** — "Apple could not verify that CoraFlow.app is free of malware":
+> open **System Settings → Privacy & Security**, scroll to the message naming CoraFlow and click
 > **Open Anyway**. The button is offered for about an hour after the attempt, and that copy of the
 > app is remembered from then on — the next version you download here is not.
 > ([Apple's own instructions](https://support.apple.com/en-us/102445).) The install command above

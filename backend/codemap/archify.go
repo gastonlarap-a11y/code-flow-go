@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/archify"
+	"github.com/gastonlarap-a11y/coraflow/backend/archify"
 )
 
 // The map as Archify diagrams (CODEMAP-017): an architecture overview and a flow's sequence, as

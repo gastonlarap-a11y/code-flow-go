@@ -3,8 +3,8 @@ package review
 import (
 	"context"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 )
 
 // What a review will cost, before it is started (REVIEW-052).

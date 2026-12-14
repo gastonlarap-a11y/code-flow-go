@@ -344,8 +344,8 @@ gapless from the perspective of someone only counting awaited requests.
 that frames (DBG-010) and writes every payload pulled from an unbounded channel to the child's
 stdin, flushing after each write, exiting silently on the first write failure; (4) construct
 the `Session` and start the reader task (see below) *before* sending anything; (5) send
-`initialize` and await it (no timeout) with a fixed capability set: `clientID: "codeflow"`,
-`clientName: "CodeFlow"`, `adapterID: launch.get("type").as_str().unwrap_or("debug")`,
+`initialize` and await it (no timeout) with a fixed capability set: `clientID: "coraflow"`,
+`clientName: "CoraFlow"`, `adapterID: launch.get("type").as_str().unwrap_or("debug")`,
 `locale: "en"`, `linesStartAt1: true`, `columnsStartAt1: true`, `pathFormat: "path"`,
 `supportsVariableType: true`, `supportsRunInTerminalRequest: false`; (6) send `launch` via
 `notify` (DBG-013) — **not awaited**, because some adapters withhold the launch reply until

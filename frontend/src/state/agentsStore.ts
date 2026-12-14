@@ -34,6 +34,8 @@ import { attentionKind, NOTIFY_SETTING, notifyEnabled, type AttentionKind } from
 import { host } from "../lib/bridge/host";
 import type { AgentLayout } from "../lib/agents/layout";
 import { useUiStore } from "./uiStore";
+import { useWorkspaceStore } from "./workspaceStore";
+import { inWorkspace } from "../lib/agents/workspaceScope";
 import { useToastStore } from "./toastStore";
 import { translate } from "./languageStore";
 
@@ -134,7 +136,7 @@ interface AgentsState {
    */
   pendingRestarts: Record<string, { cli: string; version: string; since: number }>;
   /**
-   * A CLI changed version (CodeFlow updated it, or its own updater did): every open console running
+   * A CLI changed version (CoraFlow updated it, or its own updater did): every open console running
    * it is marked, and stays as it is until the person restarts it.
    */
   cliUpdated: (cli: string, version: string) => void;
@@ -156,6 +158,7 @@ interface AgentsState {
    * is stopped and started again, since its instructions are handed over at start.
    */
   setAgent: (key: string, agent: { id: string; name: string } | null) => Promise<void>;
+  /** Starts every stopped console of the workspace in view (AGT-047). */
   startAll: () => Promise<void>;
   stop: (key: string) => Promise<void>;
   /**
@@ -410,7 +413,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
           const key = notifiedKey;
           notifiedKey = null;
           if (!key || !get().sessions.some((s) => s.key === key)) return;
-          set({ focusedKey: key });
+          get().focus(key);
           useUiStore.getState().setActiveView("agents");
         });
         // A fetch or a pull may have moved a base: every console with a worktree looks (AGT-041).
@@ -568,7 +571,9 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
     },
 
     startAll: async () => {
-      const stopped = get().sessions.filter((s) => !s.sessionId);
+      // The consoles in view (AGT-047): another workspace's are started from that workspace.
+      const active = useWorkspaceStore.getState().activeWorkspaceId;
+      const stopped = get().sessions.filter((s) => !s.sessionId && inWorkspace(s, active));
       // One at a time: each spawn resolves the user's shell, and a burst of them races its rc files.
       for (const session of stopped) await get().start(session.key);
     },
@@ -607,7 +612,13 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       persist();
     },
 
-    focus: (key) => set({ focusedKey: key }),
+    focus: (key) => {
+      // A console of another workspace is shown in its own (AGT-047): going to it goes there.
+      const owner = get().sessions.find((s) => s.key === key)?.workspaceId;
+      const workspaces = useWorkspaceStore.getState();
+      if (owner && workspaces.activeWorkspaceId && owner !== workspaces.activeWorkspaceId) workspaces.setActiveWorkspace(owner);
+      set({ focusedKey: key });
+    },
 
     toggleMaximized: (key) => set((s) => ({ maximizedKey: s.maximizedKey === key ? null : key, focusedKey: key })),
 

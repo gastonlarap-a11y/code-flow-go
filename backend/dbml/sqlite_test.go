@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/dbml"
+	"github.com/gastonlarap-a11y/coraflow/backend/dbml"
 
 	_ "modernc.org/sqlite"
 )
@@ -264,7 +264,7 @@ func TestADirectoryIsNotADatabase(t *testing.T) {
 }
 
 // Reading a schema must not leave the user's own database locked: an open file cannot be moved,
-// replaced or deleted, and that cost a Windows user their database for as long as CodeFlow ran.
+// replaced or deleted, and that cost a Windows user their database for as long as CoraFlow ran.
 func TestReadingASchemaLeavesTheFileFree(t *testing.T) {
 	connection := sqliteAt(t, `CREATE TABLE t (id INTEGER PRIMARY KEY)`)
 

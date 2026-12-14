@@ -19,7 +19,7 @@ export function GeneralSettings() {
   const language = useLanguageStore((s) => s.language);
   const setLanguage = useLanguageStore((s) => s.setLanguage);
   const platform = usePlatform();
-  const dataPath = platform === "windows" ? "C:\\CodeFlow" : "~/CodeFlow";
+  const dataPath = platform === "windows" ? "C:\\CoraFlow" : "~/CoraFlow";
 
   return (
     <section>

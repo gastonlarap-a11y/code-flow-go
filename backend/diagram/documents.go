@@ -25,7 +25,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/docwalk"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/docwalk"
 )
 
 // documentSuffix is what a diagram document is called (DIAG-002).

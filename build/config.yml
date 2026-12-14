@@ -1,12 +1,14 @@
 # wails3 build configuration.
 #
-# The identity here is not cosmetic: CodeFlow 3.0 is a drop-in replacement for 2.7.x, and three of
-# these values are what make an upgrade keep the user's data rather than start beside it.
+# The identity here is not cosmetic: these values are what make an upgrade keep the user's data
+# rather than start beside it.
 #
-#   - identifier `com.codeflow.app` is the bundle id 2.x shipped, the single-instance UniqueID in
-#     main.go, and the macOS keychain service name every stored token is filed under. Changing it
-#     makes every saved credential unreadable and lets two CodeFlows run at once.
-#   - productName `CodeFlow` is the .app name Finder replaces on a drag-install, and the NSIS
+#   - identifier `com.coraflow.app` is the bundle id, the single-instance UniqueID in main.go
+#     (`security.Service`) and the macOS keychain service every stored token is filed under. It was
+#     `com.codeflow.app` — what 2.x shipped — until 4.0.0 renamed the app; that release moves the
+#     data folder (BOOT-033) and each credential (SEC-001a) across, and changing it again needs the
+#     same.
+#   - productName `CoraFlow` is the .app name Finder replaces on a drag-install, and the NSIS
 #     display name the Windows uninstaller matches on.
 #   - version is the number the updater compares against the GitHub release feed. The CI gate
 #     requires this, frontend/package.json and the -ldflags value to agree.
@@ -16,13 +18,13 @@
 # anchor positioning, the Popover API and light-dark() with no fallback path. See README.
 
 info:
-  productName: CodeFlow
-  productIdentifier: com.codeflow.app
-  description: Code review and API workbench
+  productName: CoraFlow
+  productIdentifier: com.coraflow.app
+  description: Code, Orchestration, Requests & Agents
   productVersion: "3.52.1"
   productCompany: Gastón Lara P.
   productCopyright: © 2026 Gastón Lara P.
-  productComments: Code review and API workbench
+  productComments: Code, Orchestration, Requests & Agents
 
 # What `wails3 dev` watches and runs. Written by hand in the schema the CLI reads today
 # (`root_path`, `ignore`, `executes`); the earlier `frontend.dir`/`dev_url` block was a schema the
