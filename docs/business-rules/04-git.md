@@ -594,7 +594,7 @@ what to set up to that failure for clone, fetch, pull and push; the message itse
 **Implementation**: `frontend/src/state/repoStore.ts` (`isGitRepo`, `setRepoPath`) ·
 `frontend/src/lib/modules.ts` (`requiresGit`, `availableModules`) ·
 `frontend/src/lib/repoRefreshGate.ts`
-**Behaviour**: A project is any folder the user picked — `create_project` (WS-010) inserts a row and validates nothing, and both "add project" entry points are a plain directory picker. `is_git_repo` answers whether a path is inside a working tree, using `Repository.Discover` rather than `Repository.IsValid` so a subfolder of a repository resolves to it, matching what every other command in this file does with that same path. `setRepoPath` asks it first and, on `false`, clears repo state and **returns without calling `refreshAll`**; on a failure to answer it assumes `true`. The modules marked `requiresGit` (`graph`, `changes`) leave the navigation and the `Mod+Tab` cycle for such a project, and a view already open on one is switched to `editor`. The watcher gate and the auto-fetch timer are gated on the same flag.
+**Behaviour**: A project is any folder the user picked — `create_project` (WS-010) inserts a row and validates nothing, and both "add project" entry points are a plain directory picker. `is_git_repo` answers whether a path is inside a working tree, using `Repository.Discover` rather than `Repository.IsValid` so a subfolder of a repository resolves to it, matching what every other command in this file does with that same path. `setRepoPath` asks it first and, on `false`, clears repo state and **returns without calling `refreshAll`**; on a failure to answer it assumes `true`. The modules marked `requiresGit` (`graph`, `changes`) leave the navigation and the `Mod+Tab` cycle for such a project, and a view already open on one is switched to `editor`. The watcher gate and the auto-fetch timer are gated on the same flag; the timer is also off for a repository without an `origin` remote (GIT-056), and its countdown is not shown there.
 **Inputs / outputs**: `is_git_repo(path: string) -> Result<bool, string>`; it is the one command in this domain that a non-repository path is expected to reach. Every other command here opens a repository and fails with libgit2's own `RepositoryNotFoundException` message, unprefixed, per GIT-031.
 **Edge cases**: `isGitRepo` is `null` between selecting a project and the answer landing — one IPC round trip — and everything treats `null` as "repository", so the navigation does not flicker and the first external change after opening a repo is not dropped. A project switch while the check is in flight discards the stale answer, the same guard `setRepoPath` already applies to its refreshes.
 **Frontend dependency**: `frontend/src/lib/ipc/commands.ts` (`isGitRepo`), `frontend/src/state/repoStore.ts`, `frontend/src/App.tsx`, `frontend/src/components/layout/ModuleTabs.tsx` (the row of the repository's sections, which is where the history views are listed or left out since UX-REDESIGN IV.8), `frontend/src/lib/shortcuts.ts`.
@@ -782,7 +782,13 @@ Before, it reloaded the branches alone, so the graph went on ending where it end
 **Edge cases**:
 - A repository with no record of a fetch is fetched on opening but never called stale.
 - Not being able to read the date is not an error: the control then says only `Fetch`.
-- The preference is read when the repository is opened; the periodic fetch is unchanged.
+- The preference is read when the repository is opened.
+- **The periodic fetch has the same `origin` condition** (`hasOrigin`, `lib/lastFetch.ts`, read by
+  the timer in `App.tsx`). Before, a git repository with no `origin` — a fresh `git init` — was
+  fetched on every turn of the timer and raised `git fetch failed: fatal: 'origin' does not appear
+  to be a git repository` as a toast each time. Now the timer does not run there and the fetch
+  control shows no countdown; it starts once the remotes list an `origin`. A Fetch the person asks
+  for is still made, and still says why it failed.
 - **A project answers for itself.** `projects.fetch_on_open` (`set_project_fetch_on_open`,
   `09-workspace-scoped.md`) is `always`, `never` or null. `never` holds with the setting on and
   `always` with it off; null follows the setting (`fetchOnOpenAllowed`). The project is found by
@@ -794,8 +800,8 @@ Before, it reloaded the branches alone, so the graph went on ending where it end
   terminal to ask on, git fails, as it does for the periodic fetch.
 **Test coverage**: `lastfetch_test.go` — no record, a clone, after a fetch, a worktree; the
 unattended fetch moving the refs and failing without an `origin`. `repoStore.test.ts` — one fetch
-per opening and when not; a silent failure; the graph reloaded. `lastFetch.test.ts`,
-`StaleRemoteNotice.test.tsx`.
+per opening and when not; a silent failure; the graph reloaded. `lastFetch.test.ts` — also
+`hasOrigin`: no remote, only another remote, `origin` among others. `StaleRemoteNotice.test.tsx`.
 **Not measured**: an Azure DevOps or GitHub remote whose stored sign-in has expired (that no dialog
 opens rests on git's and Git Credential Manager's documentation of `credential.interactive`), and
 Windows.
