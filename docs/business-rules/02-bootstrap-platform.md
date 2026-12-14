@@ -538,7 +538,9 @@ is empty.
 (`.expect("app icon must be bundled")`), tooltip "CoraFlow", `show_menu_on_left_click(false)`.
 Menu: "Show CoraFlow" (id `"show"`, → `show_main_window`), "Quit CoraFlow" (id `"quit"`, →
 mark `QuittingFlag` + `app.exit(0)`). Left tray-icon click (not opening the menu) also calls
-`show_main_window`.
+`show_main_window`. Here the icon is `backend/desktop/assets/tray.png`: the app icon, cut to
+64×64 with a small margin (`desktop.go` gives the command), drawn in colour rather than as a
+template image; macOS scales it to the menu bar's height, Windows to its small-icon size.
 **Inputs / outputs**: `show_main_window` calls `show()`, `unminimize()`, `set_focus()` on the
 `"main"` window, each with its `Result` discarded.
 **Edge cases**: if no icon is bundled, the `.expect` panics the tray, which propagates
