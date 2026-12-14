@@ -26,9 +26,13 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// trayPNG is the 32×32 tray icon, the same file 2.x shipped. Embedded rather than read from disk
-// because a tray that silently fails to appear (2.x behaviour when assets/tray.png was missing) is
-// the kind of bug nobody reports and everybody works around.
+// trayPNG is the tray icon: the app icon, 64×64 so the macOS menu bar — which draws it at its own
+// height, 22pt — has the pixels of a Retina screen. Cut from the app icon with the system's own tool:
+//
+//	sips -c 942 942 build/appicon.png --out /tmp/tray.png && sips -z 64 64 /tmp/tray.png --out backend/desktop/assets/tray.png
+//
+// Embedded rather than read from disk because a tray that silently fails to appear (2.x behaviour
+// when assets/tray.png was missing) is the kind of bug nobody reports and everybody works around.
 //
 //go:embed assets/tray.png
 var trayPNG []byte
