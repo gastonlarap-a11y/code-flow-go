@@ -16,7 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
 )
 
 // Status is where a task stands, as far as the database knows (TASK-001).

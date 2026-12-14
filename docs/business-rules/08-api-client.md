@@ -734,8 +734,8 @@ errors explicitly.
 ### Client identity and session
 
 - **Client id** (`resolve_client_id`, `src/CodeFlow.App/ApiClient/MqttConnection.cs`): the caller's id, trimmed, if non-empty;
-  otherwise `codeflow-{8 hex digits}` from `Random.Shared.Next()` — total length always
-  `"codeflow-".len() + 8` = 17 characters. Generated because brokers routinely reject an empty
+  otherwise `coraflow-{8 hex digits}` from `Random.Shared.Next()` — total length always
+  `"coraflow-".len() + 8` = 17 characters. Generated because brokers routinely reject an empty
   client id outright.
 - **Last will** (`last_will`, `src/CodeFlow.App/ApiClient/MqttConnection.cs`): only sent if `last_will` is `Some` **and** its
   `topic` is non-empty; an empty-topic will is treated as "no will configured".
@@ -1427,7 +1427,7 @@ from the request's own fields).
 
 ### API-041 MQTT client id generation
 **Implementation**: `backend/apiclient/mqtt.go`
-**Behaviour**: The caller's trimmed `client_id` if non-empty; otherwise `codeflow-{8 hex digits}`
+**Behaviour**: The caller's trimmed `client_id` if non-empty; otherwise `coraflow-{8 hex digits}`
 from a random `uint`, total length always 17 characters.
 **Inputs / outputs**: requested id in; resolved id out.
 **Edge cases**: an all-whitespace requested id counts as empty.

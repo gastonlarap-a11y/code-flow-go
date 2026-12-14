@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
 )
 
 // AI-061: each engine is handed the output schema in its own dialect, and refusing the schema
@@ -126,7 +126,7 @@ func TestOpenAISendsAStrictJSONSchemaResponseFormat(t *testing.T) {
 
 	sent := bodies()
 	require.Len(t, sent, 2)
-	assert.Contains(t, sent[0], `"response_format":{"json_schema":{"name":"codeflow_answer","schema":{"type":"object"`)
+	assert.Contains(t, sent[0], `"response_format":{"json_schema":{"name":"coraflow_answer","schema":{"type":"object"`)
 	assert.Contains(t, sent[0], `"strict":true`)
 	assert.NotContains(t, sent[1], "response_format")
 }

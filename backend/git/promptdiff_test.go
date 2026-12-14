@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 )
 
 // The port of PromptDiffTests. What this replaced was a flatten — whole unchanged files

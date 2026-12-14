@@ -3,7 +3,7 @@ package ai_test
 import (
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
 	"github.com/stretchr/testify/assert"
 )
 

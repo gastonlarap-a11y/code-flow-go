@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 )
 
 // `GIT-039`: a branch's whole contribution is one comparison, not two diffs added together.

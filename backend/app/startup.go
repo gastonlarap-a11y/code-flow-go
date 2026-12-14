@@ -15,8 +15,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
 )
 
 // Status is what the renderer's sidecarStore branches on. The three values are its own union type

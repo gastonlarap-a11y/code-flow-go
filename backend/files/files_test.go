@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/files"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/files"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
 )
 
 // The verification pass of a pull-request review (REVIEW-042).
@@ -92,7 +92,7 @@ func (o Operations) verify(ctx context.Context, runID string, review Config, inv
 		return report, nil, err
 	}
 
-	o.runs.Note(runID, fmt.Sprintf("CodeFlow: verificando %d hallazgo(s) grave(s) contra el código…", len(picks)))
+	o.runs.Note(runID, fmt.Sprintf("CoraFlow: verificando %d hallazgo(s) grave(s) contra el código…", len(picks)))
 
 	config := o.router.VerifierConfig(ctx, review)
 	// Reading tools where there is something to read, none where there is not — never the engine's
@@ -114,13 +114,13 @@ func (o Operations) verify(ctx context.Context, runID string, review Config, inv
 			return report, nil, ctx.Err()
 		}
 		o.runs.Note(runID, fmt.Sprintf(
-			"CodeFlow: la verificación no se completó (%s); los hallazgos se muestran sin verificar.", firstLine(err.Error())))
+			"CoraFlow: la verificación no se completó (%s); los hallazgos se muestran sin verificar.", firstLine(err.Error())))
 		return report, nil, nil
 	}
 
 	verdicts, err := findings.DecodeVerdicts(result.Text)
 	if err != nil {
-		o.runs.Note(runID, "CodeFlow: la verificación no devolvió veredictos legibles; los hallazgos se muestran sin verificar.")
+		o.runs.Note(runID, "CoraFlow: la verificación no devolvió veredictos legibles; los hallazgos se muestran sin verificar.")
 		return report, result.Trace, nil
 	}
 
@@ -136,7 +136,7 @@ func (o Operations) verify(ctx context.Context, runID string, review Config, inv
 func (o Operations) invokeStructured(ctx context.Context, runID string, config Config, inv Invocation) (Result, error) {
 	result, err := o.invokeWith(ctx, runID, config, inv, true)
 	if err != nil && rejectedTheSchemaFlag(err) && ctx.Err() == nil {
-		o.runs.Note(runID, "CodeFlow: el motor no acepta el esquema de salida; se repite sin él.")
+		o.runs.Note(runID, "CoraFlow: el motor no acepta el esquema de salida; se repite sin él.")
 		inv.OutputSchema = ""
 		result, err = o.invokeWith(ctx, runID, config, inv, true)
 	}

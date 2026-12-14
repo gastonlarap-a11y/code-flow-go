@@ -37,14 +37,14 @@ describe("CommandPreview", () => {
     expect(screen.getByText(t("agents.previewSkippedServers", { list: "jira" }))).toBeTruthy();
   });
 
-  // AGT-018: a folder of that name that is not CodeFlow's is left alone, and the console gets no server.
+  // AGT-018: a folder of that name that is not CoraFlow's is left alone, and the console gets no server.
   it("says which folder kept the servers from being handed", async () => {
     api.planAgentCommand.mockResolvedValueOnce(
-      preview({ servers: [], skipped_servers: ["codemap", "docs", "jira"], servers_blocked: ".agents/plugins/codeflow" }),
+      preview({ servers: [], skipped_servers: ["codemap", "docs", "jira"], servers_blocked: ".agents/plugins/coraflow" }),
     );
     render(<CommandPreview cwd="/w" command="agy" workspaceId="w1" withContext task="" />);
 
-    expect(await screen.findByText(t("agents.previewServersBlocked", { path: ".agents/plugins/codeflow" }))).toBeTruthy();
+    expect(await screen.findByText(t("agents.previewServersBlocked", { path: ".agents/plugins/coraflow" }))).toBeTruthy();
     expect(screen.queryByText(t("agents.previewSkippedServers", { list: "codemap, docs, jira" }))).toBeNull();
   });
 });

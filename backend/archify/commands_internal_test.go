@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
 )
 
 // invoke calls a registered command as the bridge does, and answers its result as JSON text.

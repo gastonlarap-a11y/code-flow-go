@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
 )
 
 const (

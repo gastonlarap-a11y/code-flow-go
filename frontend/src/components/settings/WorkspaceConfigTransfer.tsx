@@ -27,7 +27,7 @@ const SKIPPED_KIND = {
 } as const;
 
 /** A file name a save dialog can offer: the workspace's name, without what a file system refuses. */
-const fileNameFor = (workspace: string) => `${workspace.trim().replace(/[^\p{L}\p{N}._-]+/gu, "-") || "workspace"}.codeflow.json`;
+const fileNameFor = (workspace: string) => `${workspace.trim().replace(/[^\p{L}\p{N}._-]+/gu, "-") || "workspace"}.coraflow.json`;
 
 /**
  * A workspace's configuration as one file (WS-014): what its agents are told and allowed, written

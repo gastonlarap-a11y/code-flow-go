@@ -51,8 +51,8 @@ and need no fallback. What WKWebView still does *not* do:
   prop change happens during render, keyed on that prop (`DbmlCanvas`'s `indexFor`), not in an effect.
 - `@galarap/ui` (the owner's kit) is being adopted wave by wave; the plan is dev-harness's
   `adopt-ui-kit.md`. Its `--ui-*` tokens are bridged to `--cf-*` in `index.css`'s `:root`. A
-  primitive on the kit keeps CodeFlow's look through `lib/ui/kitControls.ts`. tailwind-merge reads
-  a CodeFlow type step (`text-ui`) as a colour, and Tailwind skips a class assembled at run time.
+  primitive on the kit keeps CoraFlow's look through `lib/ui/kitControls.ts`. tailwind-merge reads
+  a CoraFlow type step (`text-ui`) as a colour, and Tailwind skips a class assembled at run time.
   A test drives `Select` through `components/common/selectTesting.ts`: its trigger is a
   `combobox`, and under jsdom it opens from the keyboard, not from a click. `ContextMenu` stands
   on the kit's `DropdownMenu`, not its `ContextMenu`, which is always modal; `Modal` renders its

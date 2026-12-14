@@ -18,14 +18,14 @@ import "github.com/wailsapp/wails/v3/pkg/application"
 func (d *Desktop) installApplicationMenu() {
 	menu := application.NewMenu()
 
-	appMenu := menu.AddSubmenu("CodeFlow")
+	appMenu := menu.AddSubmenu("CoraFlow")
 	appMenu.AddRole(application.About)
 	appMenu.AddSeparator()
 	appMenu.AddRole(application.Hide)
 	appMenu.AddRole(application.HideOthers)
 	appMenu.AddRole(application.UnHide)
 	appMenu.AddSeparator()
-	appMenu.Add("Quit CodeFlow").
+	appMenu.Add("Quit CoraFlow").
 		SetAccelerator("CmdOrCtrl+Q").
 		OnClick(func(*application.Context) { d.RequestQuit("the macOS menu's Quit item") })
 

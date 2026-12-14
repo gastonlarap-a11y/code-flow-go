@@ -6,7 +6,7 @@ import { listen, type UnlistenFn } from "./host";
  * This is the one bypass whose *mechanism* changes rather than its wiring, and it has now changed
  * twice. A `File` in a webview carries no filesystem path: Electron's preload recovered it with
  * `webUtils.getPathForFile`, and Wails instead reports the paths natively, through
- * `WindowFilesDropped`, which Go re-emits as `codeflow:files-dropped`.
+ * `WindowFilesDropped`, which Go re-emits as `coraflow:files-dropped`.
  *
  * So enter/over/leave stay DOM-driven — they only need pointer position and depth counting — while
  * `drop` waits for the native event to supply the paths. The payload shape is reproduced exactly,
@@ -80,7 +80,7 @@ export function getCurrentWebview(): CurrentWebview {
       document.addEventListener("dragleave", onLeave);
       document.addEventListener("drop", onDrop);
 
-      const dropped = listen<{ paths: string[] }>("codeflow:files-dropped", (event) => {
+      const dropped = listen<{ paths: string[] }>("coraflow:files-dropped", (event) => {
         depth = 0;
         handler({ payload: { type: "drop", paths: event.payload.paths ?? [], position: lastPosition } });
       });

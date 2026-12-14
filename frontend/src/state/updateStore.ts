@@ -45,7 +45,7 @@ interface UpdateState {
 }
 
 /**
- * One owner for "is there a newer CodeFlow?", shared by the automatic hourly check, the corner
+ * One owner for "is there a newer CoraFlow?", shared by the automatic hourly check, the corner
  * notice, the what's-new window and the Settings panel — so a check started in any of them is
  * the same check, and none of them can show a stale answer the others have moved past.
  *

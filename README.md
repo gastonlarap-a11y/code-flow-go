@@ -1,10 +1,16 @@
-# CodeFlow
+# CoraFlow
+
+**Code, Orchestration, Requests & Agents.**
 
 A desktop code-review and API workbench: pull-request review driven by AI engines, a Git client, a
 terminal, an HTTP/WebSocket/MQTT client, a database schema designer and a diagram editor that
 stores its drawings as Mermaid, in one window.
 
-This repository **is CodeFlow**, a rewrite of CodeFlow 2.7.x as a single Go binary hosting a
+Until 4.0.0 it was called CodeFlow, and this repository `code-flow-go`; 4.0.0 renamed both and
+moves an existing install's data, credentials and identity across on its first start
+(`docs/business-rules/02-bootstrap-platform.md`).
+
+This repository **is CoraFlow**, a rewrite of CodeFlow 2.7.x as a single Go binary hosting a
 [Wails v3](https://v3.wails.io) window. It replaced an Electron shell plus a .NET sidecar, and 3.0.0
 shipped as a drop-in replacement: it installs over 2.7.x and keeps the same database, the same
 keychain entries and the same update feed.
@@ -92,12 +98,12 @@ quarantined bundle it is set on. `curl` sets no such flag, which is what `script
 is for:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/gastonlarap-a11y/code-flow-go/main/scripts/install-macos.sh | bash
+curl -fsSL https://raw.githubusercontent.com/gastonlarap-a11y/coraflow/main/scripts/install-macos.sh | bash
 ```
 
 It resolves the latest release, checks the disk image against the `.sha256` published beside it —
 the same digest contract the in-app updater enforces (BOOT-021) — and copies the bundle into
-`/Applications`. `CODEFLOW_DMG=<path>` installs from an image you already have, verifying it the
+`/Applications`. `CORAFLOW_DMG=<path>` installs from an image you already have, verifying it the
 same way. The release workflow smoke-tests it against every image it publishes.
 
 ## Requirements
@@ -141,7 +147,7 @@ Run with `task <name>` (or `wails3 task <name>`, which bundles the runner).
 | `task frontend:check` | `pnpm typecheck`, `pnpm lint` (oxlint) and `pnpm test` |
 | `task smoke` | Runs the built binary's own environment probes |
 
-`bin/CodeFlow --smoke-test` answers "is this binary viable on this machine?" and exits 0 or 1. Three
+`bin/CoraFlow --smoke-test` answers "is this binary viable on this machine?" and exits 0 or 1. Three
 probes, the same three 2.x had, each doing the thing rather than checking the library loads:
 
 - **git** — `git --version`, then a repository initialised and read back in a temp directory with an
@@ -177,16 +183,16 @@ untouched is what made a host swap of this size possible. `MIGRATION-GO.md` §3.
 
 ## Data locations
 
-CodeFlow reads and writes exactly where 2.7.x did. Both are literal and neither is configurable.
+CoraFlow reads and writes exactly where 2.7.x did. Both are literal and neither is configurable.
 
 | | Path |
 |---|---|
-| macOS | `~/CodeFlow` |
-| Windows | `C:\CodeFlow` |
+| macOS | `~/CoraFlow` |
+| Windows | `C:\CoraFlow` |
 
-Inside it: `codeflow.db` (SQLite), `logs/`, `repos/`, `workspaces/`. A `tickets/` folder left by a
+Inside it: `coraflow.db` (SQLite), `logs/`, `repos/`, `workspaces/`. A `tickets/` folder left by a
 version before 3.46.0 is no longer read and can be deleted. Credentials live in
-the macOS keychain or Windows Credential Manager under `com.codeflow.app`, never in the database.
+the macOS keychain or Windows Credential Manager under `com.coraflow.app` (`com.codeflow.app` before 4.0.0, moved across on first read), never in the database.
 
 ## Known gaps
 
@@ -216,10 +222,10 @@ the macOS keychain or Windows Credential Manager under `com.codeflow.app`, never
 
 ## A note on backups
 
-CodeFlow's database runs in WAL mode, so `codeflow.db` on its own is **not** a backup — the
+CoraFlow's database runs in WAL mode, so `coraflow.db` on its own is **not** a backup — the
 `-wal` sibling can hold entire tables that have not been checkpointed yet. On the install this was
 measured against, the bare `.db` file did not contain the `workspaces` table at all. Copy
-`codeflow.db`, `codeflow.db-wal` and `codeflow.db-shm` together, or quit the app first (shutdown
+`coraflow.db`, `coraflow.db-wal` and `coraflow.db-shm` together, or quit the app first (shutdown
 closes the database, which checkpoints the log).
 
 ## Licence

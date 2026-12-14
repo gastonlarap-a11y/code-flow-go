@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/archify"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/archify"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 func step(id, name, kind, lang, file, via string, children ...FlowNode) FlowNode {

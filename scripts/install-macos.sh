@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Installs CodeFlow on macOS without the first-launch refusal.
+# Installs CoraFlow on macOS without the first-launch refusal.
 #
 # # Why this exists
 #
@@ -19,25 +19,24 @@
 #
 # # Usage
 #
-#   curl -fsSL https://raw.githubusercontent.com/gastonlarap-a11y/code-flow-go/main/scripts/install-macos.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/gastonlarap-a11y/coraflow/main/scripts/install-macos.sh | bash
 #   ./install-macos.sh v3.3.0                  # a specific release instead of the latest
 #   ./install-macos.sh --prefix ~/Applications # somewhere other than /Applications
-#   CODEFLOW_DMG=~/Downloads/CodeFlow-3.3.0-arm64.dmg ./install-macos.sh   # a disk image you have
+#   CORAFLOW_DMG=~/Downloads/CoraFlow-3.3.0-arm64.dmg ./install-macos.sh   # a disk image you have
 #
 # The last form is what the release workflow smoke-tests, and what turns an already-downloaded
 # (and therefore quarantined) disk image into a working install without downloading it again.
 
 set -euo pipefail
 
-# The feed this app's releases are published to. **It is `code-flow-go`, not `code-flow`** — the
-# same distinction, and the same cutover, as `update.GitHubFeedURL` in backend/update/check.go:32.
-# When that constant moves to `code-flow`, this one moves with it.
-REPO="gastonlarap-a11y/code-flow-go"
-APP="CodeFlow"
+# The feed this app's releases are published to: the repository `update.GitHubFeedURL` reads
+# (backend/update/check.go). The two move together.
+REPO="gastonlarap-a11y/coraflow"
+APP="CoraFlow"
 
 PREFIX="/Applications"
 TAG="latest"
-DMG="${CODEFLOW_DMG:-}"
+DMG="${CORAFLOW_DMG:-}"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -47,10 +46,10 @@ usage() {
 Usage: install-macos.sh [vX.Y.Z] [--prefix DIR]
 
   vX.Y.Z          the release to install (default: the latest published one)
-  --prefix DIR    where to put CodeFlow.app (default: /Applications)
+  --prefix DIR    where to put CoraFlow.app (default: /Applications)
 
 Environment:
-  CODEFLOW_DMG    install from this disk image instead of downloading one. Its digest is still
+  CORAFLOW_DMG    install from this disk image instead of downloading one. Its digest is still
                   checked, against <image>.sha256 beside it or the one published for the release.
 EOF
 }
@@ -81,7 +80,7 @@ done
 
 # An explicit template rather than a bare `mktemp -d`: BSD mktemp only reads TMPDIR for `-t`, so a
 # caller that redirected TMPDIR (CI, a sandbox) would otherwise be ignored.
-work="$(mktemp -d "${TMPDIR:-/tmp}/codeflow-install.XXXXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/coraflow-install.XXXXXXXX")"
 mnt="$work/mnt"
 cleanup() {
 	# `hdiutil detach` on a mountpoint that was never attached is not an error worth reporting, and
@@ -96,9 +95,9 @@ trap cleanup EXIT
 # ---- the disk image and the digest it must match -------------------------------------------------
 
 # `curl` writes no quarantine attribute, so a downloaded image needs nothing removed. A local one
-# handed in through CODEFLOW_DMG usually does carry it, and that copy is dealt with below.
+# handed in through CORAFLOW_DMG usually does carry it, and that copy is dealt with below.
 if [ -n "$DMG" ]; then
-	[ -f "$DMG" ] || die "CODEFLOW_DMG is set to $DMG, which is not a file"
+	[ -f "$DMG" ] || die "CORAFLOW_DMG is set to $DMG, which is not a file"
 	image="$work/$(basename "$DMG")"
 	cp "$DMG" "$image"
 
@@ -138,7 +137,7 @@ else
 fi
 
 # Compared by digest rather than by `shasum -c`, which matches on the file name recorded in the
-# .sha256 — a name a locally renamed download ("CodeFlow-3.3.0-arm64 (2).dmg") no longer has.
+# .sha256 — a name a locally renamed download ("CoraFlow-3.3.0-arm64 (2).dmg") no longer has.
 expected="$(awk 'NR==1 {print $1}' "$digest_file")"
 case "$expected" in
 	[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*)
@@ -221,11 +220,16 @@ fi
 previous=""
 trap cleanup EXIT
 
-# Read back rather than echoed from $TAG, which is "latest" when CODEFLOW_DMG supplied its own
+# Read back rather than echoed from $TAG, which is "latest" when CORAFLOW_DMG supplied its own
 # digest and no release was ever resolved. This is also the bundle's own answer to "which version
 # did I just install?", the one Finder's Get Info shows.
 installed="$(defaults read "$dest/Contents/Info" CFBundleShortVersionString 2>/dev/null || true)"
 
 say ""
 say "$APP ${installed:-${TAG#v}} is installed at $dest."
+# Until 4.0.0 the app was CodeFlow.app. It is left where it is: removing an application is the
+# person's call, and the new one moves its data across on its first start either way.
+if [ -d "$PREFIX/CodeFlow.app" ]; then
+	say "The app's previous name, $PREFIX/CodeFlow.app, is still installed: quit it, then delete it."
+fi
 say "Open it from Finder or with: open -a \"$dest\""

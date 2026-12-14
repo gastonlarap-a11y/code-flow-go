@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 )
 
 // A live MQTT connection is **two goroutines**, not one (API-046).

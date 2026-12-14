@@ -83,5 +83,5 @@ func DetectedSummary(detected Detected) string {
 	if len(detected.Findings) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("CodeFlow: %d hallazgo(s) detectados directamente en el cambio, sin modelo.", len(detected.Findings))
+	return fmt.Sprintf("CoraFlow: %d hallazgo(s) detectados directamente en el cambio, sin modelo.", len(detected.Findings))
 }

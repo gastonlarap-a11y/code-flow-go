@@ -22,8 +22,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 )
 
 // Result is one git invocation's outcome. ExitCode is part of it because several operations

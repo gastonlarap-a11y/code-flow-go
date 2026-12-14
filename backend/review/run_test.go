@@ -14,14 +14,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/activity"
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
-	"github.com/gastonlarap-a11y/code-flow/backend/review"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/activity"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/review"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 // The port of ReviewRunTests and ReviewFromLinkTests. The expensive rules live here: a review that

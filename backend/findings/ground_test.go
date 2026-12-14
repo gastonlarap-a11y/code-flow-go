@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
 )
 
 // REVIEW-041: every finding is held against the code it names before anyone reads it.
@@ -237,7 +237,7 @@ func TestWhatGroundingDidIsSaidToTheReader(t *testing.T) {
 		"`null-dereference` en auth/session.go:10 (señala código que el cambio no tocó).", notes[0])
 	assert.Equal(t, "1 hallazgo(s) citan una línea que no se encontró en el archivo y se muestran con la "+
 		"confianza rebajada: `null-dereference` en auth/session.go:5.", notes[1])
-	assert.Equal(t, "CodeFlow: contraste con el código — 1 reubicado(s), 1 con confianza rebajada, 2 descartado(s).",
+	assert.Equal(t, "CoraFlow: contraste con el código — 1 reubicado(s), 1 con confianza rebajada, 2 descartado(s).",
 		grounding.Summary())
 }
 

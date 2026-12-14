@@ -16,9 +16,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/update"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/update"
 )
 
 // ---- the fakes ---------------------------------------------------------------------------------
@@ -88,8 +88,8 @@ func newRelease() *release {
 		status: http.StatusOK,
 		notes:  "## What's new\n\n- Everything.",
 		artefacts: map[string][]byte{
-			"CodeFlow-Setup-9.9.9-x64.exe": []byte("the windows installer, pretend"),
-			"CodeFlow-9.9.9-arm64.dmg":     []byte("the macos disk image, pretend"),
+			"CoraFlow-Setup-9.9.9-x64.exe": []byte("the windows installer, pretend"),
+			"CoraFlow-9.9.9-arm64.dmg":     []byte("the macos disk image, pretend"),
 		},
 		noDigest:   map[string]bool{},
 		digestBody: map[string]string{},
@@ -159,7 +159,7 @@ func (r *release) writeFeed(w http.ResponseWriter) {
 
 	payload := update.Release{
 		TagName:     r.tag,
-		Name:        "CodeFlow " + r.tag,
+		Name:        "CoraFlow " + r.tag,
 		Body:        r.notes,
 		PublishedAt: "2026-09-19T10:00:00Z",
 		Draft:       r.draft,
@@ -381,11 +381,12 @@ func TestAnOlderReleaseIsNotOffered(t *testing.T) {
 // catch that, and neither can an integration test that serves its own feed, so what is asserted is
 // the one fact both depend on.
 //
-// **This moves to `code-flow` at the cutover (§14 D2) and not before**, at which point this test is
-// the reminder that the constant is the decision.
+// The cutover to `code-flow` (§14 D2) was never made; 4.0.0 renamed this repository `coraflow`
+// instead, and GitHub redirects the old name. The constant is still the decision, and this test its
+// reminder.
 func TestTheFeedNamesTheRepositoryTheReleasesArePublishedTo(t *testing.T) {
 	assert.Equal(t,
-		"https://api.github.com/repos/gastonlarap-a11y/code-flow-go/releases/latest",
+		"https://api.github.com/repos/gastonlarap-a11y/coraflow/releases/latest",
 		update.GitHubFeedURL,
 		"the updater must read the repository `.github/workflows/release.yml` publishes to")
 }
@@ -423,7 +424,7 @@ func TestAnUnavailableAnswerCarriesWhyAndTheRunningVersion(t *testing.T) {
 		},
 		"a newer release with nothing for this platform is no-asset": {
 			arrange: func(r *release) {
-				r.artefacts = map[string][]byte{"CodeFlow-9.9.9.tar.gz": []byte("nope")}
+				r.artefacts = map[string][]byte{"CoraFlow-9.9.9.tar.gz": []byte("nope")}
 			},
 			reason: "no-asset",
 		},
@@ -480,7 +481,7 @@ func TestTheFeedIsReadWithTheUsersOwnTokenAndAPinnedAPIVersion(t *testing.T) {
 	assert.Equal(t, "Bearer ghp_the-users-own-token", requests[0].authorization)
 	assert.Equal(t, "application/vnd.github+json", requests[0].accept)
 	assert.Equal(t, "2022-11-28", requests[0].apiVersion)
-	assert.Equal(t, "CodeFlow/3.0.0", requests[0].userAgent)
+	assert.Equal(t, "CoraFlow/3.0.0", requests[0].userAgent)
 
 	assert.Equal(t, []string{"github.com"}, credentials.hosts,
 		"the updater reads the token saved for github.com, whatever else is connected")
@@ -492,18 +493,18 @@ func TestAGitHubReleasePayloadDeserialisesByItsOwnNames(t *testing.T) {
 	var decoded update.Release
 	require.NoError(t, json.Unmarshal([]byte(`{
 		"tag_name": "v9.9.9",
-		"name": "CodeFlow 9.9.9",
+		"name": "CoraFlow 9.9.9",
 		"body": "notes",
 		"published_at": "2026-09-19T10:00:00Z",
 		"draft": false,
 		"prerelease": true,
 		"assets": [
-			{"name": "CodeFlow-9.9.9-arm64.dmg", "browser_download_url": "https://example.test/dmg", "size": 12345}
+			{"name": "CoraFlow-9.9.9-arm64.dmg", "browser_download_url": "https://example.test/dmg", "size": 12345}
 		]
 	}`), &decoded))
 
 	assert.Equal(t, "v9.9.9", decoded.TagName)
-	assert.Equal(t, "CodeFlow 9.9.9", decoded.Name)
+	assert.Equal(t, "CoraFlow 9.9.9", decoded.Name)
 	assert.Equal(t, "notes", decoded.Body)
 	assert.Equal(t, "2026-09-19T10:00:00Z", decoded.PublishedAt)
 	assert.False(t, decoded.Draft)
@@ -672,7 +673,7 @@ func TestTheDigestIsReadFromTheReleaseRatherThanFromTheCaller(t *testing.T) {
 	t.Cleanup(impostor.Close)
 
 	_, err := harness.invoke(t, "update_download",
-		map[string]any{"assetUrl": impostor.URL + "/CodeFlow.exe", "assetName": found.AssetName})
+		map[string]any{"assetUrl": impostor.URL + "/CoraFlow.exe", "assetName": found.AssetName})
 
 	require.Error(t, err)
 	assert.ErrorIs(t, err, update.ErrUnverified)
@@ -760,8 +761,8 @@ func TestALargerDownloadReportsMoreThanOnce(t *testing.T) {
 		big[i] = byte(i)
 	}
 	feed.artefacts = map[string][]byte{
-		"CodeFlow-Setup-9.9.9-x64.exe": big,
-		"CodeFlow-9.9.9-arm64.dmg":     big,
+		"CoraFlow-Setup-9.9.9-x64.exe": big,
+		"CoraFlow-9.9.9-arm64.dmg":     big,
 	}
 	harness := newHarness(t, "3.0.0", feed, goodCredentials())
 	found := harness.check(t)

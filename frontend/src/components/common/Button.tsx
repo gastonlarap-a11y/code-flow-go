@@ -13,7 +13,7 @@ type NativeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "classNam
  * are enforced by a test. The element itself is `@galarap/ui`'s `Button`, drawn with those classes —
  * see `lib/ui/kitControls.ts`.
  *
- * The in-flight spinner is CodeFlow's, not the kit's `loading`: the kit adds a spinner beside the
+ * The in-flight spinner is CoraFlow's, not the kit's `loading`: the kit adds a spinner beside the
  * label and the button widens while it runs; here it takes the icon's place.
  *
  * `children` is required and is the visible label. A button that shows only an icon is a different

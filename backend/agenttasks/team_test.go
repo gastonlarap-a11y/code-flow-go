@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
 )
 
 const diamondPlan = `{"summary":"Model first, then the two sides, then the wiring.","items":[

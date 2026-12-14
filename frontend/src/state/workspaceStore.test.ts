@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { Project, Workspace } from "../types/domain";
 
 // The sidecar is the only thing this store talks to, so mocking `lib/ipc/commands` is what makes
-// it testable at all under `environment: "node"` — the real module reaches `window.codeflow`
+// it testable at all under `environment: "node"` — the real module reaches `window.coraflow`
 // through `lib/bridge/host`, and there is no `window` here.
 vi.mock("../lib/ipc/commands", () => ({
   updateWorkspaceGitIdentity: vi.fn(() => Promise.resolve()),
@@ -104,12 +104,12 @@ describe("loadWorkspaces", () => {
     // The only caller is `void loadWorkspaces()` in an effect, so a rejection escaping this function
     // reaches nothing — which is how one backend failure turned into three separate "the button does
     // nothing" reports. It must settle, and it must say so.
-    vi.mocked(api.listWorkspaces).mockRejectedValueOnce(new Error("the CodeFlow core is not running"));
+    vi.mocked(api.listWorkspaces).mockRejectedValueOnce(new Error("the CoraFlow core is not running"));
 
     await expect(useWorkspaceStore.getState().loadWorkspaces()).resolves.toBeUndefined();
 
     expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toContain("the CodeFlow core is not running");
+    expect(toasts[0]).toContain("the CoraFlow core is not running");
   });
 
   test("a failed load clears the loading flag and leaves no active workspace", async () => {

@@ -19,7 +19,7 @@ const COLORS = {
 };
 
 /**
- * Base UI hides a toast past its provider's `limit` (three by default). CodeFlow never did: every
+ * Base UI hides a toast past its provider's `limit` (three by default). CoraFlow never did: every
  * toast stays until it expires or is closed.
  */
 const NO_LIMIT = Number.MAX_SAFE_INTEGER;
@@ -57,7 +57,7 @@ function ToastItem({ toast }: { toast: ToastObject<object> }) {
             onClick={() => copy(message)}
           />
         )}
-        {/* CodeFlow's own button rather than the kit's `ToastClose`, which Base UI keeps out of the
+        {/* CoraFlow's own button rather than the kit's `ToastClose`, which Base UI keeps out of the
             accessibility tree until the stack is hovered or focused: this one was always reachable. */}
         <IconButton label="common.close" icon={X} className="-mr-1 -mt-1 shrink-0" onClick={() => toastManager.close(toast.id)} />
       </ToastContent>
@@ -65,7 +65,7 @@ function ToastItem({ toast }: { toast: ToastObject<object> }) {
   );
 }
 
-/** Oldest at the top, newest at the bottom, as CodeFlow always stacked them; Base UI lists the newest first. */
+/** Oldest at the top, newest at the bottom, as CoraFlow always stacked them; Base UI lists the newest first. */
 function ToastStack() {
   const { toasts } = useToast();
   return [...toasts].reverse().map((toast) => <ToastItem key={toast.id} toast={toast} />);

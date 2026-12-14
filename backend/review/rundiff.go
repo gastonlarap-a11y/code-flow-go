@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 )
 
 // The change a saved review judged, for reading its findings where they are (REVIEW-049).

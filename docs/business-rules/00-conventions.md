@@ -5,7 +5,7 @@ How to read and how to extend the business-rules inventory. Every other document
 
 ## What this inventory is
 
-**This is the specification of CodeFlow's behaviour** — the only one the application has.
+**This is the specification of CoraFlow's behaviour** — the only one the application has.
 `backend/` and `frontend/` are the implementation that must satisfy it. The documents describe
 **behaviour, not implementation strategy**: how a rule is achieved in Go is the code's business, not
 this inventory's.
@@ -71,7 +71,7 @@ once written — later documents reference them.
 | `UNVERIFIED` | The path compiles but has never been executed against a real external system. Port it, but do not treat it as proven behaviour. | `90-ambiguities.md` |
 | `AMBIGUOUS-####` | The source does not determine the behaviour. A decision is required before porting. **Never resolved by guessing.** | `90-ambiguities.md` |
 | `BUG-####` | Defect in CodeFlow 1.7.2. Documented, **not fixed** — the frontend may depend on it. Always states the suspected-correct behaviour for context. | `91-known-bugs.md` |
-| `DIVERGENCE` | Deliberate departure from what a reader would expect, which must be preserved (hooks never firing, the watcher not being a plain debounce, `C:\CodeFlow`). Not a bug — a "do not investigate this" flag. | — |
+| `DIVERGENCE` | Deliberate departure from what a reader would expect, which must be preserved (hooks never firing, the watcher not being a plain debounce, `C:\CoraFlow`). Not a bug — a "do not investigate this" flag. | — |
 | `VERBATIM` | Content transcribed byte-for-byte that must never be rewritten (prompts, regexes, keychain keys, the review markdown format). | `13-cross-language-contracts.md` where it crosses languages |
 | `DEAD` | Registered command with zero call sites. One known instance: `debug_is_running`. | `01-ipc-surface.md` |
 

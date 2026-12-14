@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"io"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // maxPendingBytes is how much of a progress bar's redrawing passes before its latest drawing is

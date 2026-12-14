@@ -54,7 +54,7 @@ Nombre poco descriptivo.
 🎯 Confianza: 40
 
 ---
-🤖 Generado por CodeFlow`;
+🤖 Generado por CoraFlow`;
 
 describe("parseAnalysis", () => {
   test("reads a whole review into findings, summary, grades and footer", () => {
@@ -63,7 +63,7 @@ describe("parseAnalysis", () => {
     expect(parsed.findings).toHaveLength(2);
     expect(parsed.summary).toBe("Resumen breve del cambio.");
     expect(parsed.grades).toEqual({ reliability: "B", security: "C", maintainability: "A" });
-    expect(parsed.footer).toBe("🤖 Generado por CodeFlow");
+    expect(parsed.footer).toBe("🤖 Generado por CoraFlow");
   });
 
   test("the first finding keeps every field the prompt asked for", () => {

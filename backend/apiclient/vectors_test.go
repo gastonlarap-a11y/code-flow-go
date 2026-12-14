@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/testvectors"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/testvectors"
 )
 
 // The twelve cases of `http.vectors.json`, consumed unchanged.

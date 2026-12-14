@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 // Resolving a pasted pull-request link (REVIEW-007).

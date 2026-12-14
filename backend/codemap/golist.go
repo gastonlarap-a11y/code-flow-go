@@ -9,7 +9,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // Listing a Go module's packages (CODEMAP-003).

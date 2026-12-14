@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
 )
 
 // An agent console's state is inferred from its output (AGT-004): quiet inside a command reads as
@@ -69,14 +69,14 @@ type hookEvent struct {
 // SessionEnv names the variable an agent console's shell carries: the folder its agent reports
 // into. The agent's CLI inherits it and so does every tool server that CLI starts, which is how a
 // tool called from a console finds that console.
-const SessionEnv = "CODEFLOW_AGENT_DIR"
+const SessionEnv = "CORAFLOW_AGENT_DIR"
 
 // What an agent can declare about itself through its tools (AGT-022). They travel as events of the
 // same folder the hooks write into, under names no CLI's hooks use.
 const (
-	eventTaskDone = "CodeFlowTaskDone"
-	eventAskUser  = "CodeFlowAskUser"
-	eventNotify   = "CodeFlowNotify"
+	eventTaskDone = "CoraFlowTaskDone"
+	eventAskUser  = "CoraFlowAskUser"
+	eventNotify   = "CoraFlowNotify"
 
 	// noteLimit bounds what an agent may say in one declaration, in bytes. It is shown in a list
 	// row and a tooltip; an agent that has more to say says it in its console.
@@ -106,7 +106,7 @@ func Declare(dir string, what Declaration, note string) error {
 }
 
 // errNoConsole is what a declaration answers outside an agent console.
-var errNoConsole = errors.New("not running in a CodeFlow agent console")
+var errNoConsole = errors.New("not running in a CoraFlow agent console")
 
 // BaseFollower keeps the worktree a console runs in up with the branch it was made from, and
 // returns what the agent should be told about it — "" when nothing (AGT-041).

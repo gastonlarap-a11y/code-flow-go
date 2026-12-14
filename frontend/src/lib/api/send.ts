@@ -149,7 +149,7 @@ export function buildImplicitHeaders(req: ResolvedRequest): [string, string][] {
   const calculated = "<calculated when the request is sent>";
   const candidates: [string, string][] = [
     ["Host", authorityOf(req.url) || calculated],
-    ["User-Agent", "CodeFlow"],
+    ["User-Agent", "CoraFlow"],
     ["Accept", "*/*"],
     // Must mirror `ADVERTISED_ENCODINGS` in `HttpSend.cs`.
     ["Accept-Encoding", "gzip, br, deflate"],

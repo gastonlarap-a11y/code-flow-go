@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
 	"github.com/google/uuid"
 )
 

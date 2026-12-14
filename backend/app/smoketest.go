@@ -10,9 +10,9 @@ import (
 
 	"github.com/charmbracelet/x/xpty"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
 )
 
 // smokeTimeout caps the whole run. The probes talk to the filesystem and spawn a process, both of
@@ -32,7 +32,7 @@ type Probe struct {
 // It exists because the interesting failures of a desktop application are environmental, not
 // logical: a native library that will not load, a git that is not on PATH, a PTY the OS refuses.
 // None of them shows up in a unit test on a developer's machine, and all of them turn into "the
-// app opens and does nothing" for the user. `CodeFlow --smoke-test` gives CI and a support session
+// app opens and does nothing" for the user. `CoraFlow --smoke-test` gives CI and a support session
 // one command that answers "is this binary viable here?".
 //
 // Output goes to stdout in a fixed shape so a human and a workflow read the same thing.
@@ -109,14 +109,14 @@ func probeParser(ctx context.Context) error {
 // In a temp directory, never `{base}`: a smoke test that touched the user's real database would be
 // the one command guaranteed to run on a machine where something is already wrong.
 func probeStorage(ctx context.Context) error {
-	dir, err := os.MkdirTemp("", "codeflow-smoke-db-")
+	dir, err := os.MkdirTemp("", "coraflow-smoke-db-")
 	if err != nil {
 		return fmt.Errorf("create a temp directory: %w", err)
 	}
 	// Ignored: a temp directory left behind costs nothing and the probe's verdict is what matters.
 	defer func() { _ = os.RemoveAll(dir) }()
 
-	db, err := storage.Open(ctx, filepath.Join(dir, "codeflow.db"))
+	db, err := storage.Open(ctx, filepath.Join(dir, "coraflow.db"))
 	if err != nil {
 		return fmt.Errorf("open a database: %w", err)
 	}
@@ -153,7 +153,7 @@ func probePTY(ctx context.Context) error {
 }
 
 func probeGit(ctx context.Context) error {
-	dir, err := os.MkdirTemp("", "codeflow-smoke-git-")
+	dir, err := os.MkdirTemp("", "coraflow-smoke-git-")
 	if err != nil {
 		return fmt.Errorf("create a temp directory: %w", err)
 	}

@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
 )
 
 // A `{{MARKER}}` in a prompt file is filled by the code that composes the prompt, and nothing but

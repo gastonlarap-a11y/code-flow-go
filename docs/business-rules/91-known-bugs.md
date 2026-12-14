@@ -104,7 +104,7 @@ user-visible impact, not a field from the source.
 ## Not bugs, deliberately
 
 Twenty-two `DIVERGENCE-*` markers record behaviour that *looks* wrong and must be preserved
-anyway — hooks never firing, the watcher not being a debounce, `C:\CodeFlow`, the Windows
+anyway — hooks never firing, the watcher not being a debounce, `C:\CoraFlow`, the Windows
 terminal refusing to fall back to PowerShell, ADO votes not being unified with GitHub review
 events, and the rest. They live in their owning documents rather than here, precisely so nobody
 reads this file and "fixes" one of them. `00-conventions.md` explains the distinction.

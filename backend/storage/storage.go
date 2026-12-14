@@ -1,4 +1,4 @@
-// Package storage owns the one SQLite file CodeFlow ever opens.
+// Package storage owns the one SQLite file CoraFlow ever opens.
 //
 // Two decisions from 2.x are carried over unchanged because the whole application is built on
 // them (STORE-001):

@@ -31,11 +31,11 @@ includes:
     optional: true
 
 vars:
-  APP_NAME: CodeFlow
+  APP_NAME: CoraFlow
   BIN_DIR: bin
   # `go build -o <name>` writes exactly `<name>`: unlike a bare `go build`, an explicit output path
-  # gets no `.exe` added on Windows. So the binary was called `CodeFlow`, while `package:win` and
-  # the release workflow's smoke test both looked for `CodeFlow.exe` — the installer step failed on
+  # gets no `.exe` added on Windows. So the binary was called `CoraFlow`, while `package:win` and
+  # the release workflow's smoke test both looked for `CoraFlow.exe` — the installer step failed on
   # a file that had never been written under that name.
   EXE: '{{if eq OS "windows"}}.exe{{end}}'
   # The single source of truth for the version at build time. The CI gate additionally requires
@@ -247,7 +247,7 @@ tasks:
   # itself as an update forever.
 
   package:mac:
-    desc: Build bin/CodeFlow.app (arm64, ad-hoc signed).
+    desc: Build bin/CoraFlow.app (arm64, ad-hoc signed).
     deps: [build]
     cmds:
       - task: darwin:create:app:bundle
@@ -256,7 +256,7 @@ tasks:
       # copies it in. macOS resolves an app icon from the asset catalog **before** the
       # `CFBundleIconFile` in Info.plist, so the bundle showed a W however correct `icons.icns` was.
       #
-      # Removed rather than regenerated: there is no CodeFlow `.icon` source to build a catalog
+      # Removed rather than regenerated: there is no CoraFlow `.icon` source to build a catalog
       # from, and 2.7.1 shipped an `.icns` and nothing else. `wails3 generate icons` rewrites the
       # `.icns` from `build/appicon.png` but leaves the catalog untouched, which is how this
       # survived a regeneration.
@@ -276,7 +276,7 @@ tasks:
       - codesign --force --deep --sign - "{{.BIN_DIR}}/{{.APP_NAME}}.app"
 
   package:mac:dmg:
-    desc: Build the published disk image, CodeFlow-{{.VERSION}}-arm64.dmg.
+    desc: Build the published disk image, CoraFlow-{{.VERSION}}-arm64.dmg.
     deps: [package:mac]
     cmds:
       - task: darwin:create:dmg
@@ -295,7 +295,7 @@ tasks:
       # *there*. Invoked from the repository root it would write three levels above the repository.
       #
       # The binary's path is absolute and backslashed: `ROOT_DIR` on Windows already uses
-      # backslashes, and appending `/bin/...` produced `D:\a\repo/bin/CodeFlow.exe`, which NSIS
+      # backslashes, and appending `/bin/...` produced `D:\a\repo/bin/CoraFlow.exe`, which NSIS
       # answered with `File: ... -> no files found` for a file that was right there. It is quoted
       # because go-task runs commands through a POSIX shell, where an unquoted `\` escapes the next
       # character — that is what turned `build\windows\nsis\project.nsi` into

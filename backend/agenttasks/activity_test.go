@@ -6,9 +6,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
 )
 
 // TASK-029: a finished turn says which tools it called and how many files it read under where it

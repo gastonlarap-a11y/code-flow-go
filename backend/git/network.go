@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 )
 
 // Clone, fetch, pull and push (GIT-034).

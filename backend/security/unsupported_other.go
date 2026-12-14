@@ -10,7 +10,7 @@ package security
 // credentials on a platform it does not ship for is a smaller problem than one that stores them
 // badly.
 //
-// CodeFlow ships for macOS and Windows. This file exists so the package builds on a Linux CI
+// CoraFlow ships for macOS and Windows. This file exists so the package builds on a Linux CI
 // runner and so `go vet ./...` covers it.
 func osBackend() backend { return unsupportedBackend{} }
 

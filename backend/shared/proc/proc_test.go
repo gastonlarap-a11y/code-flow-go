@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -34,7 +34,7 @@ func TestEnvironmentReplacesPath(t *testing.T) {
 // SEC-007. The signature is the enforcement — there is no parameter that could carry a token — and
 // this is the assertion that nothing sneaks one in some other way.
 func TestEnvironmentAddsNothingOfItsOwn(t *testing.T) {
-	t.Setenv("CODEFLOW_TEST_MARKER", "inherited")
+	t.Setenv("CORAFLOW_TEST_MARKER", "inherited")
 
 	before := map[string]bool{}
 	for _, entry := range os.Environ() {
@@ -87,12 +87,12 @@ func TestDecodeLossyUTF8(t *testing.T) {
 }
 
 func TestCommandRunsAndReportsItsOutput(t *testing.T) {
-	name, args := shellCommand("echo codeflow")
+	name, args := shellCommand("echo coraflow")
 
 	out, err := proc.Command(t.Context(), name, args...).Output()
 
 	require.NoError(t, err)
-	assert.Equal(t, "codeflow", strings.TrimSpace(proc.DecodeLossyUTF8(out)))
+	assert.Equal(t, "coraflow", strings.TrimSpace(proc.DecodeLossyUTF8(out)))
 }
 
 func TestCommandSurfacesANonZeroExit(t *testing.T) {

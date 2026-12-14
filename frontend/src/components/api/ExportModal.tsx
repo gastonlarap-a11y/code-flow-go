@@ -20,7 +20,7 @@ type Format = "postman" | "codeflow" | "openapi";
 /** Extension per format, so the save dialog opens on a name the target tool will recognise. */
 const SUFFIX: Record<Format, string> = {
   postman: "postman_collection.json",
-  codeflow: "codeflow-api.json",
+  codeflow: "coraflow-api.json",
   openapi: "openapi.json",
 };
 
@@ -99,7 +99,7 @@ export function ExportModal({ collectionId, onClose }: { collectionId: string; o
             ariaLabel={t("api.export.format")}
             options={[
               { value: "postman", label: t("api.export.postman") },
-              { value: "codeflow", label: t("api.export.codeflow") },
+              { value: "codeflow", label: t("api.export.coraflow") },
               { value: "openapi", label: t("api.export.openapi") },
             ]}
           />

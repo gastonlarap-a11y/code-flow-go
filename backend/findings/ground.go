@@ -171,7 +171,7 @@ func (g Grounding) Summary() string {
 	if g.Relocated == 0 && len(g.Doubted) == 0 && len(g.Discarded) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("CodeFlow: contraste con el código — %d reubicado(s), %d con confianza rebajada, %d descartado(s).",
+	return fmt.Sprintf("CoraFlow: contraste con el código — %d reubicado(s), %d con confianza rebajada, %d descartado(s).",
 		g.Relocated, len(g.Doubted), len(g.Discarded))
 }
 

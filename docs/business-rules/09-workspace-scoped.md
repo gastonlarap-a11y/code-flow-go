@@ -196,12 +196,12 @@ one row per workspace.
 ### `default_clone_dir` uses the Windows-only base path
 **Implementation**: `backend/workspaces/models.go`, `backend/workspaces/store.go`
 **Behaviour**: `default_clone_dir` returns `AppPaths`()`, which is `base_dir().join("repos")`.
-`base_dir()` is the hardcoded literal `C:\CodeFlow` on Windows, and `$HOME/CodeFlow` on every
-other OS. So on Windows, cloning defaults under `C:\CodeFlow\repos\<name>` regardless of which
+`base_dir()` is the hardcoded literal `C:\CoraFlow` on Windows, and `$HOME/CoraFlow` on every
+other OS. So on Windows, cloning defaults under `C:\CoraFlow\repos\<name>` regardless of which
 drive/user profile the app itself is installed under.
-**Markers**: `DIVERGENCE-WS-a` — this is the canonical `C:\CodeFlow` divergence named in
+**Markers**: `DIVERGENCE-WS-a` — this is the canonical `C:\CoraFlow` divergence named in
 `00-conventions.md`'s marker table. Preserve the hardcoded Windows path as-is; it is deliberate,
-not a bug, and the whole persisted-state tree (`codeflow.db`, `workspaces/`, `repos/`) is rooted
+not a bug, and the whole persisted-state tree (`coraflow.db`, `workspaces/`, `repos/`) is rooted
 there.
 
 ### WS-011 Each workspace remembers where its clones go
@@ -223,7 +223,7 @@ deleted (WS-004 has no per-key cleanup); a stale key is never read again.
 **Behaviour**: written here, not ported. A workspace registers folders outside its repositories —
 architecture notes, a repository of templates, a sibling repository — that its agents are handed by
 themselves (AGT-028). Each has a path, a line saying what it is for, whether an agent may change it
-(off by default) and whether it is on. CodeFlow knows nothing about what a folder holds: the line
+(off by default) and whether it is on. CoraFlow knows nothing about what a folder holds: the line
 the person writes is the only thing an agent is told about it.
 
 | Command | Params | Returns |
@@ -285,7 +285,9 @@ machine or handed to someone else, and setting a workspace up meant typing it in
 `path` is a full path the person chose in a save or an open dialog; a relative one is refused. The
 file is written `0600`: instructions are the person's own.
 
-**The file** is JSON, marked by `"codeflow_workspace_config": 1`:
+**The file** is JSON, marked by `"coraflow_workspace_config": 1`. A file exported before 4.0.0
+renamed the app carries `"codeflow_workspace_config"` instead, and is read the same way; only the
+new mark is written:
 
 | Field | What | Stored as |
 |---|---|---|
@@ -333,9 +335,9 @@ this one only in part — a folder that does not exist here, a skill that is not
 `pipelines_created`, `pipelines_updated`, `folders_created`, `folders_updated`, `skills_installed`
 (names) and `skipped` (`{ kind, name, reason }`, `kind` one of `agent`, `pipeline`,
 `context_folder`, `skill`). Every list is `[]` when empty.
-**Edge cases**: a file that is not JSON, or JSON without the marker, is refused as *not a CodeFlow
+**Edge cases**: a file that is not JSON, or JSON without the marker, is refused as *not a CoraFlow
 workspace configuration*; one whose marker is higher than this build's, as *written by a newer
-CodeFlow* — neither changes anything. A file over 1 MiB is not one. The import is not one
+CoraFlow* — neither changes anything. A file over 1 MiB is not one. The import is not one
 transaction: it spans two stores, and a failure of the database itself part-way (not a refused
 entry) leaves what was applied before it. A context step whose folder does not exist on this
 machine is stored as written and fails when it runs, as one typed in would.
@@ -563,7 +565,7 @@ args, env, enabled`.
   `\"` and `\\` escape inside double quotes; a backslash elsewhere is literal, so a Windows path
   survives). A line without quotes splits exactly as before — no migration.
 - `upsert_workspace_mcp` refuses the name `codemap` (any case, trimmed) with
-  `ErrReservedMCPName`: CodeFlow hands its own code map under that name (AGT-018), and a server
+  `ErrReservedMCPName`: CoraFlow hands its own code map under that name (AGT-018), and a server
   called the same used to be saved and then silently left out. The settings editor shows the
   refusal on the row, and saves a row once typing pauses (500 ms) rather than on every keystroke.
 
@@ -845,7 +847,7 @@ tests are accounted for there.
 | Marker | Where | Summary |
 |---|---|---|
 | `AMBIGUOUS-WS-a` | WS-003 | Whether `move_project_to_workspace` can succeed with a nonexistent `workspace_id` depends on FK-enforcement state not determinable from `src/CodeFlow.App/Workspaces/WorkspaceCommands.cs`/`src/CodeFlow.App/Activity/ActivityLogStore.cs` alone. |
-| `DIVERGENCE-WS-a` | `default_clone_dir` | Hardcoded `C:\CodeFlow` on Windows — the canonical divergence named in `00-conventions.md`; preserve, do not "fix". |
+| `DIVERGENCE-WS-a` | `default_clone_dir` | Hardcoded `C:\CoraFlow` on Windows — the canonical divergence named in `00-conventions.md`; preserve, do not "fix". |
 | `DIVERGENCE` (unnumbered, local to WS-005) | WS-005 | The `cmd /C npx` shim on Windows is deliberate; preserve exactly. |
 | ~~`BUG-WS-a`~~ **CLOSED** | Skills subsystem | `remove_workspace_skill` deleted the DB row before the filesystem removal and swallowed the latter's error, silently orphaning a folder that then blocked reuse of its name. Closed: folder first, failure propagated, missing folder idempotent. See `91-known-bugs.md`. |
 | ~~`BUG-WS-b`~~ **CLOSED** | Skills subsystem | `install_workspace_skill` had no existing-skill guard (unlike `create_custom_skill`/`import_skill_from_folder`), so re-installing the same name created a duplicate `workspace_skills` row over one shared folder. Closed with the identical guard, run before npx. See `91-known-bugs.md`. |

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <!--
-    The tray's own cut of the mark, not a scaled copy of `icon.svg`.
+    The tray's own mark, drawn for 32px: the app icon (`build/appicon.png`) is a picture, not a glyph.
     Two bars instead of three and a single spark, both fatter: at 32px — the only size this is ever
     seen at — the third bar and the small spark collapse into noise. The field is kept because a
     tray icon sits on a menu bar of unknown colour, where an unbacked white bar disappears.

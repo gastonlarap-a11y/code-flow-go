@@ -42,18 +42,18 @@ const (
 	PromptReviewLevelUltra        = "REVIEW_LEVEL_ULTRA"
 	PromptReviewLevelUltraNoClone = "REVIEW_LEVEL_ULTRA_NO_CLONE"
 
-	// The output contracts are CodeFlow's, not the user's: appended after an editable standard and
+	// The output contracts are CoraFlow's, not the user's: appended after an editable standard and
 	// never seeded into a row, so a parser and the text that feeds it always change together.
 	PromptOutputFindingsJSON     = "OUTPUT_CONTRACT_FINDINGS"
 	PromptOutputFindingsMarkdown = "OUTPUT_FORMAT_FINDINGS_MARKDOWN"
 	// PromptOutputPreviousJSON is added to the findings contract on a re-review (REVIEW-045).
 	PromptOutputPreviousJSON = "OUTPUT_CONTRACT_PREVIOUS"
 
-	// PromptReviewVerifier is the second reviewer's whole brief (REVIEW-042). CodeFlow's too.
+	// PromptReviewVerifier is the second reviewer's whole brief (REVIEW-042). CoraFlow's too.
 	PromptReviewVerifier = "REVIEW_VERIFIER"
 	// PromptReviewWorker is appended to the standard for a reviewer that has one part of a large
 	// pull request; PromptReviewCrossFile is the whole brief of the one that reads across the
-	// parts (REVIEW-050). CodeFlow's as well.
+	// parts (REVIEW-050). CoraFlow's as well.
 	PromptReviewWorker    = "REVIEW_WORKER"
 	PromptReviewCrossFile = "REVIEW_CROSSFILE"
 	// PromptReviewLanguage is appended last to a judging prompt that is not to answer in Spanish
@@ -107,7 +107,7 @@ func Digest(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// formerDefaults are the digests of prompts CodeFlow shipped in earlier versions.
+// formerDefaults are the digests of prompts CoraFlow shipped in earlier versions.
 //
 // The problem they solve: a workspace's `review_standard` row is seeded with the built-in default
 // when the workspace is created. When a release improves that default, every workspace that never

@@ -13,15 +13,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func open(t *testing.T) *storage.DB {
 	t.Helper()
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "coraflow.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	return db
@@ -136,7 +136,7 @@ func TestPragmasAreInForce(t *testing.T) {
 // Running the whole procedure on every launch is the design (STORE-002); this is the assertion
 // that it is safe.
 func TestMigrationsAreIdempotent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "codeflow.db")
+	path := filepath.Join(t.TempDir(), "coraflow.db")
 
 	first, err := storage.Open(t.Context(), path)
 	require.NoError(t, err)
@@ -292,7 +292,7 @@ func TestConcurrentReadsAndWritesAreSerialised(t *testing.T) {
 }
 
 func TestClosedDatabaseIsReportedRatherThanPanicking(t *testing.T) {
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "coraflow.db"))
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 	assert.NoError(t, db.Close(), "closing twice is what a shutdown race looks like")
@@ -315,7 +315,7 @@ func promptOf(t *testing.T, db *storage.DB, workspaceID, kind string) string {
 }
 
 func TestBackfillSeedsBothPromptsForEveryWorkspace(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "codeflow.db")
+	path := filepath.Join(t.TempDir(), "coraflow.db")
 	db, err := storage.Open(t.Context(), path)
 	require.NoError(t, err)
 
@@ -338,7 +338,7 @@ func TestBackfillSeedsBothPromptsForEveryWorkspace(t *testing.T) {
 // The point of SeededPromptHistory: an improvement to a built-in default must reach the people who
 // never edited it, and must never touch the people who did.
 func TestBackfillNeverOverwritesTheUsersOwnText(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "codeflow.db")
+	path := filepath.Join(t.TempDir(), "coraflow.db")
 	db, err := storage.Open(t.Context(), path)
 	require.NoError(t, err)
 
@@ -364,7 +364,7 @@ func TestBackfillNeverOverwritesTheUsersOwnText(t *testing.T) {
 // A workspace created before the api_* tables were workspace-scoped needs a Globals row; without
 // one the environment picker has a hole it cannot fill.
 func TestEveryWorkspaceGetsExactlyOneGlobalsEnvironment(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "codeflow.db")
+	path := filepath.Join(t.TempDir(), "coraflow.db")
 	db, err := storage.Open(t.Context(), path)
 	require.NoError(t, err)
 
@@ -408,7 +408,7 @@ func TestEveryWorkspaceGetsExactlyOneGlobalsEnvironment(t *testing.T) {
 // A database from before pipelines has the two agent tables without what they keep on them; the
 // batch's CREATE IF NOT EXISTS does not touch a table that exists, so a guarded step must.
 func TestADatabaseFromBeforePipelinesGainsTheirColumns(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "codeflow.db")
+	path := filepath.Join(t.TempDir(), "coraflow.db")
 	before, err := storage.Open(t.Context(), path)
 	require.NoError(t, err)
 	require.NoError(t, before.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
@@ -440,7 +440,7 @@ func TestADatabaseFromBeforePipelinesGainsTheirColumns(t *testing.T) {
 // TASK-034: a database from before a turn could be asked for an effort gains the two columns, and
 // what is in it reads as the engine's own default — which is what every turn before this ran at.
 func TestADatabaseFromBeforeEffortGainsItsColumns(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "codeflow.db")
+	path := filepath.Join(t.TempDir(), "coraflow.db")
 	before, err := storage.Open(t.Context(), path)
 	require.NoError(t, err)
 	require.NoError(t, before.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
@@ -477,7 +477,7 @@ func TestADatabaseFromBeforeEffortGainsItsColumns(t *testing.T) {
 // TASK-041: a database from before a turn kept what the person said gains the column, and the
 // turns in it read as begun by nobody — what they were told stays where it was, in their prompt.
 func TestADatabaseFromBeforeATurnKeptWhatWasSaidGainsItsColumn(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "codeflow.db")
+	path := filepath.Join(t.TempDir(), "coraflow.db")
 	before, err := storage.Open(t.Context(), path)
 	require.NoError(t, err)
 	require.NoError(t, before.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
@@ -514,20 +514,20 @@ func TestADatabaseFromBeforeATurnKeptWhatWasSaidGainsItsColumn(t *testing.T) {
 // The drop-in proof. Opening a real 2.7.1 database with the Go layer must leave its schema
 // untouched — every migration guard has to recognise that it already ran.
 //
-// Env-gated because it needs a real database: set CODEFLOW_TEST_DB to a *copy* of one. It is
+// Env-gated because it needs a real database: set CORAFLOW_TEST_DB to a *copy* of one. It is
 // never pointed at a live install, which is why the variable takes a path instead of defaulting
 // to ~/CodeFlow.
 func TestOpeningARealTwoSevenOneDatabaseChangesNothing(t *testing.T) {
-	source := os.Getenv("CODEFLOW_TEST_DB")
+	source := os.Getenv("CORAFLOW_TEST_DB")
 	if source == "" {
-		t.Skip("set CODEFLOW_TEST_DB to a copy of a real 2.7.1 codeflow.db")
+		t.Skip("set CORAFLOW_TEST_DB to a copy of a real 2.7.1 codeflow.db")
 	}
 
 	// The -wal and -shm siblings travel with it, and that is not a detail. A live 2.7.x install
 	// keeps a great deal in the write-ahead log — on the database this was first run against, the
 	// bare .db file did not even contain the `workspaces` table. Copying without them tests an
 	// almost-empty database and proves nothing.
-	path := filepath.Join(t.TempDir(), "codeflow.db")
+	path := filepath.Join(t.TempDir(), "coraflow.db")
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		data, err := os.ReadFile(source + suffix)
 		if err != nil {
@@ -567,7 +567,7 @@ func TestOpeningARealTwoSevenOneDatabaseChangesNothing(t *testing.T) {
 // board a workspace's tickets came from, the ticket review's methodology and its settings — and
 // nothing else is touched.
 func TestTheWorkItemsAreDroppedFromADatabaseThatHadThem(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "codeflow.db")
+	path := filepath.Join(t.TempDir(), "coraflow.db")
 	db, err := storage.Open(t.Context(), path)
 	require.NoError(t, err)
 

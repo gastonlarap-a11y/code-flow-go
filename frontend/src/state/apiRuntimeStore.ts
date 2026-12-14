@@ -16,7 +16,7 @@ import type {
  *
  * **Nothing here is persisted, ever.** A response body can be 50 MB and a chatty MQTT topic
  * produces thousands of frames a minute; both belong to the session that produced them, and
- * writing them to the DB would turn `codeflow.db` into a log file. `apiStore` holds the state
+ * writing them to the DB would turn `coraflow.db` into a log file. `apiStore` holds the state
  * that survives a restart — this one holds the state that shouldn't.
  *
  * Keyed by *tab* id rather than request id, because the same saved request can be open in two

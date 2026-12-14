@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"runtime/debug"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
 )
 
 // Service is the only type bound to the frontend. Its single method is what the renderer's
 // host.ts calls through Call.ByName:
 //
-//	github.com/gastonlarap-a11y/code-flow/backend/bridge.Service.Invoke
+//	github.com/gastonlarap-a11y/coraflow/backend/bridge.Service.Invoke
 //
 // That fully-qualified name is <package path>.<type>.<method>, built by Wails' bindings.go. It is
 // a string in two places — here and in host.ts — so a Go test asserts the FQN resolves (§9.4).

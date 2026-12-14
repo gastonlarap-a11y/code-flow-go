@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/protected"
 )
 
 // AgentPreview is what launching a console with its context would type and hand it (AGT-020),
@@ -20,7 +20,7 @@ type AgentPreview struct {
 	// them: Codex's command line, Antigravity's file in the repository.
 	SkippedServers []string `json:"skipped_servers"`
 	// ServersBlocked is the folder that keeps an Antigravity console from being handed any server
-	// — one the repository tracks, or one CodeFlow did not write — "" when nothing does.
+	// — one the repository tracks, or one CoraFlow did not write — "" when nothing does.
 	ServersBlocked string `json:"servers_blocked"`
 	// Instructions says whether the workspace's console instructions go along.
 	Instructions bool `json:"instructions"`
@@ -32,7 +32,7 @@ type AgentPreview struct {
 	ContextFolders []PreviewFolder `json:"context_folders"`
 	// ProtectedCommands are what the console is held to, as patterns: a commit and a push first
 	// (AGT-039), then the workspace's protected commands (AGT-030). ProtectedEnforced: its settings ask the person before one runs; false when it
-	// is only told — Codex, or a Claude console that does not carry CodeFlow's settings.
+	// is only told — Codex, or a Claude console that does not carry CoraFlow's settings.
 	ProtectedCommands []string `json:"protected_commands"`
 	ProtectedEnforced bool     `json:"protected_enforced"`
 }
@@ -43,7 +43,7 @@ type PreviewFolder struct {
 	Writable bool   `json:"writable"`
 	// Protected: the console's settings refuse an edit in it. False for a writable folder, and for
 	// a read-only one that is held to reading by its instructions alone — Codex, or a Claude
-	// console that does not carry CodeFlow's settings.
+	// console that does not carry CoraFlow's settings.
 	Protected bool `json:"protected"`
 	// Skipped is why the console does not get it (`missing`, `inside`); "" when it does.
 	Skipped string `json:"skipped"`

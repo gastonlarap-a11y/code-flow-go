@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/app"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/app"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
 )
 
 // The 3.0 side of the oracle.

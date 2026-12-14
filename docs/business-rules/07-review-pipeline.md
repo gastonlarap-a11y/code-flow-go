@@ -5,7 +5,7 @@
 - `src/CodeFlow.App/Review/` — `ReviewCommands.cs`, `ReviewRun.cs`, `ReviewRunStore.cs`,
   `ReviewMemory.cs`, `MemoryFinding.cs`, `ReviewPosting.cs`
 
-This document owns the commands that make up CodeFlow's PR-review feature — project↔host linking,
+This document owns the commands that make up CoraFlow's PR-review feature — project↔host linking,
 PR listing and link resolution, the review run itself, PR-description drafting, and posting
 findings and decisions back to the host — plus the pure reconciliation logic that gives a
 re-review its memory. It does **not** own the GitHub/Azure DevOps clients these commands call into
@@ -426,7 +426,7 @@ clone — reachable from a pasted PR URL alone.
 
 1. `(target, credential) = link_credentials(db, url)` (`src/CodeFlow.App/Review/ReviewCommands.cs`): parses `url` via
    `PrLink` against the known GitHub hosts, erroring `"That isn't a pull-request link
-   CodeFlow can read"` if it doesn't match either grammar (`06-providers.md` `PROV-040`–`PROV-042`);
+   CoraFlow can read"` if it doesn't match either grammar (`06-providers.md` `PROV-040`–`PROV-042`);
    then loads `github_token(host)` or `pat_for_org(org)` for whichever host it resolved to.
 2. Config, in one DB lock, keyed off the **caller-supplied** `workspace_id` (there is no project to
    derive it from): `contexts`, `mcps`, `skills`, `config` (agent override or `load_ai_config(Review)`,
@@ -613,7 +613,7 @@ bookkeeping write of any kind follows (there is nothing to write back to).
 Approve/request-changes/close the PR behind a link. GitHub: `"approve"` →
 `submit_pr_review`(APPROVE, comment)` (`PROV-016`); `"request_changes"` →
 `submit_pr_review(REQUEST_CHANGES, text)` where `text` substitutes `"Cambios solicitados desde
-CodeFlow."` (Spanish, `VERBATIM`) when `comment` is blank (GitHub itself requires a non-empty body
+CoraFlow."` (Spanish, `VERBATIM`) when `comment` is blank (GitHub itself requires a non-empty body
 for this event); `"close"` → `close_pull_request` (`PROV-017`). Azure: `"approve"` →
 `set_reviewer_vote(+10)`; `"request_changes"` → `set_reviewer_vote(-10)` (`PROV-034`); `"close"` →
 `abandon_pull_request` (`PROV-036`). Any other `action` string errors `"unknown PR action: {other}"`.
@@ -698,7 +698,7 @@ indistinguishable, at detection time, from any other unrelated self-hosted git s
 flag) if none are enabled. Otherwise writes `{base_dir}/workspaces/{workspace_id}/mcp.json` — each
 enabled server's `args` split on whitespace, `env` parsed as `KEY=value` lines (first `=` only,
 both sides trimmed) — and returns the written path. Overwritten on every call; not a tempfile, kept
-under the workspace's own CodeFlow folder for inspectability.
+under the workspace's own CoraFlow folder for inspectability.
 **Inputs / outputs**: `IReadOnlyList<WorkspaceMcp>, workspace_id: string` → `string?`.
 **Edge cases**: an `env` line with no `=` is silently dropped (not an error).
 **Frontend dependency**: none directly — feeds both `review_pull_request` and `review_pr_from_link`.
@@ -766,7 +766,7 @@ pass 2 (which repairs the columns) in that case.
 ### REVIEW-008 `link_credentials` and `fetch_pr_and_diff`: the repo-less read primitives
 **Implementation**: `backend/providers/host.go` (`Deps.hostForLink`, `PullRequestHost`)
 **Behaviour**: `link_credentials` re-parses the link (erroring `"That isn't a pull-request link
-CodeFlow can read"` if it doesn't match) and resolves the one credential its host/org needs.
+CoraFlow can read"` if it doesn't match) and resolves the one credential its host/org needs.
 `fetch_pr_and_diff` reads the PR and its unified diff purely from the host's API — GitHub via
 `get_pull_request` + `pull_request_diff` (`PROV-007`/`PROV-008`); Azure via `get_pull_request`
 (recovering canonical project/repo names from GUIDs, if the link carried any) +
@@ -969,7 +969,7 @@ prepended — is load-bearing for the final rendered shape.
 **Implementation**: `backend/review/memory.go` (`ParseFindings`, `SeverityOf`)
 **Behaviour**: see "Finding parsing" above. Since 3.15 a structured review's text is written by
 `findings.Render` (`05-ai-engines.md` AI-060), so in the default mode this parser reads markdown
-CodeFlow produced, not the model; it still has to read every stored review and every legacy-mode or
+CoraFlow produced, not the model; it still has to read every stored review and every legacy-mode or
 custom-format answer, so none of its tolerances were removed.
 **Inputs / outputs**: `review_md: string` → `IReadOnlyList<MemoryFinding>`.
 **Edge cases**: a finding block with no `📍`/`🎯` field simply leaves `archivo`/`lineas`/`confianza`
@@ -1103,7 +1103,7 @@ PR's **current** head, independent of the diff the finding's line numbers were c
 **Inputs / outputs**: `(&mut [MemoryFinding], idx: int?, outcome: long?,
 i: int, &mut IReadOnlyList<string>)` → `()` (mutates `findings`/`failures` in place).
 **Edge cases**: an unmatched `idx` (`None`) silently drops a successfully-posted new thread's id —
-the provider now has a comment CodeFlow has no record of.
+the provider now has a comment CoraFlow has no record of.
 **Frontend dependency**: none directly — internal to `post_pr_review_comment`.
 **Markers**: none (the consequence of an unmatched `idx` is a plain edge case, not elevated to a
 marker, since it requires an item whose file+category doesn't match anything in the loaded run —
@@ -1322,7 +1322,7 @@ What grounding did is said, in Spanish, in the report's `🗒️ Notas`:
 1 hallazgo(s) citan una línea que no se encontró en el archivo y se muestran con la confianza rebajada: `race-condition` en auth/cache.go:31.
 ```
 
-and in the run's activity log: `CodeFlow: contraste con el código — 1 reubicado(s), 1 con confianza rebajada, 2 descartado(s).` A relocation is not a note: a finding now on the right line is simply right.
+and in the run's activity log: `CoraFlow: contraste con el código — 1 reubicado(s), 1 con confianza rebajada, 2 descartado(s).` A relocation is not a note: a finding now on the right line is simply right.
 
 **Why**: a model reviewing a diff can cite a line that is not there, name the right problem on the wrong line, or report code the change never touched — and the first of those is the false positive a reader trusts least and checks last. The location matters beyond reading, too: it is what anchors the published comment (`REVIEW-033`), and a finding off by ten lines lands on the wrong line of the pull request. Asking the model to quote before it concludes also changes what it writes: a problem it cannot point at is one it has not seen.
 **Inputs / outputs**: `(Report, Sources, Level) -> (Report, Grounding)`. No wire change and no change to the markdown contract: `evidence` is read and never rendered (XLANG-001 has no field for it), so storage, reconciliation, posting and the renderer are untouched.
@@ -1355,7 +1355,7 @@ and in the run's activity log: `CodeFlow: contraste con el código — 1 reubica
 
 **Which engine**: the one that ran the review — including an agent's override for that run — unless `ai_provider_review_verify` names another provider (then that provider's binary and base model) and/or `{provider}_review_verify_model` names a model. `review_verify` is not in the backend's `AllTasks`, because it inherits from `review` and not from the global default. Settings → AI → task routing shows it as a row of its own all the same (`frontend/src/lib/aiTasks.ts`, `inherits: "review"`): left alone it reads *Heredar (the review's provider)* and *El mismo que «Revisión de pull request»*, which is exactly the fallback above.
 **Why**: grounding catches a finding that cites code that is not there. It cannot catch one that cites real code and is wrong about it — the null it warns of is checked two lines up. That takes reading. A model asked to find problems finds them; asking the same question twice gets the same answer twice. So the second run is asked the opposite question, shown only the claim and the code, and told that when it cannot prove the finding wrong, the finding stands. Only the serious findings pay for it: they are the ones that fail the Quality Gate and block a merge, so they are the ones a false positive costs most.
-**Inputs / outputs**: `(Report, picks, Sources) -> payload`; `(Report, picks, []Verdict) -> (Report, Verification)`. No wire change; the review markdown gains at most two note lines. The activity log gains `CodeFlow: verificando N hallazgo(s) grave(s) contra el código…` and `CodeFlow: verificación — N confirmado(s), M refutado(s).`
+**Inputs / outputs**: `(Report, picks, Sources) -> payload`; `(Report, picks, []Verdict) -> (Report, Verification)`. No wire change; the review markdown gains at most two note lines. The activity log gains `CoraFlow: verificando N hallazgo(s) grave(s) contra el código…` and `CoraFlow: verificación — N confirmado(s), M refutado(s).`
 **Edge cases**:
 - **It never fails a review.** A verifier run that errors, a reply with no readable verdicts, an id nobody asked about, a second verdict for the same finding, a verdict outside the two, a refutation with no reason: none removes anything. The log says the pass did not complete and the findings are shown unverified. Wrong in that direction shows one finding too many; wrong in the other hides a real one.
 - One attempt. No repair round: the answer is optional, so a broken one is not worth a second run.
@@ -1624,7 +1624,7 @@ What does not change with the language, and the block says so: enumerated values
 
 **The log that is read**: a GitHub check run that is an Actions job names it in its URL (`/actions/runs/{run}/job/{job}`), and the log is that job's (`actions/jobs/{job}/logs`, a redirect to a signed URL); a check that is not an Actions job, and a commit status, have none. An Azure build's log is the logs of up to three of its failed tasks, joined. Either is bounded at 16 MiB on the wire and then cut to its last 12 000 characters, at a line, **ending at its last `##[error]` line** when it marks any — measured: after the failing step a runner prints several thousand characters of its own clean-up, which a plain tail would keep instead of the failure. Runner timestamps, terminal colours and the byte-order mark are removed first.
 
-**The brief** obliges the model to quote the failing line, to find the first error rather than the last line, to open the files a claim depends on, and not to blame the pull request unless it can name the changed line; it answers under three fixed headings — `### FAILED`, `### CAUSE`, `### FIX` — which stay in English in every language and which `splitCIFailure` cuts at. All three in order, or none: an answer that did not keep to them is shown whole (`raw`), never cut at a guess. The sentences follow the review language (`REVIEW-053`), here as a `{{LANGUAGE}}` marker since the brief is CodeFlow's own.
+**The brief** obliges the model to quote the failing line, to find the first error rather than the last line, to open the files a claim depends on, and not to blame the pull request unless it can name the changed line; it answers under three fixed headings — `### FAILED`, `### CAUSE`, `### FIX` — which stay in English in every language and which `splitCIFailure` cuts at. All three in order, or none: an answer that did not keep to them is shown whole (`raw`), never cut at a guess. The sentences follow the review language (`REVIEW-053`), here as a `{{LANGUAGE}}` marker since the brief is CoraFlow's own.
 
 Nothing is saved: a diagnosis is read, and asked for again when the checks change.
 **Edge cases**:

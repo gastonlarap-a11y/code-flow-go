@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // FileEntry is one row of the file tree.
@@ -162,9 +162,9 @@ func WriteFileBytes(path string, content []byte) error {
 	return writeUserFile(path, content)
 }
 
-// userFilePerm and userDirPerm are the modes of what CodeFlow creates in the user's tree.
+// userFilePerm and userDirPerm are the modes of what CoraFlow creates in the user's tree.
 //
-// 0644/0755 rather than platform.FilePerm: this is their source tree, not CodeFlow's data
+// 0644/0755 rather than platform.FilePerm: this is their source tree, not CoraFlow's data
 // directory, and an editor that silently tightened the permissions of everything it saved would be
 // a surprise nobody asked for. An existing file keeps its own mode — a write only applies the mode
 // when it creates the file.

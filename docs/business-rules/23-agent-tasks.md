@@ -242,7 +242,7 @@ pipeline, a race or a team.
   task stays done.
 - The task is deleted while its turn runs: the turn is stopped.
 - No turn outlives the application. At start-up every row still `queued` or `running` becomes
-  `stopped` with `CodeFlow was closed while this turn ran`.
+  `stopped` with `CoraFlow was closed while this turn ran`.
 
 ### TASK-006 The run commands and the event
 **Implementation**: `backend/agenttasks/commands.go`
@@ -622,7 +622,7 @@ a pipeline's closing runs once (TASK-020, since 3.36.0); the card's result then 
   agent gets one try at settling it (`TASK-019`).
 - Deleting a task deletes any group left with no task in it — a team's or a race's (measured:
   deleting a finished team's cards used to leave its group row behind).
-- Closing CodeFlow mid-way leaves the card halted, not running (`AbandonRuns` halts every progress
+- Closing CoraFlow mid-way leaves the card halted, not running (`AbandonRuns` halts every progress
   left `running`, a pipeline's included): going on with it tries the unfinished parts again.
 
 **Measured** (2026-12-04, macOS, Claude, the app in server mode): a task asking for two independent
@@ -803,7 +803,7 @@ across several files, and Windows.
 **Behaviour**: written here, not ported. Work in a repository often owes something to a folder
 outside it — a decision to record, a changelog, a shared document. A pipeline's step of kind
 `context` does that after the work: the person picks one of the workspace's context folders
-(`09-workspace-scoped.md` WS-012) and writes what is to be done there. CodeFlow knows nothing about
+(`09-workspace-scoped.md` WS-012) and writes what is to be done there. CoraFlow knows nothing about
 the folder's format; the request and the folder's own instructions say it.
 
 A step gains two fields, blank on every other kind: `folder` (the context folder's path) and
@@ -860,7 +860,7 @@ commit, push or publish**. It is not handed the workspace's other context folder
 `agent_task_runs` is one of the task's, with the task's own `work_path` — the folder is the step's,
 not the run's — so resuming, comparing and merging the worktree are as before.
 
-**After it**, nothing is committed — by the step or by CodeFlow, whose commit is for work steps in
+**After it**, nothing is committed — by the step or by CoraFlow, whose commit is for work steps in
 the task's worktree alone. The uncommitted files of the folder are listed (`git diff --numstat`
 against `HEAD` and the untracked, unignored files, scoped to the folder) and kept in `updated`.
 The step always passes; a step that changed nothing says so.
@@ -931,7 +931,7 @@ asks anyway halts with `asked again after its 3 rounds of questions`.
   brace in the prose does not hide it. Questions with no text are dropped; with none left it is
   no signal.
 - `review` and `context` steps cannot ask: saving such a pipeline is refused.
-- Nothing was written by a step that asked, as far as CodeFlow knows; what a work step left in the
+- Nothing was written by a step that asked, as far as CoraFlow knows; what a work step left in the
   checkout before asking stays there for its next turn.
 **Frontend dependency**: `PipelinesDialog` — "May stop to ask me" on a plan or work step;
 `TaskDialog` shows the halted pipeline's whole note above the box the answer is written in. Since
@@ -1430,7 +1430,7 @@ without an agent ran on whatever the engine defaulted to, with no way to say oth
 - A model's own extra level (Codex lists `ultra` for one of its models) is not offered: the list
   is the engine's, not each model's.
 - `CLAUDE_CODE_EFFORT_LEVEL` in the person's environment wins over `--effort` (Claude Code's own
-  rule); CodeFlow neither sets nor clears it (SEC-007).
+  rule); CoraFlow neither sets nor clears it (SEC-007).
 **Frontend dependency**: `TaskDialog`, `NewAgentDialog`, `SddSettings`, `TaskDetailDialog`;
 `agentTasksStore` (`startUnattended`, `startTeam`), `agentsStore`.
 **Markers**: none
@@ -1606,7 +1606,7 @@ a team's lead and its parts, a race's judge — is now handed, as it starts:
 | Only reads (a `plan` or `review` step, a lead, a judge) | **The code map alone** |
 
 - **The map is of the task's checkout** — its worktree, or the project's folder when it has none —
-  served by this binary (`CodeFlow codemap-mcp --root <checkout>`, CODEMAP-015). A context step
+  served by this binary (`CoraFlow codemap-mcp --root <checkout>`, CODEMAP-015). A context step
   (TASK-020) works in another folder and is still handed the map of the task's checkout: that is
   the code it is there to write about. A lead or a judge reads the project's folder and gets its map.
 - **One file per turn.** The servers are written as the JSON Claude Code reads with `--mcp-config`
@@ -1783,7 +1783,7 @@ step on Claude Code had `Read`, `Grep` and `Glob` and no shell at all: it could 
 last changed a line or what a commit said, and its prompts told it "you cannot run anything" —
 which was already untrue on Codex, whose read-only sandbox runs commands.
 
-A turn that only reads **and works in the worktree CodeFlow made for its task** is now started
+A turn that only reads **and works in the worktree CoraFlow made for its task** is now started
 with a shell that exists without being approved:
 
 | | Before | Now |
@@ -1812,7 +1812,7 @@ Two commands it let through **wrote**: `git log -1 --output=<file>` created the 
 measured to refuse both spellings). The documentation says of these rules that they are not a
 security boundary, and nothing here claims they are.
 
-- **The guard.** Before a reading turn starts in a task's worktree, CodeFlow counts what is
+- **The guard.** Before a reading turn starts in a task's worktree, CoraFlow counts what is
   uncommitted there (`Workplace.Pending`). If it was clean before and is not after, the worktree is
   put back — `git reset --hard HEAD`, then `git clean -fd`, so what git ignores (a build cache,
   installed dependencies) stays — and the turn's summary says how many files were removed
@@ -1852,7 +1852,7 @@ is its not having that system's credentials (SEC-007).
   cost is a reading turn that could leave a file there unnoticed until the next step's commit.
 - **The person's own Claude settings still apply** (`--setting-sources user`, AI-028): an allow
   rule of theirs, or a hook of theirs that approves a command, approves it in a reading step too —
-  that is their approval, given in their own configuration, and CodeFlow neither reads it nor
+  that is their approval, given in their own configuration, and CoraFlow neither reads it nor
   overrides it. Seen from the running app on 2026-12-06: `go test ./...` ran in a `report` step on
   a machine whose user hooks handle test commands, and then failed inside that person's own
   sandbox (the section below); `go env GOARCH`, which nothing of theirs approves, was refused.
@@ -2160,8 +2160,8 @@ workspace: `workspace_prompts` kind `agent_permissions`, read and written with t
 | **Only what is allowed** | `rules` | as before 3.40.0: what no rule allows is refused (AI-066, TASK-039, TASK-040) |
 
 Either way the protected commands (AGT-030) are denied, and so are **`git commit` and
-`git push`**: a rule since 3.40.0, where before the agent was only told. The checkpoints CodeFlow
-records on the task's branch are CodeFlow's, not the turn's, and are unchanged (TASK-025).
+`git push`**: a rule since 3.40.0, where before the agent was only told. The checkpoints CoraFlow
+records on the task's branch are CoraFlow's, not the turn's, and are unchanged (TASK-025).
 
 **2. A step that wrote and was refused something stops the run.** When a `work` or `context`
 step passes and its turn was refused anything but a commit or a push, the pipeline halts there
@@ -2294,11 +2294,11 @@ apply to it — their sandbox included. Measured 2026-12-05 with Claude Code 2.1
 that does not allow binding local ports, `dotnet test` inside a turn fails with
 `SocketException (13): Permission denied`, because its test host listens on one; the same turn with
 `sandbox.network.allowLocalBinding: true` passes. `node --test` needs no port and ran either way.
-CodeFlow does not loosen that sandbox: it is the person's to configure. Since 3.40.0 a turn in a
+CoraFlow does not loosen that sandbox: it is the person's to configure. Since 3.40.0 a turn in a
 workspace left on "Automatic" may run a command the sandbox stopped once more outside it, where
 Claude Code's classifier lets it (TASK-044); under "Only what is allowed" that retry is refused,
 as it was. The project's own
-verification command (`check_agent_work`, a work step's `check`) is run by CodeFlow, outside it.
+verification command (`check_agent_work`, a work step's `check`) is run by CoraFlow, outside it.
 
 ## Not here yet
 

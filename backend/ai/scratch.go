@@ -19,16 +19,16 @@ import (
 // is how BUG-AI-a survived a whole release: each creation site assumed someone else would clean
 // up, and nobody did.
 const (
-	openCodePrefix = "codeflow-opencode-"
-	agyPrefix      = "codeflow-agy-"
+	openCodePrefix = "coraflow-opencode-"
+	agyPrefix      = "coraflow-agy-"
 	// codexSchemaPrefix names the JSON Schema `codex exec --output-schema` reads from a file.
-	codexSchemaPrefix = "codeflow-codex-schema-"
+	codexSchemaPrefix = "coraflow-codex-schema-"
 )
 
 // OrphanAge is how old a scratch entry must be before the start-up sweep may claim it.
 //
 // An age check rather than a lock or a pid file, because it needs no coordination: a development
-// build and an installed CodeFlow can run at the same time, and a young file may be another
+// build and an installed CoraFlow can run at the same time, and a young file may be another
 // process's live invocation. An orphan, by definition, has no process left to touch it.
 const OrphanAge = time.Hour
 

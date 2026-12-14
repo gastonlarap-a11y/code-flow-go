@@ -3,7 +3,7 @@ package usage
 import (
 	"context"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 )
 
 // Register adds the indicator's one command (USAGE-001).

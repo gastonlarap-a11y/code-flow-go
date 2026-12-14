@@ -142,7 +142,7 @@ func (h HTTPEngine) openAI(ctx context.Context, endpoint string, inv Invocation)
 		request["response_format"] = map[string]any{
 			"type": "json_schema",
 			"json_schema": map[string]any{
-				"name": "codeflow_answer", "strict": true, "schema": json.RawMessage(inv.OutputSchema),
+				"name": "coraflow_answer", "strict": true, "schema": json.RawMessage(inv.OutputSchema),
 			},
 		}
 	}

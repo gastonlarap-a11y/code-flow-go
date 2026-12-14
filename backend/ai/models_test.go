@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -68,13 +68,13 @@ func TestFindOnPathLocatesARealExecutable(t *testing.T) {
 		t.Skip("uses a Unix executable bit")
 	}
 	dir := t.TempDir()
-	binary := filepath.Join(dir, "codeflow-fake-cli")
+	binary := filepath.Join(dir, "coraflow-fake-cli")
 	require.NoError(t, os.WriteFile(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700))
 
 	ai.IsolateSearch(t)
 	t.Setenv("PATH", dir)
 
-	resolved, found := ai.FindOnPath("codeflow-fake-cli")
+	resolved, found := ai.FindOnPath("coraflow-fake-cli")
 
 	assert.True(t, found)
 	assert.Equal(t, binary, resolved, "an absolute path, which is what the badge shows")

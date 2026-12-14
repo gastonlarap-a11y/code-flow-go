@@ -16,16 +16,16 @@ All paths are relative to `AppPaths`()` (`src/CodeFlow.App/Platform/AppPaths.cs`
 
 | Platform | `base_dir()` |
 |---|---|
-| Windows | `C:\CodeFlow` — literal, hardcoded string, **not** `%LOCALAPPDATA%` |
-| macOS / Linux | the user profile directory/CodeFlow`, i.e. `~/CodeFlow`; falls back to `./CodeFlow` (relative to the process's current directory) if the user profile directory returns `None` |
+| Windows | `C:\CoraFlow` — literal, hardcoded string, **not** `%LOCALAPPDATA%` |
+| macOS / Linux | the user profile directory/CoraFlow`, i.e. `~/CoraFlow`; falls back to `./CoraFlow` (relative to the process's current directory) if the user profile directory returns `None` |
 
 Derived paths, all functions in `src/CodeFlow.App/Platform/AppPaths.cs`:
 
 | Function | Path | Purpose |
 |---|---|---|
-| `db_path()` | `{base_dir}/codeflow.db` | SQLite database file |
+| `db_path()` | `{base_dir}/coraflow.db` | SQLite database file |
 | `logs_dir()` | `{base_dir}/logs` | application logs |
-| `clone_root()` | `{base_dir}/repos` | default destination for repos cloned from within CodeFlow |
+| `clone_root()` | `{base_dir}/repos` | default destination for repos cloned from within CoraFlow |
 | `workspace_skills_dir(workspace_id)` | `{base_dir}/workspaces/{workspace_id}/skills` | canonical, workspace-scoped copy of installed skills |
 | `reset_marker_path()` | `{base_dir}/.reset-pending` | the "wipe on next launch" marker |
 
@@ -92,29 +92,29 @@ three must be kept in step by hand.
 (`src/CodeFlow.App/Workspaces/SkillCommands.cs`, out of this document's scope), not of startup.
 
 `reset_marker_path()`'s doc comment (`src/CodeFlow.App/Platform/AppPaths.cs`) states the reasoning behind the whole
-reset design: a "wipe everything" request can't delete `codeflow.db` live, because on
+reset design: a "wipe everything" request can't delete `coraflow.db` live, because on
 Windows a file still locked open by this process's own SQLite connection can't be removed.
 So requesting a reset only ever *writes the marker and quits* (see `reset_app_data` below);
 the actual deletion is deferred to the next launch's step 1, "when nothing has touched the
 directory yet."
 
-`DIVERGENCE-BOOT-a`: `base_dir()`'s Windows branch is a literal `C:\CodeFlow`, not the
+`DIVERGENCE-BOOT-a`: `base_dir()`'s Windows branch is a literal `C:\CoraFlow`, not the
 conventional `%LOCALAPPDATA%`. The doc comment calls this an explicit product requirement:
 a fixed, predictable location that (a) the installer's keep/wipe uninstall prompt can target
 by a literal path with no runtime resolution, and (b) never needs elevated permissions,
 unlike writing under `/Applications` or `/Library` on macOS (the macOS/Linux branch,
-`~/CodeFlow`, is chosen for the same two reasons). Every path in the table above is derived
+`~/CoraFlow`, is chosen for the same two reasons). Every path in the table above is derived
 from this constant, so all of them — the database, logs, cloned repos, workspace skill
-folders, and the reset marker — live under `C:\CodeFlow` on Windows. This must be preserved
+folders, and the reset marker — live under `C:\CoraFlow` on Windows. This must be preserved
 byte-for-byte in the port: changing it strands an existing Windows user's database and
 stored credentials at the old location, where the new build will never look.
 
 The Windows uninstaller (`installer/hooks.nsh:11-20`) independently hardcodes the same
-literal string a second time — `${If} ${FileExists} "C:\CodeFlow\*.*"` /
+literal string a second time — `${If} ${FileExists} "C:\CoraFlow\*.*"` /
 `RMDir /r "C:\CodeFlow"` — rather than calling back into the app or reading `src/CodeFlow.App/Platform/AppPaths.cs`. The
 two hardcodings must be kept in sync by hand; the uninstaller comment (`hooks.nsh:1-9`) notes
 that install-side needs no hook at all because `AppPaths`()` (`create_dir_all`, a
-no-op if the tree already exists) recreates `C:\CodeFlow` on first launch, so a previous
+no-op if the tree already exists) recreates `C:\CoraFlow` on first launch, so a previous
 install's config/credentials/skills are picked up automatically.
 
 ## Window lifecycle
@@ -136,7 +136,7 @@ traffic light. On every `CloseRequested`:
 load and store), default `false`, with `is_quitting()`/`mark_quitting()`. It is set to `true`
 by exactly four call sites, all of which pair `mark_quitting()` with an immediate
 `app.exit(0)`:
-1. the tray menu's "Quit CodeFlow" item (`shell/src/main.ts`);
+1. the tray menu's "Quit CoraFlow" item (`shell/src/main.ts`);
 2. the macOS native app menu's "Quit {name}" item, bound to ⌘Q (`shell/src/main.ts`);
 3. the `quit_app` command (`src/CodeFlow.App/Platform/AppCommands.cs`);
 4. the `reset_app_data` command (`src/CodeFlow.App/Platform/AppCommands.cs`), which additionally writes
@@ -176,7 +176,7 @@ the tray(_app_handle)`.
 
 **Tray** (`shell/src/main.ts`): a single tray icon, id `"main-tray"`, using the app's bundled
 default window icon (`.expect("app icon must be bundled")` — startup panics if none is
-bundled). Menu: "Show CodeFlow" (id `"show"`) and "Quit CodeFlow" (id `"quit"`).
+bundled). Menu: "Show CoraFlow" (id `"show"`) and "Quit CoraFlow" (id `"quit"`).
 `show_menu_on_left_click(false)`: a left click does not open this menu. Left-click on the
 tray icon (`TrayIconEvent.Click` with `MouseButton.Left`) calls `show_main_window`. The
 "show" menu item also calls `show_main_window`; "quit" marks `QuittingFlag` and exits.
@@ -209,7 +209,7 @@ to the webview without a menu bar involved at all.
 `app.set_menu(...)` installs one menu bar for the whole application (not per-window — macOS
 has exactly one menu bar). Three submenus, in this order:
 
-**App menu** (titled after `app.package_info().name`, e.g. "CodeFlow"):
+**App menu** (titled after `app.package_info().name`, e.g. "CoraFlow"):
 1. About (a predefined menu item)
 2. separator
 3. Services (a predefined menu item)
@@ -351,7 +351,7 @@ core entirely — in the Electron main/preload layer, not in any ported command 
    `openLinkExternally`, which intercepts clicks on links inside the rendered release-notes
    markdown and sends only `http(s)://` hrefs to the system's default browser (anything else
    is silently swallowed); without this, a click would navigate the app's own webview away
-   from CodeFlow to GitHub with no way back. **Requirement**: open http(s) URLs in the
+   from CoraFlow to GitHub with no way back. **Requirement**: open http(s) URLs in the
    system's default browser, gated to http/https only, from a renderer-triggered call.
 
 9. **`lib/platform.ts`** — `platform()` (`frontend/src/lib/bridge/shell.ts`), called once and memoized
@@ -363,7 +363,7 @@ core entirely — in the Electron main/preload layer, not in any ported command 
    synchronous, memoized platform read (`"macos" | "windows" | "linux" | "unknown"`) available
    to the renderer from process start.
 
-10. **`state/sidecarStore.ts`** — `host.sidecarStatus()` plus the `codeflow:sidecar-status` event
+10. **`state/sidecarStore.ts`** — `host.sidecarStatus()` plus the `coraflow:sidecar-status` event
    (`frontend/src/lib/ipc/events.ts`), feeding `components/layout/SidecarBanner.tsx`. The only entry
    added after the port, and the only one that exists *because* of it: whether the .NET core is
    answering is a fact that has no meaning while the backend and the UI share a process, so it has no
@@ -406,7 +406,7 @@ this ordering is required, referring to `AppPaths`()`'s own doc comment for
 why. Directory creation and migrations inside `Database.Open`()` itself belong to `src/CodeFlow.App/Storage/Database.cs`'s own
 document; this rule only fixes its position relative to the reset check and the window/menu
 setup.
-**Inputs / outputs**: returns managed state; `.expect("failed to initialize CodeFlow
+**Inputs / outputs**: returns managed state; `.expect("failed to initialize CoraFlow
 database")` panics the whole process on any failure, before any window has been created.
 **Edge cases**: if this ran before BOOT-001 instead of after, a same-session reset request
 from the *previous* run would destroy a database this run has already opened.
@@ -414,11 +414,12 @@ from the *previous* run would destroy a database this run has already opened.
 having completed.
 **Markers**: none
 
-### BOOT-003 `base_dir()` hardcodes `C:\CodeFlow` on Windows
+### BOOT-003 `base_dir()` hardcodes `C:\CoraFlow` on Windows
 **Implementation**: `backend/platform/paths.go`
-**Behaviour**: on Windows, returns the literal `PathBuf.from(r"C:\CodeFlow")`; on
-macOS/Linux, returns the user profile directory/CodeFlow`, falling back to `./CodeFlow` (relative to
-the process's current directory) if the user profile directory is `None`.
+**Behaviour**: on Windows, returns the literal `C:\CoraFlow` (2.x and 3.x: `C:\CodeFlow`); on
+macOS/Linux, returns `~/CoraFlow` (2.x and 3.x: `~/CodeFlow`), falling back to `./CoraFlow`
+(relative to the process's current directory) if the user profile directory is `None`. The folder
+under its old name is moved here on the first start of 4.0.0 (BOOT-033).
 **Inputs / outputs**: no inputs; pure function of the compile-target OS.
 **Edge cases**: the macOS/Linux fallback when `home_dir()` fails is deterministic but
 platform-launch-context-dependent (a relative path resolves against whatever the process's
@@ -429,13 +430,13 @@ session is rare.
 the installer's keep/wipe prompt (`installer/hooks.nsh`) can target with a literal string.
 Every other path in this document is derived from this one, so changing it strands an
 existing Windows user's database, logs, cloned repos and workspace skill files at the old
-`C:\CodeFlow`, invisible to a build that looks under `%LOCALAPPDATA%` instead. The Windows
+`C:\CoraFlow`, invisible to a build that looks under `%LOCALAPPDATA%` instead. The Windows
 uninstaller hardcodes the identical literal a second, independent time
 (`installer/hooks.nsh:12,15`) and must be kept in sync by hand with any change here.
 
 ### BOOT-004 Derived filesystem paths, all rooted at `base_dir()`
 **Implementation**: `backend/platform/paths.go`
-**Behaviour**: `db_path()` → `{base_dir}/codeflow.db`; `logs_dir()` → `{base_dir}/logs`;
+**Behaviour**: `db_path()` → `{base_dir}/coraflow.db`; `logs_dir()` → `{base_dir}/logs`;
 `clone_root()` → `{base_dir}/repos`; `workspace_skills_dir(workspace_id)` →
 `{base_dir}/workspaces/{workspace_id}/skills`.
 **Inputs / outputs**: `workspace_skills_dir` takes a `string` workspace id and joins it
@@ -455,7 +456,7 @@ returning the first error encountered (via `?`) and short-circuiting the rest.
 the responsibility of whatever writes into it (`src/CodeFlow.App/Workspaces/SkillCommands.cs`, out of scope), not of
 startup.
 **Frontend dependency**: none directly; `installer/hooks.nsh`'s comment confirms this
-function is also what recreates `C:\CodeFlow` on first launch after a fresh install, since
+function is also what recreates `C:\CoraFlow` on first launch after a fresh install, since
 `create_dir_all` is a no-op if the tree already exists.
 **Markers**: none
 
@@ -485,7 +486,7 @@ bypasses it except by the flag already being `true` when the event fires.
 ### BOOT-008 `QuittingFlag` has exactly four setters, all pairing `mark_quitting()` with `app.exit(0)`
 **Implementation**: `backend/platform/commands.go`
 **Behaviour**: an `AtomicBool` (`Ordering.SeqCst`), default `false`. Set to `true` only by:
-the tray's "Quit CodeFlow" menu item; the macOS app menu's "Quit {name}" item (⌘Q); the
+the tray's "Quit CoraFlow" menu item; the macOS app menu's "Quit {name}" item (⌘Q); the
 `quit_app` command; the `reset_app_data` command. Every one of the four immediately follows
 `mark_quitting()` with `app.exit(0)` — the flag is never set without an accompanying exit
 call in the same code path.
@@ -534,8 +535,8 @@ is empty.
 ### BOOT-012 Tray icon: menu, click behavior, iconography
 **Implementation**: `backend/desktop/tray.go`
 **Behaviour**: tray id `"main-tray"`, icon = the app's bundled default window icon
-(`.expect("app icon must be bundled")`), tooltip "CodeFlow", `show_menu_on_left_click(false)`.
-Menu: "Show CodeFlow" (id `"show"`, → `show_main_window`), "Quit CodeFlow" (id `"quit"`, →
+(`.expect("app icon must be bundled")`), tooltip "CoraFlow", `show_menu_on_left_click(false)`.
+Menu: "Show CoraFlow" (id `"show"`, → `show_main_window`), "Quit CoraFlow" (id `"quit"`, →
 mark `QuittingFlag` + `app.exit(0)`). Left tray-icon click (not opening the menu) also calls
 `show_main_window`.
 **Inputs / outputs**: `show_main_window` calls `show()`, `unminimize()`, `set_focus()` on the
@@ -665,7 +666,7 @@ publishes only once all are present) · `backend/update/digest.go` (`DigestFor`)
 what it downloaded, and refuses anything that does not match — deleting the file rather than
 leaving a rejected installer one double-click away in Downloads.
 
-**The feed is `gastonlarap-a11y/code-flow-go`, which is not the repository 2.7.x reads**
+**The feed is `gastonlarap-a11y/coraflow`, which is not the repository 2.7.x reads**
 (`DIVERGENCE-BOOT-h`). It is a literal, not a setting — a configurable update source is a
 configurable place to be handed a binary from — and it names the repository
 `.github/workflows/release.yml` publishes to. It has to: an application whose feed is a repository
@@ -888,7 +889,7 @@ creates the directory first, so the button works on a launch that has not writte
 
 ### BOOT-034 The IPC endpoint is a path, and the pipe name is not the same string
 **Implementation**: none in Go — one process, so there is no IPC endpoint
-**Behaviour**: `IpcEndpoint` publishes a **full address** on both platforms — `\\.\pipe\codeflow-{pid}`
+**Behaviour**: `IpcEndpoint` publishes a **full address** on both platforms — `\\.\pipe\coraflow-{pid}`
 on Windows, `{base_dir}/.ipc-{pid}.sock` elsewhere. That exact string is what crosses stdout in the
 `codeflow-core ready …` line and what the shell hands to `net.connect` unchanged, which is why the
 shell needs no platform branch at all. On Windows the listener derives the **bare name** from it with
@@ -899,7 +900,7 @@ anything else untouched — `--ipc-endpoint` may supply a bare name.
 namespace and Node requires it. Handing the full path to the constructor as if it were a name does
 **not** throw — the documented `NotSupportedException` fires only on a colon — so the process starts,
 reports ready, and listens at an address nobody can open. The failure surfaces only as
-`connect ENOENT \\.\pipe\codeflow-<pid>` in the shell after a 15s retry loop.
+`connect ENOENT \\.\pipe\coraflow-<pid>` in the shell after a 15s retry loop.
 **Frontend dependency**: none directly; every command in the app depends on this connection existing.
 **Markers**: `BUG-BOOT-a` — **fixed**. Shipped in v1.12.2 and made the application inert on Windows:
 the sidecar ran, opened its database (leaving the `-wal`/`-shm` files behind) and answered nothing.
@@ -942,7 +943,7 @@ construct decides the shape of a log line.
 **Edge cases**: `before-quit` finding the flag still down means the quit came from outside this file
 — macOS terminating the app, a signal, Electron itself — and records a stack, which is the only case
 reading the source cannot narrow down. Until this existed the log held just
-`the CodeFlow core it exited with code unknown` at `INFO`, which is the *consequence* of a quit and
+`the CoraFlow core it exited with code unknown` at `INFO`, which is the *consequence* of a quit and
 names no cause; a user reporting "it closed by itself" could not be answered from it.
 **Frontend dependency**: `host.quit(reason)` — the parameter is required, so a new caller cannot
 join anonymously.
@@ -976,7 +977,7 @@ with `-nobrowse` and `-readonly` to a temporary mount point, the bundle is copie
 installed one with `ditto`, the quarantine flag is cleared, the two are exchanged by rename, the old
 one is removed, the image is **detached** and the download is **deleted**. The bundle replaced is
 the one this process is running from, derived from `os.Executable()` — not an assumed
-`/Applications/CodeFlow.app`, because assuming the path is how an updater installs a second copy
+`/Applications/CoraFlow.app`, because assuming the path is how an updater installs a second copy
 somewhere the user does not look.
 **Inputs / outputs**: unchanged on the wire. `update_download` still answers the artefact path.
 **Edge cases**: a binary **not inside an app bundle** — a `task build` binary, a test — has nothing
@@ -987,7 +988,7 @@ from an interrupted attempt are cleared before the next one. Windows is unchange
 the NSIS installer, which is the half that knows how to deal with a running application.
 **Frontend dependency**: `InstallKind()` answers `auto` for macOS now, not `manual`. That is what
 the renderer reads to decide whether to offer *Restart*, and while it said `manual` the corner
-notice told the user "the disk image is open — drag CodeFlow to Applications" and **hid the restart
+notice told the user "the disk image is open — drag CoraFlow to Applications" and **hid the restart
 button**. Both were true then and neither is now.
 **Markers**: none.
 
@@ -995,7 +996,7 @@ button**. Both were true then and neither is now.
 one call — `open <dmg>` — which mounts the image and leaves the rest to the user. Three consequences,
 all of them visible:
 
-- the volume was never detached, so every update left another "CodeFlow" in Finder's sidebar and in
+- the volume was never detached, so every update left another "CoraFlow" in Finder's sidebar and in
   Launchpad, which is exactly what "it installed a second copy" looks like from the outside;
 - the image was never removed, so `~/Downloads` held one per release — twelve, about 500 MB;
 - and **nothing was replaced**. The new version sat on a mounted volume until somebody dragged it
@@ -1045,10 +1046,10 @@ tag. Without it the shipped app enabled the web inspector unconditionally (macOS
 the user's environment, it made the window load its renderer — with the whole bridge, tokens and
 process spawning included — from that URL instead of the embedded one. With the tag the inspector
 is off, the variable is ignored, and Wails' own logger discards its output (this app's logs are its
-own, under `~/CodeFlow/logs/`). `-H windowsgui` marks the executable as a GUI program; without it
+own, under `~/CoraFlow/logs/`). `-H windowsgui` marks the executable as a GUI program; without it
 Windows opened a console window beside the app on every launch.
 **Edge cases**: a GUI-subsystem program started from `cmd.exe` is not attached to that console, so
-`CodeFlow.exe --smoke-test` typed there prints nothing and returns at once. Its exit code and its
+`CoraFlow.exe --smoke-test` typed there prints nothing and returns at once. Its exit code and its
 output are intact when the caller pipes them — a shell script, the CI job, `… | more`.
 **Frontend dependency**: none. Diagnosing the renderer now means `task dev`, whose untagged build
 keeps the inspector.
@@ -1090,19 +1091,53 @@ request and the app going quiet mid-session are not the same event.
 it.
 **Markers**: none
 
+### BOOT-033 The data folder from before the rename moves to the new one
+**Implementation**: `backend/platform/legacy.go` (`MigrateLegacyBase`, `LegacyRunning`) ·
+`backend/app/legacybase.go` (`SettleBaseMove`) · `main.go`
+**Behaviour**: 4.0.0 renamed the app from CodeFlow to CoraFlow, and its folder with it:
+`~/CodeFlow` → `~/CoraFlow` (`C:\CodeFlow` → `C:\CoraFlow`), `codeflow.db` → `coraflow.db`. On every
+start, before anything writes under the new folder — the logs included:
+1. No old folder: nothing to move. A `codeflow.db` inside the new folder (an interrupted start) is
+   still renamed, below.
+2. The app under its old name is running — Wails holds an exclusive `flock` on
+   `$TMPDIR/com.codeflow.app.lock` while it runs — : nothing moves, and the storage stage fails with
+   "CodeFlow … is still running … quit it, then quit and open CoraFlow again". On Windows the check
+   always says no (Wails holds a mutex there, and Windows builds are off); the move then fails on
+   the open database instead.
+3. The new folder holds a database under either name: both are kept, the new one is used, and the
+   shell log says so.
+4. The new folder exists without one — what a refused start (2) left, its logs — it is renamed
+   `~/CoraFlow-before-move-<timestamp>`, never deleted.
+5. The old folder is renamed to the new one, then `codeflow.db-wal`, `-shm` and last `codeflow.db`
+   are renamed to `coraflow.db…` — the database last, so a start interrupted between them finds it
+   under its old name and finishes. Backups the person made beside it keep their names.
+
+After the database opens, while the old folder no longer exists, every `<old folder>/` in
+`projects.local_path`, `agent_task_runs.work_path`, `workspace_context_folders.path` and
+`app_settings.value` (JSON-escaped too) becomes `<new folder>/` — repeated each start, changing
+nothing once done. On the start that moved the folder, each git worktree under `worktrees/<repo>/`
+is reconnected: `git worktree repair` inside it, or — when its repository was cloned under the
+folder too — from the repository with the worktree's new path, the two forms git's documentation
+gives. What cannot be settled is written to the shell log; the app starts regardless.
+**Edge cases**: the keychain moves separately, one credential at a time (SEC-001a). Claude Code
+keys a conversation by the folder it ran in, so an agent console in a moved worktree may start a new
+conversation rather than resume its last (AGT-043); nothing under `~/.claude` is touched.
+**Frontend dependency**: none.
+**Markers**: none
+
 ### BOOT-032 The renderer is told when the core is not running
 **Implementation**: `frontend/src/lib/ipc/events.ts` (`onSidecarStatus`) ·
 `frontend/src/state/sidecarStore.ts` · `frontend/src/components/layout/SidecarBanner.tsx`
-**Behaviour**: the `codeflow:sidecar-status` event has been forwarded since BOOT-018b's transport
+**Behaviour**: the `coraflow:sidecar-status` event has been forwarded since BOOT-018b's transport
 existed and **nothing listened to it**. Every command in the app goes through the sidecar, so a core
 that is down makes the whole window inert — which is how one backend failure was reported as three
 unrelated broken buttons (the folder picker, workspace creation, the git identity field). The store
-now subscribes to the event *and* reads `codeflow:sidecarStatus`, and both halves are required: a
+now subscribes to the event *and* reads `coraflow:sidecarStatus`, and both halves are required: a
 core that fails to spawn is `down` within milliseconds, long before this window has a listener, so
 the event alone can only ever report a late failure. `status: "starting"` is deliberately not
 surfaced — the core takes a moment to bind on every launch, and a banner there would cry wolf on
 every run.
-**Inputs / outputs**: `codeflow:sidecarStatus` returns `{status, detail?, logsDirectory}`.
+**Inputs / outputs**: `coraflow:sidecarStatus` returns `{status, detail?, logsDirectory}`.
 **Edge cases**: the getter is wrapped in a `try`/`catch` that swallows — the renderer in a plain
 browser (`pnpm dev` with no Electron) has no bridge, and a store that only ever adds an explanation
 must not be able to fail startup. The banner is not dismissible and its detail is `select-text` with
@@ -1116,10 +1151,10 @@ panel that the outage makes inert.
 
 | Marker | Where | Summary |
 |---|---|---|
-| `DIVERGENCE-BOOT-a` | BOOT-003 | `base_dir()` hardcodes `C:\CodeFlow` on Windows instead of `%LOCALAPPDATA%`; every derived path depends on it; the uninstaller hardcodes the same literal independently. |
+| `DIVERGENCE-BOOT-a` | BOOT-003 | `base_dir()` hardcodes `C:\CoraFlow` on Windows instead of `%LOCALAPPDATA%`; every derived path depends on it; the uninstaller hardcodes the same literal independently. |
 | `DIVERGENCE-BOOT-b` | BOOT-017 | `reset_app_data` (and the deletion it schedules) never touches OS-keychain-stored secrets, matching the Windows uninstaller's identical scope. |
 | `DIVERGENCE-BOOT-g` | BOOT-021 | **The download bar now moves.** 2.x emitted `update:progress` every 256 KiB and the Electron shell never forwarded the name, so the renderer subscribed to an event that could not arrive and the bar sat at 0 % until `update_download` returned — a download that looked hung for as long as it took. In Wails an emitted event reaches the window by construction, so this is fixed by removing the transport rather than by changing any code: the payload, the 256 KiB interval and the final `done` are unchanged, and `lib/bridge/updater.ts` converts them to the `Started`/`Progress`/`Finished` deltas `updateStore` already counted. The letter is `g` rather than the free `d` because letters are never reused in this ledger, retired ones included. |
-| `DIVERGENCE-BOOT-h` | BOOT-021 | **The updater reads `gastonlarap-a11y/code-flow-go`; 2.7.x reads `gastonlarap-a11y/code-flow`.** The port's releases are published to the first because a 3.x release on the second becomes `latest` there and offers itself to every 2.7.x install — that is the cutover (§14 D2) and it has not been made. Carrying 2.x's feed URL across meant 3.0.0 and 3.1.0 asked a repository their own releases were not on: the answer was `v2.7.1`, older than the running build, so every check reported "up to date" — silently, since being current carries no reason. Two releases shipped unable to see a third. The two feeds converge at the cutover, when this constant moves back. |
+| `DIVERGENCE-BOOT-h` | BOOT-021 | **The updater reads `gastonlarap-a11y/coraflow`; 2.7.x reads `gastonlarap-a11y/code-flow`.** The port's releases are published to the first because a 3.x release on the second becomes `latest` there and offers itself to every 2.7.x install — that is the cutover (§14 D2) and it has not been made. Carrying 2.x's feed URL across meant 3.0.0 and 3.1.0 asked a repository their own releases were not on: the answer was `v2.7.1`, older than the running build, so every check reported "up to date" — silently, since being current carries no reason. Two releases shipped unable to see a third. The two feeds converge at the cutover, when this constant moves back. |
 | `BUG-BOOT-c` (fixed) | BOOT-037 | The core was spawned into the app's own process group, so a group-wide signal from a stopped AI CLI reached Electron and terminated it gracefully. Reported as "I press stop and the app closes"; it left no crash report, no exception and no `app.quit()` in any stack, and was only found in the unified system log. |
 | `BUG-BOOT-b` (fixed) | BOOT-035 | Neither the channel sockets nor the core's three pipes had an `error` listener, and the main process had no `uncaughtException` handler. One `'error'` event on a live connection was thrown, which ended the app mid-action — leaving no crash report and no log line, so it was indistinguishable from the app quitting on purpose. |
 | `BUG-BOOT-a` (fixed) | BOOT-034 | The Windows listener passed the full `\\.\pipe\…` path to `NamedPipeServerStream` as if it were a pipe name, so it listened at an address the shell could not open. Every command failed; the app looked like it had dead buttons. Fixed, with the Windows skip removed from all four IPC suites. |

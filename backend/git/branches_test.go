@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

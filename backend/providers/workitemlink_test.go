@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
 )
 
 // The port of WorkItemLinkTests. No fixture file exists for this unit, so the cases are the ones

@@ -3,7 +3,7 @@ package diagram
 import (
 	"context"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 )
 
 // Register adds the diagram editor's two commands: finding a folder's documents (DIAG-002) and

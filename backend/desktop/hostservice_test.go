@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/app"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/app"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
 	"github.com/stretchr/testify/assert"
 )
 

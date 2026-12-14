@@ -3,9 +3,9 @@ package security_test
 import (
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
-	"github.com/gastonlarap-a11y/code-flow/backend/security"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/security"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

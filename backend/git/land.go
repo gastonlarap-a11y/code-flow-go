@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // The outcomes of landing a worktree.
@@ -89,7 +89,7 @@ func LandWorktree(ctx context.Context, repo, root, path, target string) (LandOut
 	case source == nil:
 		return LandOutcome{}, fmt.Errorf("no worktree at %s", path)
 	case source.Main || !source.Managed:
-		return LandOutcome{}, errors.New("only a worktree CodeFlow created can be landed")
+		return LandOutcome{}, errors.New("only a worktree CoraFlow created can be landed")
 	case source.Prunable:
 		return LandOutcome{}, fmt.Errorf("the worktree at %s is gone from disk", path)
 	case checkout == nil:
@@ -170,7 +170,7 @@ func LandWorktree(ctx context.Context, repo, root, path, target string) (LandOut
 
 // landedNote is the file, in a checkout's own git directory, that says its unresolved conflicts
 // were left by a landing. Its content is the branch the work came from.
-const landedNote = "CODEFLOW_LANDED"
+const landedNote = "CORAFLOW_LANDED"
 
 // Landing is whether a checkout's unresolved conflicts were left by a landing, and from which
 // branch (GIT-057).
@@ -328,7 +328,7 @@ func writeTreePaths(ctx context.Context, runner Runner, dir, tree string, writte
 		return nil
 	}
 
-	scratch, err := os.MkdirTemp("", "codeflow-land-")
+	scratch, err := os.MkdirTemp("", "coraflow-land-")
 	if err != nil {
 		return fmt.Errorf("land index: %w", err)
 	}

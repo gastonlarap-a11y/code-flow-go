@@ -21,7 +21,7 @@ const ACCOUNTED_FOR = new Set([
   "scrollbar-thin",
   "scrollbar-thumb-border-strong",
   "scrollbar-track-transparent",
-  // The item's own: CodeFlow's button had the same default cursor and, through `.cf-focusable`
+  // The item's own: CoraFlow's button had the same default cursor and, through `.cf-focusable`
   // (unlayered), no outline.
   "cursor-default",
   "outline-none",
@@ -71,7 +71,7 @@ describe("ContextMenu", () => {
     expect(onEvent).toHaveBeenCalledWith("close");
   });
 
-  it("draws CodeFlow's popup and items over the kit's", async () => {
+  it("draws CoraFlow's popup and items over the kit's", async () => {
     const menu = await setup(() => {});
     const ours = new Set(classes(CONTEXT_MENU_CLASS));
     expect(classes(CONTEXT_MENU_CLASS).filter((c) => !menu.classList.contains(c))).toEqual([]);

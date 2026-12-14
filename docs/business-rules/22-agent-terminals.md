@@ -128,8 +128,8 @@ OSC 7 around each prompt and command:
 
 - **zsh**: `ZDOTDIR` points at the scripts, which source the user's own `.zshenv`, `.zprofile` and
   `.zshrc` with `ZDOTDIR` handed back, then restore it for good before adding the hooks.
-- **bash** (Git Bash on Windows too): `--init-file`, which sources the login chain when CodeFlow
-  would have started a login shell (`CODEFLOW_LOGIN`), `~/.bashrc` otherwise. bash 4.4+ marks the
+- **bash** (Git Bash on Windows too): `--init-file`, which sources the login chain when CoraFlow
+  would have started a login shell (`CORAFLOW_LOGIN`), `~/.bashrc` otherwise. bash 4.4+ marks the
   command start with `PS0`; macOS's bash 3.2 has no `PS0`, so its blocks have an end and a code but
   no start.
 - Any other shell runs untouched, and its state relies on timing alone.
@@ -163,13 +163,13 @@ that was itself waiting. Measured on macOS 26 with zsh (2026-12-06): 600 charact
 agent exits. Waiting for the prompt is what keeps the line from showing twice: typed earlier, the
 terminal driver echoes it and the shell's line editor then draws it again.
 **Environment**: on top of `TERM=xterm-256color` an agent console sets `COLORTERM=truecolor` and
-`TERM_PROGRAM=CodeFlow`, appended after the inherited environment so they replace inherited values.
+`TERM_PROGRAM=CoraFlow`, appended after the inherited environment so they replace inherited values.
 Colour libraries (supports-color, termenv, crossterm) read `COLORTERM` to offer 24-bit colour; an
 app opened from the Dock has none to inherit, and without it agents drew in 256 colours. Started
-from iTerm, CodeFlow would pass on `TERM_PROGRAM=iTerm.app`, and a CLI would send iTerm's private
+from iTerm, CoraFlow would pass on `TERM_PROGRAM=iTerm.app`, and a CLI would send iTerm's private
 sequences to xterm.js. The dock terminal (`open_terminal`) keeps the environment it was ported with,
 except for the locale below.
-**Locale** (3.45.0, every terminal, agent or dock): when CodeFlow inherits none of `LC_ALL`,
+**Locale** (3.45.0, every terminal, agent or dock): when CoraFlow inherits none of `LC_ALL`,
 `LC_CTYPE` or `LANG` — an app opened from the Dock inherits none, and the login shell's
 environment contributes only `PATH` — the session gets `LC_CTYPE=UTF-8` on macOS (`C.UTF-8` on
 Linux, nothing on Windows). In the C locale zsh padded Powerlevel10k's prompt gap of `·` byte by
@@ -237,7 +237,8 @@ navigation column's list of repositories, and in that row's accessible name, so 
 repository is waiting without the agents view being open. A console opened in a context folder
 (AGT-029) belongs to no project: it counts on *Agents* and beside no repository. Picking a
 repository there changes the project the app follows and nothing in the agents view — the list of
-consoles is still every console.
+consoles is still every console of the workspace in view (AGT-047). The badge and "Next waiting"
+count every workspace's: going to a console of another switches to that workspace.
 **System notification**: while the window does not have focus, a console that starts asking
 (`attention`, from any other state) or finishes a turn (`running` → `waiting_input`) raises a
 system notification, "«title» needs you". Clicking it brings the window back, and the window's
@@ -325,7 +326,7 @@ merging silently put the agent's work on another branch.
 `NewAgentDialog.tsx` · `CommandPreview.tsx`
 **Behaviour**: a console whose command starts `claude`, `codex` or `agy` (by its first word, a path
 or `.exe` included) can be launched with "Give it the repository's map", on by default. It is then
-handed, as MCP servers: CodeFlow's code map for the console's folder — this binary as
+handed, as MCP servers: CoraFlow's code map for the console's folder — this binary as
 `codemap-mcp --root <cwd>` (CODEMAP-015), the worktree when it has one — and the enabled MCP
 servers of the workspace it was launched in. The agent asks them when it needs to; nothing is put
 in its prompt. The choice is saved with the console and holds when it is started again.
@@ -337,22 +338,25 @@ in its prompt. The choice is saved with the console and holds when it is started
   every process. The dialog says so.
 - **Antigravity** takes no server on its command line; it loads the plugins it finds in its
   workspace's `.agents/plugins/`, servers included. So the console's folder is given a plugin of
-  CodeFlow's own, `.agents/plugins/codeflow/` — `plugin.json`, whose description marks it as
-  CodeFlow's, and `mcp_config.json` with the servers in agy's format — rewritten at every launch,
+  CoraFlow's own, `.agents/plugins/coraflow/` — `plugin.json`, whose description marks it as
+  CoraFlow's, and `mcp_config.json` with the servers in agy's format — rewritten at every launch,
   the manifest first, and kept out of `git status` by a line in the repository's `info/exclude`
   (the shared one from a worktree), written before the files. Git reads that file from the
-  checkout's top, so the line names the folder from there: `/.agents/plugins/codeflow/` for a
-  console at the top, `/services/api/.agents/plugins/codeflow/` for one in `services/api` — the
+  checkout's top, so the line names the folder from there: `/.agents/plugins/coraflow/` for a
+  console at the top, `/services/api/.agents/plugins/coraflow/` for one in `services/api` — the
   prefix is `git rev-parse --show-prefix`, with `\`, `*`, `?` and `[` escaped so a folder's name is
   never read as a pattern. A server with an environment is left out: its credentials
   would sit in a file inside the repository. The session's settings (AGT-040) allow
-  `mcp(codeflow_codemap/*)` and `mcp(codemap/*)`, so the map is asked without a prompt; a workspace
-  server asks as any other does.
+  `mcp(coraflow_codemap/*)` and `mcp(codemap/*)` (`<plugin>_<server>`), so the map is asked
+  without a prompt; a workspace server asks as any other does. Before 4.0.0 renamed the app the
+  plugin was `.agents/plugins/codeflow/`; agy would load both, so writing the new one removes the old
+  one when it is the app's own — plain folders, the old version's manifest, nothing in it tracked —
+  and leaves it otherwise.
 - Any other command runs unchanged.
 **Edge cases**: a workspace server named `codemap` is left out, so it cannot replace the map
-unseen. **The plugin is never written over something that is not CodeFlow's**: a folder of that name
+unseen. **The plugin is never written over something that is not CoraFlow's**: a folder of that name
 that holds something and whose `plugin.json` is missing or another's, one the repository tracks, or
-a link or a file anywhere along `.agents/plugins/codeflow` (a link could lead out of the folder).
+a link or a file anywhere along `.agents/plugins/coraflow` (a link could lead out of the folder).
 The console is then handed no server, and the preview says which folder stood in the way instead of
 listing them. A folder of that name with **nothing in it** is nobody's and is filled: it is what a
 launch leaves when it fails after making the folder — and the manifest is written first so that a
@@ -376,7 +380,7 @@ mcp list` lists neither of the two below; a turn showed both work: a workspace's
 tools appear. A call with no rule was refused for want of a permission headless mode cannot prompt
 for — interactively, it asks — and went through with the two rules above allowed. The plugin was
 chosen over the workspace's `mcp_config.json`, which a repository may well have of its own: beside
-CodeFlow's plugin, both load.
+CoraFlow's plugin, both load.
 **An unattended turn** is handed the same servers, from the same function and in the same encoding
 (`ClaudeMCPConfig`), since `23-agent-tasks.md` TASK-037 — with three differences that follow from
 nobody watching it: a file of its own that is deleted with the turn, `--strict-mcp-config`, and the
@@ -452,13 +456,13 @@ the emit loop's hook tick) · `main.go` (`--agent-hook`) · `frontend/src/lib/ag
 Code runs hooks at each step of its own lifecycle, so a console that launches it — an agents-view
 session whose command's first word is `claude`, and which carries no `--settings` of its own — is
 typed with `--settings '<file>'` right after the program's name. Every agents-view console has a
-folder of its own, `~/CodeFlow/agents/hooks/<session id>/` (0700; AGT-022 uses it too); the file is
+folder of its own, `~/CoraFlow/agents/hooks/<session id>/` (0700; AGT-022 uses it too); the file is
 `settings.json` in it (0600) and registers one `command` hook for
 each of `SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `Notification`, `Stop` and
 `SessionEnd`. `--settings` adds to the user's settings: their own hooks keep running, and nothing
 is written into `~/.claude` or the repository.
 
-Each hook runs **this binary** as `CodeFlow --agent-hook <session folder>`. It reads the event on
+Each hook runs **this binary** as `CoraFlow --agent-hook <session folder>`. It reads the event on
 stdin, writes a file holding only `hook_event_name`, `session_id`, `notification_type` and
 `tool_name` into the folder (under a temporary name, then renamed), and exits 0 — before a window,
 a log or the database is touched. The session's emit loop reads the folder every 200 ms, oldest
@@ -542,10 +546,10 @@ end the turn, stop and wait, or carry on. The server's instructions gain four li
 call each.
 
 **How a tool finds its console**: every agents-view console — whatever it runs — gets the folder
-AGT-021 describes and its path in `CODEFLOW_AGENT_DIR`, in the shell's environment. The agent's CLI
+AGT-021 describes and its path in `CORAFLOW_AGENT_DIR`, in the shell's environment. The agent's CLI
 inherits it and so does the MCP server that CLI starts; `main` reads it there and adds the tools
 only when it is set. A declaration is an event file in that folder, read by the same loop, under
-names no CLI's hooks use (`CodeFlowTaskDone`, `CodeFlowAskUser`, `CodeFlowNotify`). A declaration
+names no CLI's hooks use (`CoraFlowTaskDone`, `CoraFlowAskUser`, `CoraFlowNotify`). A declaration
 does not make the state `exact`: for a CLI with no hooks the rest is still inferred.
 
 **What clears it**:
@@ -561,11 +565,11 @@ a question mark is not a question to the person. A tool call is the agent choosi
 **Edge cases**:
 - A console launched without the repository's map has no server to carry the tools; its state is
   what AGT-004 and AGT-021 give it.
-- The same binary serving the map for an AI run CodeFlow started itself (ARCHIFY-007, `codemap_ask`)
-  has no `CODEFLOW_AGENT_DIR` and offers the nine map tools only.
+- The same binary serving the map for an AI run CoraFlow started itself (ARCHIFY-007, `codemap_ask`)
+  has no `CORAFLOW_AGENT_DIR` and offers the nine map tools only.
 - Claude Code asks permission before an MCP tool's first use unless the user allowed the server;
   that request shows as a permission for `mcp__codemap__task_done` (AGT-021) until answered.
-**Security**: `CODEFLOW_AGENT_DIR` names a folder under `~/CodeFlow/agents/hooks/`, never a
+**Security**: `CORAFLOW_AGENT_DIR` names a folder under `~/CoraFlow/agents/hooks/`, never a
 credential (SEC-007 is about those). The note is the agent's own words about its own work; it is
 kept in memory for the life of the session, emitted in `terminal:state`, and never stored.
 **Measured** (2026-12-04, macOS, Claude Code 2.1.336, the server-mode build): asked to call
@@ -628,7 +632,7 @@ flag with its place). The message is one line — a line break typed into a term
 precedes it — and its fixed wording is English, because the agent reads it.
 
 **Edge cases**:
-- Only a worktree CodeFlow created is checked (`Managed`). A branch that has none, or whose
+- Only a worktree CoraFlow created is checked (`Managed`). A branch that has none, or whose
   worktree is the user's own checkout, is refused: a branch name is not reason enough to run a
   command there.
 - A check belongs to the target it was made against; picking another target clears it.
@@ -834,14 +838,14 @@ it; never read credential files there and never commit or publish there unless a
 
 | | Read | Write | Read-only enforced |
 |---|---|---|---|
-| Claude console | `permissions.additionalDirectories` in the hooks `--settings` file (AGT-045); one `--add-dir` naming every context folder when the console carries no settings of CodeFlow's | same | `permissions.deny` in the hooks `--settings` file (AGT-021) |
+| Claude console | `permissions.additionalDirectories` in the hooks `--settings` file (AGT-045); one `--add-dir` naming every context folder when the console carries no settings of CoraFlow's | same | `permissions.deny` in the hooks `--settings` file (AGT-021) |
 | Claude unattended turn | one `--add-dir`, before `--output-format` | same flag | an inline `--settings '{"permissions":{"deny":[…]}}'` |
 | Codex console | nothing: it reads outside its folder | `--add-dir` per writable folder | no — by the instructions alone |
 | Codex unattended turn | nothing | `--add-dir` per writable folder, before `resume`, only for a turn that writes | no |
 
 The deny rules (`extradirs.ClaudeDeny`, SEC-017) are `Edit(//<path>/**)` for each folder that may
 not be changed and `Read(//<path>/<pattern>)` for the credential files of every folder. A Claude
-console launched without CodeFlow's settings file — hooks off, or a command with its own
+console launched without CoraFlow's settings file — hooks off, or a command with its own
 `--settings` — gets no rule, and neither does any console on Windows: the folder is then read-only
 by its instructions alone.
 
@@ -910,7 +914,7 @@ the inside of a Claude Code `Bash(...)` rule — the command's first words with 
 
 | Where | What happens to a matching command |
 |---|---|
-| A Claude console that carries CodeFlow's settings (AGT-022) | `permissions.ask` in the console's settings file: the person is asked there before it runs, in every permission mode, and an allow rule does not override it |
+| A Claude console that carries CoraFlow's settings (AGT-022) | `permissions.ask` in the console's settings file: the person is asked there before it runs, in every permission mode, and an allow rule does not override it |
 | An unattended turn on Claude (TASK-005) | `permissions.deny` in the `--settings` the turn is started with — beside the context folders' rules, or alone — so it is refused, under `--dangerously-skip-permissions` too |
 | Any other engine, and a console without those settings | nothing is enforced: the agent is told, and no more |
 
@@ -1070,7 +1074,7 @@ so a shutdown costs at most those two graces in total, not per session.
 **Why**: the application's shutdown closes the terminals before the database (`main.go`,
 `OnShutdown`), and `Close` waited without a limit. A shell cannot finish dying while what it
 printed sits unread, so a session whose loop had stopped reading kept its process, the wait on it
-and its PTY alive together — and quitting CodeFlow hung there, with `shutdown complete` never
+and its PTY alive together — and quitting CoraFlow hung there, with `shutdown complete` never
 logged and the database never closed (found 2026-12-06 behind the console of AGT-006's long
 line). The cause of that stopped loop is fixed; this is what keeps the next one from holding the
 application.
@@ -1176,7 +1180,7 @@ chosen file's diff is beside it, the first file chosen to begin with. A file tha
 gives its place to the first one. The notes written on a line of a diff (AGT-024) work as before.
 **Edge cases**:
 - A refusal of `worktree_land` (GIT-057: an unresolved conflict already in the target, a worktree
-  CodeFlow did not create) is shown as an error in the dialog and nothing is stopped or removed
+  CoraFlow did not create) is shown as an error in the dialog and nothing is stopped or removed
   beyond the console already stopped.
 - Landing refreshes what is on screen only when the repository on screen is the target's checkout;
   work left in another worktree's folder is said in the toast and seen when that folder is opened.
@@ -1229,9 +1233,9 @@ protected commands** (AGT-030), whatever that list holds and with no setting to 
 
 | Where | What happens |
 |---|---|
-| A Claude console that carries CodeFlow's settings (AGT-022) | both are `permissions.ask` rules in its settings file: the person is asked before each one, in every permission mode — the automatic one included — and an allow rule does not override it |
+| A Claude console that carries CoraFlow's settings (AGT-022) | both are `permissions.ask` rules in its settings file: the person is asked before each one, in every permission mode — the automatic one included — and an allow rule does not override it |
 | A console of a workspace, any engine | told: the two patterns head the `PROTECTED COMMANDS` note of its instructions file, which is written even for a workspace with no instructions and no list |
-| Codex, Gemini, OpenCode or any other program | told and no more: nothing CodeFlow writes can refuse it there |
+| Codex, Gemini, OpenCode or any other program | told and no more: nothing CoraFlow writes can refuse it there |
 | A console launched without the workspace's context, on another program | neither |
 
 `plan_agent_command` lists the two first in `protected_commands`, so the command preview shows
@@ -1244,7 +1248,7 @@ commit the person had not read.
 - The same first-line caveat as AGT-030: a rule compares the command's text, so `git -C x commit`
   or a script that commits gets past it. The note tells the agent not to reach the effect another
   way; nothing enforces that.
-- Outside CodeFlow — a `claude` started from the person's own terminal — nothing here applies:
+- Outside CoraFlow — a `claude` started from the person's own terminal — nothing here applies:
   that is the person's `~/.claude/settings.json`.
 **Frontend dependency**: `CommandPreview`.
 **Markers**: none. What was measured of the `ask` rule is AGT-030's note.
@@ -1285,9 +1289,9 @@ a rule's words against a command's first words and takes no wildcard inside one 
 `kubectl * --context prod*` asks about every `kubectl`: more than the pattern, never less; a
 pattern that starts with a wildcard has no rule and is left to the note. The person's own saved
 `permissions` (`~/.gemini/antigravity-cli/settings.json`) are written into the file beside
-CodeFlow's, each rule once: agy does not say whether a session's lists are added to the saved ones
+CoraFlow's, each rule once: agy does not say whether a session's lists are added to the saved ones
 or replace them, and carried along they hold either way. A command that brings its own
-`--settings` is left as written, and so is held by nothing of CodeFlow's — the preview says so
+`--settings` is left as written, and so is held by nothing of CoraFlow's — the preview says so
 (`protected_enforced`), as for Claude.
 
 **The normal screen (3.47.0).** agy draws in the alternate screen by default: its first bytes
@@ -1298,7 +1302,7 @@ it draws in the normal screen, and a resize redraws only its live region (`ESC[n
 `ESC[3J`): everything printed stays in the scrollback and in Go's buffer (AGT-002). Of the values
 tried, only `"never"` is taken; `"inline"`, `"off"`, `"auto"` and `false` are refused and agy
 exits. The session's settings are laid over the saved ones, not instead of them (a folder trusted
-in the saved settings stayed trusted), so the file carries only what CodeFlow sets. It is written
+in the saved settings stayed trusted), so the file carries only what CoraFlow sets. It is written
 for every Antigravity console whose hooks folder could be prepared, with rules to hold or without;
 the person's own saved `altScreenMode` is left to stand, and agy's full-screen features (click to
 expand, its own scrolling) are theirs to choose there.
@@ -1364,7 +1368,7 @@ from — merged on the host, or committed there by the person — the other work
 code: its agent read files that no longer existed and a local server it started showed the old
 screens, with nothing to tell it so. The only trace was the worktree dialog's "Behind" count.
 
-**What is followed** is the branch the worktree was made from (`codeflowBase`, GIT-050), not `main`.
+**What is followed** is the branch the worktree was made from (`coraflowBase`, GIT-050), not `main`.
 It is compared with its **target**: the base itself, or the base's upstream when that already holds
 everything the base does (`merge-base --is-ancestor <base> <base>@{upstream}`). That is the case of
 a pull request merged on the host: the app's fetch moves `origin/main`, the local `main` waits for a
@@ -1391,7 +1395,7 @@ A look (`checkOnly`) reports `behind` instead of moving.
   output to what the agent sees. The renderer looks either side of the start and tells the person
   with a toast when the worktree caught up.
 - **Each prompt of a Claude console.** Its `UserPromptSubmit` hook keeps the worktree up and prints
-  what that did (`AgentNote`), for example: "CodeFlow: `main` moved since this worktree last
+  what that did (`AgentNote`), for example: "CoraFlow: `main` moved since this worktree last
   followed it, and the worktree was fast-forwarded to it (3 commits). Files changed: … Read them
   again before relying on anything you saw of them earlier." It says nothing when nothing moved. The
   documentation (code.claude.com/docs/en/hooks) says plain standard output with exit 0 is added as
@@ -1415,7 +1419,7 @@ colour, with a tooltip saying why: it catches up between turns (`behind`), or un
 are in the way, naming the files (`blocked`). When the branch has commits of its own (`diverged`) it
 is a button. After a confirmation it runs `merge_branch` in the worktree with the target, which
 makes a merge commit on the agent's branch, and conflicts stay in the worktree to be resolved there,
-named in a toast. The agent is not told of that merge by CodeFlow. Its standing line finds nothing
+named in a toast. The agent is not told of that merge by CoraFlow. Its standing line finds nothing
 left to follow afterwards, so the person tells it.
 
 **Worktrees made before 3.48.0** have no recorded base. The renderer passes the base it saved
@@ -1587,7 +1591,7 @@ to the model):
 - `claude --plugin-dir <folder>` on a folder laid out as a plugin asks nothing, and its skill is
   offered as `workspace:<name>`.
 
-So, for a console that carries CodeFlow's settings (hooks on, and a command with no `--settings` of
+So, for a console that carries CoraFlow's settings (hooks on, and a command with no `--settings` of
 its own — AGT-021):
 
 - **Its folders** — the workspace's context folders (AGT-028) and the console's own (AGT-044) — are
@@ -1601,7 +1605,7 @@ its own — AGT-021):
 
 A Claude console that does **not** carry those settings — hooks off, or a command with `--settings`
 of its own — keeps `--add-dir` on its line, and Claude Code asks: there is nowhere else to name the
-folders without writing into the person's own configuration, which CodeFlow does not do. Codex and
+folders without writing into the person's own configuration, which CoraFlow does not do. Codex and
 Antigravity are unchanged (AGT-028, AGT-040).
 
 **What changed for the person**: a skill of the workspace is `workspace:<name>` in a console, as it
@@ -1659,7 +1663,7 @@ without the flag and "plan mode on" with it — the flag wins over the setting �
 - **Codex** (0.175): it has a Plan mode, switched inside a session (Shift+Tab, `/plan`), but no flag
   or documented setting to start in it.
 - **opencode**: its documentation names no way to choose the agent its interactive screen starts
-  with (only `default_agent` in its configuration, which CodeFlow does not write). `--agent plan`
+  with (only `default_agent` in its configuration, which CoraFlow does not write). `--agent plan`
   is used for its unattended turns (AI-063), not for a console.
 - A command with a subcommand (`claude mcp`, `agy models`) or one that answers once (`-p`).
 - Consoles opened from the task board (TASK-008, AGT-023): they build or continue a task that was
@@ -1674,3 +1678,14 @@ by itself; the next start of the console is in plan mode again.
 `context.test.ts` · `agentsStore.test.ts` · `agents.test.ts` · `NewAgentDialog.test.tsx`.
 **Markers**: none
 
+### AGT-047 The consoles of the workspace in view
+**Implementation**: `frontend/src/lib/agents/workspaceScope.ts` (`inWorkspace`) ·
+`frontend/src/components/agents/AgentsView.tsx` · `frontend/src/state/agentsStore.ts` (`focus`,
+`startAll`)
+**Behaviour**: the agents view lists and lays out only the consoles of the active workspace, plus
+those launched with none. Another workspace's consoles keep running, notify (AGT-012) and count
+toward "Next waiting"; focusing one — from a notification, the list, the board or the home page —
+makes its workspace the active one first. "Start all" starts the stopped consoles in view only.
+**Why**: with every workspace's consoles in one list, a console of one workspace read as working in
+another. Nothing was handed across: each console gets its own workspace's context, which
+`backend/app/workspaceisolation_internal_test.go` holds.

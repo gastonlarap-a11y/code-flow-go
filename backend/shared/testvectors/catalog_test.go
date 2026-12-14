@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/testvectors"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/testvectors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

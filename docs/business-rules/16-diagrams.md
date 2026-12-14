@@ -39,7 +39,7 @@ this module the place where a repository's diagrams are kept: deleted, placed, m
 **Behaviour**: A document is `<name>.mmd` inside the open project's folder. It is opened, saved and
 created with the file commands that already exist — `read_file_text`, `write_file_text`,
 `create_file` — which are path-guarded and work whether or not the folder is a git repository
-(`GIT-039`). Nothing about a diagram is stored in `codeflow.db`.
+(`GIT-039`). Nothing about a diagram is stored in `coraflow.db`.
 **Inputs / outputs**: none of its own; see `DIAG-002`.
 **Edge cases**: a project that is a plain folder works exactly as a repository does.
 **Frontend dependency**: the module is `scope: "repo"` in `frontend/src/lib/modules.ts`, so it

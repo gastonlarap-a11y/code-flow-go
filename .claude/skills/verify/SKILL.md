@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Launch CodeFlow and prove a change works in the real app, not just in tests. Use when asked to run or screenshot the app, or to confirm a change behaves correctly end to end.
+description: Launch CoraFlow and prove a change works in the real app, not just in tests. Use when asked to run or screenshot the app, or to confirm a change behaves correctly end to end.
 ---
 
 # Proving it in the running app
@@ -20,7 +20,7 @@ Or against the real packaged artefact, which is what catches embed and CSP probl
 server hides:
 
 ```sh
-task build && ./bin/CodeFlow
+task build && ./bin/CoraFlow
 ```
 
 `task smoke` runs the binary's own environment probes (git reachable, a repository can be created
@@ -28,20 +28,20 @@ and read back) and exits 0 or 1 — do that first when something looks environme
 
 ## Watching what it does
 
-The renderer's console is reached through **Safari's Web Inspector** (Develop → the CodeFlow
+The renderer's console is reached through **Safari's Web Inspector** (Develop → the CoraFlow
 process) — **in a `task dev` build only**. `task build` compiles with `-tags production`
 (BOOT-040), which turns the inspector off, so the packaged artefact is for checking what ships, not
 for reading its console. Chromium's remote debugging port does not exist here — that is what the
 2.x version of this skill used, and WKWebView has no equivalent. On Windows the WebView2 equivalent
 is `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, also in a dev build.
 
-Go's side writes to `~/CodeFlow/logs/`:
+Go's side writes to `~/CoraFlow/logs/`:
 
 - `shell.log` — window lifecycle and every quit with the reason somebody gave for it
 - `errors.log` — one line per command that returned an error, with its type
 - `startup.log` — only written when a start-up stage failed
 
-`tail -f ~/CodeFlow/logs/shell.log` while reproducing is usually faster than the inspector.
+`tail -f ~/CoraFlow/logs/shell.log` while reproducing is usually faster than the inspector.
 
 ## What to check, by what changed
 

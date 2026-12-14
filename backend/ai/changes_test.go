@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
 )
 
 // What reaches the model when local changes are reviewed (AI-024, STORY-005).

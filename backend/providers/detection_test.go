@@ -3,7 +3,7 @@ package providers_test
 import (
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

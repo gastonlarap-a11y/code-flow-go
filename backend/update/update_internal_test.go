@@ -92,11 +92,11 @@ func TestTheDisplayedVersionDropsOnlyTheTagPrefix(t *testing.T) {
 
 func windowsRelease() Release {
 	return Release{TagName: "v3.0.1", Assets: []Asset{
-		{Name: "CodeFlow-Portable-3.0.1-x64.exe", URL: "https://example.test/portable", Size: 90},
-		{Name: "CodeFlow-Setup-3.0.1-x64.exe", URL: "https://example.test/setup", Size: 100},
-		{Name: "CodeFlow-Setup-3.0.1-x64.exe.blockmap", URL: "https://example.test/blockmap", Size: 1},
-		{Name: "CodeFlow-Setup-3.0.1-x64.exe.sha256", URL: "https://example.test/digest", Size: 2},
-		{Name: "CodeFlow-3.0.1-arm64.dmg", URL: "https://example.test/dmg", Size: 110},
+		{Name: "CoraFlow-Portable-3.0.1-x64.exe", URL: "https://example.test/portable", Size: 90},
+		{Name: "CoraFlow-Setup-3.0.1-x64.exe", URL: "https://example.test/setup", Size: 100},
+		{Name: "CoraFlow-Setup-3.0.1-x64.exe.blockmap", URL: "https://example.test/blockmap", Size: 1},
+		{Name: "CoraFlow-Setup-3.0.1-x64.exe.sha256", URL: "https://example.test/digest", Size: 2},
+		{Name: "CoraFlow-3.0.1-arm64.dmg", URL: "https://example.test/dmg", Size: 110},
 	}}
 }
 
@@ -107,7 +107,7 @@ func TestTheWindowsInstallerWinsOverThePortableBuild(t *testing.T) {
 	asset := assetFor(windowsRelease(), "windows")
 
 	require.NotNil(t, asset)
-	assert.Equal(t, "CodeFlow-Setup-3.0.1-x64.exe", asset.Name)
+	assert.Equal(t, "CoraFlow-Setup-3.0.1-x64.exe", asset.Name)
 }
 
 // A release older than v1.7.6 carries no `-Setup-` marker. An unmarked lone `.exe` is still
@@ -123,17 +123,17 @@ func TestAnOlderReleaseWithoutTheMarkerIsStillOffered(t *testing.T) {
 
 func TestASha256FileIsNeverChosen(t *testing.T) {
 	asset := assetFor(Release{Assets: []Asset{
-		{Name: "CodeFlow-Setup-3.0.1-x64.exe.sha256"},
-		{Name: "CodeFlow-Setup-3.0.1-x64.exe"},
+		{Name: "CoraFlow-Setup-3.0.1-x64.exe.sha256"},
+		{Name: "CoraFlow-Setup-3.0.1-x64.exe"},
 	}}, "windows")
 
 	require.NotNil(t, asset)
-	assert.Equal(t, "CodeFlow-Setup-3.0.1-x64.exe", asset.Name)
+	assert.Equal(t, "CoraFlow-Setup-3.0.1-x64.exe", asset.Name)
 }
 
 func TestABlockmapIsNeverMistakenForAnInstaller(t *testing.T) {
 	asset := assetFor(Release{Assets: []Asset{
-		{Name: "CodeFlow-Setup-3.0.1-x64.exe.blockmap"},
+		{Name: "CoraFlow-Setup-3.0.1-x64.exe.blockmap"},
 	}}, "windows")
 
 	assert.Nil(t, asset, "a differential-download index is not an installer")
@@ -144,15 +144,15 @@ func TestEachPlatformIsOfferedItsOwnInstaller(t *testing.T) {
 
 	windows := assetFor(release, "windows")
 	require.NotNil(t, windows)
-	assert.Equal(t, "CodeFlow-Setup-3.0.1-x64.exe", windows.Name)
+	assert.Equal(t, "CoraFlow-Setup-3.0.1-x64.exe", windows.Name)
 
 	mac := assetFor(release, "darwin")
 	require.NotNil(t, mac)
-	assert.Equal(t, "CodeFlow-3.0.1-arm64.dmg", mac.Name)
+	assert.Equal(t, "CoraFlow-3.0.1-arm64.dmg", mac.Name)
 }
 
 func TestAReleaseWithoutThisPlatformOffersNothing(t *testing.T) {
-	onlyWindows := Release{Assets: []Asset{{Name: "CodeFlow-Setup-3.0.1-x64.exe"}}}
+	onlyWindows := Release{Assets: []Asset{{Name: "CoraFlow-Setup-3.0.1-x64.exe"}}}
 
 	assert.Nil(t, assetFor(onlyWindows, "darwin"))
 	assert.Nil(t, assetFor(Release{}, "windows"))
@@ -181,11 +181,11 @@ func TestBothShippingPlatformsInstallOnTheirOwn(t *testing.T) {
 func TestTheDigestFileIsFoundByTheArtefactsName(t *testing.T) {
 	release := windowsRelease()
 
-	found := digestAssetFor(release, "CodeFlow-Setup-3.0.1-x64.exe")
+	found := digestAssetFor(release, "CoraFlow-Setup-3.0.1-x64.exe")
 	require.NotNil(t, found)
 	assert.Equal(t, "https://example.test/digest", found.URL)
 
-	assert.Nil(t, digestAssetFor(release, "CodeFlow-Portable-3.0.1-x64.exe"),
+	assert.Nil(t, digestAssetFor(release, "CoraFlow-Portable-3.0.1-x64.exe"),
 		"the portable build publishes none in this release")
 }
 
@@ -198,28 +198,28 @@ func TestTheDigestFileIsFoundByTheArtefactsName(t *testing.T) {
 // space: GitHub rewrites spaces to dots when it stores an asset, which is the v1.7.5 incident.
 func TestTheThreeZeroZeroReleaseIsPickedCorrectlyByTheVersionBeingReplaced(t *testing.T) {
 	release := Release{TagName: "v3.0.0", Assets: []Asset{
-		{Name: "CodeFlow-3.0.0-arm64.dmg"},
-		{Name: "CodeFlow-3.0.0-arm64.dmg.sha256"},
-		{Name: "CodeFlow-Setup-3.0.0-x64.exe"},
-		{Name: "CodeFlow-Setup-3.0.0-x64.exe.sha256"},
-		{Name: "CodeFlow-Portable-3.0.0-x64.exe"},
-		{Name: "CodeFlow-Portable-3.0.0-x64.exe.sha256"},
+		{Name: "CoraFlow-3.0.0-arm64.dmg"},
+		{Name: "CoraFlow-3.0.0-arm64.dmg.sha256"},
+		{Name: "CoraFlow-Setup-3.0.0-x64.exe"},
+		{Name: "CoraFlow-Setup-3.0.0-x64.exe.sha256"},
+		{Name: "CoraFlow-Portable-3.0.0-x64.exe"},
+		{Name: "CoraFlow-Portable-3.0.0-x64.exe.sha256"},
 	}}
 
 	for _, name := range []string{
-		"CodeFlow-3.0.0-arm64.dmg", "CodeFlow-Setup-3.0.0-x64.exe", "CodeFlow-Portable-3.0.0-x64.exe",
+		"CoraFlow-3.0.0-arm64.dmg", "CoraFlow-Setup-3.0.0-x64.exe", "CoraFlow-Portable-3.0.0-x64.exe",
 	} {
 		assert.NotContains(t, name, " ", "GitHub rewrites a space to a dot and the digest stops matching")
 	}
 
 	windows := assetFor(release, "windows")
 	require.NotNil(t, windows)
-	assert.Equal(t, "CodeFlow-Setup-3.0.0-x64.exe", windows.Name, "the installer, never the portable build")
+	assert.Equal(t, "CoraFlow-Setup-3.0.0-x64.exe", windows.Name, "the installer, never the portable build")
 	require.NotNil(t, digestAssetFor(release, windows.Name), "an artefact with no digest is refused")
 
 	mac := assetFor(release, "darwin")
 	require.NotNil(t, mac)
-	assert.Equal(t, "CodeFlow-3.0.0-arm64.dmg", mac.Name)
+	assert.Equal(t, "CoraFlow-3.0.0-arm64.dmg", mac.Name)
 	require.NotNil(t, digestAssetFor(release, mac.Name))
 
 	// And 2.7.1 sees it as newer, which is the other half of "anyone reaches 3.0.0".
@@ -231,7 +231,7 @@ func TestTheThreeZeroZeroReleaseIsPickedCorrectlyByTheVersionBeingReplaced(t *te
 const digestHex = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 func TestTheDigestIsReadFromAPlainLine(t *testing.T) {
-	digest, found := DigestFor(digestHex+"  CodeFlow-Setup-3.0.1-x64.exe\n", "CodeFlow-Setup-3.0.1-x64.exe")
+	digest, found := DigestFor(digestHex+"  CoraFlow-Setup-3.0.1-x64.exe\n", "CoraFlow-Setup-3.0.1-x64.exe")
 
 	assert.True(t, found)
 	assert.Equal(t, digestHex, digest)
@@ -239,25 +239,25 @@ func TestTheDigestIsReadFromAPlainLine(t *testing.T) {
 
 func TestABinaryMarkerIsNotPartOfTheName(t *testing.T) {
 	// GNU's `*` says the file was hashed in binary mode. It belongs to the format, not to the name.
-	content := digestHex + " *CodeFlow-Setup-3.0.1-x64.exe\n" +
+	content := digestHex + " *CoraFlow-Setup-3.0.1-x64.exe\n" +
 		"aaaa  something-else.exe\n"
 
-	digest, found := DigestFor(content, "CodeFlow-Setup-3.0.1-x64.exe")
+	digest, found := DigestFor(content, "CoraFlow-Setup-3.0.1-x64.exe")
 	assert.True(t, found)
 	assert.Equal(t, digestHex, digest)
 }
 
 func TestARecordedDirectoryIsNotPartOfTheName(t *testing.T) {
-	content := digestHex + "  dist/CodeFlow-Setup-3.0.1-x64.exe\n" +
+	content := digestHex + "  dist/CoraFlow-Setup-3.0.1-x64.exe\n" +
 		"aaaa  dist/other.exe\n"
 
-	digest, found := DigestFor(content, "CodeFlow-Setup-3.0.1-x64.exe")
+	digest, found := DigestFor(content, "CoraFlow-Setup-3.0.1-x64.exe")
 	assert.True(t, found)
 	assert.Equal(t, digestHex, digest)
 
 	// And a Windows-recorded path, since the file may be written on either platform.
-	windowsPath := digestHex + `  dist\CodeFlow-Setup-3.0.1-x64.exe` + "\naaaa  other.exe\n"
-	digest, found = DigestFor(windowsPath, "CodeFlow-Setup-3.0.1-x64.exe")
+	windowsPath := digestHex + `  dist\CoraFlow-Setup-3.0.1-x64.exe` + "\naaaa  other.exe\n"
+	digest, found = DigestFor(windowsPath, "CoraFlow-Setup-3.0.1-x64.exe")
 	assert.True(t, found)
 	assert.Equal(t, digestHex, digest)
 }
@@ -290,11 +290,11 @@ func TestASingleEntryFileIsTrustedWithoutMatchingTheName(t *testing.T) {
 }
 
 func TestTheRightLineIsPickedOutOfSeveral(t *testing.T) {
-	content := "1111111111111111111111111111111111111111111111111111111111111111  CodeFlow-3.0.1-arm64.dmg\n" +
-		digestHex + "  CodeFlow-Setup-3.0.1-x64.exe\n" +
-		"2222222222222222222222222222222222222222222222222222222222222222  CodeFlow-Portable-3.0.1-x64.exe\n"
+	content := "1111111111111111111111111111111111111111111111111111111111111111  CoraFlow-3.0.1-arm64.dmg\n" +
+		digestHex + "  CoraFlow-Setup-3.0.1-x64.exe\n" +
+		"2222222222222222222222222222222222222222222222222222222222222222  CoraFlow-Portable-3.0.1-x64.exe\n"
 
-	digest, found := DigestFor(content, "CodeFlow-Setup-3.0.1-x64.exe")
+	digest, found := DigestFor(content, "CoraFlow-Setup-3.0.1-x64.exe")
 	assert.True(t, found)
 	assert.Equal(t, digestHex, digest)
 }
@@ -303,7 +303,7 @@ func TestAMultiEntryFileThatDoesNotListTheAssetYieldsNothing(t *testing.T) {
 	content := "1111111111111111111111111111111111111111111111111111111111111111  a.exe\n" +
 		"2222222222222222222222222222222222222222222222222222222222222222  b.exe\n"
 
-	_, found := DigestFor(content, "CodeFlow-Setup-3.0.1-x64.exe")
+	_, found := DigestFor(content, "CoraFlow-Setup-3.0.1-x64.exe")
 	assert.False(t, found)
 }
 
@@ -314,29 +314,29 @@ func TestAnEmptyFileYieldsNothing(t *testing.T) {
 		"only newlines":   "\n\n\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, found := DigestFor(content, "CodeFlow-Setup-3.0.1-x64.exe")
+			_, found := DigestFor(content, "CoraFlow-Setup-3.0.1-x64.exe")
 			assert.False(t, found)
 		})
 	}
 }
 
 // With several entries the name is the evidence, so a near miss is a miss. The alternative —
-// prefix or contains matching — would let `CodeFlow-Setup-3.0.1-x64.exe` be verified against the
-// line recorded for `CodeFlow-Setup-3.0.10-x64.exe`.
+// prefix or contains matching — would let `CoraFlow-Setup-3.0.1-x64.exe` be verified against the
+// line recorded for `CoraFlow-Setup-3.0.10-x64.exe`.
 func TestANameThatOnlyLooksSimilarDoesNotMatch(t *testing.T) {
-	content := digestHex + "  CodeFlow-Setup-3.0.10-x64.exe\n" +
-		"aaaa  CodeFlow-Setup-3.0.1-x64.exe.blockmap\n"
+	content := digestHex + "  CoraFlow-Setup-3.0.10-x64.exe\n" +
+		"aaaa  CoraFlow-Setup-3.0.1-x64.exe.blockmap\n"
 
-	_, found := DigestFor(content, "CodeFlow-Setup-3.0.1-x64.exe")
+	_, found := DigestFor(content, "CoraFlow-Setup-3.0.1-x64.exe")
 	assert.False(t, found)
 }
 
 // A file written on Windows arrives with CRLF line endings, and the `\r` must not become part of
 // the name it is read from.
 func TestCarriageReturnsAreNotPartOfTheName(t *testing.T) {
-	content := "aaaa  other.exe\r\n" + digestHex + "  CodeFlow-Setup-3.0.1-x64.exe\r\n"
+	content := "aaaa  other.exe\r\n" + digestHex + "  CoraFlow-Setup-3.0.1-x64.exe\r\n"
 
-	digest, found := DigestFor(content, "CodeFlow-Setup-3.0.1-x64.exe")
+	digest, found := DigestFor(content, "CoraFlow-Setup-3.0.1-x64.exe")
 	assert.True(t, found)
 	assert.Equal(t, digestHex, digest)
 }
@@ -353,7 +353,7 @@ func TestAnAssetNameThatIsAPathIsRefused(t *testing.T) {
 		"a windows traversal":    `..\..\autoexec.bat`,
 		"a bare parent":          "..",
 		"a bare dot":             ".",
-		"a nested relative path": "dist/CodeFlow-Setup.exe",
+		"a nested relative path": "dist/CoraFlow-Setup.exe",
 		"nothing at all":         "",
 		"nothing but whitespace": "   ",
 	} {
@@ -365,10 +365,10 @@ func TestAnAssetNameThatIsAPathIsRefused(t *testing.T) {
 }
 
 func TestAnOrdinaryAssetNamePassesThrough(t *testing.T) {
-	name, err := safeAssetName("  CodeFlow-Setup-3.0.1-x64.exe  ")
+	name, err := safeAssetName("  CoraFlow-Setup-3.0.1-x64.exe  ")
 
 	require.NoError(t, err)
-	assert.Equal(t, "CodeFlow-Setup-3.0.1-x64.exe", name)
+	assert.Equal(t, "CoraFlow-Setup-3.0.1-x64.exe", name)
 }
 
 // ---- which credential the feed is read with ----------------------------------------------------
@@ -400,7 +400,7 @@ func TestTheKeychainIsAskedFirst(t *testing.T) {
 }
 
 // The fallback that makes this work for someone who signed in with `gh` and never pasted a token
-// into CodeFlow.
+// into CoraFlow.
 func TestTheGitHubCLIIsTheFallback(t *testing.T) {
 	for name, credentials := range map[string]Credentials{
 		"nothing is stored":        stubCredentials{},

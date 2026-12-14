@@ -6,7 +6,7 @@ import { errorMessage } from "./host";
  *
  * Under Electron this file tested a *subtraction*: `ipcMain.handle` re-threw every rejection as
  * `Error invoking remote method '<channel>': <real message>`, and that prefix reached the screen —
- * a user analysing a clean working tree read `codeflow:invoke` as the explanation.
+ * a user analysing a clean working tree read `coraflow:invoke` as the explanation.
  *
  * Wails adds nothing. `bindings.go` builds a `CallError{Message: err.Error()}`, the transport
  * answers 422 with it, and `@wailsio/runtime` throws `new RuntimeError(json.message)`. So the test

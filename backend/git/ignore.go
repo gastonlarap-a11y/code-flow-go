@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // CheckIgnore answers, for a batch of repo-relative paths, which ones git ignores.

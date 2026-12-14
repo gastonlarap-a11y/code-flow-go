@@ -13,16 +13,16 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/activity"
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
-	"github.com/gastonlarap-a11y/code-flow/backend/review"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
-	"github.com/gastonlarap-a11y/code-flow/backend/userstory"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/activity"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/review"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/userstory"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 // Reviewer is what this feature asks of the AI layer.

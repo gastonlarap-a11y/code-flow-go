@@ -11,13 +11,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaceconfig"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaceconfig"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 var fixedClock = storage.FixedClock{At: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)}
@@ -33,7 +33,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "coraflow.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
@@ -334,7 +334,8 @@ func TestDecodeRefusesWhatIsNotAConfiguration(t *testing.T) {
 		{"not JSON", `agents: []`, workspaceconfig.ErrNotAConfig},
 		{"some other JSON file", `{"name":"package","version":"1.0.0"}`, workspaceconfig.ErrNotAConfig},
 		{"a list", `[]`, workspaceconfig.ErrNotAConfig},
-		{"a newer format", `{"codeflow_workspace_config":2}`, workspaceconfig.ErrVersion},
+		{"a newer format", `{"coraflow_workspace_config":2}`, workspaceconfig.ErrVersion},
+		{"a newer format under the mark before 4.0.0", `{"codeflow_workspace_config":2}`, workspaceconfig.ErrVersion},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -343,7 +344,7 @@ func TestDecodeRefusesWhatIsNotAConfiguration(t *testing.T) {
 		})
 	}
 
-	config, err := workspaceconfig.Decode([]byte(`{"codeflow_workspace_config":1}`))
+	config, err := workspaceconfig.Decode([]byte(`{"coraflow_workspace_config":1}`))
 	require.NoError(t, err)
 	assert.Nil(t, config.Instructions, "a text the file does not have is not said, rather than said empty")
 	assert.Nil(t, config.Protected)
@@ -379,7 +380,7 @@ func TestTheTwoCommands(t *testing.T) {
 
 	t.Run("a file that says nothing answers lists, never null", func(t *testing.T) {
 		blank := filepath.Join(t.TempDir(), "blank.json")
-		require.NoError(t, os.WriteFile(blank, []byte(`{"codeflow_workspace_config":1}`), 0o600))
+		require.NoError(t, os.WriteFile(blank, []byte(`{"coraflow_workspace_config":1}`), 0o600))
 		out, err := service.Invoke(t.Context(), "import_workspace_config", params(f.target.ID, blank))
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"prompts":[],"agents_created":0,"agents_updated":0,"pipelines_created":0,"pipelines_updated":0,
@@ -413,4 +414,19 @@ func mustJSON(t *testing.T, value any) []byte {
 	raw, err := json.Marshal(value)
 	require.NoError(t, err)
 	return raw
+}
+
+// WS-014: a file exported before 4.0.0 renamed the app carries the old mark, and is still read; a
+// file exported now carries the new one only.
+func TestAConfigurationExportedBeforeTheRenameIsStillRead(t *testing.T) {
+	config, err := workspaceconfig.Decode([]byte(`{"codeflow_workspace_config":1,"instructions":"be brief"}`))
+	require.NoError(t, err)
+	assert.Equal(t, 1, config.Format)
+	require.NotNil(t, config.Instructions)
+	assert.Equal(t, "be brief", *config.Instructions)
+
+	raw, err := workspaceconfig.Encode(workspaceconfig.Config{Format: workspaceconfig.Version})
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"coraflow_workspace_config": 1`)
+	assert.NotContains(t, string(raw), "codeflow")
 }

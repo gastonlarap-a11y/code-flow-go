@@ -19,7 +19,7 @@ and is otherwise owned by `02-bootstrap-platform.md`.
 
 `src/CodeFlow.App/Storage/Database.cs` — `init()`:
 
-1. `AppPaths`().expect(...)` — creates the CodeFlow config directory tree. This is
+1. `AppPaths`().expect(...)` — creates the CoraFlow config directory tree. This is
    an `.expect()`, not a propagated `Result`: **failure here panics the whole process**
    before a single connection is opened.
 2. `Connection.open(`AppPaths`())` — opens (creating if absent) the one SQLite file the
@@ -153,7 +153,7 @@ No surrogate `id`; the natural key is the pair itself.
 
 `sql
 -- Durable memory of every completed PR review — one row per run, kept in the DB (not on
--- disk) so it moves/backs up with codeflow.db. Holds the rendered review, the exact diff
+-- disk) so it moves/backs up with coraflow.db. Holds the rendered review, the exact diff
 -- reviewed, run metadata and the parsed findings (JSON), which is what a re-review reads
 -- back to reconcile new/still-present/resolved. Timestamped rows, never overwritten, so the
 -- code a finding referred to stays recoverable even after the branch is gone.
@@ -1153,7 +1153,7 @@ holding JSON, stored and read back verbatim — the backend never parses or reda
 contents (per `src/CodeFlow.App/ApiClient/ApiTreeStore.cs`'s own header comment: "the only thing read out of it is
 `method`/`url`"). Any API key, bearer token, Basic-auth credential or custom secret header a
 user configures for a request or collection is therefore persisted in plaintext inside
-`codeflow.db`.
+`coraflow.db`.
 **Inputs / outputs**: n/a
 **Edge cases**: n/a
 **Frontend dependency**: `commands/*.rs` (API-client commands; see `01-ipc-surface.md`).
@@ -1192,7 +1192,7 @@ the next start the last migration step removes what they kept:
 - the `job_history` rows of kind `ticket-review`, which the Activity list has no way left to show.
 
 Every statement is a no-op once done, so the step runs on every launch like the others.
-**Edge cases**: the mirror folder (`~/CodeFlow/tickets`, or wherever `tickets_root_dir` pointed) is
+**Edge cases**: the mirror folder (`~/CoraFlow/tickets`, or wherever `tickets_root_dir` pointed) is
 **not** deleted. A migration that removes files on disk the person may have opened or kept is not
 one to run unasked. Nothing reads the folder any more.
 **Frontend dependency**: none.

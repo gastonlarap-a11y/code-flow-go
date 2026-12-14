@@ -5,7 +5,7 @@
  * here, so the cURL snippet, the console and the actual send all show the same bytes. The two
  * schemes that need the wire itself — Digest (a challenge/response round trip) and AWS SigV4 (a
  * canonical form over the final request) — contribute nothing to `headers` and instead travel as
- * `backend`, which the transport signs. A snippet generator can then say "signed by CodeFlow"
+ * `backend`, which the transport signs. A snippet generator can then say "signed by CoraFlow"
  * rather than silently emitting an unauthenticated command.
  */
 

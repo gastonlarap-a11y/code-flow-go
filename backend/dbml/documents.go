@@ -11,7 +11,7 @@ package dbml
 import (
 	"context"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/docwalk"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/docwalk"
 )
 
 // documentSuffix is what a schema document is called. Matched case-insensitively, so a file saved

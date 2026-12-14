@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/archify"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/archify"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // The tools, `VERBATIM` — the renderer's catalogue keys its install commands by them.

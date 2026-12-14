@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 )
 
 // The three HTTP commands, and the registry one of them cancels through (API-060, API-061).

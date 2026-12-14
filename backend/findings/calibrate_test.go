@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
 )
 
 // REVIEW-043: a category the repository keeps dismissing needs a surer finding to be shown.

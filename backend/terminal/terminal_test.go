@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
+	"github.com/gastonlarap-a11y/coraflow/backend/terminal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -129,10 +129,10 @@ func TestASessionRunsAShellAndReportsItsOutput(t *testing.T) {
 
 	// A marker rather than a prompt: a prompt is whatever the developer's own shell config makes
 	// it, and asserting on one would pass or fail per machine.
-	require.NoError(t, registry.Write(id, "echo codeflow-marker-7\n"))
+	require.NoError(t, registry.Write(id, "echo coraflow-marker-7\n"))
 
 	require.True(t, waitFor(t, 10*time.Second, func() bool {
-		return strings.Contains(recorder.text(), "codeflow-marker-7")
+		return strings.Contains(recorder.text(), "coraflow-marker-7")
 	}), "got: %q", recorder.text())
 }
 
@@ -392,14 +392,14 @@ func TestListReportsTheRunningSessions(t *testing.T) {
 }
 
 func TestAnAgentConsoleAdvertisesTrueColourAsItsOwnTerminal(t *testing.T) {
-	// What CodeFlow inherits when started from iTerm: the console must not pass it on.
+	// What CoraFlow inherits when started from iTerm: the console must not pass it on.
 	t.Setenv("TERM_PROGRAM", "iTerm.app")
 	t.Setenv("COLORTERM", "")
 
 	registry, recorder, id := openWith(t, "/bin/sh", terminal.Options{Agent: true})
 	require.NoError(t, registry.Write(id, "echo env-$COLORTERM-$TERM_PROGRAM\n"))
 	assert.True(t, waitFor(t, 10*time.Second, func() bool {
-		return strings.Contains(recorder.text(), "env-truecolor-CodeFlow")
+		return strings.Contains(recorder.text(), "env-truecolor-CoraFlow")
 	}), "got %q", recorder.text())
 
 	plain, plainRecorder, plainID := openWith(t, "/bin/sh", terminal.Options{})
@@ -439,7 +439,7 @@ sleep 60
 	hooksRoot := filepath.Join(t.TempDir(), "hooks")
 	recorder := newCollector()
 	registry := terminal.NewRegistry(recorder)
-	registry.EnableAgentHooks("/Applications/CodeFlow.app/Contents/MacOS/CodeFlow", hooksRoot)
+	registry.EnableAgentHooks("/Applications/CoraFlow.app/Contents/MacOS/CoraFlow", hooksRoot)
 	turns := make(chan string, 4)
 	registry.OnAgentTurn(func(cwd string) { turns <- cwd })
 	t.Cleanup(registry.CloseAll)
@@ -503,8 +503,8 @@ func TestOnlyAnAgentThatReportsIsHandedHooks(t *testing.T) {
 		// folder: an agent console has one to report into whatever it runs (AGT-022).
 		folder bool
 	}{
-		{"not an agent console", terminal.Options{Command: "echo claude-$((1+1))-[$CODEFLOW_AGENT_DIR]"}, false},
-		{"an agent console running something else", terminal.Options{Command: "echo other-$((1+1))-[$CODEFLOW_AGENT_DIR]", Agent: true}, true},
+		{"not an agent console", terminal.Options{Command: "echo claude-$((1+1))-[$CORAFLOW_AGENT_DIR]"}, false},
+		{"an agent console running something else", terminal.Options{Command: "echo other-$((1+1))-[$CORAFLOW_AGENT_DIR]", Agent: true}, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -515,7 +515,7 @@ func TestOnlyAnAgentThatReportsIsHandedHooks(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			recorder := newCollector()
 			registry := terminal.NewRegistry(recorder)
-			registry.EnableAgentHooks("/x/CodeFlow", hooksRoot)
+			registry.EnableAgentHooks("/x/CoraFlow", hooksRoot)
 			t.Cleanup(registry.CloseAll)
 			test.opts.Cwd = t.TempDir()
 			id, err := registry.OpenWith(t.Context(), test.opts)
@@ -576,7 +576,7 @@ func TestFlowControlHoldsAFloodToWhatThePaneHasDrawn(t *testing.T) {
 	assert.EqualError(t, registry.Ack("00000000-0000-0000-0000-000000000000", 0), "no such terminal session")
 }
 
-// A terminal reads as UTF-8 even when CodeFlow inherits no locale, which is what an app opened from
+// A terminal reads as UTF-8 even when CoraFlow inherits no locale, which is what an app opened from
 // the Dock gets: in the C locale zsh pads a prompt line of `·` byte by byte and the pane drew a row
 // of replacement characters. An inherited locale is the user's, and is left alone.
 func TestATerminalReadsAsUTF8(t *testing.T) {

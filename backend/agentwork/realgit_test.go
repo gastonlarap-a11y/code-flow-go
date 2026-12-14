@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agentwork"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/agentwork"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 )
 
 // run is git in a directory, with an identity of its own so the test does not depend on the

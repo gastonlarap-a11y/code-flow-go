@@ -5,13 +5,13 @@
 !include "FileFunc.nsh"
 
 !ifndef INFO_PROJECTNAME
-    !define INFO_PROJECTNAME "CodeFlow"
+    !define INFO_PROJECTNAME "CoraFlow"
 !endif
 !ifndef INFO_COMPANYNAME
     !define INFO_COMPANYNAME "Gastón Lara P."
 !endif
 !ifndef INFO_PRODUCTNAME
-    !define INFO_PRODUCTNAME "CodeFlow"
+    !define INFO_PRODUCTNAME "CoraFlow"
 !endif
 !ifndef INFO_PRODUCTVERSION
     !define INFO_PRODUCTVERSION "3.0.0"

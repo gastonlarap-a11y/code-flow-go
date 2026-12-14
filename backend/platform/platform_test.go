@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -21,21 +21,24 @@ func TestDefaultPathsUsesTheLiteralWindowsBase(t *testing.T) {
 	base := platform.DefaultPaths().Base()
 
 	if runtime.GOOS == "windows" {
-		assert.Equal(t, `C:\CodeFlow`, base, "BOOT-003 / DIVERGENCE-BOOT-a: the literal, not %LOCALAPPDATA%")
+		assert.Equal(t, `C:\CoraFlow`, base, "BOOT-003 / DIVERGENCE-BOOT-a: the literal, not %LOCALAPPDATA%")
+		assert.Equal(t, `C:\CodeFlow`, platform.LegacyPaths().Base())
 		return
 	}
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(home, "CodeFlow"), base)
+	assert.Equal(t, filepath.Join(home, "CoraFlow"), base)
+	assert.Equal(t, filepath.Join(home, "CodeFlow"), platform.LegacyPaths().Base(), "the folder before 4.0.0 (BOOT-033)")
+	assert.Equal(t, filepath.Join(home, "CoraFlow", "coraflow.db"), platform.DefaultPaths().Database())
 }
 
 func TestPathsLayout(t *testing.T) {
-	p := platform.NewPaths(filepath.Join("tmp", "CodeFlow"))
-	base := filepath.Join("tmp", "CodeFlow")
+	p := platform.NewPaths(filepath.Join("tmp", "CoraFlow"))
+	base := filepath.Join("tmp", "CoraFlow")
 
 	assert.Equal(t, filepath.Join(base, "logs"), p.Logs())
 	assert.Equal(t, filepath.Join(base, "repos"), p.Repos())
-	assert.Equal(t, filepath.Join(base, "codeflow.db"), p.Database())
+	assert.Equal(t, filepath.Join(base, "coraflow.db"), p.Database())
 	assert.Equal(t, filepath.Join(base, ".reset-pending"), p.ResetMarker())
 	assert.Equal(t, filepath.Join(base, "pr-link-reviews"), p.PRLinkReviews())
 	assert.Equal(t, filepath.Join(base, "workspaces", "w1"), p.Workspace("w1"))
@@ -46,7 +49,7 @@ func TestPathsLayout(t *testing.T) {
 // BOOT-005 names three directories and an order. Anything else created at start-up would show up
 // in a fresh install as a folder the user never asked for.
 func TestStartupCreatesExactlyThreeDirectories(t *testing.T) {
-	base := filepath.Join(t.TempDir(), "CodeFlow")
+	base := filepath.Join(t.TempDir(), "CoraFlow")
 	p := platform.NewPaths(base)
 
 	require.NoError(t, p.EnsureStartupDirectories())
@@ -63,7 +66,7 @@ func TestStartupCreatesExactlyThreeDirectories(t *testing.T) {
 }
 
 func TestEnsureStartupDirectoriesIsIdempotent(t *testing.T) {
-	p := platform.NewPaths(filepath.Join(t.TempDir(), "CodeFlow"))
+	p := platform.NewPaths(filepath.Join(t.TempDir(), "CoraFlow"))
 
 	require.NoError(t, p.EnsureStartupDirectories())
 	assert.NoError(t, p.EnsureStartupDirectories(), "a second launch must not fail on its own directories")
@@ -80,7 +83,7 @@ func TestEnsureStartupDirectoriesReportsWhyItFailed(t *testing.T) {
 }
 
 func TestExtractPath(t *testing.T) {
-	const marker = "__CODEFLOW_ENV__"
+	const marker = "__CORAFLOW_ENV__"
 
 	for name, tc := range map[string]struct {
 		output string

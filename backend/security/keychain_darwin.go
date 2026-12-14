@@ -17,7 +17,7 @@ import (
 // without it, which would look exactly like "the user never saved a token".
 //
 // Chosen over zalando/go-keyring, which shells out to `/usr/bin/security add-generic-password`.
-// That works, but the item's ACL owner is then the `security` binary rather than CodeFlow, so
+// That works, but the item's ACL owner is then the `security` binary rather than CoraFlow, so
 // every read would prompt regardless of what the user allowed.
 func osBackend() backend { return keychainBackend{} }
 

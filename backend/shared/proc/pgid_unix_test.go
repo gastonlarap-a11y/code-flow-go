@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// The child must not share CodeFlow's process group, or a signal it raises against its own group
+// The child must not share CoraFlow's process group, or a signal it raises against its own group
 // reaches the app. This is BOOT-037 inverted, and the only way to observe it is from the child.
 //
 // Unix-only by build tag rather than a runtime skip: Windows has no pgid to compare, and its

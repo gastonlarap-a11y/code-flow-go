@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
 )
 
 // REVIEW-042: the serious findings get a second look whose only job is to refute them.
@@ -143,7 +143,7 @@ func TestOnlyAnExplicitReasonedRefutationRemovesAFinding(t *testing.T) {
 			"`null-dereference` en auth/session.go:5 — auth/session.go:4 ya devuelve antes si user es nil.",
 		"3 hallazgo(s) grave(s) pasaron una segunda verificación contra el código.",
 	}, verification.Notes())
-	assert.Equal(t, "CodeFlow: verificación — 3 confirmado(s), 1 refutado(s).", verification.Summary())
+	assert.Equal(t, "CoraFlow: verificación — 3 confirmado(s), 1 refutado(s).", verification.Summary())
 }
 
 func TestTheVerifySchemaIsInTheStrictDialect(t *testing.T) {

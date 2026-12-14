@@ -66,7 +66,7 @@ func introspectorFor(driver string) (introspector, error) {
 // **Pooling is off on every engine.** For the servers it avoids holding a socket open to a database
 // the user reads once; for SQLite it is a correctness rule rather than hygiene — a pooled
 // connection keeps the file open after it is closed, and an open file cannot be moved, replaced or
-// deleted, so reading a schema would leave the user's own database locked for as long as CodeFlow
+// deleted, so reading a schema would leave the user's own database locked for as long as CoraFlow
 // ran.
 func open(ctx context.Context, connection Connection, password string) (*sql.DB, error) {
 	engine, err := introspectorFor(connection.Driver)

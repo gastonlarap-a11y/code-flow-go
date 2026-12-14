@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agentwork"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/agentwork"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 )
 
 // line builds a diff line; a new-side number only where the line exists on the new side.
@@ -249,7 +249,7 @@ func TestCheckWithoutACommandStillReadsTheChanges(t *testing.T) {
 
 func TestCheckRefusesABranchWithoutAWorktreeOfOurs(t *testing.T) {
 	deps := fixture(func(string, string) (bool, string) {
-		t.Fatal("nothing may run outside a worktree CodeFlow made")
+		t.Fatal("nothing may run outside a worktree CoraFlow made")
 		return false, ""
 	})
 

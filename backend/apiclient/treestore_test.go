@@ -10,15 +10,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/apiclient"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/apiclient"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
 )
 
 var clock = storage.FixedClock{At: time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC)}
 
 func newStore(t *testing.T) (*apiclient.Store, *storage.DB) {
 	t.Helper()
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "codeflow.db"))
+	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "coraflow.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 

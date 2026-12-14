@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
 	"github.com/google/uuid"
 )
 

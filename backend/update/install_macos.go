@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 /*
@@ -19,7 +19,7 @@ Installing a macOS update in place (BOOT-022).
 image and leaves it to the user to drag the app over the installed one. Three things went wrong with
 that, and all three were visible on a machine that had updated a dozen times:
 
-  - the volume is never detached, so every update leaves another "CodeFlow" in Finder's sidebar and
+  - the volume is never detached, so every update leaves another "CoraFlow" in Finder's sidebar and
     in Launchpad — which is what "it installed a second copy" looks like from the outside;
   - the downloaded image is never removed, so `~/Downloads` accumulates one per release;
   - and nothing is actually replaced. The new version sits on a mounted volume until somebody drags
@@ -53,7 +53,7 @@ func (s *Service) installMacOS(ctx context.Context, image string) error {
 	ctx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
 
-	mount, err := os.MkdirTemp("", "codeflow-update-*")
+	mount, err := os.MkdirTemp("", "coraflow-update-*")
 	if err != nil {
 		return fmt.Errorf("preparing a mount point: %w", err)
 	}
@@ -118,7 +118,7 @@ func swapBundle(ctx context.Context, source, target string) error {
 /*
 runningBundle answers the `.app` this process is running from.
 
-Derived from the executable rather than assumed to be `/Applications/CodeFlow.app`, because a user
+Derived from the executable rather than assumed to be `/Applications/CoraFlow.app`, because a user
 who keeps it in `~/Applications` is updating that one — and because assuming the path is how an
 updater installs a second copy somewhere the user does not look.
 */
@@ -136,7 +136,7 @@ func runningBundle() (string, error) {
 // bundleFor is the path arithmetic of runningBundle, split out so it can be tested without being
 // the binary under test.
 func bundleFor(executable string) (string, error) {
-	// …/CodeFlow.app/Contents/MacOS/CodeFlow
+	// …/CoraFlow.app/Contents/MacOS/CoraFlow
 	macOS := filepath.Dir(executable)
 	contents := filepath.Dir(macOS)
 	bundle := filepath.Dir(contents)

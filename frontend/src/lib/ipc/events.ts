@@ -96,4 +96,4 @@ export interface SidecarStatusEvent {
  * window has attached a handler, so the event on its own can only report a late failure.
  */
 export const onSidecarStatus = (handler: (event: SidecarStatusEvent) => void) =>
-  listen<SidecarStatusEvent>("codeflow:sidecar-status", (e) => handler(e.payload));
+  listen<SidecarStatusEvent>("coraflow:sidecar-status", (e) => handler(e.payload));

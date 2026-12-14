@@ -27,7 +27,7 @@ import {
 
 /**
  * The kit's classes that survive the merge and change nothing on screen, each for a stated reason.
- * Anything else the kit's button keeps is a visible difference from CodeFlow's, and fails below.
+ * Anything else the kit's button keeps is a visible difference from CoraFlow's, and fails below.
  */
 const ACCOUNTED_FOR = new Set([
   // `.cf-interactive` declares `transition` and `.cf-focusable:focus-visible` declares `outline`
@@ -49,14 +49,14 @@ const ICON_ONLY = new Set(["gap-2"]);
 
 const classes = (s: string) => s.split(/\s+/).filter(Boolean);
 
-describe("CodeFlow's controls drawn on the kit's Button", () => {
+describe("CoraFlow's controls drawn on the kit's Button", () => {
   const every = CONTROL_VARIANTS.flatMap((variant) =>
     CONTROL_SIZES.flatMap((size) =>
       (["text", "icon"] as const).map((shape) => ({ variant, size, shape, label: `${shape}/${variant}/${size}` })),
     ),
   );
 
-  test.each(every)("$label: the merge keeps every CodeFlow class", ({ variant, size, shape }) => {
+  test.each(every)("$label: the merge keeps every CoraFlow class", ({ variant, size, shape }) => {
     const style = kitButtonStyle(variant, size, shape);
     const merged = new Set(classes(buttonVariants({ variant: style.variant, size: style.size, className: style.className })));
     expect(classes(style.className).filter((c) => !merged.has(c))).toEqual([]);
@@ -71,7 +71,7 @@ describe("CodeFlow's controls drawn on the kit's Button", () => {
     expect(leftover).toEqual([]);
   });
 
-  test.each(every)("$label: CodeFlow's own classes are the ones in controlStyles", ({ variant, size, shape }) => {
+  test.each(every)("$label: CoraFlow's own classes are the ones in controlStyles", ({ variant, size, shape }) => {
     const own = shape === "icon" ? iconButtonStyle(variant, size) : buttonStyle(variant, size);
     const ours = classes(kitButtonStyle(variant, size, shape).className);
     // Every class, bar the type step, which is spelled out for tailwind-merge.
@@ -127,12 +127,12 @@ describe("CodeFlow's controls drawn on the kit's Button", () => {
 });
 
 /**
- * The kit trigger's classes that survive the merge and change nothing on screen. CodeFlow's own
+ * The kit trigger's classes that survive the merge and change nothing on screen. CoraFlow's own
  * trigger carried the same layout, border width, `outline-none` and disabled look; the rest is
  * stated one by one.
  */
 const SELECT_ACCOUNTED_FOR = new Set([
-  // CodeFlow's trigger had these very classes.
+  // CoraFlow's trigger had these very classes.
   "flex",
   "w-full",
   "items-center",
@@ -145,20 +145,20 @@ const SELECT_ACCOUNTED_FOR = new Set([
   // `transition-none` leaves nothing for a duration or an easing to time.
   "duration-(--ui-duration-fast)",
   "ease-(--ui-ease-out)",
-  // An outline of width 2 and style none: CodeFlow's `focus-visible:outline-none` displaces the
+  // An outline of width 2 and style none: CoraFlow's `focus-visible:outline-none` displaces the
   // kit's `focus-visible:outline-solid` (0.10.0), and the accent border marks focus instead.
   "focus-visible:outline-2",
   "focus-visible:outline-offset-(--ui-focus-ring-offset)",
   "focus-visible:outline-ring",
-  // Base UI sets `data-invalid` only inside a field that failed validation; CodeFlow has none.
+  // Base UI sets `data-invalid` only inside a field that failed validation; CoraFlow has none.
   "data-invalid:border-danger",
 ]);
 
-describe("CodeFlow's select drawn on the kit's Select", () => {
+describe("CoraFlow's select drawn on the kit's Select", () => {
   const sizes = Object.keys(SELECT_TRIGGER_SIZE) as Array<keyof typeof SELECT_TRIGGER_SIZE>;
   const triggerClass = (size: keyof typeof SELECT_TRIGGER_SIZE) => `${SELECT_TRIGGER_CLASS} ${SELECT_TRIGGER_SIZE[size]}`;
 
-  test.each(sizes)("%s trigger: the merge keeps every CodeFlow class", (size) => {
+  test.each(sizes)("%s trigger: the merge keeps every CoraFlow class", (size) => {
     const merged = new Set(classes(selectTriggerVariants({ size, className: triggerClass(size) })));
     expect(classes(triggerClass(size)).filter((c) => !merged.has(c))).toEqual([]);
   });
@@ -216,13 +216,13 @@ const MODAL_ACCOUNTED_FOR = new Set<string>([
   "[&:has(>[data-slot=dialog-close-button])>[data-slot=dialog-header]]:pe-8",
 ]);
 
-describe("CodeFlow's modal drawn on the kit's Dialog", () => {
+describe("CoraFlow's modal drawn on the kit's Dialog", () => {
   const SIZES: ModalSize[] = ["sm", "md", "lg", "xl", "2xl", "3xl"];
   const shapes = SIZES.flatMap((size) =>
     [false, true].flatMap((scroll) => [false, true].map((fill) => ({ size, scroll, fill }))),
   );
 
-  test.each(shapes)("$size, scroll $scroll, fill $fill: the merge keeps every CodeFlow class", ({ size, scroll, fill }) => {
+  test.each(shapes)("$size, scroll $scroll, fill $fill: the merge keeps every CoraFlow class", ({ size, scroll, fill }) => {
     const ours = modalPanelClass(size, scroll, fill);
     const merged = new Set(classes(dialogContentVariants({ className: ours })));
     expect(classes(ours).filter((c) => !merged.has(c))).toEqual([]);
@@ -255,7 +255,7 @@ describe("CodeFlow's modal drawn on the kit's Dialog", () => {
   });
 });
 
-describe("CodeFlow's floating menu drawn on the kit's menu", () => {
+describe("CoraFlow's floating menu drawn on the kit's menu", () => {
   test("every class is spelled out in the source", () => {
     const all = [
       CONTEXT_MENU_CLASS,
@@ -281,11 +281,11 @@ describe("CodeFlow's floating menu drawn on the kit's menu", () => {
 });
 
 /**
- * The kit field box's classes that survive the merge and change nothing on screen. CodeFlow's
+ * The kit field box's classes that survive the merge and change nothing on screen. CoraFlow's
  * fields carried the same width and border width; the rest is stated one by one.
  */
 const FIELD_ACCOUNTED_FOR = new Set([
-  // CodeFlow's fields had these very classes.
+  // CoraFlow's fields had these very classes.
   "w-full",
   "border",
   // `transition-none` leaves nothing for a duration or an easing to time.
@@ -299,20 +299,20 @@ const FIELD_ACCOUNTED_FOR = new Set([
   "focus-visible:outline-2",
   "focus-visible:outline-offset-(--ui-focus-ring-offset)",
   "focus-visible:outline-ring",
-  // The `<textarea>`'s own `outline-none`, which CodeFlow's fields carried too.
+  // The `<textarea>`'s own `outline-none`, which CoraFlow's fields carried too.
   "outline-none",
   // The wrapper lays out the `<input>` and the clear button, which `TextField` never renders: one child.
   "items-center",
   "gap-1",
   // Base UI sets `data-invalid` only inside a field that failed validation, and the kit's textarea
-  // reads `aria-invalid`; CodeFlow sets neither on these fields.
+  // reads `aria-invalid`; CoraFlow sets neither on these fields.
   "has-data-invalid:border-danger",
   "has-data-invalid:focus-within:outline-danger",
   "aria-invalid:border-danger",
   "aria-invalid:focus-visible:outline-danger",
 ]);
 
-describe("CodeFlow's text fields drawn on the kit's Input and Textarea", () => {
+describe("CoraFlow's text fields drawn on the kit's Input and Textarea", () => {
   const merged = {
     input: (look: (typeof FIELD_LOOKS)[number]) => inputVariants({ size: "md", className: textFieldClass(look) }),
     textarea: (look: (typeof FIELD_LOOKS)[number]) => textareaVariants({ size: "md", className: textAreaClass(look) }),
@@ -323,7 +323,7 @@ describe("CodeFlow's text fields drawn on the kit's Input and Textarea", () => {
   };
   const cases = FIELD_LOOKS.flatMap((look) => (["input", "textarea"] as const).map((kind) => [look, kind] as const));
 
-  test.each(cases)("%s %s: the merge keeps every CodeFlow class", (look, kind) => {
+  test.each(cases)("%s %s: the merge keeps every CoraFlow class", (look, kind) => {
     const kept = new Set(classes(merged[kind](look)));
     expect(classes(ours[kind](look)).filter((c) => !kept.has(c))).toEqual([]);
   });

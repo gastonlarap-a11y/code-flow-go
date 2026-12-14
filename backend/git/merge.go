@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // MergeOutcome is how a merge ended.
@@ -177,7 +177,7 @@ func mergeBase(ctx context.Context, runner Runner, head, theirs string) (string,
 // identityEnv is the resolved identity as git environment variables.
 //
 // Author **and** committer, both or neither — libgit2's CreateCommit took one signature for both,
-// so a merge commit made from CodeFlow has them matching. `git merge` accepts no `--author`, which
+// so a merge commit made from CoraFlow has them matching. `git merge` accepts no `--author`, which
 // is why this goes through the environment rather than a flag.
 func identityEnv(name, email *string) []string {
 	if name == nil || *name == "" || email == nil || *email == "" {

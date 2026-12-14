@@ -50,7 +50,7 @@ describe("Checkbox", () => {
     expect(box.getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("is drawn as CodeFlow's box, not the kit's", () => {
+  it("is drawn as CoraFlow's box, not the kit's", () => {
     const { box } = labelled({ className: "mt-1" });
     const classes = box.className.split(/\s+/);
     for (const own of ["inline-flex", "size-4", "rounded-[4px]", "border-[var(--cf-border)]", "bg-transparent", "data-checked:bg-[var(--cf-accent)]", "data-disabled:opacity-40", "mt-1"]) {

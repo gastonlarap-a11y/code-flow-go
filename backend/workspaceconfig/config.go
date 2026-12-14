@@ -15,8 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 const (
@@ -29,9 +29,9 @@ const (
 
 var (
 	// ErrNotAConfig is a file that is not a workspace configuration.
-	ErrNotAConfig = errors.New("that file is not a CodeFlow workspace configuration")
-	// ErrVersion is a configuration written by a newer CodeFlow.
-	ErrVersion = errors.New("that workspace configuration was written by a newer CodeFlow")
+	ErrNotAConfig = errors.New("that file is not a CoraFlow workspace configuration")
+	// ErrVersion is a configuration written by a newer CoraFlow.
+	ErrVersion = errors.New("that workspace configuration was written by a newer CoraFlow")
 )
 
 // Config is the file.
@@ -40,7 +40,9 @@ var (
 // the pointers and the nil lists are how "not said" is told from "said, and empty".
 type Config struct {
 	// Format marks the file and says its version.
-	Format int `json:"codeflow_workspace_config"`
+	Format int `json:"coraflow_workspace_config"`
+	// LegacyFormat is the mark before 4.0.0 renamed the app (WS-014): read, never written.
+	LegacyFormat int `json:"codeflow_workspace_config,omitzero"`
 	// Name is the workspace it was exported from. Nothing reads it: it is for whoever opens the file.
 	Name string `json:"name,omitempty"`
 	// Instructions are what every agent console of the workspace is told on start (AGT-019).
@@ -225,7 +227,13 @@ func Encode(config Config) ([]byte, error) {
 // Decode reads a file's content as a configuration, or says why it is not one.
 func Decode(raw []byte) (Config, error) {
 	var config Config
-	if err := json.Unmarshal(raw, &config); err != nil || config.Format < 1 {
+	if err := json.Unmarshal(raw, &config); err != nil {
+		return Config{}, ErrNotAConfig
+	}
+	if config.Format == 0 {
+		config.Format, config.LegacyFormat = config.LegacyFormat, 0
+	}
+	if config.Format < 1 {
 		return Config{}, ErrNotAConfig
 	}
 	if config.Format > Version {

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/findings"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/findings"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 )
 
 // A review made in parts (REVIEW-050).
@@ -76,7 +76,7 @@ func (o Operations) reviewInParts(ctx context.Context, runID string, request Rev
 		jobs = append(jobs, o.crossFileJob(ctx, request, config))
 	}
 	o.runs.Note(runID, fmt.Sprintf(
-		"CodeFlow: revisión por partes — %d parte(s)%s, %d a la vez.",
+		"CoraFlow: revisión por partes — %d parte(s)%s, %d a la vez.",
 		len(request.Parts), crossFileSuffix(crossFile), min(reviewWorkers, len(jobs))))
 
 	parts, traces := o.runJobs(ctx, runID, jobs, stopped)
@@ -271,7 +271,7 @@ func (o Operations) runJobs(ctx context.Context, runID string, jobs []reviewJob,
 				return
 			}
 
-			o.runs.Note(runID, fmt.Sprintf("CodeFlow: parte «%s» — en revisión…", job.label))
+			o.runs.Note(runID, fmt.Sprintf("CoraFlow: parte «%s» — en revisión…", job.label))
 			result, report, readable, err := o.answer(ctx, runID, job.config, job.inv, job.kind)
 			traces[i] = result.Trace
 			switch {
@@ -284,10 +284,10 @@ func (o Operations) runJobs(ctx context.Context, runID string, jobs []reviewJob,
 			}
 
 			if parts[i].Failed != "" {
-				o.runs.Note(runID, fmt.Sprintf("CodeFlow: parte «%s» — no se completó (%s).", job.label, parts[i].Failed))
+				o.runs.Note(runID, fmt.Sprintf("CoraFlow: parte «%s» — no se completó (%s).", job.label, parts[i].Failed))
 				return
 			}
-			o.runs.Note(runID, fmt.Sprintf("CodeFlow: parte «%s» — lista, %d hallazgo(s).", job.label, len(report.Findings)))
+			o.runs.Note(runID, fmt.Sprintf("CoraFlow: parte «%s» — lista, %d hallazgo(s).", job.label, len(report.Findings)))
 		})
 	}
 	done.Wait()

@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/review"
+	"github.com/gastonlarap-a11y/coraflow/backend/review"
 )
 
 // The port of ReviewMemoryReconcileTests. Both mistakes this code can make are silent: matching too

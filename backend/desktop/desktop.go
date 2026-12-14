@@ -18,10 +18,10 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/app"
-	"github.com/gastonlarap-a11y/code-flow/backend/diagnostics"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/app"
+	"github.com/gastonlarap-a11y/coraflow/backend/diagnostics"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )

@@ -166,7 +166,7 @@ RUN_TIMED_OUT::      // `src/CodeFlow.App/Ai/AiRunRegistry.cs`     ↔ src/state
 `
 
 `AUTH_EXPIRED::` is one of the four CLI engines having lost its own login — none of those credentials
-belongs to CodeFlow, so all it can do is recognise the sentence the CLI printed and let the frontend
+belongs to CoraFlow, so all it can do is recognise the sentence the CLI printed and let the frontend
 name the command that fixes it (`claude auth login`, `codex login`, `opencode auth login`; agy has no
 such command and gets the wording that names none). Tagged inside each engine's `interpret`, **after**
 the quota test and **only on a failure path** — never over the text of a run that succeeded. That
@@ -397,7 +397,7 @@ instead; `resolve_pr_link` uses that to answer `PrLinkResolution.Expired` and ne
 string. Three existing tests caught the leak, and pass unchanged now.
 **A second producer, same literal, same UI path**: `CredentialStoreException.RefusedPrefix`
 (`src/CodeFlow.App/Security/CredentialStore.cs`). macOS binds a keychain item's ACL to the binary
-that created it, and CodeFlow ships ad-hoc signed with `electronFuses.resetAdHocDarwinSignature`
+that created it, and CoraFlow ships ad-hoc signed with `electronFuses.resetAdHocDarwinSignature`
 rewriting that signature on every build — so an update can leave the app unable to read the tokens
 its own previous build stored. `MacKeychain.Check` maps `errSecAuthFailed (-25293)`,
 `errSecInteractionNotAllowed (-25308)` and `errSecUserCanceled (-128)` to this prefix plus a
@@ -550,7 +550,7 @@ merely *opened* (until 3.48.0), so on a clean tree the old behaviour left a perm
 request nobody made. History is for things that happened.
 
 **Markers**: `VERBATIM` (the prefix). Electron's own
-`Error invoking remote method 'codeflow:invoke'` wrapper used to reach the screen along with it;
+`Error invoking remote method 'coraflow:invoke'` wrapper used to reach the screen along with it;
 that is stripped at the bridge (`frontend/src/lib/bridge/host.ts`) and is not part of this contract.
 
 ---

@@ -17,7 +17,7 @@ buys and what it costs are both worth stating plainly, because the panel says so
   - **Exact for the Go process**: CPU is the share of its allotted time that was not idle, and
     memory is what the runtime holds mapped from the operating system.
   - **It is not the whole application.** The renderer runs in a WebView process of its own, and
-    nothing here can see it. So the number is labelled as the CodeFlow process rather than as
+    nothing here can see it. So the number is labelled as the CoraFlow process rather than as
     "the app", because a total that quietly excluded half of itself would be the guess this
     feature exists to avoid.
 

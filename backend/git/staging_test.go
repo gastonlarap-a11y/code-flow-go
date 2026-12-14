@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -384,7 +384,7 @@ func TestCommitReturnsTheNewCommitId(t *testing.T) {
 	assert.Contains(t, repo.git("log", "-1", "--format=%s"), "the message")
 }
 
-// libgit2's CreateCommit took one signature for both, so a CodeFlow commit has matching author and
+// libgit2's CreateCommit took one signature for both, so a CoraFlow commit has matching author and
 // committer. `--author` alone would leave the committer as whatever the machine's config says.
 func TestAnExplicitAuthorIsAlsoTheCommitter(t *testing.T) {
 	repo := newTestRepo(t)

@@ -34,7 +34,7 @@ const FORMAT_LABELS: Record<ImportFormat, string> = {
   curl: "cURL",
   har: "HAR",
   insomnia: "Insomnia",
-  codeflow: "CodeFlow",
+  codeflow: "CoraFlow",
 };
 
 function countItems(items: ImportedItem[]): { folders: number; requests: number } {

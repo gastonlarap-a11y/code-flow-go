@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
 )
 
 // Routing a class diagram's relationships through the gaps of Archify's grid (ARCHIFY-006).
@@ -129,7 +129,7 @@ func (c CLI) placeBoxes(ctx context.Context, rt Runtime, root string, doc classD
 	if err != nil {
 		return nil, fmt.Errorf("writing the document to lay out: %w", err)
 	}
-	dir, err := os.MkdirTemp("", "codeflow-archify-layout-")
+	dir, err := os.MkdirTemp("", "coraflow-archify-layout-")
 	if err != nil {
 		return nil, fmt.Errorf("creating a scratch folder: %w", err)
 	}

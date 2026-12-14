@@ -11,14 +11,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/codemap"
-	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
+	"github.com/gastonlarap-a11y/coraflow/backend/codemap"
+	"github.com/gastonlarap-a11y/coraflow/backend/terminal"
 )
 
 // The servers an Antigravity console is handed: the map, and a workspace server without an
 // environment — the console has already left out the ones with one.
 var agyHanded = []terminal.MCPServer{
-	{Name: codemap.MCPServerName, Command: "/bin/codeflow", Args: []string{"codemap-mcp", "--root", "/w"}},
+	{Name: codemap.MCPServerName, Command: "/bin/coraflow", Args: []string{"codemap-mcp", "--root", "/w"}},
 	{Name: "docs", Command: "docs-mcp", Args: []string{"--readonly"}},
 }
 
@@ -26,7 +26,7 @@ func pluginFile(root, name string) string {
 	return filepath.Join(root, filepath.FromSlash(terminal.AgyPluginDir), name)
 }
 
-// AGT-018: an Antigravity console is handed its servers as a plugin of CodeFlow's own in its
+// AGT-018: an Antigravity console is handed its servers as a plugin of CoraFlow's own in its
 // folder, which `git status` does not see, and which is rewritten at every launch.
 func TestAnAntigravityConsoleGetsAPluginGitStatusDoesNotSee(t *testing.T) {
 	source, _ := consoleFixture(t)
@@ -48,7 +48,7 @@ func TestAnAntigravityConsoleGetsAPluginGitStatusDoesNotSee(t *testing.T) {
 
 	manifest, err := os.ReadFile(pluginFile(root, "plugin.json"))
 	require.NoError(t, err)
-	assert.True(t, terminal.IsCodeFlowPlugin(manifest))
+	assert.True(t, terminal.IsCoraFlowPlugin(manifest))
 	raw, err := os.ReadFile(pluginFile(root, "mcp_config.json"))
 	require.NoError(t, err)
 	var config struct {
@@ -76,9 +76,9 @@ func TestAnAntigravityConsoleGetsAPluginGitStatusDoesNotSee(t *testing.T) {
 	assert.NotContains(t, string(raw), "docs-mcp")
 }
 
-// Nothing that is not CodeFlow's is written over: the console is then handed nothing, and the
+// Nothing that is not CoraFlow's is written over: the console is then handed nothing, and the
 // preview says which folder stood in the way.
-func TestAnAntigravityPluginFolderThatIsNotCodeFlowsIsLeftAlone(t *testing.T) {
+func TestAnAntigravityPluginFolderThatIsNotCoraFlowsIsLeftAlone(t *testing.T) {
 	source, _ := consoleFixture(t)
 	tests := []struct {
 		name  string
@@ -86,7 +86,7 @@ func TestAnAntigravityPluginFolderThatIsNotCodeFlowsIsLeftAlone(t *testing.T) {
 	}{
 		{"a plugin of that name the person wrote", func(t *testing.T, root string) {
 			require.NoError(t, os.MkdirAll(pluginFile(root, ""), 0o700))
-			require.NoError(t, os.WriteFile(pluginFile(root, "plugin.json"), []byte(`{"name":"codeflow"}`), 0o600))
+			require.NoError(t, os.WriteFile(pluginFile(root, "plugin.json"), []byte(`{"name":"coraflow"}`), 0o600))
 		}},
 		{"a folder of that name with no manifest", func(t *testing.T, root string) {
 			require.NoError(t, os.MkdirAll(pluginFile(root, ""), 0o700))
@@ -98,7 +98,7 @@ func TestAnAntigravityPluginFolderThatIsNotCodeFlowsIsLeftAlone(t *testing.T) {
 		{"a file where a folder goes", func(t *testing.T, root string) {
 			require.NoError(t, os.WriteFile(filepath.Join(root, ".agents"), []byte("x"), 0o600))
 		}},
-		{"CodeFlow's own manifest, committed to the repository", func(t *testing.T, root string) {
+		{"CoraFlow's own manifest, committed to the repository", func(t *testing.T, root string) {
 			manifest, _, err := terminal.AgyPluginFiles(agyHanded)
 			require.NoError(t, err)
 			require.NoError(t, os.MkdirAll(pluginFile(root, ""), 0o700))
@@ -184,7 +184,7 @@ func TestAnAntigravityPluginBelowTheCheckoutsTopStaysOutOfGitStatus(t *testing.T
 // A folder of that name with nothing in it holds nothing of anyone's: it is what a launch that
 // failed before its manifest leaves behind, and taking it for another's would keep every later
 // console from its servers.
-func TestAnEmptyAntigravityPluginFolderIsCodeFlowsToFill(t *testing.T) {
+func TestAnEmptyAntigravityPluginFolderIsCoraFlowsToFill(t *testing.T) {
 	source, _ := consoleFixture(t)
 	root := gitRepo(t)
 	require.NoError(t, os.MkdirAll(pluginFile(root, ""), 0o700))
@@ -197,7 +197,7 @@ func TestAnEmptyAntigravityPluginFolderIsCodeFlowsToFill(t *testing.T) {
 	}
 	manifest, err := os.ReadFile(pluginFile(root, "plugin.json"))
 	require.NoError(t, err)
-	assert.True(t, terminal.IsCodeFlowPlugin(manifest))
+	assert.True(t, terminal.IsCoraFlowPlugin(manifest))
 	assert.FileExists(t, pluginFile(root, "mcp_config.json"))
 }
 
@@ -234,4 +234,51 @@ func snapshot(t *testing.T, root string) map[string]string {
 		return nil
 	}))
 	return files
+}
+
+// BOOT-033 / AGT-018: the plugin folder from before 4.0.0 renamed the app goes when the new one is
+// written — agy would load both — and only when it is the app's own.
+func TestThePluginFromBeforeTheRenameGoesWhenItIsTheAppsOwn(t *testing.T) {
+	legacyManifest := `{"name":"codeflow","description":"Written by CodeFlow for its Antigravity consoles: the code map and the workspace's MCP servers. Rewritten at every launch."}`
+	legacy := func(root string) string { return filepath.Join(root, filepath.FromSlash(terminal.LegacyAgyPluginDir)) }
+	seed := func(t *testing.T, root, manifest string) {
+		t.Helper()
+		require.NoError(t, os.MkdirAll(legacy(root), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(legacy(root), "plugin.json"), []byte(manifest), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(legacy(root), "mcp_config.json"), []byte(`{}`), 0o600))
+	}
+	source, _ := consoleFixture(t)
+
+	t.Run("the old version's own folder is removed", func(t *testing.T) {
+		root := gitRepo(t)
+		seed(t, root, legacyManifest)
+		_, blocked, err := source.AntigravityPlugin(t.Context(), root, agyHanded, true)
+		require.NoError(t, err)
+		assert.Empty(t, blocked)
+		assert.NoDirExists(t, legacy(root))
+		assert.FileExists(t, pluginFile(root, "plugin.json"))
+	})
+
+	t.Run("a folder of that name it did not write stays", func(t *testing.T) {
+		root := gitRepo(t)
+		seed(t, root, `{"name":"codeflow","description":"someone else's"}`)
+		_, _, err := source.AntigravityPlugin(t.Context(), root, agyHanded, true)
+		require.NoError(t, err)
+		assert.DirExists(t, legacy(root))
+	})
+
+	t.Run("one the repository tracks stays", func(t *testing.T) {
+		root := gitRepo(t)
+		seed(t, root, legacyManifest)
+		for _, args := range [][]string{
+			{"add", "--force", terminal.LegacyAgyPluginDir},
+			{"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--quiet", "-m", "plugin"},
+		} {
+			out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", root}, args...)...).CombinedOutput()
+			require.NoError(t, err, string(out))
+		}
+		_, _, err := source.AntigravityPlugin(t.Context(), root, agyHanded, true)
+		require.NoError(t, err)
+		assert.DirExists(t, legacy(root))
+	})
 }

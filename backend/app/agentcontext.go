@@ -13,13 +13,13 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/codemap"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
-	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/codemap"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/protected"
+	"github.com/gastonlarap-a11y/coraflow/backend/terminal"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 // agentContext is what an agent console is handed to ask about its repository (AGT-018): this
@@ -325,7 +325,7 @@ func (a agentContext) stageForClaude(workspaceID string, skills []workspaces.Ski
 
 // syncForCodex copies the enabled skills into `<root>/.agents/skills` and removes disabled ones,
 // with WS-006's two guards: it only ever touches a folder named after one of the workspace's skill
-// rows, and never one the repository tracks — that is the project's own skill, not CodeFlow's.
+// rows, and never one the repository tracks — that is the project's own skill, not CoraFlow's.
 func (a agentContext) syncForCodex(ctx context.Context, root, workspaceID string, skills []workspaces.Skill) error {
 	repo := git.NewRunner(root)
 	exclude, anchor := excludeFile(ctx, repo), excludeAnchor(ctx, repo)
@@ -364,8 +364,8 @@ func (a agentContext) syncForCodex(ctx context.Context, root, workspaceID string
 // the workspace holds now.
 //
 // It is the folder's, not the console's: every Antigravity console opened there loads it. It is
-// never written over something that is not CodeFlow's — a folder of that name the repository
-// tracks, one whose manifest CodeFlow did not write, or a path through a link or a file — and that
+// never written over something that is not CoraFlow's — a folder of that name the repository
+// tracks, one whose manifest CoraFlow did not write, or a path through a link or a file — and that
 // is answered as blocked instead, with nothing handed. The code map's tools are allowed without
 // asking; the workspace's servers ask as any other server would.
 func (a agentContext) AntigravityPlugin(ctx context.Context, root string, servers []terminal.MCPServer, write bool) ([]string, string, error) {
@@ -405,7 +405,7 @@ func (a agentContext) AntigravityPlugin(ctx context.Context, root string, server
 			return nil, "", err
 		}
 	}
-	// The manifest before the servers: it is what says the folder is CodeFlow's, so a launch that
+	// The manifest before the servers: it is what says the folder is CoraFlow's, so a launch that
 	// fails between the two leaves a folder the next one still takes for its own.
 	files := []struct {
 		name    string
@@ -416,11 +416,51 @@ func (a agentContext) AntigravityPlugin(ctx context.Context, root string, server
 			return nil, "", fmt.Errorf("writing %s/%s: %w", terminal.AgyPluginDir, file.name, err)
 		}
 	}
+	// agy loads every plugin in the folder: the one from before the rename would hand the console
+	// a second code map, on a binary that is no longer there.
+	if err := removeLegacyPlugin(ctx, root, folder); err != nil {
+		return nil, "", err
+	}
 	return allow, "", nil
 }
 
-// pluginBlocked reports whether CodeFlow's plugin folder in root is taken by something that is not
-// CodeFlow's: anything along its path that is not a plain folder (a link could lead out of root),
+// removeLegacyPlugin removes the plugin folder written before 4.0.0 renamed the app
+// (terminal.LegacyAgyPluginDir), and only when it is the app's own: plain folders all the way down,
+// the manifest the old version wrote, nothing in it the repository tracks. Anything else is left.
+func removeLegacyPlugin(ctx context.Context, root string, folder *os.Root) error {
+	parts := strings.Split(terminal.LegacyAgyPluginDir, "/")
+	for i := range parts {
+		info, err := folder.Lstat(filepath.Join(parts[:i+1]...))
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("reading %s: %w", terminal.LegacyAgyPluginDir, err)
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
+	}
+	dir := filepath.FromSlash(terminal.LegacyAgyPluginDir)
+	manifest, err := folder.ReadFile(filepath.Join(dir, "plugin.json"))
+	if err != nil || !terminal.IsLegacyPlugin(manifest) {
+		return nil //nolint:nilerr // no manifest of the old version's: not the app's to remove
+	}
+	tracked, err := git.NewRunner(root).Run(ctx, "ls-files", "--", terminal.LegacyAgyPluginDir)
+	if err != nil {
+		return fmt.Errorf("checking whether %s is tracked: %w", terminal.LegacyAgyPluginDir, err)
+	}
+	if !tracked.Failed() && strings.TrimSpace(tracked.Stdout) != "" {
+		return nil
+	}
+	if err := folder.RemoveAll(dir); err != nil {
+		return fmt.Errorf("removing %s: %w", terminal.LegacyAgyPluginDir, err)
+	}
+	return nil
+}
+
+// pluginBlocked reports whether CoraFlow's plugin folder in root is taken by something that is not
+// CoraFlow's: anything along its path that is not a plain folder (a link could lead out of root),
 // a manifest it did not write, a folder that holds something without its manifest, or files the
 // repository tracks.
 //
@@ -432,7 +472,7 @@ func pluginBlocked(ctx context.Context, root string) (bool, error) {
 	for i := range parts {
 		info, err := os.Lstat(filepath.Join(root, filepath.Join(parts[:i+1]...)))
 		if os.IsNotExist(err) {
-			return false, nil // nothing there yet: CodeFlow's to make
+			return false, nil // nothing there yet: CoraFlow's to make
 		}
 		if err != nil {
 			return false, fmt.Errorf("reading %s: %w", terminal.AgyPluginDir, err)
@@ -454,7 +494,7 @@ func pluginBlocked(ctx context.Context, root string) (bool, error) {
 		}
 	case err != nil:
 		return false, fmt.Errorf("reading %s/plugin.json: %w", terminal.AgyPluginDir, err)
-	case !terminal.IsCodeFlowPlugin(manifest):
+	case !terminal.IsCoraFlowPlugin(manifest):
 		return true, nil
 	}
 	// Outside a repository nothing is tracked; ls-files then fails, and that is not a refusal.
@@ -486,7 +526,7 @@ func excludeFile(ctx context.Context, repo git.Runner) string {
 //
 // Git reads that file from the checkout's top, so a console's folder below the top is named from
 // there (`/services/api/`): anchored at the top alone, the line would match nothing and what
-// CodeFlow wrote would show in `git status`. At the top, and outside a repository, it is `/`.
+// CoraFlow wrote would show in `git status`. At the top, and outside a repository, it is `/`.
 func excludeAnchor(ctx context.Context, repo git.Runner) string {
 	result, err := repo.Run(ctx, "rev-parse", "--show-prefix")
 	if err != nil || result.Failed() {

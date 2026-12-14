@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 
 /**
  * `@galarap/ui`'s skeleton, which adds `aria-hidden` to a block that says nothing to a screen
- * reader, drawn as CodeFlow's: `.cf-skeleton` (`index.css`) is the shimmer, its 6px radius and its
+ * reader, drawn as CoraFlow's: `.cf-skeleton` (`index.css`) is the shimmer, its 6px radius and its
  * Reduce Motion stop. It sits outside any `@layer`, so it wins over the kit's `animate-pulse`,
  * `bg-muted` and radius — and over a caller's `rounded-*`, as it always has.
  */

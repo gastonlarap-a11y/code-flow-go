@@ -1,4 +1,4 @@
-module github.com/gastonlarap-a11y/code-flow
+module github.com/gastonlarap-a11y/coraflow
 
 go 1.27.0
 

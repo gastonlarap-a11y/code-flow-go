@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/activity"
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/activity"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 // The port of the ProviderIpcTests cases that dispatch: every pull-request command reaches one of
@@ -240,7 +240,7 @@ func TestRequestingChangesWithNoCommentSendsTheDefaultSentence(t *testing.T) {
 
 	call(t, svc, "act_on_pull_request", `{"projectId":"p1","prId":7,"action":"request_changes","body":"   "}`)
 
-	assert.Contains(t, host.requests[0].Body, "Cambios solicitados desde CodeFlow.")
+	assert.Contains(t, host.requests[0].Body, "Cambios solicitados desde CoraFlow.")
 }
 
 func TestApprovingOnAzureVotesAndClosingAbandons(t *testing.T) {
@@ -585,7 +585,7 @@ func TestThePrLinkCommandsThrowOnAnUnreadableLink(t *testing.T) {
 				json.RawMessage(`{"url":"https://example.com/nope","action":"approve"}`))
 
 			require.Error(t, err)
-			assert.Equal(t, "That isn't a pull-request link CodeFlow can read", err.Error())
+			assert.Equal(t, "That isn't a pull-request link CoraFlow can read", err.Error())
 		})
 	}
 }

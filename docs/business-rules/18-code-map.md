@@ -79,7 +79,7 @@ two places:
 
 | mode | when | how |
 |---|---|---|
-| export data | the user's toolchain is not newer than the one CodeFlow was built with | `go list -export`, read with the standard library's importer |
+| export data | the user's toolchain is not newer than the one CoraFlow was built with | `go list -export`, read with the standard library's importer |
 | source | the user's toolchain is newer, or its export data turns out unreadable | the dependency's declarations type-checked from its source, bodies skipped |
 
 Both map a module identically; which one runs depends only on whether this binary can read the
@@ -319,7 +319,7 @@ key is added to its environment (SEC-007).
 
 ### CODEMAP-015 The map as an MCP server
 **Implementation**: `backend/codemap/mcp.go` · `main.go` · `backend/repomap/text.go`
-**Behaviour**: `CodeFlow codemap-mcp --root <repository>` serves the map over stdio (the official
+**Behaviour**: `CoraFlow codemap-mcp --root <repository>` serves the map over stdio (the official
 MCP Go SDK) instead of opening a window. `main` checks for it first, beside `--smoke-test`, so the
 mode takes no single-instance lock, opens no window and writes nothing into the user's data. Nine
 read-only tools answer text that cites file:line, clipped to 8 000 bytes on a line boundary:
@@ -332,7 +332,7 @@ read-only tools answer text that cites file:line, clipped to 8 000 bytes on a li
   Their index is read-only in this process: it reads the cache the app keeps, parses what changed
   since, and writes nothing.
 
-Started from an agent console — `CODEFLOW_AGENT_DIR` is in its environment — the same server
+Started from an agent console — `CORAFLOW_AGENT_DIR` is in its environment — the same server
 carries three more tools that are not the map's and are not read-only: `task_done`, `ask_user`
 and `notify` (`22-agent-terminals.md`, AGT-022). The composition adds them (`MCPExtension`); this
 package knows none of them, and a run that draws a diagram or answers `codemap_ask` never sees them.

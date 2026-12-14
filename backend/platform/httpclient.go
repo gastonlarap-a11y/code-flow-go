@@ -28,7 +28,7 @@ func NewSharedHTTPClient() *http.Client {
 		// .NET's PooledConnectionLifetime was 15 minutes, set so a long-lived process would
 		// eventually notice a DNS change. Go's equivalent lever is idle expiry: a connection that
 		// has been unused for 90 seconds is closed and the next request re-resolves. Capping the
-		// lifetime of a *busy* connection buys nothing here, since no CodeFlow host moves mid-review.
+		// lifetime of a *busy* connection buys nothing here, since no CoraFlow host moves mid-review.
 		IdleConnTimeout:       90 * time.Second,
 		MaxIdleConns:          100,
 		MaxIdleConnsPerHost:   10,

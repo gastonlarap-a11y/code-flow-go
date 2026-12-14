@@ -34,9 +34,9 @@ import (
 //
 //   - It takes no server on its command line, but loads a plugin found in the workspace's
 //     `.agents/plugins/<name>/` — its `mcp_config.json` included — and so is handed the code map
-//     and the workspace's servers as a plugin of CodeFlow's own (AGT-018). Measured on 1.5.27
+//     and the workspace's servers as a plugin of CoraFlow's own (AGT-018). Measured on 1.5.27
 //     (2026-12-08): a headless turn listed the nine `codemap_*` tools from the plugin, a call was
-//     refused without a rule and answered with `mcp(codeflow_codemap/*)` and `mcp(codemap/*)`
+//     refused without a rule and answered with `mcp(codeflow_codemap/*)` — the plugin was `codeflow` before 4.0.0, `<plugin>_<server>` — and `mcp(codemap/*)`
 //     allowed (AgyMapRules).
 //
 // What it is not handed: the state hooks, which it only reads from a `hooks.json` in the
@@ -58,13 +58,18 @@ const (
 	agyNoAltScreen = "never"
 
 	// AgyPluginDir is where an Antigravity console is handed its servers, relative to its folder:
-	// a plugin of CodeFlow's own among the workspace's (`<workspace>/.agents/plugins/<name>/`).
-	AgyPluginDir = ".agents/plugins/codeflow"
+	// a plugin of CoraFlow's own among the workspace's (`<workspace>/.agents/plugins/<name>/`).
+	AgyPluginDir = ".agents/plugins/coraflow"
+	// LegacyAgyPluginDir is where the plugin was written before 4.0.0 renamed the app: removed when
+	// the plugin is written anew, if it is the app's own (legacyAgyPluginMarker).
+	LegacyAgyPluginDir = ".agents/plugins/codeflow"
 	// agyPluginName names the plugin, and so the namespace agy may put its servers in.
-	agyPluginName = "codeflow"
-	// agyPluginMarker is what tells CodeFlow's plugin from one of the same name it did not write:
+	agyPluginName = "coraflow"
+	// legacyAgyPluginMarker is the manifest's description before 4.0.0, byte for byte.
+	legacyAgyPluginMarker = "Written by CodeFlow for its Antigravity consoles: the code map and the workspace's MCP servers. Rewritten at every launch."
+	// agyPluginMarker is what tells CoraFlow's plugin from one of the same name it did not write:
 	// only its own is rewritten.
-	agyPluginMarker = "Written by CodeFlow for its Antigravity consoles: the code map and the workspace's MCP servers. Rewritten at every launch."
+	agyPluginMarker = "Written by CoraFlow for its Antigravity consoles: the code map and the workspace's MCP servers. Rewritten at every launch."
 )
 
 // AgyPluginFiles are the two files of the plugin handing servers to an Antigravity console: its
@@ -80,13 +85,18 @@ func AgyPluginFiles(servers []MCPServer) (manifest, config []byte, err error) {
 	return append(manifest, '\n'), append(config, '\n'), nil
 }
 
-// IsCodeFlowPlugin reports whether manifest is the one AgyPluginFiles writes, whatever else a
+// IsCoraFlowPlugin reports whether manifest is the one AgyPluginFiles writes, whatever else a
 // later version adds to it.
-func IsCodeFlowPlugin(manifest []byte) bool {
+func IsCoraFlowPlugin(manifest []byte) bool { return describedAs(manifest, agyPluginMarker) }
+
+// IsLegacyPlugin reports whether manifest is the one written before 4.0.0 renamed the app.
+func IsLegacyPlugin(manifest []byte) bool { return describedAs(manifest, legacyAgyPluginMarker) }
+
+func describedAs(manifest []byte, marker string) bool {
 	var parsed struct {
 		Description string `json:"description"`
 	}
-	return json.Unmarshal(manifest, &parsed) == nil && parsed.Description == agyPluginMarker
+	return json.Unmarshal(manifest, &parsed) == nil && parsed.Description == marker
 }
 
 // AgyServerRules are the rules that let an Antigravity console call the tools of the plugin's

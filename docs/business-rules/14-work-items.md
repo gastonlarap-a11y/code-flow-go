@@ -1,7 +1,7 @@
 # 14 — Work items (tickets): removed in 3.46.0
 
 The work items linked a branch to the Azure Boards ticket it was work for. They cached that ticket,
-mirrored it to `~/CodeFlow/tickets`, reviewed the branch against its acceptance criteria and could
+mirrored it to `~/CoraFlow/tickets`, reviewed the branch against its acceptance criteria and could
 publish the verdict as a comment. Ported from `src/CodeFlow.App/Tickets/` and grown after the port.
 
 **Removed in 3.46.0 because nobody used them.** An install that had used them heavily held one test

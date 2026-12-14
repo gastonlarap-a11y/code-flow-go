@@ -13,7 +13,7 @@ import (
 //
 // Setpgid makes the child the leader of a new group whose id equals its pid. Two things follow:
 // a signal the child raises against its own group (an AI CLI shutting down its workers with
-// kill(0, ...)) cannot reach CodeFlow, and the whole tree can be addressed at once with a negative
+// kill(0, ...)) cannot reach CoraFlow, and the whole tree can be addressed at once with a negative
 // pid — which is what killTree relies on.
 func applyGroupAttributes(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {

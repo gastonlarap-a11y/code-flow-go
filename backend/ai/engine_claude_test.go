@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,7 +28,7 @@ func TestClaudeAlwaysStreams(t *testing.T) {
 }
 
 // Without this the analysed repository's own configuration applied to the run — its hooks, plugins
-// and LSP servers. A Stop hook that type-checks and lints ran inside CodeFlow's analysis and held
+// and LSP servers. A Stop hook that type-checks and lints ran inside CoraFlow's analysis and held
 // the process open long after the review had finished. Observed live 2026-08-02.
 func TestClaudeIgnoresTheAnalysedRepositorysSettings(t *testing.T) {
 	assert.Contains(t, claudeArgs(ai.Invocation{}), "--setting-sources user")

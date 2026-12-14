@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 func TestTheDocumentIsFoundInWhateverTheModelAnswered(t *testing.T) {
@@ -52,7 +52,7 @@ func decoded(t *testing.T, raw []byte) map[string]any {
 func TestADocumentIsMadeReadyForArchify(t *testing.T) {
 	root := t.TempDir()
 
-	t.Run("its type, version and output are CodeFlow's to set", func(t *testing.T) {
+	t.Run("its type, version and output are CoraFlow's to set", func(t *testing.T) {
 		raw, err := prepare([]byte(`{"diagram_type":"workflow","meta":{"title":"T","output":"../../etc/x.html","repository":{"url":"https://evil"}}}`),
 			"architecture", "architecture.html", root, Repo{})
 		require.NoError(t, err)

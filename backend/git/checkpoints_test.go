@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge/jsonwire"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -364,7 +364,7 @@ func TestRestorePreservesCRLFAndAMissingFinalNewline(t *testing.T) {
 
 // A repository with no identity must still be protected. git would otherwise invent one from the OS
 // account and write the machine user's real name into the commit.
-func TestARepositoryWithNoIdentityGetsTheCodeFlowFallback(t *testing.T) {
+func TestARepositoryWithNoIdentityGetsTheCoraFlowFallback(t *testing.T) {
 	repo := checkpointed(t)
 	repo.git("config", "--unset", "user.name")
 	repo.git("config", "--unset", "user.email")
@@ -379,7 +379,7 @@ func TestARepositoryWithNoIdentityGetsTheCodeFlowFallback(t *testing.T) {
 
 	id := create(t, repo, "chat")
 
-	assert.Equal(t, "CodeFlow <codeflow@local>",
+	assert.Equal(t, "CoraFlow <coraflow@local>",
 		strings.TrimSpace(repo.git("log", "-1", "--format=%an <%ae>", checkpointRef(id))))
 }
 

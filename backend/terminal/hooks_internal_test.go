@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
 )
 
 func TestTrackerFollowsWhatTheAgentReports(t *testing.T) {
@@ -167,9 +167,9 @@ func TestRunHookTellsTheAgentWhatItsWorktreeGained(t *testing.T) {
 		entries, err := os.ReadDir(dir)
 		require.NoError(t, err)
 		written = len(entries)
-		return "CodeFlow: `main` moved."
+		return "CoraFlow: `main` moved."
 	}
-	require.NoError(t, leaveNote(dir, "CodeFlow: at start."))
+	require.NoError(t, leaveNote(dir, "CoraFlow: at start."))
 
 	var out strings.Builder
 	input := `{"hook_event_name":"UserPromptSubmit","session_id":"s-1","cwd":"/w/agent","prompt":"go on"}`
@@ -177,7 +177,7 @@ func TestRunHookTellsTheAgentWhatItsWorktreeGained(t *testing.T) {
 
 	assert.Equal(t, "/w/agent", calledWith)
 	assert.Equal(t, 0, written, "the worktree is kept up before the event, which the turn's snapshot follows")
-	assert.Equal(t, "CodeFlow: at start.\nCodeFlow: `main` moved.\n", out.String())
+	assert.Equal(t, "CoraFlow: at start.\nCoraFlow: `main` moved.\n", out.String())
 	assert.NoFileExists(t, filepath.Join(dir, pendingNoteFile), "a note is told once")
 	require.Len(t, drainHookEvents(dir), 1)
 }
@@ -202,14 +202,14 @@ func TestRunHookSaysNothingWhenNothingMoved(t *testing.T) {
 
 func TestRunHookTellsAStartNoteAtSessionStartWithoutFollowing(t *testing.T) {
 	dir := t.TempDir()
-	require.NoError(t, leaveNote(dir, "CodeFlow: at start."))
+	require.NoError(t, leaveNote(dir, "CoraFlow: at start."))
 	follow := func(context.Context, string) string {
 		t.Fatal("a session's start is kept up by the console, not again by the hook")
 		return ""
 	}
 	var out strings.Builder
 	require.Equal(t, 0, RunHook([]string{dir}, strings.NewReader(`{"hook_event_name":"SessionStart","cwd":"/w"}`), &out, follow))
-	assert.Equal(t, "CodeFlow: at start.\n", out.String())
+	assert.Equal(t, "CoraFlow: at start.\n", out.String())
 }
 
 func TestHookEventsAreReadInTheOrderTheyHappened(t *testing.T) {
@@ -243,7 +243,7 @@ func TestHookEventsAreReadInTheOrderTheyHappened(t *testing.T) {
 func TestPrepareHooksWritesTheSettingsAndHandsThemOver(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "session")
 
-	command, err := prepareHooks("claude --model opus 'fix it'", "/Applications/Code Flow/CodeFlow", dir, nil, nil, nil)
+	command, err := prepareHooks("claude --model opus 'fix it'", "/Applications/Code Flow/CoraFlow", dir, nil, nil, nil)
 	require.NoError(t, err)
 	settingsPath := filepath.Join(dir, hookSettingsFile)
 	assert.Equal(t, "claude --settings "+shellQuote(settingsPath)+" --model opus 'fix it'", command)
@@ -266,7 +266,7 @@ func TestPrepareHooksWritesTheSettingsAndHandsThemOver(t *testing.T) {
 		require.Len(t, settings.Hooks[event][0].Hooks, 1, event)
 		handler := settings.Hooks[event][0].Hooks[0]
 		assert.Equal(t, "command", handler.Type)
-		assert.Equal(t, hookCommandLine("/Applications/Code Flow/CodeFlow", dir), handler.Command)
+		assert.Equal(t, hookCommandLine("/Applications/Code Flow/CoraFlow", dir), handler.Command)
 		assert.Equal(t, hookTimeoutSeconds, handler.Timeout)
 	}
 
@@ -287,7 +287,7 @@ func TestPrepareHooksCarriesTheDenyRules(t *testing.T) {
 	// AGT-030: the workspace's protected commands ride beside them, as rules the person is asked about.
 	ask := []string{"Bash(terraform apply *)"}
 
-	_, err := prepareHooks("claude", "/Applications/Code Flow/CodeFlow", dir, deny, ask, nil)
+	_, err := prepareHooks("claude", "/Applications/Code Flow/CoraFlow", dir, deny, ask, nil)
 	require.NoError(t, err)
 
 	raw, err := os.ReadFile(filepath.Join(dir, hookSettingsFile))
@@ -333,17 +333,17 @@ func TestAConsoleStartLeavesWhatItsWorktreeGainedForTheAgent(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(dir, pendingNoteFile))
 
 	var followed string
-	r.FollowBase(func(_ context.Context, cwd string) string { followed = cwd; return "CodeFlow: moved." })
+	r.FollowBase(func(_ context.Context, cwd string) string { followed = cwd; return "CoraFlow: moved." })
 	r.followBase(t.Context(), "/w/agent", dir)
 	assert.Equal(t, "/w/agent", followed)
 	held, err := os.ReadFile(filepath.Join(dir, pendingNoteFile))
 	require.NoError(t, err)
-	assert.Equal(t, "CodeFlow: moved.\n", string(held))
+	assert.Equal(t, "CoraFlow: moved.\n", string(held))
 
 	r.followBase(t.Context(), "/w/agent", "") // a console with no folder of its own: kept up, nothing left
 }
 
-// AGT-045: a console that carries CodeFlow's settings is handed its folders there, where Claude
+// AGT-045: a console that carries CoraFlow's settings is handed its folders there, where Claude
 // Code adds them without asking; the flag that has it ask comes off the line.
 func TestAClaudeConsolesFoldersGoInItsSettings(t *testing.T) {
 	folders := []extradirs.Dir{{Path: "/work/docs"}, {Path: "/work/it's notes", Writable: true}}
@@ -366,7 +366,7 @@ func TestAClaudeConsolesFoldersGoInItsSettings(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, plan.Command, "--add-dir '/work/docs'")
 
-		command, err := prepareHooks(plan.Command, "/app/CodeFlow", dir, nil, nil, folders)
+		command, err := prepareHooks(plan.Command, "/app/CoraFlow", dir, nil, nil, folders)
 		require.NoError(t, err)
 		assert.Equal(t, "claude --settings '"+filepath.Join(dir, hookSettingsFile)+
 			"' --append-system-prompt-file '/a/instr.md' --plugin-dir '/a/skills' --continue", command)
@@ -378,7 +378,7 @@ func TestAClaudeConsolesFoldersGoInItsSettings(t *testing.T) {
 		plan, err := planContext("claude --settings mine.json", nil, "", ConsoleExtras{Folders: folders})
 		require.NoError(t, err)
 
-		command, err := prepareHooks(plan.Command, "/app/CodeFlow", dir, nil, nil, folders)
+		command, err := prepareHooks(plan.Command, "/app/CoraFlow", dir, nil, nil, folders)
 		require.NoError(t, err)
 		assert.Equal(t, plan.Command, command)
 		assert.Contains(t, command, `--add-dir '/work/docs' '/work/it'\''s notes'`)
@@ -387,7 +387,7 @@ func TestAClaudeConsolesFoldersGoInItsSettings(t *testing.T) {
 
 	t.Run("folders that were never on the line are not named", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "s1")
-		command, err := prepareHooks("claude", "/app/CodeFlow", dir, nil, nil, folders)
+		command, err := prepareHooks("claude", "/app/CoraFlow", dir, nil, nil, folders)
 		require.NoError(t, err)
 		assert.NotContains(t, command, "--add-dir")
 		assert.Empty(t, read(t, dir))
@@ -395,7 +395,7 @@ func TestAClaudeConsolesFoldersGoInItsSettings(t *testing.T) {
 
 	t.Run("no folders, no entry", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "s1")
-		_, err := prepareHooks("claude", "/app/CodeFlow", dir, nil, nil, nil)
+		_, err := prepareHooks("claude", "/app/CoraFlow", dir, nil, nil, nil)
 		require.NoError(t, err)
 		raw, err := os.ReadFile(filepath.Join(dir, hookSettingsFile))
 		require.NoError(t, err)

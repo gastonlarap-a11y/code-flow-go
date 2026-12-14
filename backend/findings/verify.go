@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/jsonextract"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/jsonextract"
 )
 
 // Verification: a second reviewer whose only job is to refute (REVIEW-042).
@@ -243,6 +243,6 @@ func (v Verification) Notes() []string {
 
 // Summary is the one line a run's activity log gets.
 func (v Verification) Summary() string {
-	return fmt.Sprintf("CodeFlow: verificación — %d confirmado(s), %d refutado(s).",
+	return fmt.Sprintf("CoraFlow: verificación — %d confirmado(s), %d refutado(s).",
 		v.Checked-len(v.Refuted), len(v.Refuted))
 }

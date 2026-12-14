@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
 )
 
 // errHookRefused is a repository's own pre-commit hook saying no — or a repository with no

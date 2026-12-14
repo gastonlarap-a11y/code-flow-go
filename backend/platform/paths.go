@@ -1,8 +1,8 @@
 // Package platform owns the things that differ per operating system and per machine: where
-// CodeFlow keeps its data, the PATH a GUI app inherits on macOS, and which network failures are
+// CoraFlow keeps its data, the PATH a GUI app inherits on macOS, and which network failures are
 // worth retrying.
 //
-// Everything here is part of the drop-in contract (MIGRATION-GO.md §5). CodeFlow 3.0 installs over
+// Everything here is part of the drop-in contract (MIGRATION-GO.md §5). CoraFlow 3.0 installs over
 // 2.7.x and must find that install's database, logs, clones and workspace folders exactly where it
 // left them. A path that moves does not fail loudly — it silently presents the user with an empty
 // application and their real data still on disk.
@@ -15,7 +15,7 @@ import (
 	"runtime"
 )
 
-// Paths resolves every location CodeFlow reads or writes, from one base directory.
+// Paths resolves every location CoraFlow reads or writes, from one base directory.
 //
 // It is a value, not a package of functions, for one reason: the base is a parameter. The 2.x C#
 // resolved it from a static property, and the test suite consequently wrote its fixtures into the
@@ -25,33 +25,39 @@ type Paths struct{ base string }
 
 // windowsBase is a literal, not %LOCALAPPDATA% (BOOT-003, DIVERGENCE-BOOT-a).
 //
-// It is wrong by every Windows convention and it is kept anyway: every 2.x install on Windows has
-// its database here, the NSIS uninstaller hardcodes the same string a second time, and the 2.x
-// Electron shell hardcoded it a third. Moving it in 3.0 would strand those users' data. Changing
-// it is its own migration, not a side effect of a port.
-const windowsBase = `C:\CodeFlow`
+// It is wrong by every Windows convention and it is kept anyway, as 2.x kept `C:\CodeFlow`: a
+// fixed folder the NSIS uninstaller can name. 4.0.0 renamed the app and the folder with it; the old
+// one is moved here on the first start (BOOT-033, legacy.go).
+const windowsBase = `C:\CoraFlow`
 
-// DefaultPaths resolves the base directory the way 2.x did (BOOT-003).
+// baseName is the folder under the home directory everything lives in (BOOT-003).
+const baseName = "CoraFlow"
+
+// DefaultPaths resolves the base directory the way 2.x did (BOOT-003), under the 4.0.0 name.
 //
-// The fallback when the home directory cannot be resolved is a relative "CodeFlow", which is
+// The fallback when the home directory cannot be resolved is a relative "CoraFlow", which is
 // deliberate: an app that writes beside its working directory is recoverable, one that refuses to
 // start is not.
-func DefaultPaths() Paths {
+func DefaultPaths() Paths { return pathsNamed(windowsBase, baseName) }
+
+// pathsNamed resolves a base of either name: the current one, or the one before 4.0.0
+// (LegacyPaths).
+func pathsNamed(windows, name string) Paths {
 	if runtime.GOOS == "windows" {
-		return Paths{base: windowsBase}
+		return Paths{base: windows}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		return Paths{base: "CodeFlow"}
+		return Paths{base: name}
 	}
-	return Paths{base: filepath.Join(home, "CodeFlow")}
+	return Paths{base: filepath.Join(home, name)}
 }
 
 // NewPaths roots everything at an explicit directory. Tests use it; so does the Phase 2 check that
 // opens a copy of a real 2.7.1 database.
 func NewPaths(base string) Paths { return Paths{base: base} }
 
-// Base is {base} itself: ~/CodeFlow, or C:\CodeFlow on Windows.
+// Base is {base} itself: ~/CoraFlow, or C:\CoraFlow on Windows.
 func (p Paths) Base() string { return p.base }
 
 // Logs holds errors.log, startup.log and shell.log (BOOT-030/031).
@@ -65,7 +71,13 @@ func (p Paths) Repos() string { return filepath.Join(p.base, "repos") }
 func (p Paths) Worktrees() string { return filepath.Join(p.base, "worktrees") }
 
 // Database is the SQLite file, alongside its -wal and -shm siblings (BOOT-004).
-func (p Paths) Database() string { return filepath.Join(p.base, "codeflow.db") }
+func (p Paths) Database() string { return filepath.Join(p.base, databaseName) }
+
+// databaseName is the SQLite file; legacyDatabaseName is its name before 4.0.0 (BOOT-033).
+const (
+	databaseName       = "coraflow.db"
+	legacyDatabaseName = "codeflow.db"
+)
 
 // ResetMarker is the empty file that asks the next launch to wipe {base} (BOOT-001/006/017).
 //

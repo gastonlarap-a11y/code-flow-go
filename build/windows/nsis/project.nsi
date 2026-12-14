@@ -19,9 +19,9 @@ Unicode true
 ####
 ## The following information is taken from the wails_tools.nsh file, but they can be overwritten here.
 ####
-## !define INFO_PROJECTNAME    "my-project" # Default "CodeFlow"
+## !define INFO_PROJECTNAME    "my-project" # Default "CoraFlow"
 ## !define INFO_COMPANYNAME    "My Company" # Default "Gastón Lara P."
-## !define INFO_PRODUCTNAME    "My Product Name" # Default "CodeFlow"
+## !define INFO_PRODUCTNAME    "My Product Name" # Default "CoraFlow"
 ## !define INFO_PRODUCTVERSION "1.0.0"     # Default "3.0.0"
 ## !define INFO_COPYRIGHT      "(c) Now, My Company" # Default "© now, My Company"
 ###
@@ -35,11 +35,11 @@ Unicode true
 ####
 !include "wails_tools.nsh"
 
-## CodeFlow's own: replacing a 2.x install, and closing a running 3.x.
+## CoraFlow's own: replacing a 2.x install, and closing a running 3.x.
 ##
 ## Included here rather than from wails_tools.nsh on purpose — the CLI regenerates that file and
-## would drop the line. See build/windows/nsis/codeflow_replace_electron.nsh.
-!include "codeflow_replace_electron.nsh"
+## would drop the line. See build/windows/nsis/coraflow_replace_electron.nsh.
+!include "coraflow_replace_electron.nsh"
 
 # The version information for this two must consist of 4 parts
 VIProductVersion "${INFO_PRODUCTVERSION}.0"

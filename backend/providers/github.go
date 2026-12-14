@@ -21,7 +21,7 @@ const (
 	// githubAPIVersion pins behaviour to a dated snapshot instead of "latest".
 	githubAPIVersion = "2022-11-28"
 	// githubUserAgent is required: GitHub answers 403 to a request with no User-Agent.
-	githubUserAgent = "CodeFlow"
+	githubUserAgent = "CoraFlow"
 	// githubAccept is the REST media type. The diff read replaces it (PROV-008).
 	githubAccept = "application/vnd.github+json"
 	// githubDiffAccept asks GitHub for the literal diff it would show.

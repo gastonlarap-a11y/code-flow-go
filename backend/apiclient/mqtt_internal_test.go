@@ -87,7 +87,7 @@ func TestGeneratesAClientIDOnlyWhenMissing(t *testing.T) {
 	assert.Equal(t, "mi-cliente", resolveClientID("  mi-cliente  "))
 
 	// Pattern-checked rather than literal: the suffix is random, which is the point.
-	generated := regexp.MustCompile(`^codeflow-[0-9a-f]{8}$`)
+	generated := regexp.MustCompile(`^coraflow-[0-9a-f]{8}$`)
 	for _, requested := range []string{"", "   ", "\t"} {
 		id := resolveClientID(requested)
 		assert.Regexp(t, generated, id)

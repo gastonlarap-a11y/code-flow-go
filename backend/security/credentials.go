@@ -1,6 +1,6 @@
 // Package security owns the credential store and the staged-secret scanner.
 //
-// Every credential CodeFlow holds — Azure DevOps PATs, GitHub tokens, AI provider API keys,
+// Every credential CoraFlow holds — Azure DevOps PATs, GitHub tokens, AI provider API keys,
 // database passwords — lives in the OS credential store and nowhere else. There is no filesystem
 // fallback and no encrypted-blob-in-SQLite path, deliberately: a fallback is a place where a
 // secret ends up when the real store is unavailable, and nobody notices until it is read by
@@ -16,16 +16,19 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/sentinel"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
 )
 
 // Service is the keychain service name every credential is filed under (SEC-001).
 //
-// A compile-time constant, never parameterised, and byte-identical to what 2.x wrote. It is also
-// the macOS bundle identifier and the single-instance UniqueID — the same string in three places,
-// and changing it here makes every existing user's saved tokens unreadable while the app cheerfully
-// reports "no credential saved".
-const Service = "com.codeflow.app"
+// A compile-time constant, never parameterised. It is also the macOS bundle identifier and the
+// single-instance UniqueID — the same string in three places. 4.0.0 renamed it with the app; what
+// was filed under LegacyService is moved across the first time it is read (SEC-001a), so no token
+// saved before the rename reads as "no credential saved".
+const Service = "com.coraflow.app"
+
+// LegacyService is the service name before 4.0.0 — the one 2.x wrote and 3.x kept.
+const LegacyService = "com.codeflow.app"
 
 // The four key formats (SEC-002). VERBATIM: reproducing them byte-for-byte is what lets 3.0 read
 // what 2.7.x stored.
@@ -76,11 +79,36 @@ type Store struct{ backend backend }
 func NewStore() *Store { return &Store{backend: osBackend()} }
 
 // Get returns a stored secret, or ErrNoEntry when there is none.
+//
+// A secret found only under LegacyService is filed under Service and removed from the old one
+// before it is answered (SEC-001a): the move happens to each credential the first time anything
+// asks for it, with no list of keys to keep, since the store cannot be enumerated portably.
 func (s *Store) Get(key string) (string, error) {
 	secret, err := s.backend.get(Service, key)
+	if errors.Is(err, ErrNoEntry) {
+		return s.adoptLegacy(key)
+	}
 	if err != nil {
 		return "", err
 	}
+	return secret, nil
+}
+
+// adoptLegacy moves key's secret from LegacyService to Service and answers it.
+//
+// A refusal reading the old entry — macOS asks once whether the renamed app may read what the old
+// one filed — is answered as it is, and the next read asks again. A secret that could not be filed
+// under the new name is still answered, and kept under the old one: the next read moves it.
+func (s *Store) adoptLegacy(key string) (string, error) {
+	secret, err := s.backend.get(LegacyService, key)
+	if err != nil {
+		return "", err
+	}
+	if err := s.backend.set(Service, key, secret); err != nil {
+		return secret, nil //nolint:nilerr // the old entry still holds it, and the next read retries
+	}
+	// Best effort: an old entry left behind is never read again, since the new one answers first.
+	_ = s.backend.delete(LegacyService, key)
 	return secret, nil
 }
 
@@ -102,13 +130,16 @@ func (s *Store) Has(key string) (bool, error) {
 // Set stores a secret, replacing any existing one.
 func (s *Store) Set(key, secret string) error { return s.backend.set(Service, key, secret) }
 
-// Delete removes a secret. Deleting one that was never stored succeeds.
+// Delete removes a secret, under the old service name too (SEC-001a): a credential the person
+// removed must not come back from there on the next read. Deleting one that was never stored
+// succeeds.
 func (s *Store) Delete(key string) error {
-	err := s.backend.delete(Service, key)
-	if errors.Is(err, ErrNoEntry) {
-		return nil
+	for _, service := range []string{Service, LegacyService} {
+		if err := s.backend.delete(service, key); err != nil && !errors.Is(err, ErrNoEntry) {
+			return err
+		}
 	}
-	return err
+	return nil
 }
 
 // ErrNothingToMove is a rename whose source holds no secret. Unlike ErrNoEntry it is a failure:

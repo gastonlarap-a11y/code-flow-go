@@ -11,15 +11,15 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 )
 
-// The code map as an MCP server (CODEMAP-015), served by CodeFlow's own binary:
+// The code map as an MCP server (CODEMAP-015), served by CoraFlow's own binary:
 //
-//	CodeFlow codemap-mcp --root <repository>
+//	CoraFlow codemap-mcp --root <repository>
 //
-// An AI run CodeFlow starts is handed this server, so the model can ask the map — who calls this,
+// An AI run CoraFlow starts is handed this server, so the model can ask the map — who calls this,
 // where does this lead, what breaks — instead of reading files to rebuild the same graph by hand.
 
 // MCPCommand is the first argument that makes the binary serve the map over stdio instead of

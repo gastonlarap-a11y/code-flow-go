@@ -192,7 +192,7 @@ export function failureResponse(
 }
 
 /** History exists to replay a request, not to archive its payload — a 50 MB body in every
- *  snapshot would turn `codeflow.db` into a log file. */
+ *  snapshot would turn `coraflow.db` into a log file. */
 export function forHistory(response: ApiResponse): ApiResponse {
   return {
     ...response,

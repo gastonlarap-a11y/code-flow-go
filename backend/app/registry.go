@@ -9,35 +9,35 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/activity"
-	"github.com/gastonlarap-a11y/code-flow/backend/agentcli"
-	"github.com/gastonlarap-a11y/code-flow/backend/agenttasks"
-	"github.com/gastonlarap-a11y/code-flow/backend/agentwork"
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/apiclient"
-	"github.com/gastonlarap-a11y/code-flow/backend/archify"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/changereview"
-	"github.com/gastonlarap-a11y/code-flow/backend/codemap"
-	"github.com/gastonlarap-a11y/code-flow/backend/dbml"
-	"github.com/gastonlarap-a11y/code-flow/backend/diagram"
-	"github.com/gastonlarap-a11y/code-flow/backend/files"
-	"github.com/gastonlarap-a11y/code-flow/backend/git"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
-	"github.com/gastonlarap-a11y/code-flow/backend/providers"
-	"github.com/gastonlarap-a11y/code-flow/backend/repomap"
-	"github.com/gastonlarap-a11y/code-flow/backend/requirements"
-	"github.com/gastonlarap-a11y/code-flow/backend/review"
-	"github.com/gastonlarap-a11y/code-flow/backend/security"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
-	"github.com/gastonlarap-a11y/code-flow/backend/terminal"
-	"github.com/gastonlarap-a11y/code-flow/backend/update"
-	"github.com/gastonlarap-a11y/code-flow/backend/usage"
-	"github.com/gastonlarap-a11y/code-flow/backend/userstory"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaceconfig"
-	"github.com/gastonlarap-a11y/code-flow/backend/workspaces"
+	"github.com/gastonlarap-a11y/coraflow/backend/activity"
+	"github.com/gastonlarap-a11y/coraflow/backend/agentcli"
+	"github.com/gastonlarap-a11y/coraflow/backend/agenttasks"
+	"github.com/gastonlarap-a11y/coraflow/backend/agentwork"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/apiclient"
+	"github.com/gastonlarap-a11y/coraflow/backend/archify"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/changereview"
+	"github.com/gastonlarap-a11y/coraflow/backend/codemap"
+	"github.com/gastonlarap-a11y/coraflow/backend/dbml"
+	"github.com/gastonlarap-a11y/coraflow/backend/diagram"
+	"github.com/gastonlarap-a11y/coraflow/backend/files"
+	"github.com/gastonlarap-a11y/coraflow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/providers"
+	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
+	"github.com/gastonlarap-a11y/coraflow/backend/requirements"
+	"github.com/gastonlarap-a11y/coraflow/backend/review"
+	"github.com/gastonlarap-a11y/coraflow/backend/security"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/terminal"
+	"github.com/gastonlarap-a11y/coraflow/backend/update"
+	"github.com/gastonlarap-a11y/coraflow/backend/usage"
+	"github.com/gastonlarap-a11y/coraflow/backend/userstory"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaceconfig"
+	"github.com/gastonlarap-a11y/coraflow/backend/workspaces"
 )
 
 // Deps is everything the feature packages need from the composition root.
@@ -279,7 +279,7 @@ newUsageService builds the indicator's one service (USAGE-001).
 
 Its two readable sources are the agent CLIs' own transcripts, which live under the user's home and
 not under the app's directory — so the home is resolved here rather than taken from `platform.Paths`,
-whose base is `~/CodeFlow`. A home that cannot be resolved leaves the reader with no sources, and the
+whose base is `~/CoraFlow`. A home that cannot be resolved leaves the reader with no sources, and the
 indicator reports every provider as unmeasured instead of failing a start-up over a panel.
 
 The database is passed as it is: nil when storage failed, which costs the learned ceilings and the

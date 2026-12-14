@@ -23,7 +23,7 @@ function releaseDate(raw: string | undefined, locale: string): string | null {
  *
  * These are markdown links rendered by `marked`, which doesn't add `target="_blank"` — so
  * without this a click would navigate the app's own webview to GitHub and leave the user
- * staring at a website where CodeFlow used to be, with no way back. The notes are written by
+ * staring at a website where CoraFlow used to be, with no way back. The notes are written by
  * whoever cut the release, so only http(s) is followed; anything else is simply swallowed.
  */
 function openLinkExternally(e: React.MouseEvent<HTMLDivElement>) {

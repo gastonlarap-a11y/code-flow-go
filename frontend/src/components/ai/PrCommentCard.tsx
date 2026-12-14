@@ -50,7 +50,7 @@ function buildFixPrompt(thread: PrCommentThread): string {
 }
 
 /** An existing PR comment thread — e.g. from a human reviewer (a tech lead leaving feedback
- * directly on Azure DevOps, not through CodeFlow) — shown alongside CodeFlow's own AI
+ * directly on Azure DevOps, not through CoraFlow) — shown alongside CoraFlow's own AI
  * findings so it can be resolved the same way, with the same "Resolve with AI" flow. */
 export function PrCommentCard({
   thread,

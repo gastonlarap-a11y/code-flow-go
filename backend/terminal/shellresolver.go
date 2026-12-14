@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // gitBashMissing is what Windows answers when Git for Windows is not installed. VERBATIM, URL

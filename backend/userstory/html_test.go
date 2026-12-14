@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/userstory"
+	"github.com/gastonlarap-a11y/coraflow/backend/userstory"
 )
 
 // The substance floor (`STORY-003`), which is the measurement that keeps an empty box from being read

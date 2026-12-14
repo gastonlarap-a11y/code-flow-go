@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/apiclient"
-	"github.com/gastonlarap-a11y/code-flow/backend/storage"
+	"github.com/gastonlarap-a11y/coraflow/backend/apiclient"
+	"github.com/gastonlarap-a11y/coraflow/backend/storage"
 )
 
 // seedGlobals writes the one `is_global` row a workspace has after a launch, the way the migration

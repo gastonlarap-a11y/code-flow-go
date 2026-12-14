@@ -95,7 +95,7 @@ are not merged in the port.
 
 Const `API_VERSION = "2022-11-28"` (`src/CodeFlow.App/Providers/GitHub/GitHubClient.cs`) is sent as the `X-GitHub-Api-Version` header
 on every REST call, pinning behavior to a dated snapshot instead of "latest". Const
-`USER_AGENT = "CodeFlow"` (`src/CodeFlow.App/Providers/GitHub/GitHubClient.cs`) is sent on every REST **and** GraphQL call — GitHub
+`USER_AGENT = "CoraFlow"` (`src/CodeFlow.App/Providers/GitHub/GitHubClient.cs`) is sent on every REST **and** GraphQL call — GitHub
 rejects any request with no `User-Agent` with a 403, which Azure DevOps does not require.
 
 **Host resolution** (`api_root`, `src/CodeFlow.App/Providers/GitHub/GitHubClient.cs`; `graphql_root`, `src/CodeFlow.App/Providers/GitHub/GitHubClient.cs`):
@@ -668,7 +668,7 @@ segments returns `None`.
 ### PROV-004 GitHub generic error mapping
 **Implementation**: `backend/providers/github.go` (`GitHubError`, `newGitHubStatusError`)
 **Behaviour**: `get_json`/`post_json`/`post_json_returning`/`patch_json` each send the same four
-headers (`Authorization`, `Accept: application/vnd.github+json`, `User-Agent: CodeFlow`,
+headers (`Authorization`, `Accept: application/vnd.github+json`, `User-Agent: CoraFlow`,
 `X-GitHub-Api-Version: 2022-11-28`); a transport error becomes `"couldn't reach GitHub: {e}"`; any
 non-2xx becomes `"GitHub returned {status}: {body}"` (`body` = raw response text); a
 deserialization failure on an otherwise-2xx body becomes `"unexpected response from GitHub: {e}"`.

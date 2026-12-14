@@ -13,7 +13,7 @@ import { TOOLTIP_CLASS, TOOLTIP_POSITIONER_CLASS, TOOLTIP_SHORTCUT_CLASS } from 
  *
  * It stands on the kit's `Tooltip` (Base UI): the trigger is the child itself, through `render`, and
  * the bubble is portalled to `<body>` and placed by Base UI, flipping to the other side near a
- * window edge. Its layer is above every one of CodeFlow's (`z-[9999]`, as the context menu's), so an
+ * window edge. Its layer is above every one of CoraFlow's (`z-[9999]`, as the context menu's), so an
  * ancestor's `overflow: hidden` or a modal never covers it.
  *
  * **The tooltip is never the only label.** `IconButton` puts the same string in `aria-label`, and

@@ -21,7 +21,7 @@ export type { ModalSize } from "../../lib/ui/kitControls";
  * shell still use: `role`, `aria-modal`, an accessible name, a Tab trap, focus restored to whatever
  * opened it. The kit's `Dialog` (Base UI) now does the trap and the restore; what this shell keeps
  * is the *chrome* — the scrim, the Escape rule, the click outside, the heading, and a labelled close
- * `X` — and CodeFlow's look, from `lib/ui/kitControls.ts`. What differs from before: the Tab trap
+ * `X` — and CoraFlow's look, from `lib/ui/kitControls.ts`. What differs from before: the Tab trap
  * wraps one frame later (Base UI's focus guards), and the arrow, Home and End keys no longer leave
  * the panel for window listeners.
  *
@@ -115,7 +115,7 @@ export function Modal({
         <KitDialog
           open
           // Focus stays inside, as before; the page is neither scroll-locked nor made inert, because
-          // CodeFlow's modal never did either and a toast's Copy button stays clickable over it.
+          // CoraFlow's modal never did either and a toast's Copy button stays clickable over it.
           modal="trap-focus"
           disablePointerDismissal={!dismissible}
           onOpenChange={(open, details) => {

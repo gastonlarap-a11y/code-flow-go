@@ -14,11 +14,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/xpty"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/protected"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/safego"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/protected"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/safego"
 	"github.com/google/uuid"
 )
 
@@ -96,10 +96,10 @@ type Options struct {
 //
 // COLORTERM is what colour libraries (supports-color, termenv, crossterm) read to offer 24-bit
 // colour; without it TERM=xterm-256color caps them at 256, and an app opened from the Dock has
-// none to inherit. TERM_PROGRAM names this terminal rather than whichever one CodeFlow was started
+// none to inherit. TERM_PROGRAM names this terminal rather than whichever one CoraFlow was started
 // from: inherited as iTerm.app, a CLI would send iTerm's private sequences to xterm.js. Appended
 // after the inherited environment, so they win — os/exec keeps the last of a duplicated name.
-var agentEnvironment = []string{"COLORTERM=truecolor", "TERM_PROGRAM=CodeFlow"}
+var agentEnvironment = []string{"COLORTERM=truecolor", "TERM_PROGRAM=CoraFlow"}
 
 const (
 	// highWater and lowWater bound what a pane has been sent but not yet drawn (AGT-007). Above
@@ -176,7 +176,7 @@ func (r *Registry) namesFolders(command string) bool {
 
 // UseAntigravityHome names agy's own folder (AntigravityHome). Call it once, before any session is
 // opened. Without it an Antigravity console is still started: `--continue` stays as it was typed,
-// and its settings carry CodeFlow's rules without the person's saved ones beside them.
+// and its settings carry CoraFlow's rules without the person's saved ones beside them.
 func (r *Registry) UseAntigravityHome(dir string) { r.antigravityHome = dir }
 
 // UseClaudeProjects names the folder Claude Code keeps its conversations in (ClaudeProjects). Call

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/docwalk"
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/extradirs"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/docwalk"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/extradirs"
 )
 
 // A review context read from a context folder (REVIEW-056).

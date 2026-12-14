@@ -5,7 +5,7 @@ import { translate } from "../../state/languageStore";
 
 // The one module that reaches Go; nothing here should.
 vi.mock("../../lib/ipc/commands", () => ({
-  defaultCloneDir: vi.fn(() => Promise.resolve("/Users/me/CodeFlow/repos")),
+  defaultCloneDir: vi.fn(() => Promise.resolve("/Users/me/CoraFlow/repos")),
   getSetting: vi.fn(() => Promise.resolve(null)),
   setSetting: vi.fn(() => Promise.resolve()),
   pickFolder: vi.fn(() => Promise.resolve("/Users/me/Documents/Git/achs")),
@@ -27,7 +27,7 @@ describe("CloneRepoModal", () => {
   it("clones into the folder chosen for this workspace and remembers it", async () => {
     render(<CloneRepoModal workspaceId="ws-achs" onClose={() => undefined} />);
     // Shown twice: in the field and in its tooltip.
-    await screen.findAllByText("/Users/me/CodeFlow/repos");
+    await screen.findAllByText("/Users/me/CoraFlow/repos");
 
     fireEvent.click(screen.getByRole("button", { name: t("clone.chooseFolder") }));
     await screen.findAllByText("/Users/me/Documents/Git/achs");
@@ -45,7 +45,7 @@ describe("CloneRepoModal", () => {
         <ToastContainer />
       </>,
     );
-    await screen.findAllByText("/Users/me/CodeFlow/repos");
+    await screen.findAllByText("/Users/me/CoraFlow/repos");
     fireEvent.click(screen.getByRole("button", { name: t("clone.clone") }));
 
     const hint = t("git.missingCredentialsHint");

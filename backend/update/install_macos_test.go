@@ -50,12 +50,12 @@ func bundleAt(t *testing.T, root, name, marker string) string {
 
 func TestTheBundleIsFoundFromTheRunningBinary(t *testing.T) {
 	root := t.TempDir()
-	executable := bundleAt(t, root, "CodeFlow", "v1")
+	executable := bundleAt(t, root, "CoraFlow", "v1")
 
 	bundle, err := bundleFor(executable)
 
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(root, "CodeFlow.app"), bundle)
+	assert.Equal(t, filepath.Join(root, "CoraFlow.app"), bundle)
 }
 
 /*
@@ -65,7 +65,7 @@ It matters that this is a named condition rather than an error: the caller falls
 image, which is the old behaviour and the right one when there is no installed app to replace.
 */
 func TestABinaryOutsideABundleIsNamedRatherThanFailed(t *testing.T) {
-	loose := filepath.Join(t.TempDir(), "CodeFlow")
+	loose := filepath.Join(t.TempDir(), "CoraFlow")
 	require.NoError(t, os.WriteFile(loose, []byte("v1"), 0o755)) //nolint:gosec // a fake binary
 
 	_, err := bundleFor(loose)
@@ -77,7 +77,7 @@ func TestABinaryOutsideABundleIsNamedRatherThanFailed(t *testing.T) {
 // `…/X.app/Contents/MacOS/X`, or the swap would rename something that is not an application.
 func TestOnlyTheRealBundleLayoutCounts(t *testing.T) {
 	root := t.TempDir()
-	wrong := filepath.Join(root, "CodeFlow.app", "Resources", "CodeFlow")
+	wrong := filepath.Join(root, "CoraFlow.app", "Resources", "CoraFlow")
 	require.NoError(t, os.MkdirAll(filepath.Dir(wrong), 0o755))
 	require.NoError(t, os.WriteFile(wrong, []byte("v1"), 0o755)) //nolint:gosec // a fake binary
 
@@ -90,16 +90,16 @@ func TestTheSwapPutsTheNewVersionWhereTheOldOneWas(t *testing.T) {
 	onlyOnMacOS(t)
 
 	root := t.TempDir()
-	bundleAt(t, root, "CodeFlow", "installed")
-	source := filepath.Join(root, "staging", "CodeFlow.app")
+	bundleAt(t, root, "CoraFlow", "installed")
+	source := filepath.Join(root, "staging", "CoraFlow.app")
 	require.NoError(t, os.MkdirAll(filepath.Join(source, "Contents", "MacOS"), 0o755))
 	require.NoError(t, os.WriteFile(
-		filepath.Join(source, "Contents", "MacOS", "CodeFlow"), []byte("updated"), 0o755)) //nolint:gosec
+		filepath.Join(source, "Contents", "MacOS", "CoraFlow"), []byte("updated"), 0o755)) //nolint:gosec
 
-	target := filepath.Join(root, "CodeFlow.app")
+	target := filepath.Join(root, "CoraFlow.app")
 	require.NoError(t, swapBundle(t.Context(), source, target))
 
-	got, err := os.ReadFile(filepath.Join(target, "Contents", "MacOS", "CodeFlow")) //nolint:gosec
+	got, err := os.ReadFile(filepath.Join(target, "Contents", "MacOS", "CoraFlow")) //nolint:gosec
 	require.NoError(t, err)
 	assert.Equal(t, "updated", string(got))
 }
@@ -110,11 +110,11 @@ func TestTheSwapLeavesNoScratchCopiesBehind(t *testing.T) {
 	onlyOnMacOS(t)
 
 	root := t.TempDir()
-	bundleAt(t, root, "CodeFlow", "installed")
-	source := filepath.Join(root, "staging", "CodeFlow.app")
+	bundleAt(t, root, "CoraFlow", "installed")
+	source := filepath.Join(root, "staging", "CoraFlow.app")
 	require.NoError(t, os.MkdirAll(source, 0o755))
 
-	target := filepath.Join(root, "CodeFlow.app")
+	target := filepath.Join(root, "CoraFlow.app")
 	require.NoError(t, swapBundle(t.Context(), source, target))
 
 	assert.NoDirExists(t, target+".new")
@@ -132,15 +132,15 @@ func TestAFailedSwapPutsTheInstalledVersionBack(t *testing.T) {
 	onlyOnMacOS(t)
 
 	root := t.TempDir()
-	bundleAt(t, root, "CodeFlow", "installed")
-	target := filepath.Join(root, "CodeFlow.app")
+	bundleAt(t, root, "CoraFlow", "installed")
+	target := filepath.Join(root, "CoraFlow.app")
 
 	// A source that does not exist: `ditto` fails, so nothing is moved at all.
 	err := swapBundle(t.Context(), filepath.Join(root, "nothing-here.app"), target)
 
 	require.Error(t, err)
 	assert.DirExists(t, target, "the installed version is still installed")
-	got, readErr := os.ReadFile(filepath.Join(target, "Contents", "MacOS", "CodeFlow")) //nolint:gosec
+	got, readErr := os.ReadFile(filepath.Join(target, "Contents", "MacOS", "CoraFlow")) //nolint:gosec
 	require.NoError(t, readErr)
 	assert.Equal(t, "installed", string(got), "and it is still the version that was there")
 }
@@ -150,12 +150,12 @@ func TestLeftoversFromAnInterruptedAttemptAreCleared(t *testing.T) {
 	onlyOnMacOS(t)
 
 	root := t.TempDir()
-	bundleAt(t, root, "CodeFlow", "installed")
-	target := filepath.Join(root, "CodeFlow.app")
+	bundleAt(t, root, "CoraFlow", "installed")
+	target := filepath.Join(root, "CoraFlow.app")
 	require.NoError(t, os.MkdirAll(target+".new", 0o755))
 	require.NoError(t, os.MkdirAll(target+".old", 0o755))
 
-	source := filepath.Join(root, "staging", "CodeFlow.app")
+	source := filepath.Join(root, "staging", "CoraFlow.app")
 	require.NoError(t, os.MkdirAll(source, 0o755))
 
 	require.NoError(t, swapBundle(t.Context(), source, target))

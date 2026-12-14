@@ -50,7 +50,7 @@ const commitFile = (path: string): CommitFileInfo => ({
 });
 
 // The sidecar is the only thing this store talks to, so mocking `lib/ipc/commands` is what makes
-// it testable at all under `environment: "node"` — the real module reaches `window.codeflow`
+// it testable at all under `environment: "node"` — the real module reaches `window.coraflow`
 // through `lib/bridge/host`, and there is no `window` here. Every command is a `vi.fn()` so a test
 // can decide per case which ones resolve and which reject.
 vi.mock("../lib/ipc/commands", () => {

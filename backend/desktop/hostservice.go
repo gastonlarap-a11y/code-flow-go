@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/app"
-	"github.com/gastonlarap-a11y/code-flow/backend/platform"
+	"github.com/gastonlarap-a11y/coraflow/backend/app"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -22,12 +22,12 @@ const quitReasonLimit = 120
 //
 // They are kept out of the command registry on purpose. A registry command is a backend operation
 // with a name the specification tracks and a test-vector fixture; opening a native save dialog is
-// neither, and 2.x drew the same line — these arrived through the preload's window.codeflow
+// neither, and 2.x drew the same line — these arrived through the preload's window.coraflow
 // namespace rather than through the IPC transport.
 //
 // The renderer reaches it by its fully-qualified name:
 //
-//	github.com/gastonlarap-a11y/code-flow/backend/desktop.HostService
+//	github.com/gastonlarap-a11y/coraflow/backend/desktop.HostService
 type HostService struct {
 	desktop *Desktop
 	state   app.State

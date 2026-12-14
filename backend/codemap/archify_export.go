@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/archify"
+	"github.com/gastonlarap-a11y/coraflow/backend/archify"
 )
 
 // Exporting a flow or the overview to Archify (CODEMAP-017).

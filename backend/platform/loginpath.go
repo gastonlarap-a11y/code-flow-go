@@ -24,7 +24,7 @@ import (
 // envMarker brackets the environment dump so a noisy profile — a shell that prints a banner, a
 // version manager that greets you, a fortune — cannot be mistaken for output. Everything outside
 // the pair is discarded.
-const envMarker = "__CODEFLOW_ENV__"
+const envMarker = "__CORAFLOW_ENV__"
 
 // loginShellTimeout caps how long a broken or interactive profile can hold up start-up. A login
 // shell that waits for input would otherwise hang the app before its window ever appears.
@@ -128,7 +128,7 @@ func ExtractPath(output string) (string, bool) {
 // duplicates, first occurrence winning.
 //
 // Captured first because it is the more specific answer: if the user's shell puts a project's
-// toolchain ahead of the system one, CodeFlow should spawn the same binary the user would get in
+// toolchain ahead of the system one, CoraFlow should spawn the same binary the user would get in
 // their terminal. Keeping the inherited entries behind it means a tool that only launchd knows
 // about is still reachable.
 func MergePath(captured, inherited string) string {

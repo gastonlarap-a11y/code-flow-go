@@ -30,16 +30,22 @@
 ; Belt and braces for the 2.x case: W-2 showed the old uninstaller closes a running 2.7.1 by itself
 ; in silent mode. It is **not** belt and braces for 3.x → 3.y: the updater starts this installer
 ; without quitting (§2.9, BOOT-021), so a 3.0 → 3.1 update always arrives with CodeFlow.exe running,
-; and Wails' own template has no running-app check at all.
+; and Wails' own template has no running-app check at all. From 4.0.0 the app is CoraFlow.exe, and a
+; 3.x CodeFlow.exe may still be running when 4.0.0 is installed: both are closed.
 Function cf.closeRunningCodeFlow
   !insertmacro CF_PROCESS_RUNNING "CodeFlow.exe" $0
   !insertmacro CF_PROCESS_RUNNING "codeflow-core.exe" $1
+  !insertmacro CF_PROCESS_RUNNING "CoraFlow.exe" $3
   ${If} $0 == 0
   ${OrIf} $1 == 0
-    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "CodeFlow is running and will be closed to continue." /SD IDOK IDOK cf_kill
+  ${OrIf} $3 == 0
+    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "CoraFlow is running and will be closed to continue." /SD IDOK IDOK cf_kill
     Abort
     cf_kill:
     nsExec::ExecToStack 'taskkill /F /T /IM CodeFlow.exe'
+    Pop $2
+    Pop $9
+    nsExec::ExecToStack 'taskkill /F /T /IM CoraFlow.exe'
     Pop $2
     Pop $9
     nsExec::ExecToStack 'taskkill /F /T /IM codeflow-core.exe'

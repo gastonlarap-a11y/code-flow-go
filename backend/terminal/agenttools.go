@@ -28,7 +28,7 @@ type notifyInput struct {
 
 // AgentToolsInstructions is what the server tells an agent about these tools.
 const AgentToolsInstructions = `
-You are running in a CodeFlow agent console, one of several the person watches side by side.
+You are running in a CoraFlow agent console, one of several the person watches side by side.
 - task_done: call it once, when the task you were given is complete and you have verified it.
 - ask_user: call it when you cannot continue without a decision from the person, then stop.
 - notify: call it for something they should look at now without your work stopping.

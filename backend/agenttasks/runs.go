@@ -188,7 +188,7 @@ func (s *Store) AbandonRuns(ctx context.Context) (int64, error) {
 			UPDATE agent_task_runs
 			   SET state = ?, error = ?, ended_at = ?
 			 WHERE state IN (?, ?)`,
-			RunStopped, "CodeFlow was closed while this turn ran", s.clock.Now(), RunQueued, RunRunning)
+			RunStopped, "CoraFlow was closed while this turn ran", s.clock.Now(), RunQueued, RunRunning)
 		if err != nil {
 			return fmt.Errorf("close abandoned agent runs: %w", err)
 		}
@@ -202,7 +202,7 @@ func (s *Store) AbandonRuns(ctx context.Context) (int64, error) {
 			   SET pipeline_state = json_set(pipeline_state, '$.state', ?, '$.note', ?)
 			 WHERE pipeline_state <> '' AND json_valid(pipeline_state)
 			   AND json_extract(pipeline_state, '$.state') = ?`,
-			ProgressHalted, "CodeFlow was closed while this ran", ProgressRunning)
+			ProgressHalted, "CoraFlow was closed while this ran", ProgressRunning)
 		if err != nil {
 			return fmt.Errorf("halt abandoned pipelines: %w", err)
 		}

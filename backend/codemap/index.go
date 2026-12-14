@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/archify"
-	"github.com/gastonlarap-a11y/code-flow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/archify"
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 )
 
 // Keeping a map fresh for each open repository (CODEMAP-002).

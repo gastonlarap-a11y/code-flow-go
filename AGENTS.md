@@ -1,9 +1,14 @@
-# CodeFlow (Go + Wails v3)
+# CoraFlow (Go + Wails v3)
 
 Desktop code-review and API workbench: **one Go binary** hosting a Wails v3 window with the React
 renderer embedded. It began as a port of CodeFlow 2.7.x (Electron shell + .NET sidecar) and is now
 the product: **this repository is the only active one**, and `gastonlarap-a11y/code-flow` — the
-Electron/.NET tree it replaced — is deprecated.
+Electron/.NET tree it replaced — is deprecated. Until 4.0.0 it was called CodeFlow and this
+repository `code-flow-go`; 4.0.0 moves an install's folder, database, credentials and identity to
+the new name (`02-bootstrap-platform.md` BOOT-033, `10-security.md` SEC-001a). Stored formats keep
+their old marks on purpose — git refs `refs/codeflow/…`, `codeflow.diagram/1`, `%% codeflow:` in
+Mermaid, the `codeflow-api` export, the `codeflow-light`/`codeflow-dark` theme ids — because
+files and repositories already hold them.
 
 The port is finished and shipped (`v3.0.0` onward); `MIGRATION-GO.md` records how it was done, not a
 plan to follow, and lists what it still owes (manual acceptance on both OSes, the half of the
@@ -49,7 +54,7 @@ task frontend:check   # pnpm typecheck + pnpm lint (oxlint) + pnpm test
 task parity           # replay the scripted requests against the installed 2.7.x core (needs it)
 task inventory        # audit the Go tests against the C# suite they replace
 task build            # renderer + binary into bin/
-task package:mac:dmg  # the published CodeFlow-<v>-arm64.dmg and its digest
+task package:mac:dmg  # the published CoraFlow-<v>-arm64.dmg and its digest
 task package:win      # the NSIS installer, the portable build and their digests (on Windows)
 task dev              # hot reload (Go + Vite on 1420)
 task smoke            # the packaged binary's own environment probes

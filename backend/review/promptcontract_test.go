@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/ai"
-	"github.com/gastonlarap-a11y/code-flow/backend/review"
+	"github.com/gastonlarap-a11y/coraflow/backend/ai"
+	"github.com/gastonlarap-a11y/coraflow/backend/review"
 )
 
 // The finding format is written in two prompts and read by three parsers, and until now nothing
@@ -24,7 +24,7 @@ import (
 // counterpart, and these are its behaviours.
 
 // Since 3.15 the format is no longer written into each standard. The standards are the user's
-// (lenses, taxonomy, criteria) and the format is CodeFlow's: one markdown file appended in legacy
+// (lenses, taxonomy, criteria) and the format is CoraFlow's: one markdown file appended in legacy
 // mode, and `findings.Render` writing the same markdown from a structured answer. So both
 // judging prompts — pull request and analysis — are held to one format by construction,
 // and the drift the old byte-comparison guarded against has nowhere left to happen.

@@ -142,26 +142,26 @@ jobs:
         run: |
           gui=""
           if [ "$RUNNER_OS" = "Windows" ]; then gui="-H windowsgui -extldflags=-static "; fi
-          go build -trimpath -mod=readonly -tags production -ldflags "${gui}-X main.version=0.0.0-ci" -o bin/CodeFlow .
+          go build -trimpath -mod=readonly -tags production -ldflags "${gui}-X main.version=0.0.0-ci" -o bin/CoraFlow .
 
       # A Windows build that needs a MinGW DLL starts on the runner, which has MinGW, and fails on a
       # user's machine, which does not — so the imports are read, not the build trusted.
       - name: Check the Windows build needs no MinGW DLL
         if: runner.os == 'Windows'
         shell: bash
-        run: ./.github/scripts/check-windows-dlls.sh bin/CodeFlow
+        run: ./.github/scripts/check-windows-dlls.sh bin/CoraFlow
 
       # The environment probes, run on the binary that was just produced rather than on the source.
       # This is what catches "it compiles but git is not reachable from a packaged build".
       - name: Probe the environment
         shell: bash
-        run: ./bin/CodeFlow --smoke-test
+        run: ./bin/CoraFlow --smoke-test
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.package
         with:
-          name: codeflow-${{ matrix.os }}
-          path: bin/CodeFlow*
+          name: coraflow-${{ matrix.os }}
+          path: bin/CoraFlow*
           retention-days: 7
 
   frontend:

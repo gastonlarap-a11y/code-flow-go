@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/gastonlarap-a11y/code-flow/backend/shared/proc"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/proc"
 )
 
 // Listing models and probing availability (AI-008, AI-015, AI-032).
