@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchAge, fetchOnOpenAllowed, isRemoteStale, wantsFetchOnOpen } from "./lastFetch";
+import { fetchAge, fetchOnOpenAllowed, hasOrigin, isRemoteStale, wantsFetchOnOpen } from "./lastFetch";
 
 // GIT-056: how old the picture of a remote is.
 
@@ -40,5 +40,22 @@ describe("the age of the last fetch", () => {
     expect(fetchAge(ago(49 * HOUR), now)).toEqual({ key: "ai.daysAgo", n: 2 });
     // A clock that is behind the file's does not make a negative age.
     expect(fetchAge(ago(-5 * MINUTE), now)).toEqual({ key: "ai.justNow", n: 0 });
+  });
+});
+
+describe("whether an unasked fetch has a remote to talk to", () => {
+  it.each([
+    { name: "a fresh git init, with no remote", remotes: [], want: false },
+    { name: "a remote that is not origin", remotes: [{ name: "upstream", url: "https://example.com/u.git" }], want: false },
+    {
+      name: "origin among others",
+      remotes: [
+        { name: "upstream", url: "https://example.com/u.git" },
+        { name: "origin", url: "https://example.com/o.git" },
+      ],
+      want: true,
+    },
+  ])("$name", ({ remotes, want }) => {
+    expect(hasOrigin(remotes)).toBe(want);
   });
 });

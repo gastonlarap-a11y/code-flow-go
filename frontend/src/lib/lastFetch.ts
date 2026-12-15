@@ -1,4 +1,5 @@
 import type { TranslationKey } from "./i18n/translations";
+import type { RemoteInfo } from "../types/domain";
 
 /**
  * How old the picture of a remote is (GIT-056). What the graph and the branch list show of a
@@ -17,6 +18,15 @@ function ageOf(at: string | null, now: number): number | null {
   if (!at) return null;
   const then = Date.parse(at);
   return Number.isNaN(then) ? null : Math.max(0, now - then);
+}
+
+/**
+ * Whether the repository has the remote an unasked fetch talks to. Both of them — the one on
+ * opening and the periodic one — fetch `origin`, and on a repository without it (a fresh
+ * `git init`) each would only fail, the periodic one on every turn of its timer.
+ */
+export function hasOrigin(remotes: readonly RemoteInfo[]): boolean {
+  return remotes.some((remote) => remote.name === "origin");
 }
 
 /** Whether opening the repository should fetch: never heard from a remote, or not for a while. */

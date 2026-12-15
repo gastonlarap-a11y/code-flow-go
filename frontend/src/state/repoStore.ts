@@ -6,7 +6,7 @@ import { useLanguageStore } from "./languageStore";
 import { translations, type TranslationKey } from "../lib/i18n/translations";
 import { uncommittedCount } from "../lib/fileStatus";
 import { withCredentialHint } from "../lib/gitAuth";
-import { fetchOnOpenAllowed, wantsFetchOnOpen } from "../lib/lastFetch";
+import { fetchOnOpenAllowed, hasOrigin, wantsFetchOnOpen } from "../lib/lastFetch";
 import { usePreferencesStore } from "./preferencesStore";
 import { useWorkspaceStore } from "./workspaceStore";
 import type {
@@ -412,7 +412,7 @@ async function fetchOnOpen(
     .flat()
     .find((candidate) => candidate.local_path === path);
   if (!fetchOnOpenAllowed(usePreferencesStore.getState().fetchOnOpen, project?.fetch_on_open)) return;
-  if (!state.remotes.some((remote) => remote.name === "origin")) return;
+  if (!hasOrigin(state.remotes)) return;
   if (!wantsFetchOnOpen(state.lastFetchAt, Date.now())) return;
 
   set({ remoteOp: "fetch" });

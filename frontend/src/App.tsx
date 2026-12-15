@@ -51,6 +51,7 @@ import { useGlobalShortcuts } from "./lib/useGlobalShortcuts";
 import { startWatching, stopWatching } from "./lib/ipc/commands";
 import { onRepoFsChanged } from "./lib/ipc/events";
 import { watcherMayRefresh } from "./lib/repoRefreshGate";
+import { hasOrigin } from "./lib/lastFetch";
 
 // Split out of the entry chunk. Each of the three is the root of a subtree that pulls its own
 // weight in — Monaco for the editor, the whole API client for `ApiView`, twelve settings panels
@@ -216,6 +217,7 @@ export default function App() {
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const setRepoPath = useRepoStore((s) => s.setRepoPath);
   const isGitRepo = useRepoStore((s) => s.isGitRepo);
+  const hasOriginRemote = useRepoStore((s) => hasOrigin(s.remotes));
   const autoFetchSeconds = usePreferencesStore((s) => s.autoFetchSeconds);
   const resolvedTheme = useThemeStore((s) => s.resolved);
   const accentId = useAccentStore((s) => s.accentId);
@@ -412,8 +414,10 @@ export default function App() {
   // (min 10s, 0 = off). Ticks every second so the status bar can show "next fetch in Ns".
   useEffect(() => {
     // `isGitRepo === false` gates it for the same reason `refreshAll` is gated: fetching a folder
-    // with no remote — with no repository at all — is an error on a timer (GIT-039).
-    if (!autoFetchSeconds || !project?.local_path || isGitRepo === false) {
+    // with no remote — with no repository at all — is an error on a timer (GIT-039). A repository
+    // without `origin` (a fresh `git init`) is the same error on the same timer, so it is gated too,
+    // as the fetch on opening is (GIT-056); the countdown starts once the remotes list one.
+    if (!autoFetchSeconds || !project?.local_path || isGitRepo === false || !hasOriginRemote) {
       useFetchTimerStore.getState().setRemaining(null);
       return;
     }
@@ -429,7 +433,7 @@ export default function App() {
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [autoFetchSeconds, project?.local_path, isGitRepo]);
+  }, [autoFetchSeconds, project?.local_path, isGitRepo, hasOriginRemote]);
 
   return (
     // "user": with the system's Reduce Motion on, every motion component skips what moves or
