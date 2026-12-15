@@ -465,8 +465,14 @@ database, username, and `file_path` for SQLite, which has no server. **It has no
 and that is structural rather than an omission — the secret lives in the OS credential store under
 `db-password:{id}` and is never returned over IPC (`10-security.md`, `DBML-024`). It is scoped to
 neither a project nor a workspace: a connection is a thing on the developer's machine, and the same
-staging database is read from whichever folder happens to be open. **No migration step**, and no
-index: it is read whole, and a developer has a handful of connections rather than thousands.
+staging database is read from whichever folder happens to be open. No index: it is read whole, and a developer has a handful of connections
+rather than thousands.
+
+- `read_only INTEGER NOT NULL DEFAULT 1` arrived with the table browser (`26-db-browser.md`
+  DBB-002), through the guarded `db_connections read only` migration step (`addColumn`).
+- The default is what an existing database's rows get. A connection saved only for reading stays
+  safe from writes until the person turns the mark off.
+- The form saves a new connection with the mark off.
 
 Those are 20 tables (`workspaces`, `projects`, `review_contexts`, `workspace_prompts`,
 `review_runs`, `workspace_skills`, `workspace_agents`, `workspace_mcps`, `app_settings`,

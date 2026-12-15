@@ -685,6 +685,35 @@ in a folder is sent to its AI engine, and the settings panel says so above the l
 **Frontend dependency**: `ContextFoldersSettings.tsx`, `CommandPreview.tsx`.
 **Markers**: none
 
+### SEC-018 The table browser writes only where it may, and only what was shown
+**Implementation**: `backend/dbbrowse/` (`browser.go` `readTx`/`writeTx`, `sqlsplit.go`,
+`apply.go`, `console.go`)
+**Behaviour**: written here, not ported. Until the table browser, nothing in CoraFlow wrote to a
+database the person connected to. Four rules bound what it may write, and the details are in
+`26-db-browser.md`.
+1. **A read cannot write** (DBB-003).
+   - **The classifier.** A filter must be one expression. A script is classified statement by
+     statement, and anything not recognised counts as a write.
+   - **The engine.** Reads run in a read-only transaction (PostgreSQL, MySQL), behind
+     `query_only` (SQLite), or in a transaction that is always rolled back (SQL Server).
+2. **A read-only connection is never written to** (DBB-002). The mark is checked in Go. It is on
+   for every connection saved before the browser existed.
+3. **Nothing writes unseen.**
+   - The grid's save is previewed (DBB-008).
+   - A console script that writes runs only after its statements were listed and confirmed
+     (DBB-006).
+   - Either runs in one transaction. A grid save is undone whole if a row it targets does not
+     match exactly one.
+4. **Names come from the schema and values are parameters** (DBB-004, DBB-005). What the person
+   typed is SQL only in the WHERE bar and the console, the two places meant for it.
+
+The password still never crosses IPC, and every error is scrubbed (DBML-024).
+**Edge cases**: the console runs what the person wrote, with the login's rights. On a connection
+without the mark, a confirmed `DROP TABLE` drops the table. The mark, and a login with only the
+rights it needs, are the protection for a database that matters.
+**Frontend dependency**: `TableGrid.tsx`, `SqlConsole.tsx`, `DbConnectionsView.tsx` (the mark).
+**Markers**: none
+
 ## Test coverage
 
 | extracted case | Source | Fixture | Kind |

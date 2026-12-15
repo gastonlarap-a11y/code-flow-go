@@ -98,6 +98,8 @@ func Migrate(ctx context.Context, db *DB) error {
 		// Removed since the port: the work items, replaced by a user story read for one review
 		// (STORE-025, 24-user-story.md).
 		{"drop work items", dropWorkItems},
+		// New since the port: a connection the table browser may not write to (DBB-002).
+		{"db_connections read only", addReadOnlyToDBConnections},
 	}
 
 	for _, step := range steps {
@@ -576,6 +578,13 @@ func addAgentEffortColumns(ctx context.Context, tx *sql.Tx) error {
 // existing row: what they said then is inside the turn's prompt, and is not taken out of it.
 func addMessageToAgentRuns(ctx context.Context, tx *sql.Tx) error {
 	return addColumn(ctx, tx, "agent_task_runs", "message", "TEXT NOT NULL DEFAULT ''")
+}
+
+// addReadOnlyToDBConnections adds the mark that stops the table browser writing (DBB-002). 1 on
+// every existing row: a connection saved when it could only ever be read starts out that way, and
+// the person turns the mark off for the ones they mean to edit.
+func addReadOnlyToDBConnections(ctx context.Context, tx *sql.Tx) error {
+	return addColumn(ctx, tx, "db_connections", "read_only", "INTEGER NOT NULL DEFAULT 1")
 }
 
 // addFetchOnOpenToProjects adds a project's own answer to "fetch when I am opened?" (GIT-056).

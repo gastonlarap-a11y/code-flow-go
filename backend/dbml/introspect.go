@@ -78,7 +78,11 @@ func open(ctx context.Context, connection Connection, password string) (*sql.DB,
 	if err != nil {
 		return nil, err
 	}
+	return openDSN(ctx, driverName, dsn)
+}
 
+// openDSN dials one connection string with the pooling rule above, and pings it.
+func openDSN(ctx context.Context, driverName, dsn string) (*sql.DB, error) {
 	db, err := sql.Open(driverName, dsn)
 	if err != nil {
 		// The driver's own sentence only: several of them put the whole connection string in their
@@ -153,6 +157,10 @@ func Introspect(ctx context.Context, connection Connection, password string) (Sc
 	}
 	defer func() { _ = db.Close() }()
 
+	return introspectWith(ctx, db, engine, connection)
+}
+
+func introspectWith(ctx context.Context, db *sql.DB, engine introspector, connection Connection) (SchemaSnapshot, error) {
 	builder := &snapshotBuilder{}
 	if err := engine.read(ctx, db, connection, builder); err != nil {
 		return SchemaSnapshot{}, err

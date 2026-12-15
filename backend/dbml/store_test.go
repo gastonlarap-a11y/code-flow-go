@@ -223,6 +223,24 @@ func TestConnectionsRoundTripWithoutAPassword(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	assert.Equal(t, saved.ID, listed[0].ID)
+	assert.False(t, listed[0].ReadOnly, "a new connection is saved with the mark the form sent")
+}
+
+// DBB-002: the read-only mark is saved and changed like any other field.
+func TestTheReadOnlyMarkRoundTrips(t *testing.T) {
+	store, _ := newStore(t)
+
+	saved, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
+		Name: "prod", Driver: dbml.DriverPostgres, ReadOnly: true,
+	})
+	require.NoError(t, err)
+	assert.True(t, saved.ReadOnly)
+
+	changed, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
+		ID: &saved.ID, Name: "prod", Driver: dbml.DriverPostgres, ReadOnly: false,
+	})
+	require.NoError(t, err)
+	assert.False(t, changed.ReadOnly)
 }
 
 func TestUpdatingAConnectionKeepsItsIDAndCreationTime(t *testing.T) {

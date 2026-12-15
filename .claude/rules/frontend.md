@@ -61,6 +61,9 @@ and need no fallback. What WKWebView still does *not* do:
   and reads the screen, where an error's text appears twice (the toast and its hidden `alert`).
   A bordered text field is `TextField` / `TextArea` with a `look`; `scripts/ui-conventions.test.mjs`
   refuses a new hand-drawn `<input>` or `<textarea>` box outside `components/common/`.
+- A file or folder of the disk is drawn with `FileTypeIcon` (`components/common/`, Material Icon
+  Theme, `docs/UX-REDESIGN.md` IV.15) — never a lucide `File*`/`Folder`, which stay for what is
+  not a file (projects, API collections, the code map).
 - A hover wash is `hover:bg-overlay-hover`; `scripts/ui-conventions.test.mjs` refuses any
   `hover:bg-black/[…]` / `dark:hover:bg-white/[…]` pair.
 - Tests live beside what they test, run with `vitest`. Logic tests are `.test.ts` in the `node`

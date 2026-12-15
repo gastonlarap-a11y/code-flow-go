@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { PickerModal } from "../common/PickerModal";
 import { listRepoFiles } from "../../lib/ipc/commands";
-import { fileIconFor } from "../../lib/fileIcon";
+import { FileTypeIcon } from "../common/FileTypeIcon";
 import { useT } from "../../state/languageStore";
 import { useListNavigation } from "../../lib/ui/useListNavigation";
 
@@ -106,7 +106,6 @@ export function FilePalette({
         <p className="px-2 py-2 text-ui text-[var(--cf-text-muted)]">{t("titlebar.noResults")}</p>
       ) : (
         matches.map((path, index) => {
-          const { Icon, color } = fileIconFor(path);
           const name = path.slice(path.lastIndexOf("/") + 1);
           // A file at the root has no directory; without the floor, `slice(0, -1)` showed its own
           // name less a letter.
@@ -124,7 +123,7 @@ export function FilePalette({
                 index === active ? "bg-[var(--cf-accent-soft)]" : ""
               }`}
             >
-              <Icon size={14} className="shrink-0" style={{ color }} aria-hidden />
+              <FileTypeIcon path={path} size={14} />
               <span className="shrink-0 text-body text-[var(--cf-text)]">{name}</span>
               <span className="truncate text-badge text-[var(--cf-text-muted)]">{dir}</span>
             </button>

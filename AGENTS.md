@@ -14,7 +14,8 @@ The port is finished and shipped (`v3.0.0` onward); `MIGRATION-GO.md` records ho
 plan to follow, and lists what it still owes (manual acceptance on both OSes, the half of the
 performance record a headless run cannot measure).
 Features written since — the diagram editor, the code map (`backend/codemap/`, `backend/repomap/`),
-Archify diagrams (`backend/archify/`), Settings → Requirements, the agents view (`backend/terminal/`,
+Archify diagrams (`backend/archify/`), Settings → Requirements, the table browser in Tools → DB
+connections (`backend/dbbrowse/`), the agents view (`backend/terminal/`,
 `frontend/src/components/agents/`), its task board with background runs, pipelines, races and teams (`backend/agenttasks/`), the check of an agent's work (`backend/agentwork/`) and a workspace's context folders
 (`backend/workspaces/contextfolders.go`, `backend/shared/extradirs/`), its configuration as a file
 (`backend/workspaceconfig/`) and the user story a review reads (`backend/userstory/`, which replaced

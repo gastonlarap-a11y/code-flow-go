@@ -6,7 +6,6 @@ import {
   ChevronRight,
   ChevronsDownUp,
   FilePlus,
-  Folder,
   FolderPlus,
   RefreshCw,
 } from "lucide-react";
@@ -19,7 +18,7 @@ import { confirmAction } from "../../state/confirmStore";
 import { SkeletonRows } from "../common/Skeleton";
 import type { FileEntry } from "../../types/domain";
 import { fileStatusColor, fileStatusLabelKey } from "../../lib/fileStatus";
-import { fileIconFor } from "../../lib/fileIcon";
+import { FileTypeIcon } from "../common/FileTypeIcon";
 import { useRepoStore } from "../../state/repoStore";
 import { DragGhost } from "../common/DragGhost";
 import { VirtualizedTree } from "../common/VirtualizedTree";
@@ -59,7 +58,6 @@ function DraftRow({
 }) {
   const t = useT();
   const [name, setName] = useState("");
-  const { Icon: FileIcon, color } = fileIconFor(name || "file.txt");
 
   return (
     <div
@@ -67,11 +65,8 @@ function DraftRow({
       className="flex items-center gap-1.5 py-0.5 pr-2 text-body"
     >
       <span className="w-3 shrink-0" />
-      {kind === "dir" ? (
-        <Folder size={13} className="shrink-0 text-[var(--cf-text-muted)]" />
-      ) : (
-        <FileIcon size={13} className="shrink-0" style={{ color }} />
-      )}
+      {/* Drawn from the name being typed, so `src` or `test` already wears its own folder. */}
+      <FileTypeIcon path={name} dir={kind === "dir"} size={14} />
       <input
         autoFocus
         value={name}
@@ -109,15 +104,10 @@ function RenameRow({
 }) {
   const t = useT();
   const [name, setName] = useState(entry.name);
-  const { Icon: FileIcon, color } = fileIconFor(name || entry.name);
   return (
     <div style={{ paddingLeft: treeIndent(depth) }} className="flex items-center gap-1.5 py-0.5 pr-2 text-body">
       <span className="w-3 shrink-0" />
-      {entry.is_dir ? (
-        <Folder size={13} className="shrink-0 text-[var(--cf-text-muted)]" />
-      ) : (
-        <FileIcon size={13} className="shrink-0" style={{ color }} />
-      )}
+      <FileTypeIcon path={name || entry.name} dir={entry.is_dir} size={14} />
       <input
         autoFocus
         value={name}
@@ -198,7 +188,6 @@ function TreeNode({
     entry.is_dir && !ownStatus && [...changedPaths.keys()].some((p) => p.startsWith(`${entry.path}/`));
   const status = ownStatus ?? (hasChangedDescendant ? "modified" : undefined);
   const color = status ? fileStatusColor(status) : undefined;
-  const { Icon: FileIcon, color: iconColor } = fileIconFor(entry.path);
 
   return (
     <button
@@ -252,14 +241,14 @@ function TreeNode({
             ) : (
               <ChevronRight size={12} className="shrink-0" />
             )}
-            <Folder size={13} className="shrink-0" style={!isSelected && color ? { color } : undefined} />
+            {/* The git status is the name's colour, not the icon's: the icon says what the folder
+                holds, as in VS Code. */}
+            <FileTypeIcon path={entry.path} dir expanded={isExpanded} size={14} />
           </>
         ) : (
           <>
             <span className="w-3 shrink-0" />
-            {/* Git status wins over the language color: a modified file has to read as
-                modified first, the same way it does in the Changes tab. */}
-            <FileIcon size={13} className="shrink-0" style={{ color: isSelected ? undefined : (color ?? iconColor) }} />
+            <FileTypeIcon path={entry.path} size={14} />
           </>
         )}
         <span className="truncate" style={!isSelected && color ? { color } : undefined}>

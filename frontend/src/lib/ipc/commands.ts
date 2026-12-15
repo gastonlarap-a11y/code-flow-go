@@ -48,6 +48,12 @@ import type {
   DbmlAssistMode,
   DbmlConnection,
   DbmlSchemaSnapshot,
+  DbApplyResult,
+  DbBrowseRequest,
+  DbChanges,
+  DbConsoleResult,
+  DbPage,
+  DbTableRef,
   DbmlTablePosition,
   UsageSnapshot,
   NewDbmlConnection,
@@ -1538,6 +1544,24 @@ export const dbmlTestConnection = (connectionId: string) =>
 /** Reads every table, key, relation, index and enum the login can see. */
 export const dbmlIntrospectDatabase = (connectionId: string) =>
   invoke<DbmlSchemaSnapshot>("dbml_introspect_database", { connectionId });
+
+// ---------- the table browser (26-db-browser.md) ----------
+
+/** One page of a table. `refreshSchema` re-reads the catalogue instead of the one read moments ago. */
+export const dbBrowseRows = (connectionId: string, request: DbBrowseRequest, refreshSchema = false) =>
+  invoke<DbPage>("db_browse_rows", { connectionId, request, refreshSchema });
+
+/** How many rows the filter leaves. Asked for only on demand: a large table is slow to count. */
+export const dbCountRows = (connectionId: string, request: DbBrowseRequest) =>
+  invoke<number>("db_count_rows", { connectionId, request });
+
+/** Saves the grid's pending edits in one transaction; with `dryRun`, only says what would run. */
+export const dbApplyChanges = (connectionId: string, table: DbTableRef, changes: DbChanges, dryRun: boolean) =>
+  invoke<DbApplyResult>("db_apply_changes", { connectionId, table, changes, dryRun });
+
+/** Runs a script; one that writes comes back asking for `confirmed` first (DBB-006). */
+export const dbRunSql = (connectionId: string, sql: string, confirmed: boolean) =>
+  invoke<DbConsoleResult>("db_run_sql", { connectionId, sql, confirmed });
 
 export interface SearchHit {
   path: string;

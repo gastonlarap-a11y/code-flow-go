@@ -646,3 +646,38 @@ func TestTheWorkItemsAreDroppedFromADatabaseThatHadThem(t *testing.T) {
 		return nil
 	}))
 }
+
+// DBB-002: a connection saved before the table browser existed starts out read-only, and a fresh
+// database declares the column too.
+func TestASavedConnectionBecomesReadOnlyWhenTheColumnArrives(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "coraflow.db")
+
+	// A database as 4.0 left it: db_connections without read_only, holding one connection.
+	raw, err := sql.Open("sqlite", "file:"+path)
+	require.NoError(t, err)
+	_, err = raw.ExecContext(t.Context(), `CREATE TABLE db_connections (
+		id TEXT PRIMARY KEY, name TEXT NOT NULL, driver TEXT NOT NULL, host TEXT, port INTEGER,
+		database TEXT, username TEXT, file_path TEXT, use_tls INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`)
+	require.NoError(t, err)
+	_, err = raw.ExecContext(t.Context(), `INSERT INTO db_connections (id, name, driver, created_at, updated_at)
+		VALUES ('c1', 'staging', 'postgres', 'now', 'now')`)
+	require.NoError(t, err)
+	require.NoError(t, raw.Close())
+
+	db, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	require.NoError(t, db.Read(t.Context(), func(ctx context.Context, sqlDB *sql.DB) error {
+		var readOnly int
+		require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT read_only FROM db_connections WHERE id = 'c1'`).Scan(&readOnly))
+		assert.Equal(t, 1, readOnly)
+		return nil
+	}))
+
+	fresh, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "fresh.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = fresh.Close() })
+	assert.Contains(t, columns(t, fresh, "db_connections"), "read_only")
+}

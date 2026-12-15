@@ -23,7 +23,7 @@ import { useApiTreeStore } from "../../state/apiTreeStore";
 import { useApiModalStore } from "../../state/apiModalStore";
 import { useT } from "../../state/languageStore";
 import { listRepoFiles } from "../../lib/ipc/commands";
-import { fileIconFor } from "../../lib/fileIcon";
+import { FileTypeIcon } from "../common/FileTypeIcon";
 import { REACHABLE_MODULES } from "../../lib/modules";
 import { SETTINGS_SECTIONS } from "../../lib/settingsSections";
 import { SCOPE_PREFIXES, parseQuery, queryForScope } from "../../lib/ui/commandScope";
@@ -48,7 +48,8 @@ type PaletteGroup =
 
 interface PaletteItem {
   key: string;
-  icon: typeof GitBranch;
+  /** A lucide icon, or — for a file row — the file's path, drawn with the file's own icon. */
+  icon: typeof GitBranch | { filePath: string };
   label: string;
   /** Shown after the label, dimmed — the directory of a file, and nothing else so far. */
   detail?: string;
@@ -344,10 +345,9 @@ export function CommandPalette({
     if (!wantsFiles || !files) return [];
     return rankByFuzzy(files, term, (path) => path, MAX_FILE_ROWS).map((path) => {
       const name = path.slice(path.lastIndexOf("/") + 1);
-      const { Icon } = fileIconFor(path);
       return {
         key: `file:${path}`,
-        icon: Icon,
+        icon: { filePath: path },
         label: name,
         detail: path.slice(0, Math.max(0, path.length - name.length - 1)),
         group: "files" as const,
@@ -472,7 +472,8 @@ export function CommandPalette({
             {t(section.id === "recent" ? "commandbar.recent" : GROUP_LABEL_KEY[section.id])}
           </PickerGroupLabel>
           {section.items.map((item) => {
-            const Icon = item.icon;
+            const Icon = "filePath" in item.icon ? null : item.icon;
+            const filePath = "filePath" in item.icon ? item.icon.filePath : null;
             rowIndex += 1;
             const index = rowIndex;
             const chord = item.shortcut ? bindingFor(item.shortcut, overrides) : null;
@@ -486,12 +487,16 @@ export function CommandPalette({
                   index === active ? "bg-[var(--cf-accent-soft)]" : "hover:bg-overlay-hover"
                 }`}
               >
-                <Icon
-                  size={14}
-                  className={item.tint ? "shrink-0" : "shrink-0 text-[var(--cf-text-muted)]"}
-                  style={item.tint ? { color: item.tint } : undefined}
-                  aria-hidden
-                />
+                {Icon ? (
+                  <Icon
+                    size={14}
+                    className={item.tint ? "shrink-0" : "shrink-0 text-[var(--cf-text-muted)]"}
+                    style={item.tint ? { color: item.tint } : undefined}
+                    aria-hidden
+                  />
+                ) : (
+                  filePath !== null && <FileTypeIcon path={filePath} size={14} />
+                )}
                 <span className="shrink-0 truncate">{item.label}</span>
                 {item.detail && (
                   <span className="truncate text-badge text-[var(--cf-text-muted)]">{item.detail}</span>

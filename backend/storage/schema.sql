@@ -355,7 +355,11 @@ CREATE TABLE IF NOT EXISTS db_connections (
     file_path  TEXT,
     use_tls    INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    -- New since the port: the table browser refuses every write to a connection marked read-only
+    -- (26-db-browser.md DBB-002). 1 by default, so a connection saved before the browser existed
+    -- starts protected.
+    read_only  INTEGER NOT NULL DEFAULT 1
 );
 
 -- The AI usage ceilings this app has watched the user reach (USAGE-006).

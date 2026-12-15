@@ -19,6 +19,7 @@ import (
 	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 	"github.com/gastonlarap-a11y/coraflow/backend/changereview"
 	"github.com/gastonlarap-a11y/coraflow/backend/codemap"
+	"github.com/gastonlarap-a11y/coraflow/backend/dbbrowse"
 	"github.com/gastonlarap-a11y/coraflow/backend/dbml"
 	"github.com/gastonlarap-a11y/coraflow/backend/diagram"
 	"github.com/gastonlarap-a11y/coraflow/backend/files"
@@ -787,11 +788,16 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 		// The schema designer keeps two things: where a person dragged each table, and which
 		// databases they saved. The password for one of those never appears in either — it goes to
 		// the credential store, and the type that crosses the bridge has no field for it.
-		dbml.Register(registry, dbml.Deps{
+		dbmlDeps := dbml.Deps{
 			Store:       dbml.NewStore(deps.DB, clock),
 			Credentials: dbPasswords{store: credentials},
 			AI:          ai.NewOperations(aiRouter, runs, httpClient, credentials),
-		})
+		}
+		dbml.Register(registry, dbmlDeps)
+
+		// The table browser reads and edits the rows of the same saved connections
+		// (26-db-browser.md), through the same store and the same credentials.
+		dbbrowse.Register(registry, dbbrowse.Deps{Connections: dbmlDeps})
 	}
 
 	// The workbench's transports, registered outside the database block on purpose: they need no

@@ -11,7 +11,14 @@ vi.mock("../../lib/ipc/commands", () => ({
   dbmlSaveConnection: vi.fn(),
   dbmlTestConnection: vi.fn(() => Promise.resolve()),
   dbmlDeleteConnection: vi.fn(() => Promise.resolve()),
+  dbmlIntrospectDatabase: vi.fn(),
+  dbBrowseRows: vi.fn(),
+  dbCountRows: vi.fn(),
+  dbApplyChanges: vi.fn(),
+  dbRunSql: vi.fn(),
 }));
+// The console's editor; Monaco itself does not run under jsdom.
+vi.mock("../../lib/monacoEditor", () => ({ Editor: () => null, monaco: {} }));
 vi.mock("../../lib/ipc/apiCommands", () => ({ apiPickFile: vi.fn(() => Promise.resolve(null)) }));
 vi.mock("../../state/confirmStore", () => ({ confirmAction: vi.fn(() => Promise.resolve(true)) }));
 
@@ -32,6 +39,7 @@ const staging: DbmlConnection = {
   username: "reader",
   file_path: null,
   use_tls: true,
+  read_only: false,
   created_at: "",
   updated_at: "",
 };
@@ -58,7 +66,7 @@ describe("DbConnectionsView", () => {
     await userEvent.click(screen.getByRole("button", { name: t("dbml.db.save") }));
 
     expect(api.dbmlSaveConnection).toHaveBeenCalledWith(
-      expect.objectContaining({ id: null, name: "Staging", driver: "postgres", password: null }),
+      expect.objectContaining({ id: null, name: "Staging", driver: "postgres", password: null, read_only: false }),
     );
     // The saved connection is listed and stays open for editing, now with its id.
     expect(await screen.findByRole("button", { name: /Staging/ })).toBeTruthy();
@@ -69,7 +77,7 @@ describe("DbConnectionsView", () => {
     api.dbmlListConnections.mockResolvedValueOnce([staging]).mockResolvedValueOnce([]);
     render(<DbConnectionsView />);
 
-    await userEvent.click(await screen.findByRole("button", { name: /Staging/ }));
+    await userEvent.click(await screen.findByRole("button", { name: t("dbb.explorer.edit") }));
     await userEvent.click(screen.getByRole("button", { name: t("dbml.db.delete") }));
 
     expect(confirmAction).toHaveBeenCalled();
@@ -82,11 +90,57 @@ describe("DbConnectionsView", () => {
     api.dbmlSaveConnection.mockResolvedValue(staging);
     render(<DbConnectionsView />);
 
-    await userEvent.click(await screen.findByRole("button", { name: /Staging/ }));
+    await userEvent.click(await screen.findByRole("button", { name: t("dbb.explorer.edit") }));
     await userEvent.click(screen.getByRole("button", { name: t("dbml.db.test") }));
 
     expect(api.dbmlSaveConnection).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
     expect(api.dbmlTestConnection).toHaveBeenCalledWith("c1");
+  });
+});
+
+describe("the explorer", () => {
+  it("reads a connection's schema when it is expanded and opens a table in a tab", async () => {
+    api.dbmlListConnections.mockResolvedValue([staging]);
+    api.dbmlIntrospectDatabase.mockResolvedValue({
+      tables: [
+        { schema: "public", name: "orders", columns: [], indexes: [] },
+        { schema: "public", name: "customers", columns: [], indexes: [] },
+      ],
+      refs: [],
+      enums: [],
+    });
+    api.dbBrowseRows.mockResolvedValue({
+      columns: [{ name: "id", type: "integer", editable: true }],
+      rows: [["1"]],
+      has_more: false,
+      key_columns: ["id"],
+      read_only: false,
+    });
+    render(<DbConnectionsView />);
+
+    await userEvent.click(await screen.findByRole("button", { name: /Staging/ }));
+    expect(api.dbmlIntrospectDatabase).toHaveBeenCalledWith("c1");
+    // In name order, and one schema needs no level of its own.
+    const tables = await screen.findAllByRole("button", { name: /customers|orders/ });
+    expect(tables.map((b) => b.textContent)).toEqual(["customers", "orders"]);
+
+    await userEvent.click(tables[0]!);
+    expect(await screen.findByRole("tab", { name: /public\.customers/ })).toBeTruthy();
+    expect(api.dbBrowseRows).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({ table: { schema: "public", name: "customers" }, offset: 0, limit: 200 }),
+      false,
+    );
+  });
+
+  it("keeps the read-only mark of a saved connection when it is edited", async () => {
+    api.dbmlListConnections.mockResolvedValue([{ ...staging, read_only: true }]);
+    api.dbmlSaveConnection.mockResolvedValue({ ...staging, read_only: true });
+    render(<DbConnectionsView />);
+
+    await userEvent.click(await screen.findByRole("button", { name: t("dbb.explorer.edit") }));
+    await userEvent.click(screen.getByRole("button", { name: t("dbml.db.save") }));
+    expect(api.dbmlSaveConnection).toHaveBeenCalledWith(expect.objectContaining({ id: "c1", read_only: true }));
   });
 });
 

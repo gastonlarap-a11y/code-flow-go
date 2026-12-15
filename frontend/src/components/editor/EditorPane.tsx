@@ -38,7 +38,7 @@ import { InlineEditWidget } from "./InlineEditWidget";
 import type { CodeSnapTarget } from "./CodeSnapModal";
 import { modelPathFor } from "../../lib/editorModel";
 import { languageForPath } from "../../lib/monacoLanguage";
-import { fileIconFor } from "../../lib/fileIcon";
+import { FileTypeIcon } from "../common/FileTypeIcon";
 import { anchorColor, anchorTagClass, parseAnchors } from "../../lib/anchors";
 import { useDebugStore, normalizePath } from "../../state/debugStore";
 import { useTabDragStore, type TabDrag } from "../../state/tabDragStore";
@@ -111,11 +111,10 @@ function changedLineRanges(fileDiff: FileDiffInfo | undefined): { start: number;
 }
 
 /** VS Code-style path bar under the tabs: the folders leading to the open file, then the
- * file itself in its language color. */
+ * file itself with its icon. */
 function Breadcrumb({ path, dirty, loading }: { path: string; dirty: boolean; loading: boolean }) {
   const segments = path.split("/");
   const name = segments.pop()!;
-  const { Icon, color } = fileIconFor(path);
   return (
     <div className="flex h-6 shrink-0 items-center gap-0.5 overflow-hidden border-b border-[var(--cf-border)] px-3 text-badge text-[var(--cf-text-muted)]">
       {segments.map((segment, i) => (
@@ -124,7 +123,9 @@ function Breadcrumb({ path, dirty, loading }: { path: string; dirty: boolean; lo
           <ChevronRight size={11} className="opacity-60" />
         </span>
       ))}
-      <Icon size={11} className="mr-1 shrink-0" style={{ color }} />
+      <span className="mr-1 flex shrink-0">
+        <FileTypeIcon path={path} size={12} />
+      </span>
       <span className="truncate text-[var(--cf-text)]">{name}</span>
       {dirty && <span className="ml-1 shrink-0 text-[var(--cf-warning)]">•</span>}
       {loading && <Loader2 size={11} className="ml-1 shrink-0 animate-spin" />}
