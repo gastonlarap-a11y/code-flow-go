@@ -10,8 +10,8 @@
 #     same.
 #   - productName `CoraFlow` is the .app name Finder replaces on a drag-install, and the NSIS
 #     display name the Windows uninstaller matches on.
-#   - version is the number the updater compares against the GitHub release feed. The CI gate
-#     requires this, frontend/package.json and the -ldflags value to agree.
+#   - version is the number the updater compares against the GitHub release feed. The release
+#     workflow requires this, frontend/package.json and the -ldflags value to agree.
 #
 # The minimum macOS is 26.0 (Tahoe). Apple stopped patching macOS 14 Sonoma in September 2026, and
 # every supported version from 15 up ships Safari 26+ — which is what lets the renderer use CSS

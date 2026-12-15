@@ -129,7 +129,7 @@ func awaitReady(ctx context.Context, stdout io.Reader) (string, error) {
 	lines := make(chan line, 1)
 
 	// A plain goroutine rather than safego.Go: this is package main in a tool, outside the
-	// application whose panic handler safego exists to feed, and the CI gate scans `backend` only.
+	// application whose panic handler safego exists to feed, and `task check` scans `backend` only.
 	go func() {
 		scanner := bufio.NewScanner(stdout)
 		for scanner.Scan() {

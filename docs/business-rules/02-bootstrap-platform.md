@@ -1038,7 +1038,7 @@ before the command returns, the only thing between the user and the new version 
 was performing.
 
 ### BOOT-040 A release binary is built for production, and as a GUI program on Windows
-**Implementation**: `Taskfile.yml` (`build`) · `.github/workflows/ci.yml` (the smoke build)
+**Implementation**: `Taskfile.yml` (`build`) — the release workflow packages through it
 **Behaviour**: every binary that ships — the `.app`, the NSIS installer's payload, the portable
 `.exe` — is compiled with `-tags production`, and on Windows also linked with `-H windowsgui`.
 `task dev` builds without either, on purpose.

@@ -49,7 +49,7 @@ rather than ported adds its name to `newSincePort`.
 ## Commands
 
 ```sh
-task check            # everything the CI gate runs
+task check            # the gate — run locally; GitHub runs no checks
 task go:check         # go vet + golangci-lint + go test -race + the goroutine gate + govulncheck
 task frontend:check   # pnpm typecheck + pnpm lint (oxlint) + pnpm test
 task parity           # replay the scripted requests against the installed 2.7.x core (needs it)
@@ -61,14 +61,18 @@ task dev              # hot reload (Go + Vite on 1420)
 task smoke            # the packaged binary's own environment probes
 ```
 
-Go needs `GOROOT`/`PATH` on 1.27.5 (the `toolchain` line in `go.mod`, mirrored by `GO_VERSION` in both
-workflows — bump all three together); `task` sets the macOS deployment target for you. The linter is
-pinned the same way — `GOLANGCI_LINT_VERSION` in the Taskfile mirrors `ci.yml` — and `task go:check`
-installs it into `.tools/` once, so whichever golangci-lint is on `PATH` does not matter.
+Go needs `GOROOT`/`PATH` on 1.27.5 (the `toolchain` line in `go.mod`, mirrored by `GO_VERSION` in
+`release.yml` — bump both together); `task` sets the macOS deployment target for you. The linter is
+pinned in the Taskfile (`GOLANGCI_LINT_VERSION`), and `task go:check` installs it into `.tools/`
+once, so whichever golangci-lint is on `PATH` does not matter.
 
-**Windows is switched off in CI and in releases** while the repository variable `WINDOWS_BUILDS` is
-not `true` (the header of `.github/workflows/ci.yml` says how to turn it back on). The Windows code
-is still compiled on every run, so keep it building.
+**There is no CI.** Since 4.0.2 GitHub runs no checks on a push or a pull request: `task check`,
+run locally, is the only gate, so run it before pushing. `release.yml` only builds and publishes the
+installers when `main` carries a version not yet released — no tests run there either.
+
+**Windows is switched off in releases** while the repository variable `WINDOWS_BUILDS` is not `true`
+(the header of `.github/workflows/release.yml` says how to turn it back on). `task check` still
+lints the Windows code (`go:lint:other-platform`), so keep it building.
 
 Two things that bite on a fresh machine: **`task` itself may not be installed** — `wails3` embeds the
 same runner, so `wails3 task check` runs the Taskfile as written. And **the `wails3` CLI must be the
@@ -93,7 +97,7 @@ does not include.
 - **No credential ever reaches a child process's environment** (SEC-007). `proc.Environment` is the
   only way to build one and cannot add a variable.
 - **Goroutines start through `shared/safego.Go` only.** An unrecovered panic anywhere ends the whole
-  process. The CI gate greps for bare `go` statements.
+  process. `task check` greps for bare `go` statements.
 - **Features never import Wails.** They take `bridge.Emitter` and small interfaces instead.
 - Changed behaviour → update the owning document under `docs/` in the same change.
 - Commits, pushes and PRs only on explicit request. No AI attribution anywhere.

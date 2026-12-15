@@ -38,12 +38,12 @@ vars:
   # the release workflow's smoke test both looked for `CoraFlow.exe` — the installer step failed on
   # a file that had never been written under that name.
   EXE: '{{if eq OS "windows"}}.exe{{end}}'
-  # The single source of truth for the version at build time. The CI gate additionally requires
-  # build/config.yml and frontend/package.json to agree with it.
+  # The single source of truth for the version at build time. The release workflow additionally
+  # requires build/config.yml and frontend/package.json to agree with it.
   VERSION: '{{.VERSION | default "0.0.0"}}'
   MACOS_MIN: "26.0"
-  # The linter CI runs — ci.yml's golangci-lint `version:`; bump both together. Installed into
-  # .tools/ by `go:lint:tool` rather than taken from PATH (see there).
+  # The linter `task check` runs. Installed into .tools/ by `go:lint:tool` rather than taken from
+  # PATH (see there).
   GOLANGCI_LINT_VERSION: v2.15.0
   GOLANGCI_LINT: '{{.ROOT_DIR}}/.tools/golangci-lint{{.EXE}}'
 
@@ -336,7 +336,7 @@ tasks:
       - shellcheck scripts/*.sh .github/scripts/*.sh
 
   check:
-    desc: Everything the CI gate runs.
+    desc: The gate. GitHub runs no checks, so this, run locally, is the only one.
     cmds:
       - task: go:check
       - task: frontend:check

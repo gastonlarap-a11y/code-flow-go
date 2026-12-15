@@ -142,7 +142,7 @@ Run with `task <name>` (or `wails3 task <name>`, which bundles the runner).
 |---|---|
 | `task dev` | Hot reload: Go rebuild plus Vite on port 1420 |
 | `task build` | Builds the renderer and the binary into `bin/` |
-| `task check` | Everything the CI gate runs |
+| `task check` | The gate, run locally: GitHub runs no checks |
 | `task go:check` | `go vet`, `golangci-lint`, `go test -race`, the goroutine gate and `govulncheck` |
 | `task frontend:check` | `pnpm typecheck`, `pnpm lint` (oxlint) and `pnpm test` |
 | `task smoke` | Runs the built binary's own environment probes |
@@ -201,10 +201,13 @@ the macOS keychain or Windows Credential Manager under `com.coraflow.app` (`com.
   type-aware on typescript-go, configured in `frontend/.oxlintrc.json` to mirror
   `eslint.config.js` rule for rule; `pnpm lint:eslint` and its config are kept for the day support
   lands, when one of the two should be retired.
-- **Windows builds are switched off for now.** Since 3.27.1 neither the gate nor the release starts
-  a Windows runner, and a release carries no Windows installer: the repository variable
-  `WINDOWS_BUILDS` decides, and the header of `.github/workflows/ci.yml` says how to turn it back
-  on. The Windows code is still compiled on every run (`GOOS=windows go build ./...` on macOS).
+- **Windows builds are switched off for now.** Since 3.27.1 the release starts no Windows runner and
+  carries no Windows installer: the repository variable `WINDOWS_BUILDS` decides, and the header of
+  `.github/workflows/release.yml` says how to turn it back on. `task check` still lints the Windows
+  code (`go:lint:other-platform`).
+- **There is no CI.** Since 4.0.2 GitHub runs no checks on a push or a pull request; `task check`,
+  run locally, is the gate. The release workflow builds and publishes the installers only when
+  `main` carries a version not yet released, and runs no tests.
 - **Windows was verified by machine, not by hand.** Until then the gate and the smoke test both ran
   on `windows-2025`, and the installer was built and published from CI — so the suite, the packaging
   and the binary's own environment probes were exercised there every run. What has not happened is a
