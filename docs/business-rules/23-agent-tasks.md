@@ -897,8 +897,8 @@ whichever folder the turn works in.
 - A workspace with no instructions, a repository that is no project, or a store that cannot be read
   adds nothing and the turn runs: a turn is never held up for them.
 - The text is read as each turn starts, so an edit reaches the next turn of a pipeline already running.
-- Skills of the workspace are still a console's alone. Its MCP servers, and the code map, reach a
-  turn since TASK-037.
+- Skills of the workspace reach a turn since TASK-046, and its MCP servers and the code map since
+  TASK-037.
 
 ### TASK-022 A step that may ask the person
 **Implementation**: `backend/agenttasks/signals.go` (`parseSignal`, `signalsNote`, `asked`,
