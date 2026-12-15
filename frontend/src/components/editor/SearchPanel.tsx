@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { IconButton } from "../common/IconButton";
 import { replaceInRepo, searchRepo, type SearchHit, type SearchOptions } from "../../lib/ipc/commands";
-import { fileIconFor } from "../../lib/fileIcon";
+import { FileTypeIcon } from "../common/FileTypeIcon";
 import { useRepoStore } from "../../state/repoStore";
 import { confirmAction } from "../../state/confirmStore";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
@@ -251,7 +251,6 @@ export function SearchPanel({
           </p>
         )}
         {grouped.map(([path, fileHits]) => {
-          const { Icon, color } = fileIconFor(path);
           const isCollapsed = collapsed[path];
           return (
             <div key={path} className="group/file pb-1">
@@ -266,7 +265,7 @@ export function SearchPanel({
                   ) : (
                     <ChevronDown size={10} className="shrink-0 text-[var(--cf-text-muted)]" />
                   )}
-                  <Icon size={12} className="shrink-0" style={{ color }} />
+                  <FileTypeIcon path={path} size={12} />
                   <span className="truncate text-badge text-[var(--cf-text)]">{path}</span>
                   <span className="shrink-0 text-badge text-[var(--cf-text-muted)]">{fileHits.length}</span>
                 </button>

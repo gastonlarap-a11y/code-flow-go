@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Cable, Plug, Plus, Trash2 } from "lucide-react";
+import { Cable, Plug, Plus, SquareTerminal, Table2, Trash2, X } from "lucide-react";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
 import { PanelHeader } from "../common/PanelHeader";
@@ -15,12 +15,18 @@ import {
 } from "../../lib/ipc/commands";
 import { apiPickFile } from "../../lib/ipc/apiCommands";
 import { connectionRefusal } from "../../lib/dbml/connectionError";
-import { DRIVERS, whereOf } from "../../lib/dbml/drivers";
+import { DRIVERS } from "../../lib/dbml/drivers";
 import { confirmAction } from "../../state/confirmStore";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
 import { DBML_DRIVERS, type DbmlConnection, type DbmlDriver } from "../../types/domain";
 import { TextField } from "../common/TextField";
+import { DbExplorer } from "./DbExplorer";
+import { SqlConsole } from "./SqlConsole";
+import { TableGrid } from "./TableGrid";
+import { tableLabel } from "../../lib/dbbrowse/fkNav";
+import { current } from "../../lib/dbbrowse/history";
+import { useDbBrowserStore, type DbTab } from "../../state/dbBrowserStore";
 
 /** A connection being edited. Distinct from the saved shape by carrying a password. */
 interface Draft {
@@ -33,6 +39,7 @@ interface Draft {
   username: string;
   filePath: string;
   useTls: boolean;
+  readOnly: boolean;
   password: string;
 }
 
@@ -46,6 +53,9 @@ const EMPTY: Draft = {
   username: "",
   filePath: "",
   useTls: false,
+  // A new connection starts writable: the mark is something one sets on a database worth
+  // protecting. Connections saved before the browser existed start protected (DBB-002).
+  readOnly: false,
   password: "",
 };
 
@@ -60,6 +70,7 @@ function draftOf(connection: DbmlConnection): Draft {
     username: connection.username ?? "",
     filePath: connection.file_path ?? "",
     useTls: connection.use_tls,
+    readOnly: connection.read_only,
     // Always blank: the backend cannot return it, and a placeholder that looks like a password
     // would invite somebody to "clear" it (DBML-024).
     password: "",
@@ -68,7 +79,8 @@ function draftOf(connection: DbmlConnection): Draft {
 
 /**
  * Tools → DB connections: defining, testing and deleting the databases the schema designer can read
- * a schema out of (DBML-023).
+ * a schema out of (DBML-023), and browsing them — a tree of their tables on the left, the open tables
+ * and SQL consoles as tabs on the right (26-db-browser.md).
  *
  * It used to be a panel inside the schema importer, which put a machine-wide list — a connection is
  * scoped to neither a project nor a workspace (03-storage.md) — inside a dialog of one repository's
@@ -117,6 +129,7 @@ export function DbConnectionsView() {
         username: draft.username.trim() || null,
         file_path: draft.filePath.trim() || null,
         use_tls: draft.useTls,
+        read_only: draft.readOnly,
         password: draft.password.length > 0 ? draft.password : null,
       });
       setConnections(await dbmlListConnections());
@@ -157,6 +170,7 @@ export function DbConnectionsView() {
     setBusy(true);
     try {
       await dbmlDeleteConnection(found.id);
+      useDbBrowserStore.getState().forgetConnection(found.id);
       const left = await dbmlListConnections();
       setConnections(left);
       setDraft(left.length === 0 ? EMPTY : null);
@@ -183,43 +197,24 @@ export function DbConnectionsView() {
         <SkeletonRows count={6} />
       ) : (
         <div className="flex min-h-0 flex-1">
-          <aside aria-label={t("dbconn.list")} className="flex w-64 shrink-0 flex-col border-r border-[var(--cf-border)]">
+          <aside aria-label={t("dbconn.list")} className="flex w-72 shrink-0 flex-col border-r border-[var(--cf-border)]">
             <p className="px-3 pb-2 pt-3 text-badge text-[var(--cf-text-muted)]">{t("dbconn.scopeHint")}</p>
             {connections.length === 0 ? (
               <EmptyState icon={Cable} title={t("dbconn.empty")} subtitle={t("dbconn.emptyHint")} />
             ) : (
-              <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
-                {connections.map((connection) => {
-                  const selected = draft?.id === connection.id;
-                  return (
-                    <li key={connection.id}>
-                      <button
-                        type="button"
-                        aria-current={selected ? "true" : undefined}
-                        disabled={busy}
-                        onClick={() => setDraft(draftOf(connection))}
-                        className={`cf-focusable flex w-full flex-col rounded-md px-2 py-1.5 text-left transition-colors disabled:opacity-60 ${
-                          selected
-                            ? "bg-[var(--cf-accent-soft)]"
-                            : "hover:bg-overlay-hover"
-                        }`}
-                      >
-                        <span className="truncate text-ui font-medium text-[var(--cf-text)]">{connection.name}</span>
-                        <span className="truncate text-badge text-[var(--cf-text-muted)]">
-                          {t(DRIVERS[connection.driver].label)} · {whereOf(connection)}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <DbExplorer
+                connections={connections}
+                editingId={draft?.id ?? null}
+                disabled={busy}
+                onEdit={(connection) => setDraft(draftOf(connection))}
+              />
             )}
           </aside>
 
-          <section className="min-w-0 flex-1 overflow-y-auto p-4">
-            {draft === null ? (
-              <p className="text-body text-[var(--cf-text-muted)]">{t("dbconn.pick")}</p>
-            ) : (
+          {draft === null ? (
+            <BrowserTabs connections={connections} />
+          ) : (
+            <section className="min-w-0 flex-1 overflow-y-auto p-4">
               <div className="flex max-w-2xl flex-col gap-3">
                 <DraftForm draft={draft} onChange={setDraft} disabled={busy} />
                 <div className="flex items-center justify-between gap-2">
@@ -246,8 +241,8 @@ export function DbConnectionsView() {
                   </div>
                 </div>
               </div>
-            )}
-          </section>
+            </section>
+          )}
         </div>
       )}
     </div>
@@ -389,6 +384,93 @@ function DraftForm({
           </div>
         </>
       )}
+
+      <label className="flex cursor-pointer items-start gap-2">
+        <Checkbox checked={draft.readOnly} onChange={(checked) => set({ readOnly: checked })} disabled={disabled} />
+        <span className="flex flex-col">
+          <span className="text-body text-[var(--cf-text)]">{t("dbb.readOnly")}</span>
+          <span className="text-badge text-[var(--cf-text-muted)]">{t("dbb.readOnlyHint")}</span>
+        </span>
+      </label>
     </div>
+  );
+}
+
+/** The open tables and consoles, one tab each, with the connection each belongs to. */
+function BrowserTabs({ connections }: { connections: DbmlConnection[] }) {
+  const t = useT();
+  const tabs = useDbBrowserStore((s) => s.tabs);
+  const activeId = useDbBrowserStore((s) => s.activeId);
+  const schemas = useDbBrowserStore((s) => s.schemas);
+  const { activate, close } = useDbBrowserStore.getState();
+
+  const byId = new Map(connections.map((c) => [c.id, c]));
+  const active = tabs.find((tab) => tab.id === activeId) ?? null;
+  const activeConnection = active ? byId.get(active.connectionId) : undefined;
+
+  const label = (tab: DbTab) => {
+    if (tab.kind === "console") return t("dbb.console.tab", { name: byId.get(tab.connectionId)?.name ?? "" });
+    return tableLabel(current(tab.history).table);
+  };
+
+  if (tabs.length === 0) {
+    return (
+      <section className="flex min-w-0 flex-1 items-center justify-center p-6">
+        <p className="max-w-md text-center text-body text-[var(--cf-text-muted)]">{t("dbb.tabs.empty")}</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="flex min-w-0 flex-1 flex-col">
+      <div role="tablist" aria-label={t("dbb.tabs.label")} className="flex shrink-0 overflow-x-auto border-b border-[var(--cf-border)]">
+        {tabs.map((tab) => {
+          const selected = tab.id === activeId;
+          const Icon = tab.kind === "console" ? SquareTerminal : Table2;
+          return (
+            <div
+              key={tab.id}
+              className={`group flex shrink-0 items-center border-r border-[var(--cf-border)] ${
+                selected ? "bg-[var(--cf-surface-raised)]" : "hover:bg-overlay-hover"
+              }`}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => activate(tab.id)}
+                className="cf-focusable flex items-center gap-1.5 py-1.5 pl-3 pr-1 text-ui text-[var(--cf-text)]"
+              >
+                <Icon size={13} className="shrink-0 text-[var(--cf-text-muted)]" aria-hidden />
+                <span className="max-w-48 truncate font-mono">{label(tab)}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={t("dbb.tabs.close", { name: label(tab) })}
+                onClick={() => close(tab.id)}
+                className="cf-focusable mr-1 rounded p-0.5 text-[var(--cf-text-muted)] hover:bg-overlay-hover"
+              >
+                <X size={12} aria-hidden />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {active && activeConnection ? (
+        active.kind === "table" ? (
+          <TableGrid
+            key={active.id}
+            tab={active}
+            connection={activeConnection}
+            schema={(() => {
+              const state = schemas[active.connectionId];
+              return state?.status === "ready" ? state.snapshot : null;
+            })()}
+          />
+        ) : (
+          <SqlConsole key={active.id} tab={active} connection={activeConnection} />
+        )
+      ) : null}
+    </section>
   );
 }

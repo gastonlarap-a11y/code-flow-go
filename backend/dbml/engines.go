@@ -323,7 +323,7 @@ func (sqlServerIntrospector) readColumns(ctx context.Context, db *sql.DB, into *
 func (sqlServerIntrospector) readConstraints(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
 	rows, done, err := query(ctx, db, "keys", `
 		SELECT SCHEMA_NAME(t.schema_id), t.name, k.name, c.name,
-		       CASE WHEN k.is_primary_key = 1 THEN 'p' ELSE 'u' END,
+		       CASE WHEN k.type = 'PK' THEN 'p' ELSE 'u' END,
 		       ic.key_ordinal
 		  FROM sys.key_constraints k
 		  JOIN sys.tables t ON t.object_id = k.parent_object_id

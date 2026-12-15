@@ -1043,3 +1043,67 @@ What changed:
   `11-files-search-terminal.md` FILE-020..022. The menu is the API sidebar's, moved to
   `components/common/ContextMenu.tsx` now that two areas use it.
 
+
+### IV.15 File and folder icons from VS Code's Material Icon Theme (2026-12-15, against 4.0.2)
+
+Asked for by the operator: the editor's folders were one grey lucide `Folder`, the same open or
+closed, and each file a lucide glyph in a language colour (`lib/fileIcon.ts`). VS Code's Material
+Icon Theme is what the operator reads trees with elsewhere.
+
+What changed:
+
+- **Every file and folder of the disk wears the theme's own icon**, through
+  `components/common/FileTypeIcon.tsx`: the editor's tree (and its new-entry and rename rows), its
+  tabs, breadcrumb, ⌘P, project search and anchors, the command bar's file rows, and the folders of
+  the Changes tree. Folders have their open variant while expanded. The app's light mode uses the
+  theme's `_light` variants. API collections, repositories (`project.color`) and the code map keep
+  lucide: they are not files.
+- **How a name is read** (`lib/materialIcons.ts`), as VS Code does: the exact file name first (also
+  with its parent folder, for keys like `.config/stylelintrc`), then the longest extension the
+  theme knows (`d.ts` before `ts`; `.env` is the extension `env`), then the plain file. Folders go
+  by name, case ignored. `.dbml` has no icon in the theme and borrows `database`.
+- **The git status colours the name, not the icon** — it used to tint both. The icon now says what
+  the entry is, the name whether it changed, as in VS Code.
+- **What it costs.** The package (`material-icon-theme`, MIT, `THIRD-PARTY-NOTICES.md`) ships
+  1 261 SVGs, 5.1 MB, which `materialIcons()` in `vite.config.ts` serves in development and copies
+  to `dist/material-icons/` in a build: files, so the WebView fetches the few on screen. Its
+  manifest is 455 KB of JSON and loads as a chunk of its own when the renderer starts — in the
+  entry chunk it measured 1.53 MB → 1.98 MB; with it apart the entry chunk is 1.53 MB. Until it
+  arrives, every entry is drawn as the plain file or folder.
+- `scripts/material-icons.test.mjs` checks that every name the lookup can return is a file the
+  build serves, so a theme update that renames an icon fails the gate instead of drawing a broken
+  image.
+
+### IV.16 The table browser in Tools → DB connections (2026-12-15, against 4.0.2)
+
+Asked for by the operator: row numbers as DataGrip and DBeaver show them, and a foreign key that
+takes you to the row it names, "as DBeaver does". DB connections used to be a list and a form.
+Specified in `docs/business-rules/26-db-browser.md`.
+
+What changed:
+
+- **The left column is a tree**, connection → schema → table, as in DataGrip's Database Explorer.
+  - A schema level appears only where there are several.
+  - Each connection has, on its row: a SQL console, ↻ to read the schema again, and a pencil that
+    opens the form that used to be the whole screen.
+  - A lock marks a read-only connection.
+  - «Add» is unchanged.
+- **The right side is tabs**: one per opened table and one per console, each named for what it
+  shows. It falls back to a sentence saying how to open one, and the form takes the place of the
+  tabs while it is open.
+- **A table tab:**
+  - Back/Forward, the table's name, the key filters as removable chips, a WHERE bar and Reload
+    across the top.
+  - A strip with «Add row», «Delete row», the pending count, Discard and Save. In place of the
+    editing controls it shows why there is no editing: a read-only connection, or no key.
+  - The grid, with the row number pinned left and the header pinned on top.
+  - Paging and «Count rows» at the bottom.
+- **Cells.**
+  - Null is an italic, muted `NULL`.
+  - A pending change is tinted amber, a new row green, a row to delete red and struck through.
+  - A key's cell ends in a link icon, and its header carries the same mark.
+- **The console** is a Monaco editor (language `sql`) above the same grid, read-only, with the
+  rows, statements, rows affected and time beneath. A script that writes opens the same preview
+  dialog a grid save does.
+- **The connection form** gains «Read only» with a line saying what it refuses.
+

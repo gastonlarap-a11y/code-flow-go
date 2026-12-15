@@ -72,26 +72,15 @@ func registerIntrospection(r *bridge.Registry, deps Deps) {
 }
 
 // resolve reads the connection and its password. The password never leaves this process.
+//
+// A database that takes no password still works with no credential store; one that needs it will
+// say so itself.
 func (d Deps) resolve(ctx context.Context, p bridge.Params) (Connection, string, error) {
 	id, err := bridge.Arg[string](p, "connectionId")
 	if err != nil {
 		return Connection{}, "", err
 	}
-
-	connection, err := d.Store.GetConnection(ctx, id)
-	if err != nil {
-		return Connection{}, "", err
-	}
-	if d.Credentials == nil {
-		// A database that takes no password still works; one that needs it will say so itself.
-		return connection, "", nil
-	}
-
-	password, err := d.Credentials.DBPassword(id)
-	if err != nil {
-		return Connection{}, "", err
-	}
-	return connection, password, nil
+	return d.Resolve(ctx, id)
 }
 
 // asCommandError puts the refused-database sentinel at position 0, and nowhere else (XLANG-018).

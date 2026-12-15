@@ -255,6 +255,12 @@ var newSincePort = []string{
 	"preview_folder_context",
 	"git_last_fetch",
 	"set_project_fetch_on_open",
+	// The table browser: a page of rows, a count, a save of the grid's edits and the SQL console
+	// (26-db-browser.md DBB-001, DBB-008, DBB-006).
+	"db_browse_rows",
+	"db_count_rows",
+	"db_apply_changes",
+	"db_run_sql",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does

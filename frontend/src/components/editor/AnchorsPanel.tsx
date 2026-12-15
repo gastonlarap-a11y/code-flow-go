@@ -11,7 +11,7 @@ import {
   type Anchor,
 } from "../../lib/anchors";
 import { searchRepo } from "../../lib/ipc/commands";
-import { fileIconFor } from "../../lib/fileIcon";
+import { FileTypeIcon } from "../common/FileTypeIcon";
 import { useT } from "../../state/languageStore";
 
 type Scope = "file" | "project";
@@ -244,14 +244,13 @@ export function AnchorsPanel({
         )}
 
         {grouped.map(([path, items]) => {
-          const { Icon, color } = fileIconFor(path);
           return (
             <div key={path} className="pb-1">
               {/* The current-file scope has exactly one group, and repeating the name of the file
                   already named in the breadcrumb above would be noise. */}
               {scope === "project" && (
                 <div className="flex items-center gap-1.5 px-2 py-0.5">
-                  <Icon size={12} className="shrink-0" style={{ color }} />
+                  <FileTypeIcon path={path} size={12} />
                   <span className="truncate text-badge text-[var(--cf-text)]">{path}</span>
                   <span className="shrink-0 text-badge text-[var(--cf-text-muted)]">{items.length}</span>
                 </div>

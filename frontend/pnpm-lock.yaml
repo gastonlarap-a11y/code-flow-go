@@ -189,8 +189,8 @@ importers:
   .:
     dependencies:
       '@dbml/core':
-        specifier: ^13.1.0
-        version: 13.1.0
+        specifier: ^13.1.1
+        version: 13.1.1
       '@fontsource-variable/inter':
         specifier: 5.3.0
         version: 5.3.0
@@ -233,6 +233,9 @@ importers:
       marked:
         specifier: ^18.4.0
         version: 18.4.0
+      material-icon-theme:
+        specifier: 5.41.0
+        version: 5.41.0
       motion:
         specifier: ^14.14.0
         version: 14.14.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -416,12 +419,12 @@ packages:
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
 
-  '@dbml/core@13.1.0':
-    resolution: {integrity: sha512-3phHxQyRxpiGvsQD5xGhKG+16htd0+Rx0SEiiEjvXHBoFPfOuB09NP4VV1FA0d31/vpasengRfYyVnxcrxJN2g==}
+  '@dbml/core@13.1.1':
+    resolution: {integrity: sha512-fSOQOdbX+obgvx1yZ1UidX3ESfhHnYmqU8l2PbGmcuQrlni+UurIcyWVeM6/XcwOazI8pCY6wom00HPEmKIlrg==}
     engines: {node: '>=16'}
 
-  '@dbml/parse@13.1.0':
-    resolution: {integrity: sha512-CZwW5LlTvtN0WA8mC2my/oZjWwF/SqPyPdb/Lt1uAKdsH8ArbPZR0I2BkLf723auAZhTHPXf4JSdOEcnpzGryQ==}
+  '@dbml/parse@13.1.1':
+    resolution: {integrity: sha512-2ANbK7tZwnccKqkm16msYGoVVQpjxeURBEUy09YoUgLa15oym8DFvAUHth6d+/FgP5S1EQOopUxR4UyfvjxqnA==}
     engines: {node: '>=18'}
 
   '@eslint-community/eslint-utils@4.10.1':
@@ -1286,6 +1289,9 @@ packages:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
 
+  chroma-js@3.3.0:
+    resolution: {integrity: sha512-afEEP0zHO4dxwrqTllKSFWs83+u+htEsmyvSe8IPjKjrfy3qmNk+vpWAdpbA2fJa14LTgkGyemC74J6v3HSUZA==}
+
   clsx@2.1.1:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
@@ -1697,6 +1703,10 @@ packages:
     resolution: {integrity: sha512-evbvoaiBPFO2lk2kSkIbrwjPMuX/HjKyefPdZbtwccsJWY91xlLF/SzB5hRsAOwStztmKC09i+IGsUcTYMt//A==}
     engines: {node: '>= 20'}
     hasBin: true
+
+  material-icon-theme@5.41.0:
+    resolution: {integrity: sha512-IRjOqhhqX0ELmXCVMvNcnLmvE/ARlSTfTF7OtiFQWQSMcD9F0uZSZY/5og+CphDZaIbifITHpNIOldiev7/NYw==}
+    engines: {vscode: ^1.55.0}
 
   minimatch@11.0.10:
     resolution: {integrity: sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==}
@@ -2274,9 +2284,9 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@dbml/core@13.1.0':
+  '@dbml/core@13.1.1':
     dependencies:
-      '@dbml/parse': 13.1.0
+      '@dbml/parse': 13.1.1
       antlr4: 4.13.2
       lodash: 4.18.1
       lodash-es: 4.18.1
@@ -2284,7 +2294,7 @@ snapshots:
       parsimmon: 1.18.1
       pluralize: 8.0.0
 
-  '@dbml/parse@13.1.0':
+  '@dbml/parse@13.1.1':
     dependencies:
       lodash-es: 4.18.1
       luxon: 3.7.2
@@ -2922,6 +2932,8 @@ snapshots:
 
   chai@6.3.0: {}
 
+  chroma-js@3.3.0: {}
+
   clsx@2.1.1: {}
 
   convert-source-map@2.0.0: {}
@@ -3283,6 +3295,10 @@ snapshots:
   marked@14.0.0: {}
 
   marked@18.4.0: {}
+
+  material-icon-theme@5.41.0:
+    dependencies:
+      chroma-js: 3.3.0
 
   minimatch@11.0.10:
     dependencies:

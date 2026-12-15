@@ -34,6 +34,7 @@ describe("DbConnectionPicker", () => {
         username: null,
         file_path: null,
         use_tls: false,
+        read_only: false,
         created_at: "",
         updated_at: "",
       },

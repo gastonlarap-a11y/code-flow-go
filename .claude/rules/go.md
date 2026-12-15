@@ -46,7 +46,7 @@ of which fails silently when broken:
 
 ## Concurrency and processes
 
-- **`safego.Go(name, fn)` is the only way to start a goroutine.** The CI gate fails on a bare `go`.
+- **`safego.Go(name, fn)` is the only way to start a goroutine.** `task check` fails on a bare `go`.
 - Every child process goes through `shared/proc`: its own process group, tree kill, and an
   environment that cannot carry a credential.
 

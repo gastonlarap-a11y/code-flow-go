@@ -51,10 +51,13 @@ type Connection struct {
 	Database *string `json:"database"`
 	Username *string `json:"username"`
 	// FilePath is SQLite's, which is a file rather than a server.
-	FilePath  *string `json:"file_path"`
-	UseTLS    bool    `json:"use_tls"`
-	CreatedAt string  `json:"created_at"`
-	UpdatedAt string  `json:"updated_at"`
+	FilePath *string `json:"file_path"`
+	UseTLS   bool    `json:"use_tls"`
+	// ReadOnly stops the table browser writing to this database (26-db-browser.md DBB-002). The
+	// schema importer only ever reads, so it does not look at it.
+	ReadOnly  bool   `json:"read_only"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 // NewConnection is what the renderer sends to create or update one. This is the **only** direction
@@ -70,6 +73,7 @@ type NewConnection struct {
 	Username *string `json:"username"`
 	FilePath *string `json:"file_path"`
 	UseTLS   bool    `json:"use_tls"`
+	ReadOnly bool    `json:"read_only"`
 	// Password blank means **leave what is stored**, never "clear it" — see SaveConnection.
 	Password *string `json:"password"`
 }
@@ -198,7 +202,7 @@ func (s *Store) ListConnections(ctx context.Context) ([]Connection, error) {
 	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
 		rows, err := db.QueryContext(ctx, `
 			SELECT id, name, driver, host, port, database, username, file_path, use_tls,
-			       created_at, updated_at
+			       read_only, created_at, updated_at
 			  FROM db_connections
 			 ORDER BY name, created_at`)
 		if err != nil {
@@ -225,7 +229,7 @@ func (s *Store) GetConnection(ctx context.Context, id string) (Connection, error
 	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
 		row := db.QueryRowContext(ctx, `
 			SELECT id, name, driver, host, port, database, username, file_path, use_tls,
-			       created_at, updated_at
+			       read_only, created_at, updated_at
 			  FROM db_connections WHERE id = ?`, id)
 
 		found, err := scanConnection(row.Scan)
@@ -244,7 +248,7 @@ func (s *Store) GetConnection(ctx context.Context, id string) (Connection, error
 func scanConnection(scan func(...any) error) (Connection, error) {
 	var c Connection
 	err := scan(&c.ID, &c.Name, &c.Driver, &c.Host, &c.Port, &c.Database, &c.Username,
-		&c.FilePath, &c.UseTLS, &c.CreatedAt, &c.UpdatedAt)
+		&c.FilePath, &c.UseTLS, &c.ReadOnly, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Connection{}, fmt.Errorf("scan a connection: %w", err)
 	}
@@ -264,7 +268,7 @@ func (s *Store) UpsertConnection(ctx context.Context, input NewConnection) (Conn
 	connection := Connection{
 		ID: uuid.NewString(), Name: input.Name, Driver: input.Driver,
 		Host: input.Host, Port: input.Port, Database: input.Database, Username: input.Username,
-		FilePath: input.FilePath, UseTLS: input.UseTLS,
+		FilePath: input.FilePath, UseTLS: input.UseTLS, ReadOnly: input.ReadOnly,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if input.ID != nil && strings.TrimSpace(*input.ID) != "" {
@@ -274,16 +278,16 @@ func (s *Store) UpsertConnection(ctx context.Context, input NewConnection) (Conn
 	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO db_connections (id, name, driver, host, port, database, username,
-			                            file_path, use_tls, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			                            file_path, use_tls, read_only, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
 			    name = excluded.name, driver = excluded.driver, host = excluded.host,
 			    port = excluded.port, database = excluded.database, username = excluded.username,
 			    file_path = excluded.file_path, use_tls = excluded.use_tls,
-			    updated_at = excluded.updated_at`,
+			    read_only = excluded.read_only, updated_at = excluded.updated_at`,
 			connection.ID, connection.Name, connection.Driver, connection.Host, connection.Port,
 			connection.Database, connection.Username, connection.FilePath, connection.UseTLS,
-			now, now)
+			connection.ReadOnly, now, now)
 		if err != nil {
 			return fmt.Errorf("save the connection: %w", err)
 		}

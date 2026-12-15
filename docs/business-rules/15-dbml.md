@@ -596,6 +596,11 @@ and reachable with no workspace or project open. The schema importer only *choos
 (`DbConnectionPicker`); its "Manage connections" button closes the dialog and opens that module, and
 with nothing saved it says so and offers the same button. (Until 3.10 the whole form lived inside
 the importer, which put a machine-wide list in a dialog of one repository's module.)
+**The table browser is the other reader of a connection** (`26-db-browser.md`). The introspector
+above stays read-only. The browser, beside it in the same module, can write, but only to a
+connection without the read-only mark, and only after the person has seen the SQL (DBB-002,
+DBB-006, DBB-008). Its schema comes from this introspector (`dbml.IntrospectOpen`), and its errors
+from the same scrub.
 **Inputs / outputs**: the five `dbml_*_connection` / `dbml_introspect_database` commands.
 **Edge cases**: an unrecognised driver is an **error**, unlike the AI engine catalogue which falls
 back to Claude — a schema read with the wrong engine is not a degraded answer, it is a wrong one.
@@ -717,6 +722,17 @@ Three things this port decided or corrected:
   every constraint-backed index — which the first version of the builder did — loses every
   **composite** unique key from the diagram, silently, since DBML has nowhere but an index block to
   put one. Also caught by a test.
+- **SQL Server's keys query read a column its catalogue does not have.**
+  - **The defect.** The port rewrote the C# query on `sys.indexes`
+    (`is_primary_key = 1 OR is_unique_constraint = 1`) as one on `sys.key_constraints`. It
+    distinguished primary from unique by `k.is_primary_key`, which that view has no column for.
+  - **The effect.** Every SQL Server read failed with `Invalid column name 'is_primary_key'`, from
+    the importer and from the table browser (`26-db-browser.md`). The cause was in the Go port, not
+    in the 2.x original, so there was no behaviour to preserve.
+  - **The fix.** It now reads `k.type = 'PK'`, the same set the C# query returned.
+  - **How it was found.** On 2026-12-15, by `backend/dbbrowse/integration_test.go` against SQL
+    Server 2022. The run also checked the snapshot: primary keys, and the relation with its
+    `NO_ACTION` actions.
 
 **SQL Server requires the process to run with globalization invariant mode off.**
 `Microsoft.Data.SqlClient` refuses to open a connection under it — `Globalization Invariant Mode is

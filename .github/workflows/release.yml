@@ -14,11 +14,19 @@ name: Release
 #   - the release is published **only after** both installers and all four digests are present. A
 #     release that goes live half-uploaded is one every user's updater refuses.
 #
-# While the repository variable `WINDOWS_BUILDS` is not `true` (ci.yml's header says why and how to
-# turn it back on) the release is the disk image and its digest alone: an install on Windows finds
-# no installer in it and stays on the version it has.
+# **Windows is switched off** (since 3.27.1: nobody is running the app there). While the repository
+# variable `WINDOWS_BUILDS` is not `true` the release is the disk image and its digest alone: an
+# install on Windows finds no installer in it and stays on the version it has. To bring it back:
+# `gh variable set WINDOWS_BUILDS --body true`.
 #
 # Publishing is deliberate: the run creates a *draft* and only the final job flips it live.
+#
+# **No tests run here, and there is no CI workflow** (removed after 4.0.2, at the operator's
+# request: a personal project, checked on the maintainer's machine). `task check` is the gate, run
+# locally before a change is pushed. What is left below is what an update needs: the version
+# reconciled, the installers built, their names and digests as the updater expects them, and the
+# release published only once complete. A push to main whose version is already published builds
+# nothing.
 
 on:
   push:
@@ -138,27 +146,26 @@ jobs:
   installers:
     name: Installer (${{ matrix.os }})
     needs: [gate, draft]
-    # `always()` so a skipped draft (an existing release) still builds: the artefacts are worth
-    # having even when nothing will be published.
-    if: always() && needs.gate.result == 'success'
+    # Only for a release, or a manual run asked for a build. A push to main whose version is
+    # already published stops at the gate. `always()` because a manual run skips the draft.
+    if: >-
+      always() && needs.gate.result == 'success'
+      && (needs.gate.outputs.publish == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
       contents: write # uploading to the draft
-      id-token: write # the OIDC token Sigstore signs the provenance with
-      attestations: write
-      artifact-metadata: write
     env:
       RELEASE_VERSION: ${{ needs.gate.outputs.version }}
       PACKAGE_TASK: ${{ matrix.task }}
     strategy:
       fail-fast: false # one platform's failure must not hide the other's
       # The Windows entry is there only while the repository variable WINDOWS_BUILDS is `true`
-      # (see ci.yml's header): switched off, no Windows runner starts and no `.exe` is built.
+      # (see the header): switched off, no Windows runner starts and no `.exe` is built.
       matrix:
         include: ${{ fromJSON(vars.WINDOWS_BUILDS == 'true'
-          && '[{"os":"macos-15","task":"package:mac:dmg","installers":"bin/CoraFlow-*-arm64.dmg"},{"os":"windows-2025","task":"package:win","installers":"bin/CoraFlow-*-x64.exe"}]'
-          || '[{"os":"macos-15","task":"package:mac:dmg","installers":"bin/CoraFlow-*-arm64.dmg"}]') }}
+          && '[{"os":"macos-15","task":"package:mac:dmg"},{"os":"windows-2025","task":"package:win"}]'
+          || '[{"os":"macos-15","task":"package:mac:dmg"}]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -216,17 +223,6 @@ jobs:
         shell: bash
         run: ./.github/scripts/check-windows-dlls.sh bin/CoraFlow.exe
 
-      # The packaged binary answers "is this viable on this machine?" and exits. A build that
-      # cannot probe its own environment is not one to upload.
-      - name: Smoke-test what was built
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            ./bin/CoraFlow.exe --smoke-test
-          else
-            ./bin/CoraFlow.app/Contents/MacOS/CoraFlow --smoke-test
-          fi
-
       - name: Check the artefact names and digests
         shell: bash
         run: |
@@ -250,52 +246,9 @@ jobs:
               echo "::error::$name is not '<64 hex>  <bare name>'"; cat "$name"; exit 1; }
           done
 
-      # The installer script's whole promise is that what it puts in /Applications carries no
-      # quarantine flag, whatever the disk image it started from carried — that is what spares the
-      # user the "Apple could not verify" refusal on an unnotarized build. Proven here, against the
-      # image about to be published, on a copy marked exactly the way a browser marks a download.
-      #
-      # It also checks the bundle's own version, which is the other half of the same promise: the
-      # Info.plist shipped 3.0.0 for every release up to 3.3.0, so Get Info on a bundle macOS had
-      # just called suspicious named a version the user had never downloaded.
-      - name: Smoke-test the macOS installer
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          version="$RELEASE_VERSION"
-          name="CoraFlow-$version-arm64.dmg"
-
-          staging="$RUNNER_TEMP/staging"
-          mkdir -p "$staging"
-          cp "bin/$name" "bin/$name.sha256" "$staging/"
-          xattr -w com.apple.quarantine "0081;00000000;Chrome;" "$staging/$name"
-
-          CORAFLOW_DMG="$staging/$name" bash scripts/install-macos.sh --prefix "$RUNNER_TEMP/apps"
-
-          app="$RUNNER_TEMP/apps/CoraFlow.app"
-          [ -d "$app" ] || { echo "::error::the installer produced no bundle"; exit 1; }
-          if xattr -p com.apple.quarantine "$app" >/dev/null 2>&1; then
-            echo "::error::the installed bundle is quarantined; the installer's reason to exist is gone"
-            exit 1
-          fi
-          got=$(defaults read "$app/Contents/Info" CFBundleShortVersionString)
-          [ "$got" = "$version" ] || {
-            echo "::error::the bundle declares $got, not $version"; exit 1; }
-
-      # A signed SLSA provenance statement per installer: which commit and which workflow run built
-      # it, checkable with `gh attestation verify <file> --repo gastonlarap-a11y/coraflow`.
-      #
-      # Beside the `.sha256`, never instead of it. The digest proves the download is the file the
-      # release lists and is what every installed updater checks (BOOT-021); this proves where that
-      # file came from, for a person who asks. Nothing reads it automatically, so it changes no
-      # contract. Only for a run that publishes, so a trial build leaves no statement behind.
-      - name: Attest build provenance
-        if: needs.gate.outputs.publish == 'true'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ matrix.installers }}
-
+      # A manual run that does not publish keeps what it built here, to be downloaded by hand.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.gate.outputs.publish != 'true'
         with:
           name: installers-${{ runner.os }}
           path: |

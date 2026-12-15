@@ -551,6 +551,8 @@ export interface DbmlConnection {
   username: string | null;
   file_path: string | null;
   use_tls: boolean;
+  /** The table browser refuses every write to it (26-db-browser.md DBB-002). */
+  read_only: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -571,6 +573,7 @@ export interface NewDbmlConnection {
   username: string | null;
   file_path: string | null;
   use_tls: boolean;
+  read_only: boolean;
   password: string | null;
 }
 
@@ -621,6 +624,84 @@ export interface DbmlSnapshotEnum {
   schema: string;
   name: string;
   values: string[];
+}
+
+// ---------- the table browser (26-db-browser.md) ----------
+
+export interface DbTableRef {
+  schema: string;
+  name: string;
+}
+
+/** `column = value`; a null value is `IS NULL`. What following a foreign key builds (DBB-010). */
+export interface DbFilter {
+  column: string;
+  value: string | null;
+}
+
+export interface DbOrder {
+  column: string;
+  desc: boolean;
+}
+
+export interface DbBrowseRequest {
+  table: DbTableRef;
+  /** A free WHERE condition, as DataGrip's filter bar takes one. One expression: no top-level `;`. */
+  where: string;
+  filters: DbFilter[];
+  order_by: DbOrder[];
+  limit: number;
+  offset: number;
+}
+
+export interface DbColumn {
+  name: string;
+  type: string;
+  editable: boolean;
+}
+
+/** One page of a table. Every value is text or null (DBB-005). */
+export interface DbPage {
+  columns: DbColumn[];
+  rows: (string | null)[][];
+  has_more: boolean;
+  /** What picks out one row; empty means the table cannot be edited (DBB-007). */
+  key_columns: string[];
+  read_only: boolean;
+}
+
+export type DbRowValues = Record<string, string | null>;
+
+export interface DbChanges {
+  updates: { key: DbRowValues; set: DbRowValues }[];
+  inserts: DbRowValues[];
+  deletes: { key: DbRowValues }[];
+}
+
+export interface DbApplyResult {
+  /** The statements, values written in for reading; what runs is parameterised. */
+  statements: string[];
+  updated: number;
+  inserted: number;
+  deleted: number;
+}
+
+export interface DbStatement {
+  text: string;
+  writes: boolean;
+}
+
+export interface DbConsoleResult {
+  needs_confirmation: boolean;
+  /** `"read_only"` when a write was refused; nothing ran. */
+  refused: string | null;
+  statements: DbStatement[];
+  columns: DbColumn[];
+  rows: (string | null)[][];
+  truncated: boolean;
+  affected: number;
+  executed: number;
+  elapsed_ms: number;
 }
 
 /**

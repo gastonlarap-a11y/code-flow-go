@@ -1,5 +1,6 @@
 import type React from "react";
-import { ChevronDown, ChevronRight, Folder } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { FileTypeIcon } from "../common/FileTypeIcon";
 import type { ClickModifiers } from "../../lib/changesSelection";
 import type { FileTreeDir, FileTreeNode } from "../../lib/buildFileTree";
 import { TREE_INDENT } from "../../lib/ui/treeIndent";
@@ -65,7 +66,7 @@ export function ChangesFileTree({
             ) : (
               <ChevronDown size={12} className="shrink-0" />
             )}
-            <Folder size={12} className="shrink-0" />
+            <FileTypeIcon path={node.path} dir expanded={!isCollapsed} size={13} />
             <span className="truncate">{node.name}</span>
           </button>
           <RowActions actions={buildDirActions(node)} />

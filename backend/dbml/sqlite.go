@@ -19,6 +19,12 @@ import (
 type sqliteIntrospector struct{}
 
 func (sqliteIntrospector) dsn(connection Connection, _ string) (string, string, error) {
+	return sqliteDSN(connection, "ro")
+}
+
+// sqliteDSN names an existing database file in `mode`: `ro` for the schema importer, `rw` for the
+// table browser (26-db-browser.md). Neither mode creates a file — that would be `rwc`.
+func sqliteDSN(connection Connection, mode string) (string, string, error) {
 	path := stringOf(connection.FilePath)
 	if path == "" {
 		return "", "", errNoDatabaseFile
@@ -34,9 +40,9 @@ func (sqliteIntrospector) dsn(connection Connection, _ string) (string, string, 
 		return "", "", fmt.Errorf("%w: %s", ErrConnectionRefused, path+" is a directory, not a database")
 	}
 
-	// `mode=ro` is the read-only rule made structural: the driver refuses a write, so nothing in
-	// this package has to remember not to attempt one.
-	return "sqlite", "file:" + url.PathEscape(path) + "?mode=ro&_pragma=busy_timeout(5000)", nil
+	// For the importer, `mode=ro` is the read-only rule made structural: the driver refuses a write,
+	// so nothing in this package has to remember not to attempt one.
+	return "sqlite", "file:" + url.PathEscape(path) + "?mode=" + mode + "&_pragma=busy_timeout(5000)", nil
 }
 
 var errNoDatabaseFile = fmt.Errorf("%w: this connection names no database file", ErrConnectionRefused)

@@ -5,6 +5,9 @@ tree-sitter and six of its grammars into the CoraFlow binary through cgo. They a
 the MIT licence, whose terms ask for the copyright notice and the permission notice below to travel
 with every copy.
 
+The renderer ships the file and folder icons of VS Code's Material Icon Theme, also under the MIT
+licence: its SVGs and its manifest are copied into the build (`docs/UX-REDESIGN.md` IV.15).
+
 This file covers those components only. The application's other dependencies are listed in
 `go.mod` and `frontend/pnpm-lock.yaml`, each with its own licence; gathering every one of them here
 is not done yet.
@@ -23,6 +26,7 @@ The queries that read each grammar's trees (`backend/repomap/queries/`) are this
 | [tree-sitter-java](https://github.com/tree-sitter/tree-sitter-java) | v0.23.5 | Copyright (c) 2017 Ayman Nadeem |
 | [tree-sitter-dart](https://github.com/UserNobody14/tree-sitter-dart) | commit `be07cf7118d3` | Copyright (c) 2020-2023 UserNobody14 and others |
 | [go-pointer](https://github.com/mattn/go-pointer), used by go-tree-sitter | v0.0.1 | Copyright (c) 2019 Yasuhiro Matsumoto |
+| [material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme) (its `icons/` and `dist/material-icons.json`) | 5.41.0 | Copyright (c) 2025 Material Extensions |
 
 ## The MIT licence
 

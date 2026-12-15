@@ -2,6 +2,9 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 
 /**
  * The Content Security Policy, carried over from the Electron shell's `app://` protocol handler
@@ -62,6 +65,63 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
+/** The directory the Material Icon Theme's SVGs are served from. `MATERIAL_ICONS_BASE` in
+ * `src/lib/materialIcons.ts` points at it. */
+const MATERIAL_ICONS_DIR = "material-icons";
+
+/** Where the installed `material-icon-theme` keeps its SVGs, found through Node's resolver so a
+ * change in how pnpm lays out `node_modules` does not move it. */
+function materialIconsSource(): string {
+  const require = createRequire(import.meta.url);
+  return join(dirname(require.resolve("material-icon-theme/package.json")), "icons");
+}
+
+/** A name the icons directory may hold: no separator, no `..`, so a request cannot leave it. */
+export function isMaterialIconName(name: string): boolean {
+  return /^[a-z0-9][a-z0-9_.-]*\.svg$/i.test(name) && !name.includes("..");
+}
+
+/**
+ * Serves the file icons (`src/lib/materialIcons.ts`) as files beside the page.
+ *
+ * Not through the module graph: `import.meta.glob` would hand Vite all 1 261 SVGs, and the many
+ * under its 4 KB inline limit would land in the JS as `data:` URLs — about 5 MB the app would parse
+ * at start for the dozen icons a screen shows. As files, the WebView fetches each one the first
+ * time it is drawn and caches it, and the CSP's `img-src 'self'` already allows them.
+ */
+function materialIcons(): Plugin {
+  const source = materialIconsSource();
+  return {
+    name: "coraflow-material-icons",
+    configureServer(server) {
+      server.middlewares.use(`/${MATERIAL_ICONS_DIR}`, (req, res, next) => {
+        // Not decoded: no icon's name has a character that needs escaping, so an escaped one is
+        // not an icon.
+        const name = (req.url ?? "").replace(/[?#].*$/, "").replace(/^\//, "");
+        if (!isMaterialIconName(name)) return next();
+        try {
+          const svg = readFileSync(join(source, name));
+          res.setHeader("Content-Type", "image/svg+xml");
+          res.end(svg);
+        } catch {
+          // Not one of the theme's icons: let Vite answer it, with its own 404.
+          next();
+        }
+      });
+    },
+    generateBundle() {
+      for (const name of readdirSync(source)) {
+        if (!isMaterialIconName(name)) continue;
+        this.emitFile({
+          type: "asset",
+          fileName: `${MATERIAL_ICONS_DIR}/${name}`,
+          source: readFileSync(join(source, name)),
+        });
+      }
+    },
+  };
+}
+
 /** Vite's per-asset inlining decision: never for a font file, the default for anything else. */
 export function inlineAsset(filePath: string): boolean | undefined {
   return /\.(woff2?|ttf|otf|eot)$/i.test(filePath) ? false : undefined;
@@ -69,7 +129,7 @@ export function inlineAsset(filePath: string): boolean | undefined {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss(), contentSecurityPolicy()],
+  plugins: [react(), tailwindcss(), contentSecurityPolicy(), materialIcons()],
 
   // Assets are referenced relatively so the built renderer works under the shell's `app://`
   // protocol handler. Absolute `/assets/…` paths would resolve against the protocol root and 404
