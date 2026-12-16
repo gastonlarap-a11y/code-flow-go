@@ -681,3 +681,53 @@ func TestASavedConnectionBecomesReadOnlyWhenTheColumnArrives(t *testing.T) {
 	t.Cleanup(func() { _ = fresh.Close() })
 	assert.Contains(t, columns(t, fresh, "db_connections"), "read_only")
 }
+
+// DBML-023: connections used to belong to the machine. Opening a database from then gives each the
+// oldest workspace; with no workspace yet they keep none, and the next launch that has one gives it.
+func TestASavedConnectionGoesToTheOldestWorkspaceWhenTheColumnArrives(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "coraflow.db")
+
+	// A database as 4.3 left it: db_connections with read_only and no workspace_id.
+	raw, err := sql.Open("sqlite", "file:"+path)
+	require.NoError(t, err)
+	_, err = raw.ExecContext(t.Context(), `CREATE TABLE db_connections (
+		id TEXT PRIMARY KEY, name TEXT NOT NULL, driver TEXT NOT NULL, host TEXT, port INTEGER,
+		database TEXT, username TEXT, file_path TEXT, use_tls INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL, updated_at TEXT NOT NULL, read_only INTEGER NOT NULL DEFAULT 1)`)
+	require.NoError(t, err)
+	_, err = raw.ExecContext(t.Context(), `INSERT INTO db_connections (id, name, driver, created_at, updated_at)
+		VALUES ('c1', 'qa', 'iris', 'now', 'now')`)
+	require.NoError(t, err)
+	require.NoError(t, raw.Close())
+
+	workspaceOf := func(db *storage.DB) sql.NullString {
+		var workspace sql.NullString
+		require.NoError(t, db.Read(t.Context(), func(ctx context.Context, sqlDB *sql.DB) error {
+			return sqlDB.QueryRowContext(ctx, `SELECT workspace_id FROM db_connections WHERE id = 'c1'`).Scan(&workspace)
+		}))
+		return workspace
+	}
+
+	// No workspace yet: the row keeps none, and is not lost.
+	db, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+	assert.False(t, workspaceOf(db).Valid)
+	require.NoError(t, db.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		// Inserted newest first, so the order the step picks by is the app's, not the insert's.
+		_, err := tx.ExecContext(ctx, `INSERT INTO workspaces (id, name, sort_order, created_at) VALUES
+			('w-new', 'achs', 0, '2026-12-01T00:00:00Z'),
+			('w-old', 'Flow', 0, '2026-07-29T00:00:00Z')`)
+		return err
+	}))
+	require.NoError(t, db.Close())
+
+	again, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = again.Close() })
+	assert.Equal(t, sql.NullString{String: "w-old", Valid: true}, workspaceOf(again))
+
+	fresh, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "fresh.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = fresh.Close() })
+	assert.Contains(t, columns(t, fresh, "db_connections"), "workspace_id")
+}

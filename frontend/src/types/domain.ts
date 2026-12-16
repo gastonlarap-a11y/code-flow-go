@@ -543,6 +543,8 @@ export const DBML_DRIVERS: readonly DbmlDriver[] = ["postgres", "sqlserver", "my
  */
 export interface DbmlConnection {
   id: string;
+  /** The workspace it belongs to (DBML-023). */
+  workspace_id: string;
   name: string;
   driver: DbmlDriver;
   host: string | null;
@@ -565,6 +567,8 @@ export interface DbmlConnection {
  */
 export interface NewDbmlConnection {
   id: string | null;
+  /** Required. Another workspace's id on an update moves the connection there. */
+  workspace_id: string;
   name: string;
   driver: DbmlDriver;
   host: string | null;

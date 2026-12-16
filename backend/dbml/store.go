@@ -45,13 +45,16 @@ const (
 // lives in the OS credential store and is read only inside this process, so `DBML-024` is a property
 // of the type instead of something every handler has to remember.
 type Connection struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	Driver   string  `json:"driver"`
-	Host     *string `json:"host"`
-	Port     *int64  `json:"port"`
-	Database *string `json:"database"`
-	Username *string `json:"username"`
+	ID string `json:"id"`
+	// WorkspaceID is the workspace the connection belongs to (DBML-023). Empty only for a row saved
+	// before connections had one, while no workspace existed to give it to.
+	WorkspaceID string  `json:"workspace_id"`
+	Name        string  `json:"name"`
+	Driver      string  `json:"driver"`
+	Host        *string `json:"host"`
+	Port        *int64  `json:"port"`
+	Database    *string `json:"database"`
+	Username    *string `json:"username"`
 	// FilePath is SQLite's, which is a file rather than a server.
 	FilePath *string `json:"file_path"`
 	UseTLS   bool    `json:"use_tls"`
@@ -66,16 +69,18 @@ type Connection struct {
 // a password travels.
 type NewConnection struct {
 	// ID is null when creating.
-	ID       *string `json:"id"`
-	Name     string  `json:"name"`
-	Driver   string  `json:"driver"`
-	Host     *string `json:"host"`
-	Port     *int64  `json:"port"`
-	Database *string `json:"database"`
-	Username *string `json:"username"`
-	FilePath *string `json:"file_path"`
-	UseTLS   bool    `json:"use_tls"`
-	ReadOnly bool    `json:"read_only"`
+	ID *string `json:"id"`
+	// WorkspaceID is required. Sending another workspace's id on an update moves the connection.
+	WorkspaceID string  `json:"workspace_id"`
+	Name        string  `json:"name"`
+	Driver      string  `json:"driver"`
+	Host        *string `json:"host"`
+	Port        *int64  `json:"port"`
+	Database    *string `json:"database"`
+	Username    *string `json:"username"`
+	FilePath    *string `json:"file_path"`
+	UseTLS      bool    `json:"use_tls"`
+	ReadOnly    bool    `json:"read_only"`
 	// Password blank means **leave what is stored**, never "clear it" — see SaveConnection.
 	Password *string `json:"password"`
 }
@@ -88,6 +93,9 @@ var ErrNotFound = errors.New("connection not found")
 // An error rather than a fallback, unlike the AI engine catalogue which defaults to Claude: a schema
 // read with the wrong engine is not a degraded answer, it is a wrong one.
 var ErrUnknownDriver = errors.New("unknown database driver")
+
+// ErrNoWorkspace refuses a connection saved without the workspace it belongs to (DBML-023).
+var ErrNoWorkspace = errors.New("a database connection belongs to a workspace, and none was given")
 
 // Store is this feature's queries.
 type Store struct {
@@ -197,16 +205,22 @@ func (s *Store) ClearLayout(ctx context.Context, projectID, relPath string) erro
 
 // ---- connections (DBML-023) -----------------------------------------------------------------------
 
-// ListConnections reads the saved databases. Never carries a password — there is no column for one.
-func (s *Store) ListConnections(ctx context.Context) ([]Connection, error) {
+// connectionColumns is what scanConnection reads. A row saved before connections had a workspace,
+// while none existed, reads as an empty one rather than failing the scan.
+const connectionColumns = `id, COALESCE(workspace_id, ''), name, driver, host, port, database, username,
+	file_path, use_tls, read_only, created_at, updated_at`
+
+// ListConnections reads one workspace's saved databases. Never carries a password — there is no
+// column for one.
+func (s *Store) ListConnections(ctx context.Context, workspaceID string) ([]Connection, error) {
 	out := make([]Connection, 0, 8)
 
 	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
 		rows, err := db.QueryContext(ctx, `
-			SELECT id, name, driver, host, port, database, username, file_path, use_tls,
-			       read_only, created_at, updated_at
+			SELECT `+connectionColumns+`
 			  FROM db_connections
-			 ORDER BY name, created_at`)
+			 WHERE workspace_id = ?
+			 ORDER BY name, created_at`, workspaceID)
 		if err != nil {
 			return fmt.Errorf("list connections: %w", err)
 		}
@@ -230,8 +244,7 @@ func (s *Store) GetConnection(ctx context.Context, id string) (Connection, error
 
 	err := s.db.Read(ctx, func(ctx context.Context, db *sql.DB) error {
 		row := db.QueryRowContext(ctx, `
-			SELECT id, name, driver, host, port, database, username, file_path, use_tls,
-			       read_only, created_at, updated_at
+			SELECT `+connectionColumns+`
 			  FROM db_connections WHERE id = ?`, id)
 
 		found, err := scanConnection(row.Scan)
@@ -249,7 +262,7 @@ func (s *Store) GetConnection(ctx context.Context, id string) (Connection, error
 
 func scanConnection(scan func(...any) error) (Connection, error) {
 	var c Connection
-	err := scan(&c.ID, &c.Name, &c.Driver, &c.Host, &c.Port, &c.Database, &c.Username,
+	err := scan(&c.ID, &c.WorkspaceID, &c.Name, &c.Driver, &c.Host, &c.Port, &c.Database, &c.Username,
 		&c.FilePath, &c.UseTLS, &c.ReadOnly, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Connection{}, fmt.Errorf("scan a connection: %w", err)
@@ -265,10 +278,13 @@ func (s *Store) UpsertConnection(ctx context.Context, input NewConnection) (Conn
 	if !KnownDriver(input.Driver) {
 		return Connection{}, fmt.Errorf("%w: %s", ErrUnknownDriver, input.Driver)
 	}
+	if strings.TrimSpace(input.WorkspaceID) == "" {
+		return Connection{}, ErrNoWorkspace
+	}
 
 	now := s.clock.Now()
 	connection := Connection{
-		ID: uuid.NewString(), Name: input.Name, Driver: input.Driver,
+		ID: uuid.NewString(), WorkspaceID: input.WorkspaceID, Name: input.Name, Driver: input.Driver,
 		Host: input.Host, Port: input.Port, Database: input.Database, Username: input.Username,
 		FilePath: input.FilePath, UseTLS: input.UseTLS, ReadOnly: input.ReadOnly,
 		CreatedAt: now, UpdatedAt: now,
@@ -279,15 +295,15 @@ func (s *Store) UpsertConnection(ctx context.Context, input NewConnection) (Conn
 
 	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-			INSERT INTO db_connections (id, name, driver, host, port, database, username,
+			INSERT INTO db_connections (id, workspace_id, name, driver, host, port, database, username,
 			                            file_path, use_tls, read_only, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
-			    name = excluded.name, driver = excluded.driver, host = excluded.host,
+			    workspace_id = excluded.workspace_id, name = excluded.name, driver = excluded.driver, host = excluded.host,
 			    port = excluded.port, database = excluded.database, username = excluded.username,
 			    file_path = excluded.file_path, use_tls = excluded.use_tls,
 			    read_only = excluded.read_only, updated_at = excluded.updated_at`,
-			connection.ID, connection.Name, connection.Driver, connection.Host, connection.Port,
+			connection.ID, connection.WorkspaceID, connection.Name, connection.Driver, connection.Host, connection.Port,
 			connection.Database, connection.Username, connection.FilePath, connection.UseTLS,
 			connection.ReadOnly, now, now)
 		if err != nil {

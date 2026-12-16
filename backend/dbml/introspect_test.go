@@ -21,7 +21,7 @@ func TestARefusedDatabaseCarriesItsSentinel(t *testing.T) {
 	deps := dbml.Deps{Store: store, Credentials: credentials}
 
 	saved, err := deps.SaveConnection(t.Context(), dbml.NewConnection{
-		Name: "apagada", Driver: dbml.DriverPostgres,
+		WorkspaceID: "w1", Name: "apagada", Driver: dbml.DriverPostgres,
 		// Port 1 answers nothing on any machine this runs on.
 		Host: new("127.0.0.1"), Port: new(int64(1)), Database: new("app"),
 		Username: new("postgres"), Password: new("la-clave-secreta"),
@@ -70,7 +70,7 @@ func TestAConnectionWithNoStoredPasswordStillDials(t *testing.T) {
 
 	connection := sqliteAt(t, `CREATE TABLE t (id INTEGER PRIMARY KEY)`)
 	saved, err := deps.SaveConnection(t.Context(), dbml.NewConnection{
-		Name: "local", Driver: dbml.DriverSQLite, FilePath: connection.FilePath,
+		WorkspaceID: "w1", Name: "local", Driver: dbml.DriverSQLite, FilePath: connection.FilePath,
 	})
 	require.NoError(t, err)
 
@@ -94,7 +94,7 @@ func TestThePasswordIsReadForTheDialAndNothingElse(t *testing.T) {
 
 	connection := sqliteAt(t, `CREATE TABLE t (id INTEGER PRIMARY KEY)`)
 	saved, err := deps.SaveConnection(t.Context(), dbml.NewConnection{
-		Name: "local", Driver: dbml.DriverSQLite, FilePath: connection.FilePath,
+		WorkspaceID: "w1", Name: "local", Driver: dbml.DriverSQLite, FilePath: connection.FilePath,
 		Password: new("la-clave"),
 	})
 	require.NoError(t, err)

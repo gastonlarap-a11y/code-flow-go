@@ -477,7 +477,7 @@ and were never tabulated.
 | `dbml_save_positions`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | `project_id: string`<br>`rel_path: string`<br>`positions: Vec&lt;DbmlTablePosition&gt;` | `Result&lt;(), string&gt;` | State | `dbmlSavePositions` |
 | `dbml_clear_layout`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | `project_id: string`<br>`rel_path: string` | `Result&lt;(), string&gt;` | State | `dbmlClearLayout` |
 | `dbml_assist`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | `mode: string`<br>`dbml: string`<br>`instruction: string?`<br>`run_id: string?` | `Result&lt;string, string&gt;` | AI | `dbmlAssist` |
-| `dbml_list_connections`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | — | `Result&lt;Vec&lt;DbmlConnection&gt;, string&gt;` | State | `dbmlListConnections` |
+| `dbml_list_connections`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | `workspaceId: string` (since 4.4, DBML-023) | `Result&lt;Vec&lt;DbmlConnection&gt;, string&gt;` | State | `dbmlListConnections` |
 | `dbml_save_connection`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | `connection: NewDbmlConnection` | `Result&lt;DbmlConnection, string&gt;` | State, Keychain | `dbmlSaveConnection` |
 | `dbml_delete_connection`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | `connection_id: string` | `Result&lt;(), string&gt;` | State, Keychain | `dbmlDeleteConnection` |
 | `dbml_test_connection`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | `connection_id: string` | `Result&lt;(), string&gt;` | State, Keychain | `dbmlTestConnection` |

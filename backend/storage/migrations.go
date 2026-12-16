@@ -100,6 +100,8 @@ func Migrate(ctx context.Context, db *DB) error {
 		{"drop work items", dropWorkItems},
 		// New since the port: a connection the table browser may not write to (DBB-002).
 		{"db_connections read only", addReadOnlyToDBConnections},
+		// New since the port: a connection belongs to a workspace (15-dbml.md DBML-023).
+		{"db_connections workspace", addWorkspaceToDBConnections},
 	}
 
 	for _, step := range steps {
@@ -585,6 +587,31 @@ func addMessageToAgentRuns(ctx context.Context, tx *sql.Tx) error {
 // the person turns the mark off for the ones they mean to edit.
 func addReadOnlyToDBConnections(ctx context.Context, tx *sql.Tx) error {
 	return addColumn(ctx, tx, "db_connections", "read_only", "INTEGER NOT NULL DEFAULT 1")
+}
+
+// addWorkspaceToDBConnections gives every connection a workspace (DBML-023).
+//
+// Connections used to belong to the machine, so nothing says whose an existing one is: it goes to the
+// oldest workspace, by the app's own order, as the API client's collections did
+// (migrateAPITablesFinish), and the person moves it from its edit dialog. With no workspace yet the
+// rows keep a null one, which no workspace lists, and a later launch gives them one (STORE-006).
+// Nothing is deleted, and the password stays under `db-password:{id}`: the id does not change.
+func addWorkspaceToDBConnections(ctx context.Context, tx *sql.Tx) error {
+	if err := addColumn(ctx, tx, "db_connections", "workspace_id",
+		"TEXT REFERENCES workspaces(id) ON DELETE CASCADE"); err != nil {
+		return err
+	}
+	if exists, err := tableExists(ctx, tx, "db_connections"); err != nil || !exists {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+		UPDATE db_connections
+		   SET workspace_id = (SELECT id FROM workspaces ORDER BY sort_order, created_at LIMIT 1)
+		 WHERE workspace_id IS NULL`)
+	if err != nil {
+		return fmt.Errorf("give the connections a workspace: %w", err)
+	}
+	return nil
 }
 
 // addFetchOnOpenToProjects adds a project's own answer to "fetch when I am opened?" (GIT-056).

@@ -28,7 +28,8 @@ way DataGrip and DBeaver do it.
   reading its schema, the error scrub.
 - `backend/dbml/store.go`, `backend/storage/migrations.go` — the read-only mark (DBB-002).
 - `frontend/src/components/dbconn/`:
-  - `DbConnectionsView.tsx` — the tree, the tabs and the connection form;
+  - `DbConnectionsView.tsx` — the tree, the tabs and the empty panel (DBB-013);
+  - `ConnectionModal.tsx` — the connection dialog;
   - `DbExplorer.tsx`;
   - `TableGrid.tsx`;
   - `ResultTable.tsx`;
@@ -277,6 +278,30 @@ read from the database, or the command fails with `ErrUnknownName`.
 - ⌘C on one selected cell copies its value alone.
 - The text goes through `copyText`, because WKWebView refuses the clipboard without a live gesture.
 
+### DBB-013 A tree, tabs, and a dialog for the connection
+**Implementation**: `DbConnectionsView.tsx` (`BrowserTabs`) · `ConnectionModal.tsx` · `DbExplorer.tsx`
+**Behaviour**: the layout of DataGrip and DBeaver.
+- **Left: the tree** of the active workspace's connections (`15-dbml.md` DBML-023): connection →
+  schema → table.
+  - **Schemas start folded**, and each opens on its own. A server's catalogue is opened one schema
+    at a time; IRIS alone lists dozens.
+  - A connection with one schema shows its tables with no schema level.
+- **Right: the tabs.** A table and a SQL console each open in a tab of their own; opening a console
+  twice gives two tabs.
+  - **Nothing open:** an empty panel says to pick a table or open a console from the tree.
+  - **No connection saved:** the whole module is an empty state whose button creates one.
+  - **Another workspace's tabs** stay open, hidden, and come back with it.
+- **The connection in a dialog.** «New connection» and the pencil open `ConnectionModal` over the
+  browser; it never takes the tabs' place.
+  - **Save** stores it and closes.
+  - **Test** saves first (the password is looked up by id), tests, and stays open on the saved
+    connection.
+  - **Delete** asks first, and closes the connection's tabs.
+  - **Workspace** moves a saved connection to another workspace (DBML-023).
+- **Why it changed in 4.4.** The form used to take the right side, opened by itself when nothing
+  was saved and stayed open after a save. A console opened from the tree while it showed was
+  created but hidden behind it, so «Open a SQL console» looked as if it did nothing.
+
 ---
 
 ## Test coverage
@@ -333,6 +358,11 @@ read from the database, or the command fails with `ErrUnknownName`.
   - no edit controls on a read-only connection;
   - the note on a keyless table.
 - `frontend/src/components/dbconn/DbConnectionsView.test.tsx`:
+  - the empty panel, and a new connection created in a dialog that closes on save;
+  - a console opened right after a save shows its tab (the 4.3 defect, DBB-013);
+  - schemas start folded and open one at a time;
+  - Test saves first and keeps the dialog open; Delete asks; moving to another workspace;
+  - the active workspace's list, and another's tabs hidden, not closed, after a switch;
   - the tree reads a schema and opens a table in a tab;
   - IRIS is offered on port 1972, by namespace, with TLS off and disabled;
   - the read-only mark survives an edit.

@@ -8,11 +8,13 @@ vi.mock("../../lib/ipc/commands", () => ({ dbmlListConnections: vi.fn() }));
 
 const api = vi.mocked(await import("../../lib/ipc/commands"));
 const { DbConnectionPicker } = await import("./DbConnectionPicker");
+const { useWorkspaceStore } = await import("../../state/workspaceStore");
 
 const t = translate;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useWorkspaceStore.setState({ activeWorkspaceId: "w1" });
   HTMLElement.prototype.showPopover = () => {};
   HTMLElement.prototype.hidePopover = () => {};
 });
@@ -26,6 +28,7 @@ describe("DbConnectionPicker", () => {
     api.dbmlListConnections.mockResolvedValue([
       {
         id: "c1",
+        workspace_id: "w1",
         name: "Staging",
         driver: "postgres",
         host: "db",
@@ -43,6 +46,8 @@ describe("DbConnectionPicker", () => {
     render(<DbConnectionPicker onReady={onReady} onManage={vi.fn()} disabled={false} />);
 
     await vi.waitFor(() => expect(onReady).toHaveBeenCalledWith("c1"));
+    // The connections of the workspace the repository is in, not every one saved.
+    expect(api.dbmlListConnections).toHaveBeenCalledWith("w1");
   });
 
   it("sends the user to Tools when there is nothing to choose", async () => {

@@ -20,7 +20,8 @@
 - `frontend/src/components/dbml/` — `DbmlView.tsx`, `DbmlCanvas.tsx`, `DbmlViewportControls.tsx`,
   `NewDbmlModal.tsx`, `ExportDbmlModal.tsx`, `ImportDbmlModal.tsx`, `DbmlAiModal.tsx`,
   `DbConnectionPicker.tsx`
-- `frontend/src/components/dbconn/DbConnectionsView.tsx` — Tools → DB connections (`DBML-023`)
+- `frontend/src/components/dbconn/DbConnectionsView.tsx` — Tools → DB connections (`DBML-023`);
+  `ConnectionModal.tsx` and `connectionDraft.ts` — creating, editing and moving one
 - `backend/dbml/engines_iris.go`, `backend/irisodbc/` — InterSystems IRIS, written here rather than
   ported (`DBML-030`)
 - `frontend/src/components/editor/DbmlPreview.tsx` — the Editor's quick look, drawn by the same
@@ -49,8 +50,9 @@ table. One line each:
 - `dbml_save_positions` — stores positions, moving any table that already had one.
 - `dbml_clear_layout` — forgets one document's positions, so the auto-layout places all of it again.
 - `dbml_assist` — runs one of three AI modes over the document's text.
-- `dbml_list_connections` — the saved databases. Never carries a password.
-- `dbml_save_connection` — creates or updates one; a blank password leaves the stored one alone.
+- `dbml_list_connections` — one workspace's saved databases (`workspaceId`). Never carries a password.
+- `dbml_save_connection` — creates or updates one in the workspace it names (`workspace_id`, required;
+  another workspace's id moves it); a blank password leaves the stored one alone.
 - `dbml_delete_connection` — removes it, and the password with it.
 - `dbml_test_connection` — opens the connection and closes it.
 - `dbml_introspect_database` — reads the schema, as structured data rather than as DBML.
@@ -578,27 +580,46 @@ button is never disabled.
 
 ---
 
-### DBML-023 A connection is a thing on the machine, and reading is all it can do
+### DBML-023 A connection belongs to a workspace, and reading is all it can do
 **Implementation**: `Dbml/Introspectors/` · `backend/dbml/store.go` (`UpsertConnection`,
 `DeleteConnection`), `backend/dbml/commands.go` (`SaveConnection`, `DeleteConnection` — the
-ordering)
+ordering; `ForgetWorkspace`) · `backend/storage/migrations.go` (`addWorkspaceToDBConnections`) ·
+`backend/workspaces/commands.go` (`BeforeDeleteWorkspace`)
 **Behaviour**: Five engines can be read: PostgreSQL, SQL Server, MySQL/MariaDB, SQLite and — added
 here, with no C# original — InterSystems IRIS (`DBML-030`). A saved
 connection carries what is needed to reach one — driver, host, port, database, username, TLS, and
 `file_path` for the engine that is a file rather than a server.
 
 **Read-only, structurally.** No introspector issues DDL or DML; a schema designer that could write
-to the database a person pointed it at is a different and much more dangerous tool. Connections are
-scoped to neither a project nor a workspace: the same staging database is read from whichever folder
-happens to be open.
+to the database a person pointed it at is a different and much more dangerous tool.
+
+**A connection belongs to a workspace** (`db_connections.workspace_id`), as the API client's
+collections do: the repositories of one workspace talk to the same databases, and one client's
+connections stay out of another's list. Until 4.4 they belonged to the machine.
+- **Listing.** `dbml_list_connections` answers only the named workspace's.
+- **Saving.** `workspace_id` is required, and a blank one is refused (`ErrNoWorkspace`). An id that
+  is no workspace's is refused by the foreign key.
+- **Moving.** Saving a connection with another workspace's id moves it. The id does not change, so
+  its password, filed under `db-password:{id}`, goes with it untouched. The edit dialog offers it as
+  a «Workspace» choice, for a saved connection only and only when there is more than one workspace.
+- **Deleting the workspace.** The rows would go by cascade, but the passwords are in the OS
+  credential store, which the cascade does not reach. So `delete_workspace` first calls the hook
+  `BeforeDeleteWorkspace`, wired to `ForgetWorkspace`, which deletes each connection through
+  `DeleteConnection` (credential first, then row). If the hook fails, the workspace is not deleted.
+- **The connections from before.** Nothing says whose an existing one is. The
+  `db_connections workspace` migration step gives each the oldest workspace by the app's own order
+  (`sort_order, created_at`), as the API client's migration did, and the person moves it from its
+  dialog. With no workspace yet the row keeps a null one, which no workspace lists, and a later
+  launch gives it one (STORE-006). Nothing is deleted.
 
 **Where they are managed follows from that scope.** Defining, editing, testing and deleting a
-connection is its own module, **Tools → DB connections** (`dbconnections`, scope `app`), listed
-beside the API client with the other things that do not change when the selected repository does —
-and reachable with no workspace or project open. The schema importer only *chooses* one
+connection is its own module, **Tools → DB connections** (`dbconnections`, scope `workspace`),
+listed beside the API client; like it, it is there once a workspace is active, with or without a
+repository open. Creating and editing happen in a dialog over the browser (`ConnectionModal`,
+`26-db-browser.md` DBB-013). The schema importer only *chooses* one, among the active workspace's
 (`DbConnectionPicker`); its "Manage connections" button closes the dialog and opens that module, and
 with nothing saved it says so and offers the same button. (Until 3.10 the whole form lived inside
-the importer, which put a machine-wide list in a dialog of one repository's module.)
+the importer.)
 **The table browser is the other reader of a connection** (`26-db-browser.md`). The introspector
 above stays read-only. The browser, beside it in the same module, can write, but only to a
 connection without the read-only mark, and only after the person has seen the SQL (DBB-002,
@@ -988,6 +1009,10 @@ first-use note, and the TLS checkbox disabled.
 | `dbmlStore.test.ts` (18) | `frontend/src/state/dbmlStore.ts` | store, `lib/ipc/commands` mocked |
 | `backend/irisodbc/kit_internal_test.go` | `backend/irisodbc/` | scenario — a served archive: digest refused, only two names taken, no second download, one download for four callers, unsupported platform |
 | `backend/dbml/iris_internal_test.go` | `backend/dbml/engines_iris.go` | pure — the connection string, `;` refused, TLS refused, types, defaults, the IDKEY echo |
+| `backend/dbml/store_test.go`, `commands_test.go` (workspace) | `backend/dbml/store.go`, `commands.go` | scenario — a workspace lists only its own, a save with another workspace's id moves it, none or an unknown one is refused, `ForgetWorkspace` deletes only that workspace's passwords and rows, the list needs `workspaceId` |
+| `backend/workspaces/workspaces_test.go` (`BeforeDeleteWorkspace`) | `backend/workspaces/commands.go` | seam — the hook runs before the delete, and a failing one keeps the workspace |
+| `backend/storage/storage_test.go` (`…OldestWorkspace…`) | `backend/storage/migrations.go` | scenario — a connection from before stays null with no workspace and goes to the oldest on the next launch |
+| `DbConnectionsView.test.tsx`, `DbConnectionPicker.test.tsx` | `frontend/src/components/dbconn/`, `dbml/` | component — the active workspace's list, moving, the dialog |
 | `backend/dbml/iris_integration_test.go` | `backend/dbml/engines_iris.go` | integration — the real kit against IRIS, behind `CORAFLOW_DB_IT=1` and `CORAFLOW_DB_IT_IRIS_PORT`: composite keys and references in order, `CASCADE`, an identity, defaults, the IDKEY echo, a composite index |
 
 The view itself is not tested: the renderer's Vitest runs `environment: "node"` with no jsdom and no

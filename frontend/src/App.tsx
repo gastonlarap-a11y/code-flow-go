@@ -118,11 +118,11 @@ const MODULE_VIEWS: Record<ModuleId, () => ReactElement> = {
 const REPO_MODULES = modulesInScope("repo");
 /** Modules that aren't about a repository, so the "no project open" empty state must not swallow
  * them — but that do belong to a workspace. The API client owns the workspace's
- * collections/environments and is expected to be usable before any repo has been added to it. */
+ * collections/environments and is expected to be usable before any repo has been added to it; the
+ * database connections are the workspace's too (15-dbml.md DBML-023). */
 const WORKSPACE_MODULES = modulesInScope("workspace");
 /** Modules that follow nothing: Home renders before there is a workspace to belong to, which is
- * the state it is most useful in — it is where the "add a repository" buttons live. The database
- * connections are here too: they belong to the machine, not to a workspace or a repository. */
+ * the state it is most useful in — it is where the "add a repository" buttons live. */
 const APP_SCOPE_MODULES = modulesInScope("app");
 
 /**

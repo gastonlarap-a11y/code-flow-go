@@ -682,7 +682,13 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 	// worse message than "storage is down", so the alternative — registering handlers that all
 	// return the start-up error — is the better shape once there is a second phase to justify it.
 	if deps.DB != nil {
-		workspaces.Register(registry, workspaces.Deps{Store: workspaceStore, Paths: deps.Paths, AgentSeeds: agentSeeds()})
+		// A workspace's database connections keep their passwords in the credential store, which
+		// the delete's cascade cannot reach: they are removed first (15-dbml.md DBML-023).
+		connections := dbml.Deps{Store: dbml.NewStore(deps.DB, clock), Credentials: dbPasswords{store: credentials}}
+		workspaces.Register(registry, workspaces.Deps{
+			Store: workspaceStore, Paths: deps.Paths, AgentSeeds: agentSeeds(),
+			BeforeDeleteWorkspace: connections.ForgetWorkspace,
+		})
 		workspaces.RegisterSkills(registry, workspaces.SkillDeps{
 			Store:   workspaceStore,
 			Paths:   deps.Paths,

@@ -61,8 +61,8 @@ export interface AppModule {
    * - `code`: the repository's history and text — graph, changes, reviews, editor.
    * - `design`: documents that describe the code — schema, diagrams, code map. Still `repo`-scoped:
    *   they are files in the folder and change with it, which is why the heading names the project.
-   * - `tools`: what does not follow the selected repository — the API client (per workspace) and the
-   *   database connections (per machine).
+   * - `tools`: what does not follow the selected repository — the API client and the database
+   *   connections (both per workspace), and the agents (per machine).
    *
    * Home has none: it is one entry, and a heading over a single row names nothing the row does not.
    */
@@ -151,14 +151,14 @@ export const APP_MODULES = [
   // them at once (22-agent-terminals.md).
   { id: "agents", icon: LayoutPanelLeft, labelKey: "nav.module.agents", shortLabelKey: "nav.short.agents", scope: "app", group: "tools" },
   { id: "api", icon: Send, labelKey: "nav.module.api", shortLabelKey: "nav.module.api", scope: "workspace", group: "tools" },
-  // `app`, not `workspace`: a connection is a thing on this machine, read from whichever folder is
-  // open (03-storage.md, `db_connections`), so it needs neither a project nor a workspace.
+  // `workspace`, like the API client: a workspace's repositories talk to the same databases, and
+  // one client's connections stay out of another's (15-dbml.md DBML-023).
   {
     id: "dbconnections",
     icon: Database,
     labelKey: "nav.module.dbconnections",
     shortLabelKey: "nav.short.dbconnections",
-    scope: "app",
+    scope: "workspace",
     group: "tools",
   },
 ] as const satisfies readonly AppModule[];

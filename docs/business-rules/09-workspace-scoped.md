@@ -26,7 +26,9 @@ Full parameter/return signatures live in `01-ipc-surface.md`. One line each, in 
 - `default_clone_dir` — the default "Clone repository" target directory.
 - `create_workspace` — creates a workspace and seeds its two editable prompt overrides.
 - `list_workspaces` — every workspace, ordered by `sort_order, created_at`.
-- `delete_workspace` — deletes a workspace; cascades through FKs (WS-002).
+- `delete_workspace` — deletes a workspace; cascades through FKs (WS-002). New since the port: it
+  first removes the passwords of the workspace's database connections from the credential store,
+  which the cascade cannot reach (`15-dbml.md` DBML-023), and a failure there keeps the workspace.
 - `rename_workspace` — renames a workspace; blank is refused (WS-009).
 - `update_workspace_color`
 - `update_workspace_git_identity` — sets or clears (both nulls) the workspace's commit-identity override (WS-008).

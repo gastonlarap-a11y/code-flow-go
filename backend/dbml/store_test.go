@@ -201,7 +201,7 @@ func TestConnectionsRoundTripWithoutAPassword(t *testing.T) {
 	store, _ := newStore(t)
 
 	saved, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
-		Name: "staging", Driver: dbml.DriverPostgres,
+		WorkspaceID: "w1", Name: "staging", Driver: dbml.DriverPostgres,
 		Host: new("db.test"), Port: new(int64(5432)), Database: new("app"),
 		Username: new("readonly"), UseTLS: true,
 		Password: new("no-debería-viajar"),
@@ -219,7 +219,7 @@ func TestConnectionsRoundTripWithoutAPassword(t *testing.T) {
 	assert.NotContains(t, string(encoded), "password")
 	assert.NotContains(t, string(encoded), "no-debería-viajar")
 
-	listed, err := store.ListConnections(t.Context())
+	listed, err := store.ListConnections(t.Context(), "w1")
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	assert.Equal(t, saved.ID, listed[0].ID)
@@ -231,13 +231,13 @@ func TestTheReadOnlyMarkRoundTrips(t *testing.T) {
 	store, _ := newStore(t)
 
 	saved, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
-		Name: "prod", Driver: dbml.DriverPostgres, ReadOnly: true,
+		WorkspaceID: "w1", Name: "prod", Driver: dbml.DriverPostgres, ReadOnly: true,
 	})
 	require.NoError(t, err)
 	assert.True(t, saved.ReadOnly)
 
 	changed, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
-		ID: &saved.ID, Name: "prod", Driver: dbml.DriverPostgres, ReadOnly: false,
+		WorkspaceID: "w1", ID: &saved.ID, Name: "prod", Driver: dbml.DriverPostgres, ReadOnly: false,
 	})
 	require.NoError(t, err)
 	assert.False(t, changed.ReadOnly)
@@ -247,12 +247,12 @@ func TestUpdatingAConnectionKeepsItsIDAndCreationTime(t *testing.T) {
 	store, _ := newStore(t)
 
 	first, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
-		Name: "staging", Driver: dbml.DriverMySQL, Host: new("old.test"),
+		WorkspaceID: "w1", Name: "staging", Driver: dbml.DriverMySQL, Host: new("old.test"),
 	})
 	require.NoError(t, err)
 
 	second, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
-		ID: &first.ID, Name: "staging renamed", Driver: dbml.DriverMySQL, Host: new("new.test"),
+		WorkspaceID: "w1", ID: &first.ID, Name: "staging renamed", Driver: dbml.DriverMySQL, Host: new("new.test"),
 	})
 	require.NoError(t, err)
 
@@ -262,7 +262,7 @@ func TestUpdatingAConnectionKeepsItsIDAndCreationTime(t *testing.T) {
 	require.NotNil(t, second.Host)
 	assert.Equal(t, "new.test", *second.Host)
 
-	listed, err := store.ListConnections(t.Context())
+	listed, err := store.ListConnections(t.Context(), "w1")
 	require.NoError(t, err)
 	assert.Len(t, listed, 1, "an update, not a second row")
 }
@@ -273,12 +273,12 @@ func TestAnUnknownDriverIsRefused(t *testing.T) {
 	store, _ := newStore(t)
 
 	_, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
-		Name: "raro", Driver: "oracle",
+		WorkspaceID: "w1", Name: "raro", Driver: "oracle",
 	})
 	require.ErrorIs(t, err, dbml.ErrUnknownDriver)
 	assert.Contains(t, err.Error(), "oracle")
 
-	listed, err := store.ListConnections(t.Context())
+	listed, err := store.ListConnections(t.Context(), "w1")
 	require.NoError(t, err)
 	assert.Empty(t, listed, "nothing was written")
 }
@@ -297,7 +297,7 @@ func TestASQLiteConnectionCarriesAPathRatherThanAHost(t *testing.T) {
 	store, _ := newStore(t)
 
 	saved, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
-		Name: "local", Driver: dbml.DriverSQLite, FilePath: new("/data/app.db"),
+		WorkspaceID: "w1", Name: "local", Driver: dbml.DriverSQLite, FilePath: new("/data/app.db"),
 	})
 	require.NoError(t, err)
 
@@ -317,7 +317,7 @@ func TestGettingAConnectionThatIsNotThere(t *testing.T) {
 func TestAnEmptyConnectionListIsAnArrayNotNull(t *testing.T) {
 	store, _ := newStore(t)
 
-	listed, err := store.ListConnections(t.Context())
+	listed, err := store.ListConnections(t.Context(), "w1")
 	require.NoError(t, err)
 	assert.NotNil(t, listed)
 
@@ -326,23 +326,93 @@ func TestAnEmptyConnectionListIsAnArrayNotNull(t *testing.T) {
 	assert.Equal(t, "[]", string(encoded))
 }
 
-// Connections are scoped to neither a project nor a workspace: the same staging database is read
-// from whichever folder happens to be open.
-func TestConnectionsAreNotScopedToAnything(t *testing.T) {
+// DBML-023: a connection belongs to a workspace. Each workspace lists only its own, deleting a
+// project leaves it alone, and deleting its workspace takes it.
+func TestConnectionsBelongToAWorkspace(t *testing.T) {
 	store, db := newStore(t)
+	require.NoError(t, db.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO workspaces (id, name, created_at) VALUES ('w2', 'Other', 'now')`)
+		return err
+	}))
 
-	_, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
-		Name: "staging", Driver: dbml.DriverPostgres, Host: new("db.test"),
+	saved, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
+		WorkspaceID: "w1", Name: "staging", Driver: dbml.DriverPostgres, Host: new("db.test"),
 	})
 	require.NoError(t, err)
+	assert.Equal(t, "w1", saved.WorkspaceID)
+
+	other, err := store.ListConnections(t.Context(), "w2")
+	require.NoError(t, err)
+	assert.Empty(t, other, "another workspace does not see it")
 
 	// Deleting the project takes its layouts and leaves the connection alone.
 	require.NoError(t, db.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = 'p1'`)
 		return err
 	}))
-
-	listed, err := store.ListConnections(t.Context())
+	listed, err := store.ListConnections(t.Context(), "w1")
 	require.NoError(t, err)
 	assert.Len(t, listed, 1)
+
+	require.NoError(t, db.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM workspaces WHERE id = 'w1'`)
+		return err
+	}))
+	_, err = store.GetConnection(t.Context(), saved.ID)
+	assert.ErrorIs(t, err, dbml.ErrNotFound, "the workspace's delete took it")
+}
+
+// Saving a connection with another workspace's id moves it there, keeping its id — and with it the
+// password filed under that id.
+func TestSavingWithAnotherWorkspaceMovesTheConnection(t *testing.T) {
+	store, db := newStore(t)
+	require.NoError(t, db.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO workspaces (id, name, created_at) VALUES ('w2', 'Other', 'now')`)
+		return err
+	}))
+
+	saved, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
+		WorkspaceID: "w1", Name: "qa", Driver: dbml.DriverIRIS,
+	})
+	require.NoError(t, err)
+	moved, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
+		ID: &saved.ID, WorkspaceID: "w2", Name: "qa", Driver: dbml.DriverIRIS,
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, saved.ID, moved.ID)
+	assert.Equal(t, "w2", moved.WorkspaceID)
+	first, err := store.ListConnections(t.Context(), "w1")
+	require.NoError(t, err)
+	assert.Empty(t, first)
+	second, err := store.ListConnections(t.Context(), "w2")
+	require.NoError(t, err)
+	assert.Len(t, second, 1)
+}
+
+func TestAConnectionWithoutAnExistingWorkspaceIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		workspace string
+		want      error
+	}{
+		{name: "none", workspace: "", want: dbml.ErrNoWorkspace},
+		{name: "blank", workspace: "  ", want: dbml.ErrNoWorkspace},
+		{name: "one that is not there", workspace: "w-gone"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, _ := newStore(t)
+
+			_, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
+				WorkspaceID: tc.workspace, Name: "x", Driver: dbml.DriverPostgres,
+			})
+			require.Error(t, err)
+			if tc.want != nil {
+				assert.ErrorIs(t, err, tc.want)
+			}
+			listed, err := store.ListConnections(t.Context(), "w1")
+			require.NoError(t, err)
+			assert.Empty(t, listed, "nothing was written")
+		})
+	}
 }
