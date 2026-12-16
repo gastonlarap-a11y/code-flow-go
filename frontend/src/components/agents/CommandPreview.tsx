@@ -30,6 +30,7 @@ export function CommandPreview({
   effort = "",
   extraFolders = NO_FOLDERS,
   planMode = false,
+  autonomy = "",
   task,
 }: {
   cwd: string;
@@ -43,27 +44,29 @@ export function CommandPreview({
   extraFolders?: readonly ConsoleFolder[];
   /** The console's agent starts in plan mode (AGT-046). */
   planMode?: boolean;
+  /** How much its agent may do without asking (AGT-048); "" for the person's own configuration. */
+  autonomy?: string;
   task: string;
 }) {
   const t = useT();
   // Go writes the line whenever it is not the command as the preset has it: with the context, or
   // on a model or an effort, with folders of its own or in plan mode — which a console is started
   // on with or without the context.
-  const asked = withContext || model !== "" || effort !== "" || extraFolders.length > 0 || planMode;
+  const asked = withContext || model !== "" || effort !== "" || extraFolders.length > 0 || planMode || autonomy !== "";
   const foldersKey = extraFolders.map((f) => `${f.path}:${f.writable}`).join("|");
-  const key = `${cwd}\n${command}\n${workspaceId ?? ""}\n${withContext}\n${model}\n${effort}\n${foldersKey}\n${planMode}`;
+  const key = `${cwd}\n${command}\n${workspaceId ?? ""}\n${withContext}\n${model}\n${effort}\n${foldersKey}\n${planMode}\n${autonomy}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
   useEffect(() => {
     if (!asked) return;
     let alive = true;
-    planAgentCommand(cwd, command, workspaceId, { model, effort, repoContext: withContext, extraFolders, planMode })
+    planAgentCommand(cwd, command, workspaceId, { model, effort, repoContext: withContext, extraFolders, planMode, autonomy })
       .then((preview) => alive && setLoaded({ key, preview }))
       .catch((e: unknown) => alive && setLoaded({ key, error: String(e) }));
     return () => {
       alive = false;
     };
-  }, [cwd, command, workspaceId, withContext, model, effort, extraFolders, planMode, asked, key]);
+  }, [cwd, command, workspaceId, withContext, model, effort, extraFolders, planMode, autonomy, asked, key]);
 
   const current = asked && loaded?.key === key ? loaded : null;
   const base = current && "preview" in current ? current.preview.command : command;

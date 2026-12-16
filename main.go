@@ -71,6 +71,11 @@ func main() {
 		os.Exit(terminal.RunHook(os.Args[2:], os.Stdin, os.Stdout, git.FollowBaseForAgent))
 	}
 
+	// And for its status line (AGT-049): how full the conversation is, recorded the same way.
+	if len(os.Args) > 1 && os.Args[1] == terminal.StatusCommand {
+		os.Exit(terminal.RunStatus(os.Args[2:], os.Stdin))
+	}
+
 	paths := platform.DefaultPaths()
 	// 4.0.0 renamed the app and its data folder: the old folder moves before anything — the logs
 	// included — writes under the new one (BOOT-033). A refusal is reported by the storage stage.

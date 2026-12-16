@@ -311,7 +311,9 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 		// Held, not the workspace's list alone: a console opened with no workspace context still
 		// asks before it records or sends anything (AGT-039).
 		ask := protected.ClaudeRules(protected.Held(opts.Protected))
-		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir, extradirs.ClaudeDeny(opts.Folders), ask, opts.Folders); hookErr == nil {
+		// The status line is the console's only when nobody else draws one (AGT-049).
+		statusLine := r.claudeProjects != "" && !statusLineTaken(filepath.Dir(r.claudeProjects), opts.Cwd)
+		if hooked, hookErr := prepareHooks(opts.Command, r.hooks.executable, dir, extradirs.ClaudeDeny(opts.Folders), ask, opts.Folders, statusLine); hookErr == nil {
 			typed, hookDir = hooked, dir
 			// Names a folder, not a credential (SEC-007): it is how the tools an agent is handed
 			// find the console they were called from.

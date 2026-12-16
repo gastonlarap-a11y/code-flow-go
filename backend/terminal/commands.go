@@ -122,7 +122,12 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
-		command = withPlanMode(withEngine(registry.resumedIn(command, cwd, resumeSession), model, effort), planMode)
+		// How much its agent may do without asking (AGT-048); "" for the person's own configuration.
+		autonomy, err := bridge.ArgOr(p, "autonomy", "")
+		if err != nil {
+			return nil, err
+		}
+		command = withPlanMode(withAutonomy(withEngine(registry.resumedIn(command, cwd, resumeSession), model, effort), autonomy, planMode), planMode)
 
 		var extras ConsoleExtras
 		if (repoContext || len(own) > 0) && sources != nil && agentCLI(command) != "" {
@@ -164,7 +169,11 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 		if err != nil {
 			return nil, err
 		}
-		command = withPlanMode(withEngine(registry.resumed(command, cwd), model, effort), planMode)
+		autonomy, err := bridge.ArgOr(p, "autonomy", "")
+		if err != nil {
+			return nil, err
+		}
+		command = withPlanMode(withAutonomy(withEngine(registry.resumed(command, cwd), model, effort), autonomy, planMode), planMode)
 		// Without the context the line is still the one typed: the command on its model and effort.
 		// On for a caller that does not say — every one written before there was anything to preview
 		// without it.
@@ -224,6 +233,33 @@ func Register(r *bridge.Registry, registry *Registry, sources ContextSource) {
 	// Every running session, so a reloaded renderer can reconcile with what is still alive.
 	r.Add("list_terminals", func(context.Context, bridge.Params) (any, error) {
 		return registry.List(), nil
+	})
+
+	// New since the port (AGT-051): a folder's past Claude conversations, to resume one.
+	r.Add("list_agent_conversations", func(_ context.Context, p bridge.Params) (any, error) {
+		cwd, err := bridge.Arg[string](p, "cwd")
+		if err != nil {
+			return nil, err
+		}
+		return Conversations(registry.claudeProjects, cwd), nil
+	})
+
+	// New since the port (AGT-052): an image pasted into a console's composer, kept as a file its
+	// agent is handed the path of.
+	r.Add("save_agent_attachment", func(_ context.Context, p bridge.Params) (any, error) {
+		id, err := bridge.Arg[string](p, "id")
+		if err != nil {
+			return nil, err
+		}
+		data, err := bridge.Arg[string](p, "data")
+		if err != nil {
+			return nil, err
+		}
+		ext, err := bridge.Arg[string](p, "ext")
+		if err != nil {
+			return nil, err
+		}
+		return registry.SaveAttachment(id, data, strings.ToLower(ext))
 	})
 
 	// Closing an id that is not there is a no-op, not an error.

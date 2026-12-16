@@ -5,6 +5,7 @@ import type {
   ProjectFetchOnOpen,
   ActivityLogEntry,
   AgentCommandPreview,
+  AgentConversation,
   AgentTask,
   AgentContender,
   AgentLaunchTemplate,
@@ -412,6 +413,8 @@ export interface OpenAgentTerminalOptions {
   extraFolders?: readonly { path: string; writable: boolean }[];
   /** Start its agent in plan mode, for a command that has a flag for it (AGT-046). */
   planMode?: boolean;
+  /** How much its agent may do without asking (AGT-048); absent for the person's own configuration. */
+  autonomy?: string;
 }
 
 /** A session that runs a command, with the shell integration on request (AGT-006). */
@@ -431,6 +434,7 @@ export const openAgentTerminal = (opts: OpenAgentTerminalOptions) =>
     resume_session: opts.resumeSession ?? "",
     extra_folders: opts.extraFolders ?? [],
     plan_mode: opts.planMode ?? false,
+    autonomy: opts.autonomy ?? "",
   });
 
 /**
@@ -448,12 +452,14 @@ export const planAgentCommand = (
     repoContext = true,
     extraFolders = [],
     planMode = false,
+    autonomy = "",
   }: {
     model?: string;
     effort?: string;
     repoContext?: boolean;
     extraFolders?: readonly { path: string; writable: boolean }[];
     planMode?: boolean;
+    autonomy?: string;
   } = {},
 ) =>
   invoke<AgentCommandPreview>("plan_agent_command", {
@@ -465,7 +471,15 @@ export const planAgentCommand = (
     repo_context: repoContext,
     extra_folders: extraFolders,
     plan_mode: planMode,
+    autonomy,
   });
+
+/** A folder's past Claude conversations, the latest first (AGT-051). */
+export const listAgentConversations = (cwd: string) => invoke<AgentConversation[]>("list_agent_conversations", { cwd });
+
+/** Keeps a pasted image in an agent console's folder, and answers its path (AGT-052). */
+export const saveAgentAttachment = (id: string, data: string, ext: string) =>
+  invoke<string>("save_agent_attachment", { id, data, ext });
 
 /**
  * Runs the project's verification command in the worktree of `branch` and reads its changes

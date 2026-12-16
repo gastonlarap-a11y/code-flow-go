@@ -297,7 +297,8 @@ would put a second renderer beside the WebView on each OS.
 **Implementation**: `frontend/src/lib/agents/blocks.ts`
 **Behaviour**: with shell integration, each command is a block from OSC 133 C to D: a 2 px bar on
 the left edge, green for exit 0 and red otherwise. `Mod+↑/↓` jumps between blocks, `Mod+F`
-searches, a right-click copies the block's output.
+searches, a right-click opens the block's menu: copy its output, and — in a console that is not an
+agent's — send it to an agent or ask one to fix a failed command (AGT-055).
 **Not done**: collapsing a block — xterm cannot hide lines of its buffer.
 
 ### AGT-017 Where a worktree starts and where it is merged
@@ -1689,3 +1690,177 @@ makes its workspace the active one first. "Start all" starts the stopped console
 **Why**: with every workspace's consoles in one list, a console of one workspace read as working in
 another. Nothing was handed across: each console gets its own workspace's context, which
 `backend/app/workspaceisolation_internal_test.go` holds.
+
+## What Warp's agents have, here (AGT-048 … AGT-057)
+
+New in 4.2.0. Compared with Warp's agent mode (docs.warp.dev/agents, read 2026-12-15), a console
+lacked a place to write a prompt, a queue, a way to hand it code or a failure, how full its context
+is, its past conversations, a choice of how much it may do alone and the controls of a turn. Each is
+below. Left out: sharing a session (a network service), cloud agents (paid), and folding a block
+(AGT-016).
+
+### AGT-048 How much a console's agent may do without asking
+**Implementation**: `backend/terminal/autonomy.go` (`withAutonomy`) · `backend/terminal/commands.go`
+(`open_agent_terminal`, `plan_agent_command`: `autonomy`) · `frontend/src/lib/agents/autonomy.ts` ·
+`frontend/src/components/agents/NewAgentDialog.tsx` (*Permissions*) · `frontend/src/state/agentsStore.ts`
+**Behaviour**: *New agent* has a *Permissions* choice. Absent — "As your CLI is configured", the
+default — types nothing. Otherwise the flags go right after the program's name, before plan mode's
+(AGT-046), and are kept with the console (`autonomy` in `agents_layout`): every start of it is at that
+level again.
+
+| Level | Claude Code | Codex | agy |
+|---|---|---|---|
+| `ask` — Careful | `--permission-mode default` | `--sandbox read-only --ask-for-approval on-request` | not offered |
+| `edits` — Normal | `--permission-mode acceptEdits` | `--sandbox workspace-write --ask-for-approval on-request` | `--mode accept-edits` |
+| `free` — No questions | `--dangerously-skip-permissions` | not offered | not offered |
+
+- **With plan mode**: `ask` and `edits` are left to plan mode, which the agent leaves itself once its
+  plan is approved; `free` becomes `--permission-mode plan --allow-dangerously-skip-permissions`, so
+  skipping stays available beside the plan.
+- **What the command says wins**: a command that names its permissions (`--permission-mode`, a skip
+  flag; Codex's `-s`/`-a`/`--full-auto`/bypass; agy's `--mode`) is left as written.
+- **Why `free` only for Claude**: a workspace's protected commands (AGT-030), committing and pushing
+  (AGT-039) reach Claude as `permissions.ask` rules, which hold in every mode, the skipping one
+  included (`protected.ClaudeRules`). They reach Codex only as words; whether agy's `ask` rules hold
+  once it skips permissions was not measured.
+- Codex takes the flags before a subcommand: `codex --sandbox read-only --ask-for-approval on-request
+  resume --help` parsed (0.177.4).
+
+### AGT-049 How full a Claude console's context is
+**Implementation**: `backend/terminal/statusline.go` (`RunStatus`, `readStatus`, `statusLineTaken`) ·
+`backend/terminal/hooks.go` (`hookSettings`: `statusLine`) · `backend/terminal/state.go` (`Context`) ·
+`main.go` (`--agent-status`) · `frontend/src/components/agents/AgentPrompt.tsx` (`ContextMeter`)
+**Behaviour**: the settings a Claude console starts with (AGT-021) also name this binary as Claude
+Code's status line: `CoraFlow --agent-status <session folder>`. Claude runs it after each message
+with the conversation's state on stdin; it records `context_window.context_window_size`,
+`used_percentage`, the tokens of `current_usage` and the `model` as an event of the session's folder
+(`CoraFlowStatus`) — only when they changed — prints nothing and exits 0. The status carries it as
+`context` (null until reported, and again once the agent ends); the bar draws a short meter and its
+percentage, amber from 65 %, red from 85 %, the counts and the model in its tooltip.
+**Measured** (2026-12-15, Claude Code 2.1.348, in a pty, before any message): `context_window` came
+with `context_window_size: 1000000` for Opus 5.5 and `used_percentage: null`. The person's own
+transcripts hold requests well past 200 000 tokens on that model, so the window cannot be guessed
+from the model's name — which is why the status line, and not the transcript, is read.
+**Edge cases**:
+- **Someone else's status line**: `--settings` would replace it. When the person's
+  `~/.claude/settings.json`, the project's `.claude/settings.json` or `.claude/settings.local.json`
+  name a `statusLine`, the console does not, and shows no meter.
+- Codex and agy report nothing of the kind: no meter.
+- A status line never fails Claude: anything unreadable answers 0 and records nothing.
+
+### AGT-050 The permission mode the agent is in
+**Implementation**: `backend/terminal/hooks.go` (`hookEvent.PermissionMode`) ·
+`backend/terminal/state.go` · `frontend/src/components/agents/AgentPrompt.tsx`
+**Behaviour**: every Claude Code hook carries `permission_mode` (measured, 2.1.348); the status keeps
+the last one as `permission_mode` ("" once the agent ends). The bar's *Mode* button names it —
+Asks, Accepts edits, Plan, Auto, No questions; another value as reported — and a click writes
+Shift+Tab, which Claude cycles its modes with.
+**Edge cases**: no hook fires on a mode change, and the status line's input carries no mode
+(measured, 2.1.348) — so after a click the button reads just *Mode* until a turn starts or an event
+reports a different one, rather than keep naming the mode it left. Claude itself may switch model
+with the mode (Haiku shows Sonnet in plan mode, measured): the meter names what its status line
+reports.
+
+### AGT-051 A folder's past conversations
+**Implementation**: `backend/terminal/conversations.go` (`Conversations`) · `list_agent_conversations`
+· `frontend/src/components/agents/ConversationsDialog.tsx` · `frontend/src/state/agentsStore.ts`
+(`resumeIn`, `start(key, opening)`)
+**Behaviour**: the bar of a Claude console opens its folder's conversations: each transcript under
+`~/.claude/projects/<folder>/` (the folder named as in AGT-043, for the path as written and as it
+resolves), the latest first, at most 200. Its title is Claude's last `aiTitle`, or else the first
+thing the person asked; a line shows that first prompt, how many prompts and when it was last
+written. A search filters by title and first prompt. A transcript with no prompt of the person's —
+only `isMeta` records, tool results, a command's own output — is left out; a record longer than
+4 MB is skipped, not the file.
+- **Open here**: the console is stopped and started again with `<its command> --resume <id>`, and
+  the id becomes its `agentSession`, so its next restarts go back to it (AGT-043). An id that is not
+  8–64 letters, digits and dashes is refused before anything stops.
+- **New console**: a console beside it, the same preset, folder, agent, model, folders and
+  permissions, opened on `--resume <id>`.
+
+### AGT-052 An image pasted into the composer
+**Implementation**: `backend/terminal/attachments.go` (`SaveAttachment`) · `save_agent_attachment` ·
+`frontend/src/components/agents/AgentPrompt.tsx` (`onPaste`)
+**Behaviour**: an image pasted into the composer is written, 0600, as
+`<session folder>/attachments/<time>.<ext>` and shown as a chip; it is sent with the prompt and
+removed with the console's folder when the session ends. Only a live agent console's, PNG, JPEG,
+GIF or WebP, at most 20 MB.
+**Measured** (2026-12-15, Claude Code 2.1.348, the prompt recorded and blocked by a
+`UserPromptSubmit` hook, nothing sent to the model): an image's path pasted on its own became
+`[Image #1]`; the same path inside a longer paste stayed text. So each image goes as a paste of its
+own (AGT-053).
+
+### AGT-053 The composer
+**Implementation**: `frontend/src/lib/agents/composer.ts` (`promptInput`, `mentionAt`, `matchFiles`) ·
+`frontend/src/state/agentComposerStore.ts` · `frontend/src/components/agents/AgentPrompt.tsx`
+**Behaviour**: under every running console of Claude, Codex, agy or opencode — not a shell's — a
+text box: Enter sends, Shift+Enter is a new line, ⌘/Ctrl+Enter sends too. What is sent is written
+to the console as a bracketed paste of the text, a paste of each image's path, then Enter, in one
+write. `@` opens the repository's files (`list_repo_files` of the console's folder, read once):
+a name starting with what was typed, then a path holding it, then one with its letters in order;
+↑↓ choose, Enter or Tab complete it as `@path `. A console linked with *mirror typing* (AGT-014)
+sends to every linked one, and the placeholder says so. Typing straight into the terminal still works.
+**Measured** (2026-12-15, Claude Code 2.1.348, the prompt recorded and blocked by a hook): a paste
+and Enter in one write arrived whole, line breaks included; so did a paste and Enter 50 ms apart; a
+40-line paste arrived whole, folded by Claude into a `<pasted_content>` block; `@go.mod` arrived as
+written, also as the prompt's last word.
+**Edge cases**: the end-of-paste marker is removed from the text, so nothing inside can end the
+paste early and be typed as keys; Windows line ends become `\n`.
+
+### AGT-054 The agent bar
+**Implementation**: `frontend/src/lib/agents/composer.ts` (`barActions`, `BAR_MODELS`) ·
+`frontend/src/components/agents/AgentPrompt.tsx`
+**Behaviour**: above the composer:
+
+| CLI | Buttons |
+|---|---|
+| Claude Code | Stop the turn (Esc) · /compact · New conversation (`/clear`) · Mode (AGT-050) · Model (`/model opus\|sonnet\|haiku\|fable`) · Past conversations (AGT-051) · Saved prompts · the context meter (AGT-049) |
+| Codex | Stop the turn (Esc) · /compact · New conversation (`/new`) · Saved prompts |
+| agy, opencode | Stop the turn (Esc) · Saved prompts |
+
+Stop and Mode write their keys at once; /compact and a new conversation go like a prompt — queued
+behind a turn under way (AGT-056) — and are kept out of the history.
+
+### AGT-055 Handing something to an agent
+**Implementation**: `frontend/src/state/agentComposerStore.ts` (`agentTarget`, `sendToAgent`) ·
+`frontend/src/components/editor/EditorPane.tsx` (`cf-send-to-agent`) ·
+`frontend/src/components/git/ChangesPanel.tsx` (`sendDiff`) · `frontend/src/components/agents/AgentTerminal.tsx`
+**Behaviour**: four places send to an agent console:
+- the editor's right-click *Send to agent*: the selection as `path:start-end` and a fenced block in
+  the file's language, or, with nothing selected, `@path`;
+- a Changes row's *Send the changes to an agent*: the file's diff, as a fenced `diff`;
+- a block of a shell console (AGT-016): *Send the output to an agent* — `$ command` and its last
+  200 lines, fenced — and, when it failed, *Ask an agent to fix it*: the same, after a request
+  naming the command and its exit code, **sent at once** (queued behind a turn).
+
+The console is the focused one when it is a running agent console of the workspace in view,
+otherwise the last such one; the agents view opens on it. Everything but the fix lands in its
+draft, after what is there, for the person to finish. With no agent console running, the new-console
+dialog opens on the active project with the text as its opening task (AGT-020).
+
+### AGT-056 Prompts wait for the turn to end
+**Implementation**: `frontend/src/state/agentComposerStore.ts` (`submit`, `drain`, `followQueues`) ·
+`frontend/src/lib/agents/composer.ts` (`inTurn`, `readyForPrompt`)
+**Behaviour**: a prompt sent while the console is `running`, or while others wait, joins the
+console's queue instead, shown above the composer, each with *Send now* and *Remove*. When a status
+arrives — subscribed at start-up, whichever view is open — a console whose agent is `waiting_input`
+or `idle` sends its oldest waiting prompt; the next waits for the turn that one starts. Not while it
+is in `attention`: a permission or a question is the person's to answer first. A console that stops
+drops its queue. The queue is not stored.
+**Why ours and not the CLI's**: Claude Code takes text typed during a turn and may hand it to the
+agent mid-turn; a queue that waits for the turn's end means the same thing for every CLI.
+
+### AGT-057 What was sent before, and saved prompts
+**Implementation**: `frontend/src/state/agentComposerStore.ts` (`HISTORY_SETTING`,
+`SAVED_PROMPTS_SETTING`) · `frontend/src/lib/agents/composer.ts` (`remember`)
+**Behaviour**: every prompt sent — not a slash command — is remembered across consoles, the latest
+first, each once, at most 100 (`agents_prompt_history`). ↑ in an empty composer brings back the last;
+↑/↓ walk the rest. The bar's *Saved prompts* lists the person's saved ones (`agents_saved_prompts`):
+a click adds one to the draft; *Save this prompt* keeps the draft; *Remove a saved prompt…* lists
+them to remove one. A setting that cannot be read is started over, not refused.
+
+**Test coverage**: `agentbar_internal_test.go` (AGT-048 … AGT-052) · `composer.test.ts` ·
+`agentComposerStore.test.ts` · `AgentPrompt.test.tsx` · `agentsStore.test.ts` (autonomy, `resumeIn`) ·
+`agents.test.ts` (autonomy round-trip).
+**Not verified**: Windows, where the status line's command is double-quoted like the hooks'.
+

@@ -41,6 +41,7 @@ import { useUpdateStore, CHECK_INTERVAL_MS } from "./state/updateStore";
 import { useNavigationStore } from "./state/navigationStore";
 import { useTerminalStore } from "./state/terminalStore";
 import { useAgentsStore } from "./state/agentsStore";
+import { followQueues, useAgentComposerStore } from "./state/agentComposerStore";
 import { useAgentTasksStore } from "./state/agentTasksStore";
 import { useShortcutsStore } from "./state/shortcutsStore";
 import { useDensityStore } from "./state/densityStore";
@@ -294,6 +295,10 @@ export default function App() {
       .getState()
       .init()
       .catch(() => {});
+    // A prompt queued for a console is sent when its turn ends, whichever view is open (AGT-056).
+    followQueues();
+    // Losing the saved prompts costs the menu that lists them, nothing else.
+    useAgentComposerStore.getState().load().catch(() => {});
   }, []);
 
   // The tasks are loaded with the workspace, not with the board: an agent that calls its task done

@@ -180,6 +180,13 @@ describe("what a console keeps of its own (AGT-043, AGT-044)", () => {
     expect(read({}).planMode).toBeUndefined();
   });
 
+  it("round-trips its permissions, and only a level it knows (AGT-048)", () => {
+    expect(read({ autonomy: "free" }).autonomy).toBe("free");
+    expect(read({ autonomy: "edits" }).autonomy).toBe("edits");
+    expect(read({ autonomy: "yolo" }).autonomy).toBeUndefined();
+    expect(read({}).autonomy).toBeUndefined();
+  });
+
   it("drops what is malformed, and a save from before has neither", () => {
     const saved = read({ agentSession: 7, extraFolders: [{ path: "" }, "x", { path: "/a" }, { path: "/a", writable: true }] });
     expect(saved.agentSession).toBeUndefined();

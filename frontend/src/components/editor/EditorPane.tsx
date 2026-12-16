@@ -1,3 +1,5 @@
+import { sendToAgent } from "../../state/agentComposerStore";
+import { fenced } from "../../lib/agents/composer";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLatestRef } from "../../lib/ui/useLatestRef";
 import { lazyRetry } from "../../lib/lazyRetry";
@@ -241,6 +243,7 @@ export function EditorPane({
   // Monaco's mouse handler is registered once, at mount; a ref is how it sees the *current*
   // file rather than whichever one was open when it was wired up.
   const activeAbsolutePathRef = useLatestRef<string | null>(activeAbsolutePath);
+  const activePathRef = useLatestRef<string | null>(activePath);
   const pausedFrame = useDebugStore((s) => (s.status === "paused" ? s.frames[s.selectedFrame] : undefined));
 
   // Same "unstaged wins, else staged" priority as the file tree's own indicator, so the
@@ -408,6 +411,25 @@ export function EditorPane({
       contextMenuOrder: 4,
       keybindings: [monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyMod.Shift | monacoInstance.KeyCode.KeyC],
       run: () => captureRef.current(),
+    });
+    // Hands the selection — or, with none, the file — to an agent console's composer (AGT-055).
+    editorInstance.addAction({
+      id: "cf-send-to-agent",
+      label: tRef.current("agents.sendToAgent"),
+      contextMenuGroupId: "9_cutcopypaste",
+      contextMenuOrder: 5,
+      run: () => {
+        const model = editorInstance.getModel();
+        const selection = editorInstance.getSelection();
+        const path = activePathRef.current;
+        if (!model || !selection || !path) return;
+        const code = selection.isEmpty() ? "" : model.getValueInRange(selection);
+        sendToAgent(
+          code.trim()
+            ? `${path}:${selection.startLineNumber}-${selection.endLineNumber}\n${fenced(code, model.getLanguageId())}`
+            : `@${path}`,
+        );
+      },
     });
     // Clicking the gutter toggles a breakpoint — the only way anyone expects to set one.
     editorInstance.onMouseDown((event) => {

@@ -1,3 +1,5 @@
+import { sendToAgent } from "../../state/agentComposerStore";
+import { diffText, fenced } from "../../lib/agents/composer";
 import { useMemo, useState } from "react";
 import {
   Clock,
@@ -14,6 +16,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Bot,
 } from "lucide-react";
 import { useRepoStore } from "../../state/repoStore";
 import { useLayoutStore } from "../../state/layoutStore";
@@ -199,6 +202,13 @@ export function ChangesPanel() {
     return pool.filter((f) => wanted.has(f.new_path ?? f.old_path ?? ""));
   }, [selection, stagedDiff, workingDiff]);
 
+  // A file's changes, to an agent console's composer (AGT-055).
+  const sendDiff = (displayPath: string, staged: boolean) => {
+    const wanted = new Set(pathspecsOf(displayPath));
+    const files = (staged ? stagedDiff : workingDiff).filter((f) => wanted.has(f.new_path ?? f.old_path ?? ""));
+    if (files.length > 0) sendToAgent(fenced(diffText(files), "diff"));
+  };
+
   // Open the file in the app's own Editor tab (at the first changed line) instead of handing it
   // to the OS default app — the point is to inspect the change in place, not to leave the app.
   const openFile = (displayPath: string, staged: boolean) => {
@@ -250,6 +260,7 @@ export function ChangesPanel() {
 
   const buildStagedActions = (entry: FileStatusEntry): FileAction[] => [
     { icon: Code2, labelKey: "changes.openInEditor", onClick: () => openFile(entry.path, true) },
+    { icon: Bot, labelKey: "agents.sendDiffToAgent", onClick: () => sendDiff(entry.path, true) },
     {
       icon: Minus,
       labelKey: "changes.unstage",
@@ -260,6 +271,7 @@ export function ChangesPanel() {
 
   const buildUnstagedActions = (entry: FileStatusEntry): FileAction[] => [
     { icon: Code2, labelKey: "changes.openInEditor", onClick: () => openFile(entry.path, false) },
+    { icon: Bot, labelKey: "agents.sendDiffToAgent", onClick: () => sendDiff(entry.path, false) },
     {
       icon: Plus,
       labelKey: "changes.stage",

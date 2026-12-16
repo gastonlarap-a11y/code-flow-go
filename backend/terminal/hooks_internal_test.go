@@ -243,7 +243,7 @@ func TestHookEventsAreReadInTheOrderTheyHappened(t *testing.T) {
 func TestPrepareHooksWritesTheSettingsAndHandsThemOver(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "session")
 
-	command, err := prepareHooks("claude --model opus 'fix it'", "/Applications/Code Flow/CoraFlow", dir, nil, nil, nil)
+	command, err := prepareHooks("claude --model opus 'fix it'", "/Applications/Code Flow/CoraFlow", dir, nil, nil, nil, false)
 	require.NoError(t, err)
 	settingsPath := filepath.Join(dir, hookSettingsFile)
 	assert.Equal(t, "claude --settings "+shellQuote(settingsPath)+" --model opus 'fix it'", command)
@@ -287,7 +287,7 @@ func TestPrepareHooksCarriesTheDenyRules(t *testing.T) {
 	// AGT-030: the workspace's protected commands ride beside them, as rules the person is asked about.
 	ask := []string{"Bash(terraform apply *)"}
 
-	_, err := prepareHooks("claude", "/Applications/Code Flow/CoraFlow", dir, deny, ask, nil)
+	_, err := prepareHooks("claude", "/Applications/Code Flow/CoraFlow", dir, deny, ask, nil, false)
 	require.NoError(t, err)
 
 	raw, err := os.ReadFile(filepath.Join(dir, hookSettingsFile))
@@ -366,7 +366,7 @@ func TestAClaudeConsolesFoldersGoInItsSettings(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, plan.Command, "--add-dir '/work/docs'")
 
-		command, err := prepareHooks(plan.Command, "/app/CoraFlow", dir, nil, nil, folders)
+		command, err := prepareHooks(plan.Command, "/app/CoraFlow", dir, nil, nil, folders, false)
 		require.NoError(t, err)
 		assert.Equal(t, "claude --settings '"+filepath.Join(dir, hookSettingsFile)+
 			"' --append-system-prompt-file '/a/instr.md' --plugin-dir '/a/skills' --continue", command)
@@ -378,7 +378,7 @@ func TestAClaudeConsolesFoldersGoInItsSettings(t *testing.T) {
 		plan, err := planContext("claude --settings mine.json", nil, "", ConsoleExtras{Folders: folders})
 		require.NoError(t, err)
 
-		command, err := prepareHooks(plan.Command, "/app/CoraFlow", dir, nil, nil, folders)
+		command, err := prepareHooks(plan.Command, "/app/CoraFlow", dir, nil, nil, folders, false)
 		require.NoError(t, err)
 		assert.Equal(t, plan.Command, command)
 		assert.Contains(t, command, `--add-dir '/work/docs' '/work/it'\''s notes'`)
@@ -387,7 +387,7 @@ func TestAClaudeConsolesFoldersGoInItsSettings(t *testing.T) {
 
 	t.Run("folders that were never on the line are not named", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "s1")
-		command, err := prepareHooks("claude", "/app/CoraFlow", dir, nil, nil, folders)
+		command, err := prepareHooks("claude", "/app/CoraFlow", dir, nil, nil, folders, false)
 		require.NoError(t, err)
 		assert.NotContains(t, command, "--add-dir")
 		assert.Empty(t, read(t, dir))
@@ -395,7 +395,7 @@ func TestAClaudeConsolesFoldersGoInItsSettings(t *testing.T) {
 
 	t.Run("no folders, no entry", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "s1")
-		_, err := prepareHooks("claude", "/app/CoraFlow", dir, nil, nil, nil)
+		_, err := prepareHooks("claude", "/app/CoraFlow", dir, nil, nil, nil, false)
 		require.NoError(t, err)
 		raw, err := os.ReadFile(filepath.Join(dir, hookSettingsFile))
 		require.NoError(t, err)

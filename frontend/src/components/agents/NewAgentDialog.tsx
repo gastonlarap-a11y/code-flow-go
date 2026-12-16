@@ -10,6 +10,7 @@ import { useT } from "../../state/languageStore";
 import { isValidWorktreeName, worktreeNameFor } from "../../lib/agents/status";
 import { branchChoices, type BranchChoices } from "../../lib/agents/branches";
 import { acceptsInitialTask, CONTEXT_HINT, contextCliOf, takesPlanMode } from "../../lib/agents/context";
+import { autonomyLevels, type Autonomy } from "../../lib/agents/autonomy";
 import { agentLabel, useWorkspaceAgents } from "../../lib/agents/useWorkspaceAgents";
 import { listBranches, listContextFolders, pickFolder } from "../../lib/ipc/commands";
 import type { ConsoleFolder } from "../../lib/agents/persist";
@@ -115,6 +116,11 @@ export function NewAgentDialog({
   // The agent starts by proposing a plan, not by changing things (AGT-046): on unless unchecked.
   const [planMode, setPlanMode] = useState(true);
   const offersPlanMode = !!preset && takesPlanMode(preset.command);
+  // How much the agent may do without asking (AGT-048): its CLI's levels, the person's own
+  // configuration until one is picked. A level the next preset is not offered falls back to it.
+  const [autonomyChoice, setAutonomy] = useState<Autonomy | "">("");
+  const levels = preset ? autonomyLevels(preset.command) : [];
+  const autonomy = autonomyChoice && levels.includes(autonomyChoice) ? autonomyChoice : "";
   const [task, setTask] = useState(initialTask ?? "");
   const takesTask = !!preset && acceptsInitialTask(preset.command);
   const [pending, setPending] = useState(false);
@@ -172,6 +178,7 @@ export function NewAgentDialog({
         initialTask: takesTask ? task : undefined,
         extraFolders: contextCli ? extraFolders : undefined,
         planMode: offersPlanMode && planMode,
+        ...(autonomy ? { autonomy } : {}),
       });
       onClose();
     } catch (e) {
@@ -331,6 +338,23 @@ export function NewAgentDialog({
             <span className="text-badge text-[var(--cf-text-muted)]">{t("agents.planModeHint")}</span>
           </div>
         )}
+        {levels.length > 0 && (
+          <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
+            {t("agents.autonomy")}
+            <Select
+              value={autonomy}
+              onChange={(value) => setAutonomy(value as Autonomy | "")} // the options below are exactly these values
+              ariaLabel={t("agents.autonomy")}
+              options={[
+                { value: "", label: t("agents.autonomyOwn") },
+                ...levels.map((level) => ({ value: level, label: t(`agents.autonomy_${level}`) })),
+              ]}
+            />
+            <span className={autonomy === "free" ? "text-badge text-[var(--cf-warning)]" : "text-badge"}>
+              {t(autonomy ? `agents.autonomyHint_${autonomy}` : "agents.autonomyOwnHint")}
+            </span>
+          </label>
+        )}
         {takesTask && (
           <label className="flex flex-col gap-1 text-ui text-[var(--cf-text-muted)]">
             {t("agents.initialTask")}
@@ -359,6 +383,7 @@ export function NewAgentDialog({
             effort={effort}
             {...(contextCli ? { extraFolders } : {})}
             planMode={offersPlanMode && planMode}
+            autonomy={autonomy}
             task={takesTask ? task : ""}
           />
         )}

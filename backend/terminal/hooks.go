@@ -64,6 +64,11 @@ type hookEvent struct {
 	// Note is what the agent said when it declared something about itself (AGT-022): the summary
 	// of a finished task, the question it needs answered, the message it wants seen.
 	Note string `json:"note,omitempty"`
+	// PermissionMode is the mode the agent is in at this event (AGT-050): every Claude Code hook
+	// carries it.
+	PermissionMode string `json:"permission_mode,omitempty"`
+	// Context is how full the conversation is, from a status line update (AGT-049).
+	Context *AgentContext `json:"context,omitempty"`
 }
 
 // SessionEnv names the variable an agent console's shell carries: the folder its agent reports
@@ -262,7 +267,10 @@ func sessionSettings(name string) bool {
 // folders are the folders the console reaches beside its own, as `permissions.additionalDirectories`
 // (AGT-045): named here Claude Code adds them without a word, where `--add-dir` has it ask about
 // each one it was never started in, on every start.
-func hookSettings(executable, dir string, deny, ask, folders []string) ([]byte, error) {
+//
+// statusLine names this binary as the status line too (AGT-049), for a console nobody else draws
+// one for.
+func hookSettings(executable, dir string, deny, ask, folders []string, statusLine bool) ([]byte, error) {
 	handler := map[string]any{
 		"type":    "command",
 		"command": hookCommandLine(executable, dir),
@@ -273,6 +281,9 @@ func hookSettings(executable, dir string, deny, ask, folders []string) ([]byte, 
 		hooks[event] = []any{map[string]any{"hooks": []any{handler}}}
 	}
 	settings := map[string]any{"hooks": hooks}
+	if statusLine {
+		settings["statusLine"] = map[string]any{"type": "command", "command": statusCommandLine(executable, dir)}
+	}
 	permissions := make(map[string]any, 3)
 	if len(folders) > 0 {
 		permissions["additionalDirectories"] = folders
@@ -299,10 +310,15 @@ func hookSettings(executable, dir string, deny, ask, folders []string) ([]byte, 
 // are the one form both read as a single argument; a Windows path holds no character that means
 // anything inside them to either.
 func hookCommandLine(executable, dir string) string {
+	return withArgument(executable, HookCommand, dir)
+}
+
+// withArgument is the line a shell runs this binary with: one of its own commands, and a folder.
+func withArgument(executable, command, dir string) string {
 	if runtime.GOOS == "windows" {
-		return `"` + executable + `" ` + HookCommand + ` "` + dir + `"`
+		return `"` + executable + `" ` + command + ` "` + dir + `"`
 	}
-	return shellQuote(executable) + " " + HookCommand + " " + shellQuote(dir)
+	return shellQuote(executable) + " " + command + " " + shellQuote(dir)
 }
 
 // hookable reports whether command starts a CLI whose hooks a console can ask for, and does not
@@ -324,7 +340,7 @@ func withHooks(command, settingsPath string) string {
 // folders are the ones command was handed on its line (planContext). A command that takes the
 // settings is handed them there instead, and the flag comes off the line (AGT-045); any other keeps
 // the line it has.
-func prepareHooks(command, executable, dir string, deny, ask []string, folders []extradirs.Dir) (string, error) {
+func prepareHooks(command, executable, dir string, deny, ask []string, folders []extradirs.Dir, statusLine bool) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("creating the console's folder: %w", err)
 	}
@@ -337,7 +353,7 @@ func prepareHooks(command, executable, dir string, deny, ask []string, folders [
 		command = strings.Replace(command, " "+flag, "", 1)
 		named = extradirs.Paths(folders)
 	}
-	settings, err := hookSettings(executable, dir, deny, ask, named)
+	settings, err := hookSettings(executable, dir, deny, ask, named, statusLine)
 	if err != nil {
 		return "", err
 	}
