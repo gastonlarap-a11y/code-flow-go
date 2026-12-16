@@ -119,6 +119,10 @@ func (i irisIntrospector) read(ctx context.Context, db *sql.DB, connection Conne
 	if err := i.readRefs(ctx, db, filter, into); err != nil {
 		return err
 	}
+	// A foreign table's keys are declared by the server behind it, not by IRIS.
+	if err := i.readForeignKeys(ctx, db, filter, into); err != nil {
+		return err
+	}
 	return i.readIndexes(ctx, db, filter, into)
 }
 

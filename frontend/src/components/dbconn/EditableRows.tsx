@@ -109,8 +109,14 @@ export function EditableRows({
   const refs = schema && table ? outgoingRefs(schema, table) : new Map<string, DbmlSnapshotRef>();
   const incoming = schema && table ? incomingRefs(schema, table) : [];
 
+  // A note over the rows says why they cannot be edited, whatever else holds.
   const editable =
-    shown !== null && table !== null && !connection.read_only && !shown.read_only && shown.key_columns.length > 0;
+    readOnlyNote === null &&
+    shown !== null &&
+    table !== null &&
+    !connection.read_only &&
+    !shown.read_only &&
+    shown.key_columns.length > 0;
 
   const columns: ResultColumn[] = drawn.columns.map((c) => ({ name: c.name, type: c.type, link: refs.has(c.name) }));
   const columnName = (c: number) => drawn.columns[c]?.name ?? "";

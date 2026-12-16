@@ -6,7 +6,7 @@ const column = (name: string, type = "integer", pk = false): DbmlSnapshotColumn 
   name, type, pk, not_null: pk, unique: false, increment: false, default_value: null,
 });
 const table = (schema: string, name: string, columns: DbmlSnapshotColumn[]): DbmlSnapshotTable => ({
-  schema, name, columns, indexes: [],
+  schema, name, columns, indexes: [], foreign: null,
 });
 
 const shop: DbmlSchemaSnapshot = {

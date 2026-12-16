@@ -373,3 +373,57 @@ func TestAConsoleResultOfOneTableCanBeEdited(t *testing.T) {
 	assert.Equal(t, []string{"id"}, empty.KeyColumns, "no rows, but a row can be added")
 	require.NoError(t, jsonwire.AssertNoNilSlices(empty))
 }
+
+// markForeign makes a table of the cached schema an IRIS foreign table, which SQLite cannot have.
+func markForeign(t *testing.T, b *Browser, connectionID, table string) {
+	t.Helper()
+	_, err := b.Browse(t.Context(), connectionID, BrowseRequest{Table: TableRef{Name: table}}, false)
+	require.NoError(t, err, "reads the schema into the cache")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	entry := b.entries[connectionID]
+	require.NotNil(t, entry)
+	require.NotNil(t, entry.schema)
+	for i := range entry.schema.Tables {
+		if entry.schema.Tables[i].Name == table {
+			entry.schema.Tables[i].Foreign = &dbml.ForeignSource{Server: "SQLUSER.MSSQL", Table: "dbo." + table}
+			return
+		}
+	}
+	t.Fatalf("no table %q", table)
+}
+
+// DBB-007: an IRIS foreign table is read, and its keys followed, but never written.
+func TestAForeignTableIsReadButNotWritten(t *testing.T) {
+	b, _ := fixture(t, false)
+	ctx := t.Context()
+	markForeign(t, b, "c1", "orders")
+
+	page, err := b.Browse(ctx, "c1", BrowseRequest{Table: TableRef{Name: "orders"}}, false)
+	require.NoError(t, err)
+	require.NotNil(t, page.ReadOnlyReason)
+	assert.Equal(t, ReasonForeignTable, *page.ReadOnlyReason)
+	assert.Equal(t, []string{"id"}, page.KeyColumns, "its key still picks out a row to follow")
+	for _, c := range page.Columns {
+		assert.False(t, c.Editable, c.Name)
+	}
+
+	_, err = b.Apply(ctx, "c1", TableRef{Name: "orders"}, Changes{Updates: []RowUpdate{{
+		Key: map[string]*string{"id": new("1")}, Set: map[string]*string{"total": new("2")}}}}, true)
+	require.ErrorIs(t, err, ErrForeignTable, "refused even for the preview")
+
+	result, err := b.Run(ctx, "c1", "SELECT * FROM orders", false)
+	require.NoError(t, err)
+	require.NotNil(t, result.Source, "its keys can be followed from a console result")
+	require.NotNil(t, result.ReadOnlyReason)
+	assert.Equal(t, ReasonForeignTable, *result.ReadOnlyReason)
+	assert.Empty(t, result.KeyColumns)
+
+	own, err := b.Browse(ctx, "c1", BrowseRequest{Table: customers()}, false)
+	require.NoError(t, err)
+	assert.Nil(t, own.ReadOnlyReason, "a table of the database's own stays editable")
+	keyless, err := b.Browse(ctx, "c1", BrowseRequest{Table: TableRef{Name: "log"}}, false)
+	require.NoError(t, err)
+	require.NotNil(t, keyless.ReadOnlyReason)
+	assert.Equal(t, ReasonNoKey, *keyless.ReadOnlyReason)
+}

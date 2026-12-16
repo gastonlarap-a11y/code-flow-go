@@ -203,8 +203,8 @@ describe("the explorer", () => {
     api.dbmlListConnections.mockResolvedValue([staging]);
     api.dbReadSchema.mockResolvedValue({
       tables: [
-        { schema: "public", name: "orders", columns: [], indexes: [] },
-        { schema: "public", name: "customers", columns: [], indexes: [] },
+        { schema: "public", name: "orders", columns: [], indexes: [], foreign: null },
+        { schema: "public", name: "customers", columns: [], indexes: [], foreign: null },
       ],
       refs: [],
       enums: [],
@@ -215,6 +215,7 @@ describe("the explorer", () => {
       has_more: false,
       key_columns: ["id"],
       read_only: false,
+      read_only_reason: null,
     });
     render(<DbConnectionsView />);
 
@@ -250,8 +251,8 @@ describe("the explorer", () => {
     api.dbmlListConnections.mockResolvedValue([staging]);
     api.dbReadSchema.mockResolvedValue({
       tables: [
-        { schema: "public", name: "orders", columns: [], indexes: [] },
-        { schema: "audit", name: "events", columns: [], indexes: [] },
+        { schema: "public", name: "orders", columns: [], indexes: [], foreign: null },
+        { schema: "audit", name: "events", columns: [], indexes: [], foreign: null },
       ],
       refs: [],
       enums: [],
@@ -282,9 +283,9 @@ describe("the explorer", () => {
 describe("the tree's menu", () => {
   const shop = {
     tables: [
-      { schema: "public", name: "orders", columns: [], indexes: [] },
-      { schema: "audit", name: "order_events", columns: [], indexes: [] },
-      { schema: "audit", name: "logins", columns: [], indexes: [] },
+      { schema: "public", name: "orders", columns: [], indexes: [], foreign: null },
+      { schema: "audit", name: "order_events", columns: [], indexes: [], foreign: null },
+      { schema: "audit", name: "logins", columns: [], indexes: [], foreign: null },
     ],
     refs: [],
     enums: [],
@@ -376,7 +377,7 @@ describe("the SQL console", () => {
 
   it("shows how far the schema for completion has been read", async () => {
     api.dbmlListConnections.mockResolvedValue([staging]);
-    api.dbReadSchema.mockResolvedValue({ tables: [{ schema: "public", name: "orders", columns: [], indexes: [] }], refs: [], enums: [] });
+    api.dbReadSchema.mockResolvedValue({ tables: [{ schema: "public", name: "orders", columns: [], indexes: [], foreign: null }], refs: [], enums: [] });
     useDbBrowserStore.getState().openConsole("c1");
     render(<DbConnectionsView />);
 

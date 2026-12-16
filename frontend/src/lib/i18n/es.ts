@@ -751,6 +751,9 @@ export const es = {
   "dbb.grid.noRows": "Sin filas",
   "dbb.grid.readOnly": "Conexión de solo lectura: aquí no se puede cambiar nada",
   "dbb.grid.noKey": "Esta tabla no tiene clave primaria, así que sus filas no se pueden editar",
+  "dbb.grid.foreignTable":
+    "Tabla foránea de IRIS: lee {table} del servidor {server}, e IRIS no puede escribir en ella. Para editarla, conéctate a ese servidor",
+  "dbb.grid.foreignTableUnnamed": "Tabla foránea de IRIS: IRIS la lee de otro servidor y no puede escribir en ella",
   "dbb.grid.addRow": "Agregar fila",
   "dbb.grid.deleteRow": "Borrar fila",
   "dbb.grid.undelete": "Conservar fila",

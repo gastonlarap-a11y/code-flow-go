@@ -73,17 +73,18 @@ function ordersPage(first: number, count: number, hasMore: boolean): DbPage {
     has_more: hasMore,
     key_columns: ["id"],
     read_only: false,
+    read_only_reason: null,
   };
 }
 
 /** Opens `orders` in a tab through the store, as the explorer does, and renders it. */
-function renderOrders(connection: DbmlConnection = shop) {
+function renderOrders(connection: DbmlConnection = shop, snapshot: DbmlSchemaSnapshot = schema) {
   useDbBrowserStore.setState({ tabs: [], activeId: null, schemas: {} });
   useDbBrowserStore.getState().openTable(connection.id, { schema: "public", name: "orders" });
   const Grid = () => {
     const tab = useDbBrowserStore((s) => s.tabs[0]);
     if (tab?.kind !== "table") return null;
-    return <TableGrid tab={tab} connection={connection} schema={schema} />;
+    return <TableGrid tab={tab} connection={connection} schema={snapshot} />;
   };
   return render(<Grid />);
 }
@@ -199,8 +200,25 @@ describe("TableGrid", () => {
   });
 
   it("says why a table without a key cannot be edited", async () => {
-    api.dbBrowseRows.mockResolvedValue({ ...ordersPage(1, 1, false), key_columns: [] });
+    api.dbBrowseRows.mockResolvedValue({ ...ordersPage(1, 1, false), key_columns: [], read_only_reason: "no_key" });
     renderOrders();
     expect(await screen.findByText(t("dbb.grid.noKey"))).toBeTruthy();
+  });
+
+  it("names what an IRIS foreign table reads, follows its keys, and offers no edit", async () => {
+    api.dbBrowseRows.mockResolvedValue({ ...ordersPage(1, 3, false), read_only_reason: "foreign_table" });
+    const foreign = { server: "SQLUSER.MSSQL", table: "dbo.orders" };
+    renderOrders(shop, {
+      ...schema,
+      tables: [{ schema: "public", name: "orders", columns: [], indexes: [], foreign }],
+    });
+    await screen.findByRole("rowheader", { name: "1" });
+
+    expect(screen.getByText(t("dbb.grid.foreignTable", foreign))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t("dbb.grid.addRow") })).toBeNull();
+    await userEvent.dblClick(within(rowHeader("1").parentElement!).getAllByRole("gridcell")[2]!);
+    expect(screen.queryByRole("textbox", { name: t("dbb.grid.editing", { column: "note" }) })).toBeNull();
+    // Its references, read from the server behind it, still link.
+    expect(screen.getAllByRole("button", { name: t("dbb.grid.follow", { column: "customer_id" }) })).toHaveLength(2);
   });
 });

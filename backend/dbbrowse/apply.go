@@ -43,6 +43,11 @@ var ErrNoKey = errors.New("this table has no primary key or unique column, so a 
 // ErrNotOneRow undoes a save in which an edit did not touch exactly the one row it named.
 var ErrNotOneRow = errors.New("the save was undone")
 
+// ErrForeignTable refuses a change to an IRIS foreign table: IRIS reads one but does not compile an
+// UPDATE or a DELETE of it (measured on 2026.2). The table it projects is written through a
+// connection to its own server.
+var ErrForeignTable = errors.New("this is an IRIS foreign table, which IRIS can read but not write: connect to the server it reads from to change it")
+
 // statement is one write, as it runs and as it is shown.
 type statement struct {
 	sql     string
@@ -72,6 +77,9 @@ func (b *Browser) Apply(ctx context.Context, connectionID string, ref TableRef, 
 	table, err := s.table(ref)
 	if err != nil {
 		return ApplyResult{}, err
+	}
+	if table.Foreign != nil {
+		return ApplyResult{}, ErrForeignTable
 	}
 	statements, err := s.plan(table, changes)
 	if err != nil {

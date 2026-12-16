@@ -60,6 +60,9 @@ type Page struct {
 	// KeyColumns pick out one row; empty means the table cannot be edited (DBB-007).
 	KeyColumns []string `json:"key_columns"`
 	ReadOnly   bool     `json:"read_only"`
+	// ReadOnlyReason says why no row can be edited — `read_only`, `foreign_table` or `no_key`, as a
+	// console result says it — or is null when rows can be.
+	ReadOnlyReason *string `json:"read_only_reason"`
 }
 
 // Browse reads one page.
@@ -99,15 +102,16 @@ func (b *Browser) Browse(ctx context.Context, connectionID string, request Brows
 	}
 
 	keys := keyColumns(table)
+	blocked := editBlock(s.connection.ReadOnly, table, keys)
 	for i := range columns {
 		own, found := columnOf(table, columns[i].Name)
 		if found {
 			columns[i].Type = own.Type
 		}
-		columns[i].Editable = found && len(keys) > 0 && !s.connection.ReadOnly && !dbml.IsBinaryType(columns[i].Type)
+		columns[i].Editable = found && blocked == nil && !dbml.IsBinaryType(columns[i].Type)
 	}
 
-	page := Page{Columns: columns, Rows: rows, KeyColumns: keys, ReadOnly: s.connection.ReadOnly}
+	page := Page{Columns: columns, Rows: rows, KeyColumns: keys, ReadOnly: s.connection.ReadOnly, ReadOnlyReason: blocked}
 	if len(rows) > limit {
 		page.Rows = rows[:limit]
 		page.HasMore = true

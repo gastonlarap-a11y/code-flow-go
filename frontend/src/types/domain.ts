@@ -603,6 +603,16 @@ export interface DbmlSnapshotTable {
   name: string;
   columns: DbmlSnapshotColumn[];
   indexes: DbmlSnapshotIndex[];
+  /** Where an IRIS foreign table reads its rows from; null for every other table. */
+  foreign: DbmlForeignSource | null;
+}
+
+/** The table of another server an IRIS foreign table projects. IRIS reads it but cannot write it. */
+export interface DbmlForeignSource {
+  /** The foreign server as IRIS names it — `SQLUSER.MSSQL_SINIESTROSERVER`. */
+  server: string;
+  /** The remote table as its definition spells it — `siniestro.Siniestro`. */
+  table: string;
 }
 
 export interface DbmlSnapshotColumn {
@@ -682,7 +692,12 @@ export interface DbPage {
   /** What picks out one row; empty means the table cannot be edited (DBB-007). */
   key_columns: string[];
   read_only: boolean;
+  /** Why no row can be edited; null when rows can be (DBB-007). */
+  read_only_reason: DbEditBlock | null;
 }
+
+/** Why no row of a table can be edited, as a page and a console result both say it. */
+export type DbEditBlock = "read_only" | "no_key" | "foreign_table";
 
 export type DbRowValues = Record<string, string | null>;
 
@@ -721,7 +736,7 @@ export interface DbConsoleResult {
   /** What picks out a row of `source`; empty when the result cannot be edited. */
   key_columns: string[];
   /** Why a result with rows cannot be edited; null when it can, or when there is no result. */
-  read_only_reason: "query" | "read_only" | "no_key" | "key_missing" | null;
+  read_only_reason: DbEditBlock | "query" | "key_missing" | null;
 }
 
 /**

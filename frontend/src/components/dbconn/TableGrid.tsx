@@ -6,6 +6,7 @@ import { TextField } from "../common/TextField";
 import { EditableRows } from "./EditableRows";
 import { keyed, type Keyed } from "./resultTableModel";
 import { dbBrowseRows, dbCountRows } from "../../lib/ipc/commands";
+import { editBlockNote, foreignSourceOf } from "../../lib/dbbrowse/editBlock";
 import { failureText } from "../../lib/dbbrowse/failureText";
 import { useLatestRef } from "../../lib/ui/useLatestRef";
 import { tableLabel, type TableView } from "../../lib/dbbrowse/fkNav";
@@ -129,8 +130,13 @@ export function TableBrowser({
   const [whereDraft, setWhereDraft] = useState<Keyed<string> | null>(null);
   const whereText = keyed(whereDraft, viewKey, view.where);
 
-  const readOnly = connection.read_only || (shown?.read_only ?? false);
-  const keyless = shown !== null && shown.key_columns.length === 0;
+  // The connection's own mark first, then why the page says its rows cannot be edited.
+  const readOnlyNote =
+    connection.read_only || (shown?.read_only ?? false)
+      ? t("dbb.grid.readOnly")
+      : shown
+        ? editBlockNote(t, shown.read_only_reason, foreignSourceOf(schema, view.table))
+        : null;
 
   // ---- leaving this page --------------------------------------------------------------------
 
@@ -257,7 +263,7 @@ export function TableBrowser({
           pending={pending}
           onPendingChange={(next) => setPendingState({ key: pageKey, value: next })}
           rowNumber={(row) => String(offset + row + 1)}
-          readOnlyNote={readOnly ? t("dbb.grid.readOnly") : keyless ? t("dbb.grid.noKey") : null}
+          readOnlyNote={readOnlyNote}
           sort={sort}
           onSort={cycleSort}
           onGo={go}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -121,4 +122,46 @@ func names(columns []dbml.SnapshotColumn) []string {
 		out = append(out, c.Name)
 	}
 	return out
+}
+
+// TestIRISForeignTablesAgainstARealServer reads, and only reads, an IRIS that already holds foreign
+// tables: their keys come from the server behind them. It needs a namespace whose foreign tables
+// name a server with keys, so it runs only when pointed at one:
+//
+//	CORAFLOW_DB_IT=1 CORAFLOW_DB_IT_IRIS_FOREIGN=PORT/NAMESPACE/USER/SCHEMA CORAFLOW_DB_IT_IRIS_PASSWORD=…
+func TestIRISForeignTablesAgainstARealServer(t *testing.T) {
+	if os.Getenv("CORAFLOW_DB_IT") != "1" {
+		t.Skip("set CORAFLOW_DB_IT=1 to run against real servers")
+	}
+	target := strings.Split(os.Getenv("CORAFLOW_DB_IT_IRIS_FOREIGN"), "/")
+	if len(target) != 4 {
+		t.Skip("CORAFLOW_DB_IT_IRIS_FOREIGN is not PORT/NAMESPACE/USER/SCHEMA")
+	}
+	port, err := strconv.ParseInt(target[0], 10, 64)
+	require.NoError(t, err)
+	host, namespace, user, schema := "127.0.0.1", target[1], target[2], target[3]
+	connection := dbml.Connection{ID: "it-foreign", Driver: dbml.DriverIRIS, Host: &host, Port: &port,
+		Database: &namespace, Username: &user, Schemas: []string{schema}}
+
+	kit := irisodbc.New(platform.NewPaths(filepath.Join(os.TempDir(), "coraflow-db-it")), http.DefaultClient)
+	snapshot, err := dbml.Deps{ODBC: kit}.Introspect(t.Context(), connection, os.Getenv("CORAFLOW_DB_IT_IRIS_PASSWORD"))
+	require.NoError(t, err)
+
+	foreign, keyed := 0, 0
+	for _, table := range snapshot.Tables {
+		if table.Foreign == nil {
+			continue
+		}
+		foreign++
+		for _, column := range table.Columns {
+			if column.PK {
+				keyed++
+				break
+			}
+		}
+	}
+	require.Positive(t, foreign, "the schema holds foreign tables")
+	assert.Positive(t, keyed, "their keys came from the server behind them")
+	assert.NotEmpty(t, snapshot.Refs, "and so did their references")
+	t.Logf("%d foreign tables, %d with a key, %d references", foreign, keyed, len(snapshot.Refs))
 }
