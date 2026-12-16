@@ -33,14 +33,18 @@ way DataGrip and DBeaver do it.
   - `DbExplorer.tsx`;
   - `TableGrid.tsx`;
   - `ResultTable.tsx`;
-  - `SqlConsole.tsx`;
+  - `SqlConsole.tsx` — the console (DBB-006, DBB-013);
+  - `sqlCompletion.ts` — the console's completion, Monaco's side (DBB-014);
+  - `connectionActions.ts` — moving and deleting, shared by the dialog and the tree's menu;
   - `ChangesPreviewModal.tsx`.
 - `frontend/src/lib/dbbrowse/`:
   - `fkNav.ts`, `history.ts` — following keys;
   - `pendingChanges.ts` — unsaved edits;
   - `copyAs.ts`;
-  - `failureText.ts`.
-- `frontend/src/state/dbBrowserStore.ts` — the open tabs and the schemas read.
+  - `failureText.ts`;
+  - `sqlLex.ts` — the console's statements, with `sqlsplit.go`'s lexical rules;
+  - `sqlComplete.ts`, `sqlKeywords.ts` — what completion offers (DBB-014).
+- `frontend/src/state/dbBrowserStore.ts` — the open tabs, the schemas read and the saved consoles.
 
 ## Commands
 
@@ -169,10 +173,16 @@ read from the database, or the command fails with `ErrUnknownName`.
 - **Preview.** The statements a save shows are the same ones with the values written in as
   literals, for reading only.
 
-### DBB-006 The console runs everything, asking before it writes
-**Implementation**: `console.go` (`Run`) · `SqlConsole.tsx`
+### DBB-006 The console runs a statement or the script, asking before it writes
+**Implementation**: `console.go` (`Run`) · `SqlConsole.tsx` · `sqlLex.ts`
 **Behaviour**:
-- **Running.** ⌘↵ runs the selection, or the whole text.
+- **Running.** As in DataGrip:
+  - **⌘↵** runs the selection, or else the statement the caret is in. A statement ends at a `;`
+    outside strings and comments, read with the same rules as `sqlsplit.go`. A caret on a blank line
+    after a `;` runs the statement before it. The editor shades that statement.
+  - **⇧⌘↵** runs the whole text. Before 4.5 this was what ⌘↵ did.
+
+  Then, for what runs:
   - **Reads only:** the script runs at once, in a read transaction (DBB-003).
   - **Writes, not yet confirmed:** nothing runs. The answer has `needs_confirmation` and the
     statements. The renderer lists them and runs the same script again with `confirmed` only if the
@@ -184,8 +194,11 @@ read from the database, or the command fails with `ErrUnknownName`.
     more.
   - Also shown: the rows affected, the statements run, and the time.
   - A result cannot be edited, but «Copy as» works on it (DBB-012).
-- After a confirmed write the schema cache is dropped (DBB-009), since the script may have changed
-  a table.
+- **Output.** Every run adds a line to the Output pane: the time, the statement on one line, and
+  what came back (statements, rows, rows affected, ms) or the error, in red. A failure or a run
+  with no rows shows Output; one with rows shows Result. An error no longer covers the last result.
+- After a confirmed write the schema cache is dropped (DBB-009), and the renderer reads the schema
+  again, so the tree and completion see a table the script created or changed.
 
 ### DBB-007 A row can be edited only if it can be picked out
 **Implementation**: `browser.go` (`keyColumns`), `rows.go` (`Browse` marks `editable`) ·
@@ -218,15 +231,29 @@ read from the database, or the command fails with `ErrUnknownName`.
     way.
 **Edge cases**: a key member that is null cannot pick out a row, and is refused.
 
-### DBB-009 Fresh, and nothing kept between starts
-**Implementation**: `browser.go` (`schemaFor`, `forget`) · `dbBrowserStore.ts` · `DbExplorer.tsx`
+### DBB-009 Fresh schemas, and the consoles' text kept
+**Implementation**: `browser.go` (`schemaFor`, `forget`) · `dbBrowserStore.ts` · `DbExplorer.tsx` ·
+`store.go` (`DeleteConnection`)
 **Behaviour**:
 - **Explorer.** Expanding a connection reads its schema from the database the first time in a
   session, and ↻ reads it again.
 - **Rows.** Rows are read on every page, and Reload (F5) reads them again.
 - **Name checks.** Go keeps the schema it checks names against (DBB-004) for at most two minutes,
   so a page turn does not re-read the catalogue. Reload, ↻ and a confirmed console write drop it.
-- **Nothing persisted.** Neither the schemas nor the open tabs survive a restart.
+- **Consoles.** Opening a console reads its connection's schema if the session has not, for
+  completion (DBB-014).
+- **What survives a restart.** The consoles' text, and nothing else: not the schemas, not the
+  table tabs, not the results.
+  - **Where.** `app_settings`, key `db-consoles:{connectionId}`, a JSON list with one text per
+    open console (`03-storage.md`).
+  - **Written** 400 ms after the last keystroke, and when a console opens or closes. Only a
+    connection whose saved consoles were read this session is written, so a failed read never
+    overwrites what was saved.
+  - **Read** when a workspace's list of connections loads, once per connection per session; each
+    text comes back as a console tab.
+  - **Deleted** by Go with the connection, in the same transaction.
+  - **Why it changed in 4.5.** Until then nothing was kept, and closing CoraFlow lost every query
+    typed; DataGrip keeps its consoles.
 - **Dependencies, as of 2026-12-15.** The four drivers were on their latest releases:
   - pgx v5.13.0;
   - go-sql-driver/mysql v1.11.0;
@@ -291,8 +318,8 @@ read from the database, or the command fails with `ErrUnknownName`.
   - **Nothing open:** an empty panel says to pick a table or open a console from the tree.
   - **No connection saved:** the whole module is an empty state whose button creates one.
   - **Another workspace's tabs** stay open, hidden, and come back with it.
-- **The connection in a dialog.** «New connection» and the pencil open `ConnectionModal` over the
-  browser; it never takes the tabs' place.
+- **The connection in a dialog.** «New connection» and «Edit connection…» open `ConnectionModal`
+  over the browser; it never takes the tabs' place.
   - **Save** stores it and closes.
   - **Test** saves first (the password is looked up by id), tests, and stays open on the saved
     connection.
@@ -301,6 +328,46 @@ read from the database, or the command fails with `ErrUnknownName`.
 - **Why it changed in 4.4.** The form used to take the right side, opened by itself when nothing
   was saved and stayed open after a save. A console opened from the tree while it showed was
   created but hidden behind it, so «Open a SQL console» looked as if it did nothing.
+- **Menus** (4.5). A right-click on a connection, or its «…» button for the keyboard, offers: open a
+  console, read the schema again, edit, «Move to X» for each other workspace, and delete (asking
+  first). A move is the dialog's save with the other workspace and the password left blank.
+  A right-click on a table offers: open it, a new console with `SELECT * FROM schema.table;`, and
+  copying its qualified name or that `SELECT`, both quoted as the engine needs.
+- **Filter** (4.5). A field above the tree keeps only the tables whose name holds what is typed
+  (case ignored), in every expanded connection, with their schemas unfolded.
+- **The console** (4.5), laid out as DataGrip's query console:
+  - a toolbar with Run (⌘↵) and Run all (⇧⌘↵), how far the schema for completion was read, the
+    read-only lock, and the engine and target;
+  - the editor fills the room, with line numbers and the current statement shaded;
+  - below it, a results panel resized by its top edge (one height for every console, kept for the
+    session), with two tabs: Result (the grid) and Output (DBB-006);
+  - a connection's consoles are numbered: «Console · QA», «Console 2 · QA».
+
+### DBB-014 Completion from the schema, in the renderer
+**Implementation**: `sqlComplete.ts` · `sqlKeywords.ts` · `sqlCompletion.ts` · `sqlLex.ts`
+**Behaviour**: as DataGrip and DBeaver complete, without a trip to Go or the database per keystroke.
+- **Source.** The schema the tree reads (DBB-009). It is indexed once per read: tables by name and
+  by `schema.name`, tables by schema, all lower case. A new read gives a new index.
+- **What is offered**, by the words before the caret in the current statement only:
+  - after `FROM`, `JOIN`, `UPDATE`, `INTO`, `TABLE` and the like, or a comma in a `FROM`: tables and
+    schemas. A table is written `schema.table` unless the connection has one schema or the schema
+    is the engine's default (`public`, `dbo`, `SQLUser`, `main`);
+  - after `schema.`: that schema's tables;
+  - after `alias.` or `table.`: that table's columns, with their type and `PK`. Aliases come from the
+    statement's `FROM`/`JOIN`, also the ones written after the caret;
+  - after `SELECT`, `WHERE`, `ON`, `AND`, `SET`, `BY`, a comma or an operator: the columns of the
+    statement's tables, then functions;
+  - keywords last, everywhere; the engine's own (`TOP` on IRIS and SQL Server, `LIMIT` elsewhere).
+  - nothing inside a string or a comment.
+- **Names** are quoted as the engine needs (`"x"`, `` `x` ``, `[x]`) when they are reserved or not
+  plain identifiers; IRIS's leading `%` counts as plain.
+- **At most 200** suggestions per request, filtered by the typed prefix; past that the list is
+  marked incomplete and Monaco asks again as the prefix grows.
+- **Measured** (`sqlComplete.test.ts`, 5 000 tables × 40 columns, on the development Mac): the index
+  in 2.5 ms, a request in 0.044 ms at the median and 1.5 ms at the 95th percentile. The test fails
+  above 500 ms to index or 20 ms at the 95th percentile.
+- **A heuristic.** It reads tokens, not a parse tree: when it cannot tell, it offers keywords rather
+  than invent columns.
 
 ---
 
@@ -348,9 +415,14 @@ read from the database, or the command fails with `ErrUnknownName`.
       namespace `USER`, and the kit is kept between runs under the temporary directory.
 - `backend/storage/storage_test.go`: an existing connection becomes read-only when the column
   arrives.
-- `backend/dbml/store_test.go`: the read-only mark round-trips.
+- `backend/dbml/store_test.go`: the read-only mark round-trips; deleting a connection deletes its
+  saved consoles, and only its.
 - `frontend/src/lib/dbbrowse/*.test.ts`: history, following keys both ways, pending edits, copy
-  formats, error text.
+  formats, error text; the console's statements per engine (`sqlLex.test.ts`); completion's
+  contexts, aliases, quoting, cap and speed (`sqlComplete.test.ts`).
+- `frontend/src/state/dbBrowserStore.test.ts`: consoles numbered per connection, restored once,
+  saved after the pause and on close, never written over after a failed read, forgotten with their
+  connection.
 - `frontend/src/components/dbconn/TableGrid.test.tsx`:
   - row numbers across pages;
   - following a key by its icon and by ⌘+click, and Back;
@@ -365,4 +437,7 @@ read from the database, or the command fails with `ErrUnknownName`.
   - the active workspace's list, and another's tabs hidden, not closed, after a switch;
   - the tree reads a schema and opens a table in a tab;
   - IRIS is offered on port 1972, by namespace, with TLS off and disabled;
-  - the read-only mark survives an edit.
+  - the read-only mark survives an edit;
+  - the tree's menus: moving, deleting, a new console with a `SELECT`; the filter;
+  - saved consoles come back, the second numbered; a failed run lands in Output; the console reads
+    the schema for completion.

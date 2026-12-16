@@ -280,6 +280,11 @@ body {
   }
 }
 
+/* The statement ⌘↵ would run in a SQL console, shaded as DataGrip shades it (DBB-013). */
+.cf-sql-current-statement {
+  background: color-mix(in oklab, var(--cf-accent) 7%, transparent);
+}
+
 /* A modal's arrival. Modal and PickerModal used to appear in one frame over a scrim that appeared in
  * the same frame. `@starting-style` gives both a first frame to come from — the scrim fades in, the
  * panel fades in 4px higher and a hair smaller — with no JavaScript and nothing to unmount on

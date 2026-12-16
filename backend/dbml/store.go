@@ -324,13 +324,26 @@ func (s *Store) UpsertConnection(ctx context.Context, input NewConnection) (Conn
 	return stored, nil
 }
 
-// DeleteConnection removes the row.
+// ConsolesSettingKey is the `app_settings` key the renderer keeps a connection's SQL consoles under
+// (26-db-browser.md DBB-009). Spelled here as well because the row goes with the connection.
+func ConsolesSettingKey(connectionID string) string { return "db-consoles:" + connectionID }
+
+// DeleteConnection removes the row, and the text of its saved SQL consoles with it, in one
+// transaction: a console of a connection that no longer exists is one nothing would ever reopen.
 //
 // The **credential goes first** at the call site above this one: a row that outlives its secret asks
 // for the password again, while a secret that outlives its row is one nothing will ever read or
 // clean up.
 func (s *Store) DeleteConnection(ctx context.Context, id string) error {
-	return s.write(ctx, `DELETE FROM db_connections WHERE id = ?`, id)
+	return s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key = ?`, ConsolesSettingKey(id)); err != nil {
+			return fmt.Errorf("delete the connection's consoles: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM db_connections WHERE id = ?`, id); err != nil {
+			return fmt.Errorf("delete the connection: %w", err)
+		}
+		return nil
+	})
 }
 
 // KnownDriver reports whether an engine can be read at all.

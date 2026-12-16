@@ -5,15 +5,14 @@ import { Checkbox } from "../common/Checkbox";
 import { Modal } from "../common/Modal";
 import { Select } from "../common/Select";
 import { TextField } from "../common/TextField";
-import { dbmlDeleteConnection, dbmlSaveConnection, dbmlTestConnection } from "../../lib/ipc/commands";
+import { dbmlSaveConnection, dbmlTestConnection } from "../../lib/ipc/commands";
 import { apiPickFile } from "../../lib/ipc/apiCommands";
 import { connectionRefusal } from "../../lib/dbml/connectionError";
 import { DRIVERS } from "../../lib/dbml/drivers";
-import { confirmAction } from "../../state/confirmStore";
-import { useDbBrowserStore } from "../../state/dbBrowserStore";
 import { useT } from "../../state/languageStore";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
 import { DBML_DRIVERS, type DbmlConnection, type DbmlDriver, type Workspace } from "../../types/domain";
+import { deleteConnection } from "./connectionActions";
 import { draftOf, type Draft } from "./connectionDraft";
 
 /**
@@ -99,19 +98,12 @@ export function ConnectionModal({
   const remove = async () => {
     const id = draft.id;
     if (id === null) return;
-    if (!(await confirmAction(t("dbml.db.deleteConfirm", { name: initial.name }), true, t("dbml.db.delete")))) return;
-
     setBusy(true);
-    try {
-      await dbmlDeleteConnection(id);
-      useDbBrowserStore.getState().forgetConnection(id);
-      onDeleted(id);
-      onClose();
-    } catch (e) {
-      pushErrorToast(String(e));
-    } finally {
-      setBusy(false);
-    }
+    const deleted = await deleteConnection({ id, name: initial.name });
+    setBusy(false);
+    if (!deleted) return;
+    onDeleted(id);
+    onClose();
   };
 
   return (

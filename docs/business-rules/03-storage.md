@@ -263,6 +263,11 @@ CREATE TABLE IF NOT EXISTS app_settings (
 
 Plain key/value; no record models a row (see Models).
 
+One family of keys is written by the renderer through `set_setting` and removed by Go:
+`db-consoles:{connectionId}` holds a connection's SQL consoles as a JSON list of texts
+(`26-db-browser.md` DBB-009). `dbml.Store.DeleteConnection` deletes it with the connection, in the
+same transaction, which covers a deleted workspace too (its connections go first).
+
 ### `activity_log`
 
 `sql

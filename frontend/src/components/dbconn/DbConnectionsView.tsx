@@ -52,7 +52,10 @@ export function DbConnectionsView() {
     void (async () => {
       try {
         const listed = await dbmlListConnections(workspaceId);
-        if (!stale) setLoaded({ workspaceId, connections: listed });
+        if (stale) return;
+        setLoaded({ workspaceId, connections: listed });
+        // The consoles left open last time come back with their text (DBB-009).
+        void useDbBrowserStore.getState().restoreConsoles(listed.map((c) => c.id));
       } catch (e) {
         if (stale) return;
         setLoaded({ workspaceId, connections: [] });
@@ -88,8 +91,10 @@ export function DbConnectionsView() {
             <DbExplorer
               connections={connections}
               editingId={editing?.id ?? null}
-              disabled={false}
+              workspaces={workspaces}
+              workspaceId={loaded?.workspaceId ?? ""}
               onEdit={(connection) => setEditing(draftOf(connection))}
+              onChanged={reload}
             />
           </aside>
           <BrowserTabs connections={connections} />
@@ -124,7 +129,10 @@ function BrowserTabs({ connections }: { connections: DbmlConnection[] }) {
   const activeConnection = active ? byId.get(active.connectionId) : undefined;
 
   const label = (tab: DbTab) => {
-    if (tab.kind === "console") return t("dbb.console.tab", { name: byId.get(tab.connectionId)?.name ?? "" });
+    if (tab.kind === "console") {
+      const name = byId.get(tab.connectionId)?.name ?? "";
+      return tab.number > 1 ? t("dbb.console.tabNumbered", { number: tab.number, name }) : t("dbb.console.tab", { name });
+    }
     return tableLabel(current(tab.history).table);
   };
 
