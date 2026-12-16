@@ -22,6 +22,7 @@ const status = (fields: Partial<TerminalStatus>): TerminalStatus => ({
   note: "",
   permission_mode: "",
   context: null,
+  dialog: false,
   ...fields,
 });
 

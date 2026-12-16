@@ -35,12 +35,16 @@ export interface QueuedPrompt {
 
 /** Whether a prompt can go now: the agent is not in a turn and is not asking the person something. */
 export function readyForPrompt(status: TerminalStatus | undefined): boolean {
-  if (!status) return false;
+  if (!status || status.dialog) return false;
   return status.state === "waiting_input" || status.state === "idle";
 }
 
-/** Whether a prompt sent now would land in the middle of a turn — and so waits in the queue. */
-export const inTurn = (status: TerminalStatus | undefined): boolean => status?.state === "running";
+/**
+ * Whether a prompt sent now would land in the middle of a turn — and so waits in the queue: one
+ * under way, or one stopped at a menu, whose Enter would pick the option it has marked.
+ */
+export const inTurn = (status: TerminalStatus | undefined): boolean =>
+  status?.state === "running" || status?.dialog === true;
 
 /** The CLIs a console gets a composer and a bar for: the agents', not a plain shell's. */
 export type ComposerCli = "claude" | "codex" | "agy" | "opencode";

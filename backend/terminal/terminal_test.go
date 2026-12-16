@@ -464,6 +464,7 @@ sleep 60
 
 	status, _ := recorder.lastState(id)
 	assert.True(t, status.Exact)
+	assert.True(t, status.Dialog, "the permission is a menu inside the turn (AGT-056)")
 	assert.Equal(t, "Bash", status.AskingTool)
 	assert.Equal(t, "conv-7", status.AgentSession)
 	assert.Equal(t, command, status.Command, "the status keeps the command as it was asked for")
@@ -475,6 +476,18 @@ sleep 60
 		status, ok := recorder.lastState(id)
 		return ok && status.State == terminal.StateRunning && status.Asking == ""
 	}))
+
+	// AGT-056: Esc stops the turn, which Claude Code follows with no Stop; an arrow key does not.
+	require.NoError(t, registry.Write(id, "\x1b[A"))
+	time.Sleep(500 * time.Millisecond)
+	status, _ = recorder.lastState(id)
+	assert.Equal(t, terminal.StateRunning, status.State, "an arrow key starts with Esc and stops nothing")
+	// Joined after the terminal's focus report, as the renderer sends keys typed together.
+	require.NoError(t, registry.Write(id, "\x1b[I\x1b"))
+	require.True(t, waitFor(t, 10*time.Second, func() bool {
+		status, ok := recorder.lastState(id)
+		return ok && status.State == terminal.StateWaitingInput
+	}), "got: %q", recorder.text())
 
 	sessionDir := filepath.Join(hooksRoot, id)
 	raw, err := os.ReadFile(filepath.Join(sessionDir, "settings.json"))

@@ -41,6 +41,7 @@ const status = (state: TerminalStatus["state"]): TerminalStatus => ({
   note: "",
   permission_mode: "",
   context: null,
+  dialog: false,
 });
 
 describe("promptInput (AGT-053)", () => {
@@ -70,6 +71,13 @@ describe("when a prompt can go (AGT-056)", () => {
     expect(readyForPrompt(undefined)).toBe(false);
     expect(inTurn(status("running"))).toBe(true);
     expect(inTurn(status("attention"))).toBe(false);
+  });
+
+  it("waits while a menu is open inside the turn, whose Enter would pick its marked option (AGT-056)", () => {
+    const menu = { ...status("attention"), asking: "permission" as const, dialog: true };
+    expect(inTurn(menu)).toBe(true);
+    expect(readyForPrompt(menu)).toBe(false);
+    expect(readyForPrompt({ ...status("waiting_input"), dialog: true })).toBe(false);
   });
 });
 

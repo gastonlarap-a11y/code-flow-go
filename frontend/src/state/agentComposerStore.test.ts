@@ -69,6 +69,7 @@ const status = (id: string, state: TerminalStatus["state"]): TerminalStatus => (
   note: "",
   permission_mode: "",
   context: null,
+  dialog: false,
 });
 
 /** Lets the outbox's write go out: it is sent from a promise. */
@@ -133,6 +134,29 @@ describe("the composer (AGT-053, AGT-056)", () => {
     await flush();
     expect(written.map((w) => w.data)).toEqual([`${S}later${E}\r`]);
     expect(useAgentComposerStore.getState().queues.b).toEqual([]);
+  });
+
+  it("queues rather than answer a menu the agent shows, and sends once it is answered (AGT-056)", async () => {
+    followQueues();
+    const menu: TerminalStatus = { ...status("go-a", "attention"), asking: "permission", asking_tool: "ExitPlanMode", dialog: true };
+    useAgentsStore.setState((s) => ({ statuses: { ...s.statuses, "go-a": menu } }));
+    expect(useAgentComposerStore.getState().submitText("a", "also add tests")).toBe("queued");
+    await flush();
+    expect(written).toEqual([]);
+
+    // Answered in the console: the turn goes on, then ends, and the prompt goes.
+    useAgentsStore.setState((s) => ({ statuses: { ...s.statuses, "go-a": status("go-a", "running") } }));
+    useAgentsStore.setState((s) => ({ statuses: { ...s.statuses, "go-a": status("go-a", "waiting_input") } }));
+    await flush();
+    expect(written.map((w) => w.data)).toEqual([`${S}also add tests${E}\r`]);
+  });
+
+  it("answers at once a question asked after the turn, where the agent's box is free", async () => {
+    const question: TerminalStatus = { ...status("go-a", "attention"), asking: "input", note: "Postgres or SQLite?" };
+    useAgentsStore.setState((s) => ({ statuses: { ...s.statuses, "go-a": question } }));
+    expect(useAgentComposerStore.getState().submitText("a", "SQLite")).toBe("sent");
+    await flush();
+    expect(written.map((w) => w.data)).toEqual([`${S}SQLite${E}\r`]);
   });
 
   it("drops a queue whose console stopped", () => {

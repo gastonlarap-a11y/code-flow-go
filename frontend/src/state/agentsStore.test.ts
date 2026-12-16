@@ -82,6 +82,7 @@ const status = (id: string, state: TerminalStatus["state"]): TerminalStatus => (
   note: "",
   permission_mode: "",
   context: null,
+  dialog: false,
 });
 
 beforeEach(async () => {
