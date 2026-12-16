@@ -7,15 +7,15 @@ toolchain go1.27.5
 require (
 	github.com/UserNobody14/tree-sitter-dart v0.0.0-20261018035034-0038280b774b
 	github.com/charmbracelet/x/xpty v0.1.4
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/danieljoos/wincred v1.2.3
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/google/jsonschema-go v0.4.3
+	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/keybase/go-keychain v0.0.1
 	github.com/microsoft/go-mssqldb v1.12.0
-	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/slingdata-io/godbc v0.0.11
 	github.com/stretchr/testify v1.12.1
 	github.com/syncthing/notify v0.0.0-20250528144937-c7027d4f7465
