@@ -28,9 +28,11 @@ var ErrReadOnly = errors.New("this connection is marked read-only: turn the mark
 // ErrUnknownName refuses a table or column that is not in the schema read (DBB-004).
 var ErrUnknownName = errors.New("not in the database's schema")
 
-// Resolver finds a saved connection and its password. `dbml.Deps` is one.
+// Resolver finds a saved connection and its password, and dials it. `dbml.Deps` is one: it dials
+// IRIS through the ODBC kit (15-dbml.md DBML-030) and the other engines directly.
 type Resolver interface {
 	Resolve(ctx context.Context, connectionID string) (dbml.Connection, string, error)
+	OpenForBrowsing(ctx context.Context, connection dbml.Connection, password string) (*sql.DB, error)
 }
 
 // Browser holds what outlives one call: the schemas read recently.
@@ -74,7 +76,7 @@ func (b *Browser) open(ctx context.Context, connectionID string, refreshSchema b
 	if err != nil {
 		return nil, err
 	}
-	db, err := dbml.OpenForBrowsing(ctx, connection, password)
+	db, err := b.resolver.OpenForBrowsing(ctx, connection, password)
 	if err != nil {
 		return nil, err
 	}
@@ -129,6 +131,8 @@ func (b *Browser) forget(connectionID string) {
 //   - SQLite has none; `query_only` on the pinned link refuses every write instead.
 //   - SQL Server has neither, and separates statements without a `;` — so its reads run in a
 //     transaction that is always rolled back, which undoes whatever a WHERE fragment smuggled in.
+//   - IRIS takes the same path as SQL Server: its ODBC driver is not asked for a read-only
+//     transaction, and the rollback is the wall (measured against IRIS 2026.1).
 //
 // The caller always ends it with Rollback: a read has nothing to commit.
 func (s *session) readTx(ctx context.Context) (*sql.Tx, error) {

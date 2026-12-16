@@ -213,11 +213,11 @@ func (s *session) read(ctx context.Context, statement string, args []any, limit 
 		return nil, nil, failure("read the rows", err)
 	}
 	defer func() { _ = rows.Close() }()
-	return collect(rows, limit)
+	return collect(rows, limit, s.dialect)
 }
 
 // collect reads a result set into columns and text rows, stopping after `limit` rows.
-func collect(rows *sql.Rows, limit int) ([]Column, [][]*string, error) {
+func collect(rows *sql.Rows, limit int, d dialect) ([]Column, [][]*string, error) {
 	types, err := rows.ColumnTypes()
 	if err != nil {
 		return nil, nil, failure("read the columns", err)
@@ -239,7 +239,7 @@ func collect(rows *sql.Rows, limit int) ([]Column, [][]*string, error) {
 		}
 		row := make([]*string, len(types))
 		for i, value := range values {
-			row[i], _ = cell(value, types[i].DatabaseTypeName())
+			row[i] = d.cell(value, types[i].DatabaseTypeName())
 		}
 		out = append(out, row)
 	}

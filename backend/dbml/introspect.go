@@ -46,7 +46,14 @@ type introspector interface {
 	read(ctx context.Context, db *sql.DB, connection Connection, into *snapshotBuilder) error
 }
 
-func introspectorFor(driver string) (introspector, error) {
+// dialer is an engine reached some other way than `sql.Open` on a DSN: IRIS, through the ODBC kit
+// it fetches first (DBML-030). `open` still pings what it returns and applies the pooling rule.
+type dialer interface {
+	dial(ctx context.Context, connection Connection, password string) (*sql.DB, error)
+}
+
+// introspectorFor picks an engine. `odbc` is needed by IRIS only; nil leaves IRIS refusing to open.
+func introspectorFor(driver string, odbc ODBC) (introspector, error) {
 	switch driver {
 	case DriverPostgres:
 		return postgresIntrospector{}, nil
@@ -56,6 +63,8 @@ func introspectorFor(driver string) (introspector, error) {
 		return mysqlIntrospector{}, nil
 	case DriverSQLite:
 		return sqliteIntrospector{}, nil
+	case DriverIRIS:
+		return irisIntrospector{odbc: odbc}, nil
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrUnknownDriver, driver)
 	}
@@ -68,10 +77,18 @@ func introspectorFor(driver string) (introspector, error) {
 // connection keeps the file open after it is closed, and an open file cannot be moved, replaced or
 // deleted, so reading a schema would leave the user's own database locked for as long as CoraFlow
 // ran.
-func open(ctx context.Context, connection Connection, password string) (*sql.DB, error) {
-	engine, err := introspectorFor(connection.Driver)
+func open(ctx context.Context, connection Connection, password string, odbc ODBC) (*sql.DB, error) {
+	engine, err := introspectorFor(connection.Driver, odbc)
 	if err != nil {
 		return nil, err
+	}
+
+	if engine, ok := engine.(dialer); ok {
+		db, err := engine.dial(ctx, connection, password)
+		if err != nil {
+			return nil, err
+		}
+		return ready(ctx, db)
 	}
 
 	driverName, dsn, err := engine.dsn(connection, password)
@@ -89,7 +106,11 @@ func openDSN(ctx context.Context, driverName, dsn string) (*sql.DB, error) {
 		// error, and that string holds the password.
 		return nil, refused(err)
 	}
+	return ready(ctx, db)
+}
 
+// ready applies the pooling rule to a handle and pings it, closing it if the ping fails.
+func ready(ctx context.Context, db *sql.DB) (*sql.DB, error) {
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(0)
 	db.SetConnMaxLifetime(time.Minute)
@@ -135,23 +156,43 @@ func scrub(message string) string {
 	return strings.TrimSpace(out)
 }
 
-// TestConnection opens the connection and closes it.
+// TestConnection opens the connection and closes it. It cannot open IRIS, which needs the ODBC kit:
+// the commands go through `Deps.TestConnection`, which has it.
 func TestConnection(ctx context.Context, connection Connection, password string) error {
-	db, err := open(ctx, connection, password)
+	return testConnection(ctx, connection, password, nil)
+}
+
+// TestConnection opens the connection, through the ODBC kit for IRIS, and closes it.
+func (d Deps) TestConnection(ctx context.Context, connection Connection, password string) error {
+	return testConnection(ctx, connection, password, d.ODBC)
+}
+
+func testConnection(ctx context.Context, connection Connection, password string, odbc ODBC) error {
+	db, err := open(ctx, connection, password, odbc)
 	if err != nil {
 		return err
 	}
 	return db.Close()
 }
 
-// Introspect reads a schema as structured data (DBML-025).
+// Introspect reads a schema as structured data (DBML-025). Like `TestConnection`, it cannot open
+// IRIS; `Deps.Introspect` can.
 func Introspect(ctx context.Context, connection Connection, password string) (SchemaSnapshot, error) {
-	engine, err := introspectorFor(connection.Driver)
+	return introspect(ctx, connection, password, nil)
+}
+
+// Introspect reads a schema, opening IRIS through the ODBC kit.
+func (d Deps) Introspect(ctx context.Context, connection Connection, password string) (SchemaSnapshot, error) {
+	return introspect(ctx, connection, password, d.ODBC)
+}
+
+func introspect(ctx context.Context, connection Connection, password string, odbc ODBC) (SchemaSnapshot, error) {
+	engine, err := introspectorFor(connection.Driver, odbc)
 	if err != nil {
 		return SchemaSnapshot{}, err
 	}
 
-	db, err := open(ctx, connection, password)
+	db, err := open(ctx, connection, password, odbc)
 	if err != nil {
 		return SchemaSnapshot{}, err
 	}

@@ -32,6 +32,9 @@ type Deps struct {
 	// AI runs the assistant. Nil means the assistant refuses, which is the state an install with no
 	// engine configured is already in.
 	AI Reviewer
+	// ODBC opens InterSystems IRIS (DBML-030). Nil leaves IRIS connections refusing to open, with
+	// `ErrNoODBC`; the other four engines never use it.
+	ODBC ODBC
 }
 
 // Register adds the schema designer's ten commands.
@@ -55,7 +58,7 @@ func registerIntrospection(r *bridge.Registry, deps Deps) {
 		if err != nil {
 			return nil, asCommandError(err)
 		}
-		return nil, asCommandError(TestConnection(ctx, connection, password))
+		return nil, asCommandError(deps.TestConnection(ctx, connection, password))
 	})
 
 	r.Add("dbml_introspect_database", func(ctx context.Context, p bridge.Params) (any, error) {
@@ -63,7 +66,7 @@ func registerIntrospection(r *bridge.Registry, deps Deps) {
 		if err != nil {
 			return nil, asCommandError(err)
 		}
-		snapshot, err := Introspect(ctx, connection, password)
+		snapshot, err := deps.Introspect(ctx, connection, password)
 		if err != nil {
 			return nil, asCommandError(err)
 		}

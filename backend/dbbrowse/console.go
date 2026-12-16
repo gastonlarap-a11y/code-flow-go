@@ -83,7 +83,7 @@ func (b *Browser) Run(ctx context.Context, connectionID, script string, confirme
 
 	started := time.Now()
 	for _, st := range statements {
-		if err := runOne(ctx, tx, st, &result); err != nil {
+		if err := runOne(ctx, tx, st, s.dialect, &result); err != nil {
 			return ConsoleResult{}, err
 		}
 		result.Executed++
@@ -100,7 +100,7 @@ func (b *Browser) Run(ctx context.Context, connectionID, script string, confirme
 	return result, nil
 }
 
-func runOne(ctx context.Context, tx *sql.Tx, st Statement, into *ConsoleResult) error {
+func runOne(ctx context.Context, tx *sql.Tx, st Statement, d dialect, into *ConsoleResult) error {
 	timed, cancel := bounded(ctx)
 	defer cancel()
 
@@ -121,7 +121,7 @@ func runOne(ctx context.Context, tx *sql.Tx, st Statement, into *ConsoleResult) 
 		return failure(st.Text, err)
 	}
 	defer func() { _ = rows.Close() }()
-	columns, out, err := collect(rows, consoleRowCap+1)
+	columns, out, err := collect(rows, consoleRowCap+1, d)
 	if err != nil {
 		return err
 	}

@@ -17,6 +17,16 @@ their decision, and a command they read before pressing Enter is one they chose.
 installer they used, under a setting they can switch to "only tell me" or off
 (`25-agent-cli-updates.md`). It never installs a CLI that is not there.
 
+**A second named exception, decided on 2026-12-15:** the first InterSystems IRIS connection fetches
+InterSystems' official ODBC kit (`15-dbml.md` DBML-030). It is the price of "choose IRIS and
+connect" with no setup:
+- the archive comes from a URL pinned to a commit, and is kept only if it hashes to the SHA-256
+  written in the code;
+- two libraries are taken out of it into `{base}/drivers/iris-odbc/`, CoraFlow's own folder;
+- nothing outside that folder is written, no password is asked, and nothing is registered with the
+  system;
+- the connection form says so before the first connection.
+
 ## Scope
 
 - `backend/requirements/` — finding git, Node.js, Go and Archify, and the `requirements_status`

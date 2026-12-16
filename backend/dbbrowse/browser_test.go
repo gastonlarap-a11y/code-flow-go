@@ -25,6 +25,10 @@ func (f fakeResolver) Resolve(_ context.Context, id string) (dbml.Connection, st
 	return f.connection, "", nil
 }
 
+func (fakeResolver) OpenForBrowsing(ctx context.Context, connection dbml.Connection, password string) (*sql.DB, error) {
+	return dbml.OpenForBrowsing(ctx, connection, password)
+}
+
 // fixture builds a shop: customers, their orders, and a table with no key.
 func fixture(t *testing.T, readOnly bool) (*Browser, string) {
 	t.Helper()

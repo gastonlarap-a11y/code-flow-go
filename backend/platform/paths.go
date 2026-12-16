@@ -70,6 +70,10 @@ func (p Paths) Repos() string { return filepath.Join(p.base, "repos") }
 // (GIT-050). Created by whoever writes into it.
 func (p Paths) Worktrees() string { return filepath.Join(p.base, "worktrees") }
 
+// Drivers holds the database drivers CoraFlow fetched for itself: today only the InterSystems IRIS
+// ODBC kit (15-dbml.md DBML-030). Created by whoever writes into it.
+func (p Paths) Drivers() string { return filepath.Join(p.base, "drivers") }
+
 // Database is the SQLite file, alongside its -wal and -shm siblings (BOOT-004).
 func (p Paths) Database() string { return filepath.Join(p.base, databaseName) }
 

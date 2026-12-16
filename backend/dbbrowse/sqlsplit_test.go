@@ -89,6 +89,23 @@ func TestDialectQuotesParamsAndPages(t *testing.T) {
 	assert.Equal(t, " LIMIT 10 OFFSET 20", dialect{"sqlite"}.page("", 10, 20))
 	assert.Equal(t, " ORDER BY (SELECT NULL) OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY", dialect{"sqlserver"}.page("", 10, 20))
 	assert.Equal(t, "INSERT INTO `t` () VALUES ()", dialect{"mysql"}.insertDefaults("`t`"))
+
+	// IRIS takes the defaults, measured against 2026.1: double quotes, `?`, LIMIT … OFFSET.
+	assert.Equal(t, `"SQLUser"."a""b"`, dialect{"iris"}.table("SQLUser", `a"b`))
+	assert.Equal(t, "?", dialect{"iris"}.param(2, "integer"))
+	assert.Equal(t, " ORDER BY x LIMIT 10 OFFSET 20", dialect{"iris"}.page(" ORDER BY x", 10, 20))
+	assert.Equal(t, `INSERT INTO "t" DEFAULT VALUES`, dialect{"iris"}.insertDefaults(`"t"`))
+}
+
+// DBB-005: IRIS refuses 'true' for a BIT, so its booleans are shown as the 1 and 0 it accepts.
+func TestIRISBooleanIsShownAsItIsWritten(t *testing.T) {
+	yes := dialect{"iris"}.cell(true, "BIT")
+	no := dialect{"iris"}.cell(false, "BIT")
+	assert.Equal(t, "1", *yes)
+	assert.Equal(t, "0", *no)
+
+	other := dialect{"sqlserver"}.cell(true, "BIT")
+	assert.Equal(t, "true", *other)
 }
 
 // DBB-005: what a scanned value is shown as.
