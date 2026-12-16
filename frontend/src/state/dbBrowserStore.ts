@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { dbmlIntrospectDatabase, getSetting, setSetting } from "../lib/ipc/commands";
+import { dbReadSchema, getSetting, setSetting } from "../lib/ipc/commands";
 import { push, replace, startHistory, back, forward, type History } from "../lib/dbbrowse/history";
 import { sameTable, type TableView } from "../lib/dbbrowse/fkNav";
 import type { DbTableRef, DbmlSchemaSnapshot } from "../types/domain";
@@ -8,8 +8,8 @@ import type { DbTableRef, DbmlSchemaSnapshot } from "../types/domain";
  * The table browser's open tabs and the schemas it has read (26-db-browser.md).
  *
  * A store rather than the view's state so leaving Tools → DB connections and coming back finds the
- * tabs where they were. A schema is read again on the next start, which is what "fresh" means in
- * DBB-009; the consoles' text is the one thing kept, as DataGrip keeps its consoles: in
+ * tabs where they were. A schema is read once per session and kept, by Go as well, until ↻ asks
+ * for it again (DBB-009); the consoles' text is the one thing kept, as DataGrip keeps its consoles: in
  * `app_settings` under `db-consoles:{connectionId}`, a JSON list with one text per console.
  */
 export type DbTab =
@@ -28,8 +28,11 @@ interface DbBrowserState {
   activeId: string | null;
   schemas: Record<string, SchemaState>;
 
-  /** Reads (or re-reads) a connection's schema. Each call goes to the database: nothing is cached. */
-  loadSchema: (connectionId: string) => Promise<void>;
+  /**
+   * Reads a connection's schema: the one Go keeps, or — with `refresh` — the database's own. Only the
+   * schemas the connection picked are read (DBB-015).
+   */
+  loadSchema: (connectionId: string, refresh?: boolean) => Promise<void>;
   /** Opens a table in a new tab, or brings forward the tab already on it with no filter. */
   openTable: (connectionId: string, table: DbTableRef) => void;
   /** A new console, with `sql` in it, made the active tab. */
@@ -118,10 +121,10 @@ export const useDbBrowserStore = create<DbBrowserState>((set, get) => ({
   activeId: null,
   schemas: {},
 
-  loadSchema: async (connectionId) => {
+  loadSchema: async (connectionId, refresh = false) => {
     set((s) => ({ schemas: { ...s.schemas, [connectionId]: { status: "loading" } } }));
     try {
-      const snapshot = await dbmlIntrospectDatabase(connectionId);
+      const snapshot = await dbReadSchema(connectionId, refresh);
       set((s) => ({ schemas: { ...s.schemas, [connectionId]: { status: "ready", snapshot } } }));
     } catch (error) {
       set((s) => ({ schemas: { ...s.schemas, [connectionId]: { status: "error", error } } }));

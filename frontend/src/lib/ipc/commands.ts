@@ -54,6 +54,7 @@ import type {
   DbChanges,
   DbConsoleResult,
   DbPage,
+  DbSchemaInfo,
   DbTableRef,
   DbmlTablePosition,
   UsageSnapshot,
@@ -1561,6 +1562,17 @@ export const dbmlIntrospectDatabase = (connectionId: string) =>
   invoke<DbmlSchemaSnapshot>("dbml_introspect_database", { connectionId });
 
 // ---------- the table browser (26-db-browser.md) ----------
+
+/**
+ * The schemas the connection picked, read through the browser's kept handle, so the first table
+ * opened does not read them again. `refresh` reads them from the database instead of the one kept.
+ */
+export const dbReadSchema = (connectionId: string, refresh = false) =>
+  invoke<DbmlSchemaSnapshot>("db_read_schema", { connectionId, refresh });
+
+/** Every schema holding a table, with how many, for choosing which to read (DBB-015). */
+export const dbListSchemas = (connectionId: string) =>
+  invoke<DbSchemaInfo[]>("db_list_schemas", { connectionId });
 
 /** One page of a table. `refreshSchema` re-reads the catalogue instead of the one read moments ago. */
 export const dbBrowseRows = (connectionId: string, request: DbBrowseRequest, refreshSchema = false) =>

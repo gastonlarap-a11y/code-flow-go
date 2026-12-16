@@ -555,6 +555,8 @@ export interface DbmlConnection {
   use_tls: boolean;
   /** The table browser refuses every write to it (26-db-browser.md DBB-002). */
   read_only: boolean;
+  /** The schemas the explorer and the importer read; empty reads every one (DBB-015). */
+  schemas: string[];
   created_at: string;
   updated_at: string;
 }
@@ -578,7 +580,15 @@ export interface NewDbmlConnection {
   file_path: string | null;
   use_tls: boolean;
   read_only: boolean;
+  /** `null` keeps what is stored; `[]` reads every schema (DBB-015). */
+  schemas?: string[] | null;
   password: string | null;
+}
+
+/** One schema a connection can read, and how many tables it holds (DBB-015). */
+export interface DbSchemaInfo {
+  name: string;
+  tables: number;
 }
 
 /** What a real database looks like, read out of it (DBML-025). Structured, not DBML text. */

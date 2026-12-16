@@ -10,7 +10,8 @@ vi.mock("../../lib/ipc/commands", () => ({
   dbBrowseRows: vi.fn(),
   dbCountRows: vi.fn(),
   dbApplyChanges: vi.fn(),
-  dbmlIntrospectDatabase: vi.fn(),
+  dbReadSchema: vi.fn(),
+  dbListSchemas: vi.fn(),
 }));
 // jsdom measures nothing, so the real virtualizer would draw no row; this one draws them all.
 vi.mock("@tanstack/react-virtual", () => ({
@@ -39,6 +40,7 @@ const shop: DbmlConnection = {
   file_path: null,
   use_tls: false,
   read_only: false,
+  schemas: [],
   created_at: "",
   updated_at: "",
 };

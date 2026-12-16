@@ -12,7 +12,8 @@ vi.mock("../../lib/ipc/commands", () => ({
   dbmlSaveConnection: vi.fn(),
   dbmlTestConnection: vi.fn(() => Promise.resolve()),
   dbmlDeleteConnection: vi.fn(() => Promise.resolve()),
-  dbmlIntrospectDatabase: vi.fn(),
+  dbReadSchema: vi.fn(),
+  dbListSchemas: vi.fn(),
   dbBrowseRows: vi.fn(),
   dbCountRows: vi.fn(),
   dbApplyChanges: vi.fn(),
@@ -50,6 +51,7 @@ const staging: DbmlConnection = {
   file_path: null,
   use_tls: true,
   read_only: false,
+  schemas: [],
   created_at: "",
   updated_at: "",
 };
@@ -60,7 +62,7 @@ beforeEach(() => {
   useDbBrowserStore.setState({ tabs: [], activeId: null, schemas: {} });
   resetConsolePersistence();
   // A console reads its connection's schema for completion as it opens.
-  api.dbmlIntrospectDatabase.mockResolvedValue({ tables: [], refs: [], enums: [] });
+  api.dbReadSchema.mockResolvedValue({ tables: [], refs: [], enums: [] });
   useWorkspaceStore.setState({ activeWorkspaceId: "w1", workspaces: [workspace("w1", "Flow"), workspace("w2", "achs")] });
   HTMLElement.prototype.showPopover = () => {};
   HTMLElement.prototype.hidePopover = () => {};
@@ -199,7 +201,7 @@ describe("DbConnectionsView", () => {
 describe("the explorer", () => {
   it("reads a connection's schema when it is expanded and opens a table in a tab", async () => {
     api.dbmlListConnections.mockResolvedValue([staging]);
-    api.dbmlIntrospectDatabase.mockResolvedValue({
+    api.dbReadSchema.mockResolvedValue({
       tables: [
         { schema: "public", name: "orders", columns: [], indexes: [] },
         { schema: "public", name: "customers", columns: [], indexes: [] },
@@ -217,7 +219,7 @@ describe("the explorer", () => {
     render(<DbConnectionsView />);
 
     await userEvent.click(await screen.findByRole("button", { name: /^Staging/ }));
-    expect(api.dbmlIntrospectDatabase).toHaveBeenCalledWith("c1");
+    expect(api.dbReadSchema).toHaveBeenCalledWith("c1", false);
     // In name order, and one schema needs no level of its own.
     const tables = await screen.findAllByRole("button", { name: /customers|orders/ });
     expect(tables.map((b) => b.textContent)).toEqual(["customers", "orders"]);
@@ -246,7 +248,7 @@ describe("the explorer", () => {
 
   it("lists a connection's schemas collapsed, and opens one when asked", async () => {
     api.dbmlListConnections.mockResolvedValue([staging]);
-    api.dbmlIntrospectDatabase.mockResolvedValue({
+    api.dbReadSchema.mockResolvedValue({
       tables: [
         { schema: "public", name: "orders", columns: [], indexes: [] },
         { schema: "audit", name: "events", columns: [], indexes: [] },
@@ -316,7 +318,7 @@ describe("the tree's menu", () => {
 
   it("opens a new console with a SELECT of a table, from the table's menu", async () => {
     api.dbmlListConnections.mockResolvedValue([staging]);
-    api.dbmlIntrospectDatabase.mockResolvedValue(shop);
+    api.dbReadSchema.mockResolvedValue(shop);
     render(<DbConnectionsView />);
 
     await userEvent.click(await screen.findByRole("button", { name: /^Staging/ }));
@@ -331,7 +333,7 @@ describe("the tree's menu", () => {
 
   it("filters the tables of an expanded connection, unfolding the schemas that match", async () => {
     api.dbmlListConnections.mockResolvedValue([staging]);
-    api.dbmlIntrospectDatabase.mockResolvedValue(shop);
+    api.dbReadSchema.mockResolvedValue(shop);
     render(<DbConnectionsView />);
 
     await userEvent.click(await screen.findByRole("button", { name: /^Staging/ }));
@@ -374,12 +376,110 @@ describe("the SQL console", () => {
 
   it("shows how far the schema for completion has been read", async () => {
     api.dbmlListConnections.mockResolvedValue([staging]);
-    api.dbmlIntrospectDatabase.mockResolvedValue({ tables: [{ schema: "public", name: "orders", columns: [], indexes: [] }], refs: [], enums: [] });
+    api.dbReadSchema.mockResolvedValue({ tables: [{ schema: "public", name: "orders", columns: [], indexes: [] }], refs: [], enums: [] });
     useDbBrowserStore.getState().openConsole("c1");
     render(<DbConnectionsView />);
 
     expect(await screen.findByText(t("dbb.console.schemaReady", { count: 1 }))).toBeTruthy();
-    expect(api.dbmlIntrospectDatabase).toHaveBeenCalledWith("c1");
+    expect(api.dbReadSchema).toHaveBeenCalledWith("c1", false);
+  });
+});
+
+describe("choosing the schemas a connection reads (DBB-015)", () => {
+  const listed = [
+    { name: "Ens", tables: 26 },
+    { name: "SQLUser", tables: 4 },
+    { name: "app", tables: 2 },
+  ];
+
+  it("lists them with their tables, and saves the ones left checked", async () => {
+    api.dbmlListConnections.mockResolvedValue([staging]);
+    api.dbListSchemas.mockResolvedValue(listed);
+    api.dbmlSaveConnection.mockResolvedValue({ ...staging, schemas: ["SQLUser", "app"] });
+    render(<DbConnectionsView />);
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Staging/ }));
+    await userEvent.click(await screen.findByRole("button", { name: t("dbb.schemas.summaryAll") }));
+    expect(api.dbListSchemas).toHaveBeenCalledWith("c1");
+    expect(await screen.findByText(t("dbb.schemas.readingAll"))).toBeTruthy();
+    expect(screen.getByText(t("dbb.schemas.tables", { count: 26 }))).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /Ens/ }));
+    expect(screen.getByText(t("dbb.schemas.checked", { checked: 2, total: 3 }))).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: t("dbml.db.save") }));
+
+    expect(api.dbmlSaveConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "c1", schemas: ["SQLUser", "app"], password: null }),
+    );
+    // The save starts Go's state for the connection over; the tree reads the new pick's schema.
+    expect(api.dbReadSchema).toHaveBeenLastCalledWith("c1", false);
+    expect(screen.queryByText(t("dbb.schemas.title"))).toBeNull();
+  });
+
+  it("will not save a pick with nothing checked", async () => {
+    api.dbmlListConnections.mockResolvedValue([staging]);
+    api.dbListSchemas.mockResolvedValue(listed);
+    render(<DbConnectionsView />);
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Staging/ }));
+    await userEvent.click(await screen.findByRole("button", { name: t("dbb.schemas.summaryAll") }));
+    await userEvent.click(await screen.findByRole("button", { name: t("dbb.schemas.none") }));
+
+    expect(screen.getByText(t("dbb.schemas.pickOne"))).toBeTruthy();
+    expect((screen.getByRole("button", { name: t("dbml.db.save") }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says why the schemas could not be listed", async () => {
+    api.dbmlListConnections.mockResolvedValue([staging]);
+    api.dbListSchemas.mockRejectedValue(new Error("DB_CONNECTION_REFUSED: the server is not running"));
+    render(<DbConnectionsView />);
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Staging/ }));
+    await userEvent.click(await screen.findByRole("button", { name: t("dbb.schemas.summaryAll") }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("the server is not running");
+  });
+
+  it("in the connection's dialog: a save that never opened the list keeps the stored pick", async () => {
+    const picked = { ...staging, schemas: ["app"] };
+    api.dbmlListConnections.mockResolvedValue([picked]);
+    api.dbmlSaveConnection.mockResolvedValue(picked);
+    render(<DbConnectionsView />);
+
+    await fromMenu(t("dbb.explorer.edit"));
+    expect(screen.getByText(t("dbb.schemas.summary", { count: 1 }))).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: t("dbml.db.save") }));
+
+    expect(api.dbmlSaveConnection.mock.calls[0]![0]).not.toHaveProperty("schemas");
+    expect(api.dbListSchemas).not.toHaveBeenCalled();
+  });
+
+  it("in the connection's dialog: a pick made there is saved with the rest", async () => {
+    api.dbmlListConnections.mockResolvedValue([staging]);
+    api.dbListSchemas.mockResolvedValue(listed);
+    api.dbmlSaveConnection.mockResolvedValue({ ...staging, schemas: ["app"] });
+    render(<DbConnectionsView />);
+
+    await fromMenu(t("dbb.explorer.edit"));
+    await userEvent.click(screen.getByRole("button", { name: t("dbb.schemas.choose") }));
+    await userEvent.click(await screen.findByRole("button", { name: t("dbb.schemas.none") }));
+    expect((screen.getByRole("button", { name: t("dbml.db.save") }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole("checkbox", { name: /app/ }));
+    await userEvent.click(screen.getByRole("button", { name: t("dbml.db.save") }));
+
+    expect(api.dbmlSaveConnection).toHaveBeenCalledWith(expect.objectContaining({ id: "c1", schemas: ["app"] }));
+  });
+
+  it("names how many are chosen, and ↻ reads the database again", async () => {
+    api.dbmlListConnections.mockResolvedValue([{ ...staging, schemas: ["app", "SQLUser"] }]);
+    render(<DbConnectionsView />);
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Staging/ }));
+    expect(await screen.findByRole("button", { name: t("dbb.schemas.summary", { count: 2 }) })).toBeTruthy();
+    expect(api.dbReadSchema).toHaveBeenCalledWith("c1", false);
+
+    await userEvent.click(screen.getAllByRole("button", { name: t("dbb.explorer.refresh") })[0]!);
+    expect(api.dbReadSchema).toHaveBeenLastCalledWith("c1", true);
   });
 });
 

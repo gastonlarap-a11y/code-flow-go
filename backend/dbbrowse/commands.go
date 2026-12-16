@@ -14,12 +14,40 @@ type Deps struct {
 	Connections Resolver
 }
 
-// Register adds the browser's four commands (26-db-browser.md).
+// Register adds the browser's six commands (26-db-browser.md).
 //
 // A failure to reach the database carries the same `DB_CONNECTION_REFUSED: ` sentinel the schema
 // designer's commands do, put on here at the boundary (XLANG-018).
 func Register(r *bridge.Registry, deps Deps) {
 	browser := NewBrowser(deps.Connections)
+
+	r.Add("db_read_schema", func(ctx context.Context, p bridge.Params) (any, error) {
+		id, err := bridge.Arg[string](p, "connectionId")
+		if err != nil {
+			return nil, err
+		}
+		refresh, err := bridge.ArgOr(p, "refresh", false)
+		if err != nil {
+			return nil, err
+		}
+		snapshot, err := browser.ReadSchema(ctx, id, refresh)
+		if err != nil {
+			return nil, dbml.CommandError(err)
+		}
+		return snapshot, nil
+	})
+
+	r.Add("db_list_schemas", func(ctx context.Context, p bridge.Params) (any, error) {
+		id, err := bridge.Arg[string](p, "connectionId")
+		if err != nil {
+			return nil, err
+		}
+		schemas, err := browser.ListSchemas(ctx, id)
+		if err != nil {
+			return nil, dbml.CommandError(err)
+		}
+		return schemas, nil
+	})
 
 	r.Add("db_browse_rows", func(ctx context.Context, p bridge.Params) (any, error) {
 		id, err := bridge.Arg[string](p, "connectionId")

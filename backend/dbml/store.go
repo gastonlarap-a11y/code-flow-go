@@ -3,6 +3,7 @@ package dbml
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -60,9 +61,12 @@ type Connection struct {
 	UseTLS   bool    `json:"use_tls"`
 	// ReadOnly stops the table browser writing to this database (26-db-browser.md DBB-002). The
 	// schema importer only ever reads, so it does not look at it.
-	ReadOnly  bool   `json:"read_only"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	ReadOnly bool `json:"read_only"`
+	// Schemas are the schemas the explorer and the importer read (26-db-browser.md DBB-015). Empty
+	// reads every schema; never nil.
+	Schemas   []string `json:"schemas"`
+	CreatedAt string   `json:"created_at"`
+	UpdatedAt string   `json:"updated_at"`
 }
 
 // NewConnection is what the renderer sends to create or update one. This is the **only** direction
@@ -81,6 +85,9 @@ type NewConnection struct {
 	FilePath    *string `json:"file_path"`
 	UseTLS      bool    `json:"use_tls"`
 	ReadOnly    bool    `json:"read_only"`
+	// Schemas null means **leave what is stored**, as Password does: the dialog does not carry the
+	// list, and saving it must not forget the person's pick. An empty list reads every schema.
+	Schemas *[]string `json:"schemas"`
 	// Password blank means **leave what is stored**, never "clear it" — see SaveConnection.
 	Password *string `json:"password"`
 }
@@ -208,7 +215,7 @@ func (s *Store) ClearLayout(ctx context.Context, projectID, relPath string) erro
 // connectionColumns is what scanConnection reads. A row saved before connections had a workspace,
 // while none existed, reads as an empty one rather than failing the scan.
 const connectionColumns = `id, COALESCE(workspace_id, ''), name, driver, host, port, database, username,
-	file_path, use_tls, read_only, created_at, updated_at`
+	file_path, use_tls, read_only, schemas, created_at, updated_at`
 
 // ListConnections reads one workspace's saved databases. Never carries a password — there is no
 // column for one.
@@ -262,12 +269,44 @@ func (s *Store) GetConnection(ctx context.Context, id string) (Connection, error
 
 func scanConnection(scan func(...any) error) (Connection, error) {
 	var c Connection
+	var schemas string
 	err := scan(&c.ID, &c.WorkspaceID, &c.Name, &c.Driver, &c.Host, &c.Port, &c.Database, &c.Username,
-		&c.FilePath, &c.UseTLS, &c.ReadOnly, &c.CreatedAt, &c.UpdatedAt)
+		&c.FilePath, &c.UseTLS, &c.ReadOnly, &schemas, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Connection{}, fmt.Errorf("scan a connection: %w", err)
 	}
-	return c, err
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal([]byte(schemas), &c.Schemas); err != nil {
+		return Connection{}, fmt.Errorf("read the schemas of connection %s: %w", c.ID, err)
+	}
+	if c.Schemas == nil {
+		c.Schemas = []string{}
+	}
+	return c, nil
+}
+
+// schemasColumn is what the `schemas` column stores for a save: null keeps the stored list.
+func schemasColumn(schemas *[]string) (*string, error) {
+	if schemas == nil {
+		return nil, nil
+	}
+	cleaned := make([]string, 0, len(*schemas))
+	seen := map[string]bool{}
+	for _, name := range *schemas {
+		if strings.TrimSpace(name) == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		cleaned = append(cleaned, name)
+	}
+	encoded, err := json.Marshal(cleaned)
+	if err != nil {
+		return nil, fmt.Errorf("write the schemas: %w", err)
+	}
+	text := string(encoded)
+	return &text, nil
 }
 
 // UpsertConnection writes the row, and answers it as stored.
@@ -293,19 +332,25 @@ func (s *Store) UpsertConnection(ctx context.Context, input NewConnection) (Conn
 		connection.ID = *input.ID
 	}
 
-	err := s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	schemas, err := schemasColumn(input.Schemas)
+	if err != nil {
+		return Connection{}, err
+	}
+
+	err = s.db.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO db_connections (id, workspace_id, name, driver, host, port, database, username,
-			                            file_path, use_tls, read_only, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			                            file_path, use_tls, read_only, schemas, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, '[]'), ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
 			    workspace_id = excluded.workspace_id, name = excluded.name, driver = excluded.driver, host = excluded.host,
 			    port = excluded.port, database = excluded.database, username = excluded.username,
 			    file_path = excluded.file_path, use_tls = excluded.use_tls,
-			    read_only = excluded.read_only, updated_at = excluded.updated_at`,
+			    read_only = excluded.read_only, schemas = COALESCE(?, db_connections.schemas),
+			    updated_at = excluded.updated_at`,
 			connection.ID, connection.WorkspaceID, connection.Name, connection.Driver, connection.Host, connection.Port,
 			connection.Database, connection.Username, connection.FilePath, connection.UseTLS,
-			connection.ReadOnly, now, now)
+			connection.ReadOnly, schemas, now, now, schemas)
 		if err != nil {
 			return fmt.Errorf("save the connection: %w", err)
 		}

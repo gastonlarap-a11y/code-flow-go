@@ -38,6 +38,7 @@ describe("DbConnectionPicker", () => {
         file_path: null,
         use_tls: false,
         read_only: false,
+        schemas: [],
         created_at: "",
         updated_at: "",
       },

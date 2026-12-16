@@ -483,7 +483,7 @@ and were never tabulated.
 | `dbml_test_connection`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | `connection_id: string` | `Result&lt;(), string&gt;` | State, Keychain | `dbmlTestConnection` |
 | `dbml_introspect_database`<br><sub>`src/CodeFlow.App/Dbml/DbmlCommands.cs`</sub> | `connection_id: string` | `Result&lt;DbmlSchemaSnapshot, string&gt;` | State, Keychain | `dbmlIntrospectDatabase` |
 
-### `backend/dbbrowse/commands.go` — 4 commands → [26-db-browser](26-db-browser.md)
+### `backend/dbbrowse/commands.go` — 6 commands → [26-db-browser](26-db-browser.md)
 <sub>2.x: none — added for the table browser.</sub>
 
 | Command | Caller parameters | Returns | Injected | TS wrapper |
@@ -492,6 +492,8 @@ and were never tabulated.
 | `db_count_rows` | `connectionId: string, request: DbBrowseRequest` | `Result&lt;i64, string&gt;` — DBB-001 | State, Keychain | `dbCountRows` |
 | `db_apply_changes` | `connectionId: string, table: DbTableRef, changes: DbChanges, dryRun: bool` | `Result&lt;DbApplyResult, string&gt;` — DBB-008 | State, Keychain | `dbApplyChanges` |
 | `db_run_sql` | `connectionId: string, sql: string, confirmed: bool` | `Result&lt;DbConsoleResult, string&gt;` — DBB-006 | State, Keychain | `dbRunSql` |
+| `db_read_schema` | `connectionId: string, refresh: bool` | `Result&lt;DbmlSchemaSnapshot, string&gt;` — DBB-009 | State, Keychain | `dbReadSchema` |
+| `db_list_schemas` | `connectionId: string` | `Result&lt;Vec&lt;DbSchemaInfo&gt;, string&gt;` — DBB-015 | State, Keychain | `dbListSchemas` |
 
 ### `backend/diagram/commands.go` — 2 commands → [16-diagrams](16-diagrams.md)
 <sub>2.x: none — this feature was written here, after the port.</sub>

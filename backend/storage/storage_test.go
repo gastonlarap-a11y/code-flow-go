@@ -731,3 +731,36 @@ func TestASavedConnectionGoesToTheOldestWorkspaceWhenTheColumnArrives(t *testing
 	t.Cleanup(func() { _ = fresh.Close() })
 	assert.Contains(t, columns(t, fresh, "db_connections"), "workspace_id")
 }
+
+// DBB-015: a connection saved before schemas could be picked reads every schema ('[]').
+func TestASavedConnectionReadsEverySchemaWhenTheColumnArrives(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "coraflow.db")
+
+	// A database as 4.5 left it: db_connections with read_only and workspace_id, no schemas.
+	raw, err := sql.Open("sqlite", "file:"+path)
+	require.NoError(t, err)
+	_, err = raw.ExecContext(t.Context(), `CREATE TABLE db_connections (
+		id TEXT PRIMARY KEY, name TEXT NOT NULL, driver TEXT NOT NULL, host TEXT, port INTEGER,
+		database TEXT, username TEXT, file_path TEXT, use_tls INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL, updated_at TEXT NOT NULL, read_only INTEGER NOT NULL DEFAULT 1,
+		workspace_id TEXT)`)
+	require.NoError(t, err)
+	_, err = raw.ExecContext(t.Context(), `INSERT INTO db_connections (id, name, driver, created_at, updated_at)
+		VALUES ('c1', 'qa', 'iris', 'now', 'now')`)
+	require.NoError(t, err)
+	require.NoError(t, raw.Close())
+
+	db, err := storage.Open(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	var schemas string
+	require.NoError(t, db.Read(t.Context(), func(ctx context.Context, sqlDB *sql.DB) error {
+		return sqlDB.QueryRowContext(ctx, `SELECT schemas FROM db_connections WHERE id = 'c1'`).Scan(&schemas)
+	}))
+	assert.Equal(t, "[]", schemas)
+
+	fresh, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "fresh.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = fresh.Close() })
+	assert.Contains(t, columns(t, fresh, "db_connections"), "schemas")
+}

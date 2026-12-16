@@ -39,28 +39,32 @@ func (postgresIntrospector) dsn(connection Connection, password string) (string,
 	return "pgx", target.String(), nil
 }
 
-func (p postgresIntrospector) read(ctx context.Context, db *sql.DB, _ Connection, into *snapshotBuilder) error {
+func (p postgresIntrospector) read(ctx context.Context, db *sql.DB, connection Connection, into *snapshotBuilder) error {
+	filter := newSchemaFilter(connection)
 	// Columns from `information_schema`, everything else from `pg_catalog` — which is the only
 	// place member order survives.
 	//
 	// **The `COALESCE` is load-bearing.** Without it a column with no default gives
 	// `false OR NULL`, which is `NULL`, and every plain column fails to read as a boolean.
-	if err := p.readColumns(ctx, db, into); err != nil {
+	if err := p.readColumns(ctx, db, filter, into); err != nil {
 		return err
 	}
-	if err := p.readConstraints(ctx, db, into); err != nil {
+	if err := p.readConstraints(ctx, db, filter, into); err != nil {
 		return err
 	}
-	if err := p.readRefs(ctx, db, into); err != nil {
+	if err := p.readRefs(ctx, db, filter, into); err != nil {
 		return err
 	}
-	if err := p.readIndexes(ctx, db, into); err != nil {
+	if err := p.readIndexes(ctx, db, filter, into); err != nil {
 		return err
 	}
+	// Enums are read from every schema: a column in a picked schema may use a type declared in
+	// another, and a handful of rows costs nothing next to the columns.
 	return p.readEnums(ctx, db, into)
 }
 
-func (postgresIntrospector) readColumns(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (postgresIntrospector) readColumns(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	only, args := filter.clause("AND", "c.table_schema")
 	rows, done, err := query(ctx, db, "columns", `
 		SELECT c.table_schema, c.table_name, c.column_name,
 		       COALESCE(c.domain_name, format_type(a.atttypid, a.atttypmod)) AS data_type,
@@ -72,8 +76,8 @@ func (postgresIntrospector) readColumns(ctx context.Context, db *sql.DB, into *s
 		  JOIN pg_catalog.pg_class t ON t.relname = c.table_name AND t.relnamespace = n.oid
 		  JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attname = c.column_name
 		 WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema')
-		   AND t.relkind IN ('r', 'p')
-		 ORDER BY c.table_schema, c.table_name, c.ordinal_position`)
+		   AND t.relkind IN ('r', 'p')`+only+`
+		 ORDER BY c.table_schema, c.table_name, c.ordinal_position`, args...)
 	if err != nil {
 		return err
 	}
@@ -95,7 +99,8 @@ func (postgresIntrospector) readColumns(ctx context.Context, db *sql.DB, into *s
 	return rows.Err()
 }
 
-func (postgresIntrospector) readConstraints(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (postgresIntrospector) readConstraints(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	only, args := filter.clause("AND", "n.nspname")
 	rows, done, err := query(ctx, db, "keys", `
 		SELECT n.nspname, t.relname, c.conname,
 		       a.attname,
@@ -107,8 +112,8 @@ func (postgresIntrospector) readConstraints(ctx context.Context, db *sql.DB, int
 		  JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ordinality) ON TRUE
 		  JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
 		 WHERE c.contype IN ('p', 'u')
-		   AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-		 ORDER BY n.nspname, t.relname, c.conname, k.ordinality`)
+		   AND n.nspname NOT IN ('pg_catalog', 'information_schema')`+only+`
+		 ORDER BY n.nspname, t.relname, c.conname, k.ordinality`, args...)
 	if err != nil {
 		return err
 	}
@@ -125,7 +130,9 @@ func (postgresIntrospector) readConstraints(ctx context.Context, db *sql.DB, int
 	return rows.Err()
 }
 
-func (postgresIntrospector) readRefs(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (postgresIntrospector) readRefs(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	// Both ends in a picked schema: a key towards a table that was not read would point at nothing.
+	only, args := filter.clause("AND", "fn.nspname", "tn.nspname")
 	rows, done, err := query(ctx, db, "relations", `
 		SELECT c.conname,
 		       fn.nspname, ft.relname, fa.attname,
@@ -140,8 +147,8 @@ func (postgresIntrospector) readRefs(ctx context.Context, db *sql.DB, into *snap
 		  JOIN pg_catalog.pg_attribute fa ON fa.attrelid = ft.oid AND fa.attnum = k.from_attnum
 		  JOIN pg_catalog.pg_attribute ta ON ta.attrelid = tt.oid AND ta.attnum = k.to_attnum
 		 WHERE c.contype = 'f'
-		   AND fn.nspname NOT IN ('pg_catalog', 'information_schema')
-		 ORDER BY fn.nspname, ft.relname, c.conname, k.ordinality`)
+		   AND fn.nspname NOT IN ('pg_catalog', 'information_schema')`+only+`
+		 ORDER BY fn.nspname, ft.relname, c.conname, k.ordinality`, args...)
 	if err != nil {
 		return err
 	}
@@ -164,7 +171,8 @@ func (postgresIntrospector) readRefs(ctx context.Context, db *sql.DB, into *snap
 	return rows.Err()
 }
 
-func (postgresIntrospector) readIndexes(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (postgresIntrospector) readIndexes(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	only, args := filter.clause("AND", "n.nspname")
 	rows, done, err := query(ctx, db, "indexes", `
 		SELECT n.nspname, t.relname, i.relname, a.attname,
 		       ix.indisunique, ix.indisprimary, k.ordinality
@@ -174,8 +182,8 @@ func (postgresIntrospector) readIndexes(ctx context.Context, db *sql.DB, into *s
 		  JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace
 		  JOIN LATERAL unnest(ix.indkey::int[]) WITH ORDINALITY AS k(attnum, ordinality) ON TRUE
 		  JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
-		 WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-		 ORDER BY n.nspname, t.relname, i.relname, k.ordinality`)
+		 WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')`+only+`
+		 ORDER BY n.nspname, t.relname, i.relname, k.ordinality`, args...)
 	if err != nil {
 		return err
 	}
@@ -260,22 +268,24 @@ func (sqlServerIntrospector) dsn(connection Connection, password string) (string
 	return "sqlserver", target.String(), nil
 }
 
-func (s sqlServerIntrospector) read(ctx context.Context, db *sql.DB, _ Connection, into *snapshotBuilder) error {
+func (s sqlServerIntrospector) read(ctx context.Context, db *sql.DB, connection Connection, into *snapshotBuilder) error {
+	filter := newSchemaFilter(connection)
 	// `INFORMATION_SCHEMA` for columns and `sys` for keys, relations and indexes — the same
 	// ordering reason, here `sys.index_columns.key_ordinal`.
-	if err := s.readColumns(ctx, db, into); err != nil {
+	if err := s.readColumns(ctx, db, filter, into); err != nil {
 		return err
 	}
-	if err := s.readConstraints(ctx, db, into); err != nil {
+	if err := s.readConstraints(ctx, db, filter, into); err != nil {
 		return err
 	}
-	if err := s.readRefs(ctx, db, into); err != nil {
+	if err := s.readRefs(ctx, db, filter, into); err != nil {
 		return err
 	}
-	return s.readIndexes(ctx, db, into)
+	return s.readIndexes(ctx, db, filter, into)
 }
 
-func (sqlServerIntrospector) readColumns(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (sqlServerIntrospector) readColumns(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	only, args := filter.clause("AND", "c.TABLE_SCHEMA")
 	rows, done, err := query(ctx, db, "columns", `
 		SELECT c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME,
 		       c.DATA_TYPE
@@ -295,8 +305,8 @@ func (sqlServerIntrospector) readColumns(ctx context.Context, db *sql.DB, into *
 		  FROM INFORMATION_SCHEMA.COLUMNS c
 		  JOIN INFORMATION_SCHEMA.TABLES t
 		    ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
-		 WHERE t.TABLE_TYPE = 'BASE TABLE'
-		 ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.ORDINAL_POSITION`)
+		 WHERE t.TABLE_TYPE = 'BASE TABLE'`+only+`
+		 ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.ORDINAL_POSITION`, args...)
 	if err != nil {
 		return err
 	}
@@ -320,7 +330,8 @@ func (sqlServerIntrospector) readColumns(ctx context.Context, db *sql.DB, into *
 	return rows.Err()
 }
 
-func (sqlServerIntrospector) readConstraints(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (sqlServerIntrospector) readConstraints(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	only, args := filter.clause("WHERE", "SCHEMA_NAME(t.schema_id)")
 	rows, done, err := query(ctx, db, "keys", `
 		SELECT SCHEMA_NAME(t.schema_id), t.name, k.name, c.name,
 		       CASE WHEN k.type = 'PK' THEN 'p' ELSE 'u' END,
@@ -329,8 +340,8 @@ func (sqlServerIntrospector) readConstraints(ctx context.Context, db *sql.DB, in
 		  JOIN sys.tables t ON t.object_id = k.parent_object_id
 		  JOIN sys.index_columns ic
 		    ON ic.object_id = k.parent_object_id AND ic.index_id = k.unique_index_id
-		  JOIN sys.columns c ON c.object_id = t.object_id AND c.column_id = ic.column_id
-		 ORDER BY SCHEMA_NAME(t.schema_id), t.name, k.name, ic.key_ordinal`)
+		  JOIN sys.columns c ON c.object_id = t.object_id AND c.column_id = ic.column_id`+only+`
+		 ORDER BY SCHEMA_NAME(t.schema_id), t.name, k.name, ic.key_ordinal`, args...)
 	if err != nil {
 		return err
 	}
@@ -347,7 +358,9 @@ func (sqlServerIntrospector) readConstraints(ctx context.Context, db *sql.DB, in
 	return rows.Err()
 }
 
-func (sqlServerIntrospector) readRefs(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (sqlServerIntrospector) readRefs(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	// Both ends in a picked schema: a key towards a table that was not read would point at nothing.
+	only, args := filter.clause("WHERE", "SCHEMA_NAME(ft.schema_id)", "SCHEMA_NAME(tt.schema_id)")
 	rows, done, err := query(ctx, db, "relations", `
 		SELECT fk.name,
 		       SCHEMA_NAME(ft.schema_id), ft.name, fc.name,
@@ -360,8 +373,8 @@ func (sqlServerIntrospector) readRefs(ctx context.Context, db *sql.DB, into *sna
 		  JOIN sys.columns fc ON fc.object_id = ft.object_id AND fc.column_id = fkc.parent_column_id
 		  JOIN sys.tables tt ON tt.object_id = fk.referenced_object_id
 		  JOIN sys.columns tc
-		    ON tc.object_id = tt.object_id AND tc.column_id = fkc.referenced_column_id
-		 ORDER BY SCHEMA_NAME(ft.schema_id), ft.name, fk.name, fkc.constraint_column_id`)
+		    ON tc.object_id = tt.object_id AND tc.column_id = fkc.referenced_column_id`+only+`
+		 ORDER BY SCHEMA_NAME(ft.schema_id), ft.name, fk.name, fkc.constraint_column_id`, args...)
 	if err != nil {
 		return err
 	}
@@ -383,7 +396,8 @@ func (sqlServerIntrospector) readRefs(ctx context.Context, db *sql.DB, into *sna
 	return rows.Err()
 }
 
-func (sqlServerIntrospector) readIndexes(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (sqlServerIntrospector) readIndexes(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	only, args := filter.clause("AND", "SCHEMA_NAME(t.schema_id)")
 	rows, done, err := query(ctx, db, "indexes", `
 		SELECT SCHEMA_NAME(t.schema_id), t.name, i.name, c.name,
 		       i.is_unique, i.is_primary_key, ic.key_ordinal
@@ -391,8 +405,8 @@ func (sqlServerIntrospector) readIndexes(ctx context.Context, db *sql.DB, into *
 		  JOIN sys.tables t ON t.object_id = i.object_id
 		  JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
 		  JOIN sys.columns c ON c.object_id = t.object_id AND c.column_id = ic.column_id
-		 WHERE i.name IS NOT NULL AND ic.is_included_column = 0
-		 ORDER BY SCHEMA_NAME(t.schema_id), t.name, i.name, ic.key_ordinal`)
+		 WHERE i.name IS NOT NULL AND ic.is_included_column = 0`+only+`
+		 ORDER BY SCHEMA_NAME(t.schema_id), t.name, i.name, ic.key_ordinal`, args...)
 	if err != nil {
 		return err
 	}

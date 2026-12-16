@@ -243,6 +243,40 @@ func TestTheReadOnlyMarkRoundTrips(t *testing.T) {
 	assert.False(t, changed.ReadOnly)
 }
 
+// DBB-015: the schemas a connection reads are saved, kept when a save does not name them, and
+// emptied back to "every schema".
+func TestTheSchemasAConnectionReadsRoundTrip(t *testing.T) {
+	store, _ := newStore(t)
+
+	saved, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
+		WorkspaceID: "w1", Name: "iris", Driver: dbml.DriverIRIS,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, saved.Schemas, "a new connection reads every schema, and says so as []")
+	encoded, err := json.Marshal(saved)
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"schemas":[]`)
+
+	picked, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
+		WorkspaceID: "w1", ID: &saved.ID, Name: "iris", Driver: dbml.DriverIRIS,
+		Schemas: &[]string{"SQLUser", "app", "", "app"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"SQLUser", "app"}, picked.Schemas, "blanks and repeats are dropped")
+
+	renamed, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
+		WorkspaceID: "w1", ID: &saved.ID, Name: "iris qa", Driver: dbml.DriverIRIS,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"SQLUser", "app"}, renamed.Schemas, "a save that does not name them keeps them")
+
+	all, err := store.UpsertConnection(t.Context(), dbml.NewConnection{
+		WorkspaceID: "w1", ID: &saved.ID, Name: "iris qa", Driver: dbml.DriverIRIS, Schemas: &[]string{},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, all.Schemas)
+}
+
 func TestUpdatingAConnectionKeepsItsIDAndCreationTime(t *testing.T) {
 	store, _ := newStore(t)
 

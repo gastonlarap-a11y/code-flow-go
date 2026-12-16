@@ -261,6 +261,10 @@ var newSincePort = []string{
 	"db_count_rows",
 	"db_apply_changes",
 	"db_run_sql",
+	// The schema the explorer reads through the browser's kept handle (DBB-009), and the schemas a
+	// connection can pick from (26-db-browser.md DBB-015).
+	"db_read_schema",
+	"db_list_schemas",
 	// A folder's past Claude conversations, to resume one (22-agent-terminals.md AGT-051), and an
 	// image pasted into a console's composer kept as a file (AGT-052).
 	"list_agent_conversations",

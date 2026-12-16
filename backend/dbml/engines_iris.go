@@ -105,23 +105,25 @@ func splitHostPort(address string) (string, string) {
 	return address[:index], address[index+1:]
 }
 
-func (i irisIntrospector) read(ctx context.Context, db *sql.DB, _ Connection, into *snapshotBuilder) error {
+func (i irisIntrospector) read(ctx context.Context, db *sql.DB, connection Connection, into *snapshotBuilder) error {
+	filter := newSchemaFilter(connection)
 	// Only `BASE TABLE`: IRIS's own tables (`%Library`, `%SYS`, …) are `SYSTEM TABLE`. The `Ens_*`
 	// schemas are base tables and are kept on purpose — in an interoperability namespace their
 	// message headers and logs are exactly what a person opens a browser to read.
-	if err := i.readColumns(ctx, db, into); err != nil {
+	if err := i.readColumns(ctx, db, filter, into); err != nil {
 		return err
 	}
-	if err := i.readConstraints(ctx, db, into); err != nil {
+	if err := i.readConstraints(ctx, db, filter, into); err != nil {
 		return err
 	}
-	if err := i.readRefs(ctx, db, into); err != nil {
+	if err := i.readRefs(ctx, db, filter, into); err != nil {
 		return err
 	}
-	return i.readIndexes(ctx, db, into)
+	return i.readIndexes(ctx, db, filter, into)
 }
 
-func (irisIntrospector) readColumns(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (irisIntrospector) readColumns(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	only, args := filter.clause("AND", "c.TABLE_SCHEMA")
 	rows, done, err := query(ctx, db, "columns", `
 		SELECT c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE,
 		       c.CHARACTER_MAXIMUM_LENGTH, c.NUMERIC_PRECISION, c.NUMERIC_SCALE,
@@ -129,8 +131,8 @@ func (irisIntrospector) readColumns(ctx context.Context, db *sql.DB, into *snaps
 		  FROM INFORMATION_SCHEMA.COLUMNS c
 		  JOIN INFORMATION_SCHEMA.TABLES t
 		    ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
-		 WHERE t.TABLE_TYPE = 'BASE TABLE'
-		 ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.ORDINAL_POSITION`)
+		 WHERE t.TABLE_TYPE = 'BASE TABLE'`+only+`
+		 ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.ORDINAL_POSITION`, args...)
 	if err != nil {
 		return err
 	}
@@ -190,7 +192,8 @@ func stripIRISDefault(value *string) *string {
 	return &trimmed
 }
 
-func (irisIntrospector) readConstraints(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (irisIntrospector) readConstraints(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	only, args := filter.clause("AND", "k.TABLE_SCHEMA")
 	rows, done, err := query(ctx, db, "keys", `
 		SELECT k.TABLE_SCHEMA, k.TABLE_NAME, k.CONSTRAINT_NAME, k.COLUMN_NAME,
 		       k.CONSTRAINT_TYPE, k.ORDINAL_POSITION
@@ -198,8 +201,8 @@ func (irisIntrospector) readConstraints(ctx context.Context, db *sql.DB, into *s
 		  JOIN INFORMATION_SCHEMA.TABLES t
 		    ON t.TABLE_SCHEMA = k.TABLE_SCHEMA AND t.TABLE_NAME = k.TABLE_NAME
 		 WHERE t.TABLE_TYPE = 'BASE TABLE'
-		   AND k.CONSTRAINT_TYPE IN ('PRIMARY KEY', 'UNIQUE')
-		 ORDER BY k.TABLE_SCHEMA, k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION`)
+		   AND k.CONSTRAINT_TYPE IN ('PRIMARY KEY', 'UNIQUE')`+only+`
+		 ORDER BY k.TABLE_SCHEMA, k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION`, args...)
 	if err != nil {
 		return err
 	}
@@ -287,7 +290,9 @@ func sameSet(a, b []string) bool {
 	return true
 }
 
-func (irisIntrospector) readRefs(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (irisIntrospector) readRefs(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	// Both ends in a picked schema: a key towards a table that was not read would point at nothing.
+	only, args := filter.clause("AND", "k.TABLE_SCHEMA", "k.REFERENCED_TABLE_SCHEMA")
 	rows, done, err := query(ctx, db, "relations", `
 		SELECT k.CONSTRAINT_NAME,
 		       k.TABLE_SCHEMA, k.TABLE_NAME, k.COLUMN_NAME,
@@ -298,8 +303,8 @@ func (irisIntrospector) readRefs(ctx context.Context, db *sql.DB, into *snapshot
 		    ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA
 		   AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
 		   AND r.CONSTRAINT_TABLE_NAME = k.TABLE_NAME
-		 WHERE k.CONSTRAINT_TYPE = 'FOREIGN KEY'
-		 ORDER BY k.TABLE_SCHEMA, k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION`)
+		 WHERE k.CONSTRAINT_TYPE = 'FOREIGN KEY'`+only+`
+		 ORDER BY k.TABLE_SCHEMA, k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION`, args...)
 	if err != nil {
 		return err
 	}
@@ -321,15 +326,16 @@ func (irisIntrospector) readRefs(ctx context.Context, db *sql.DB, into *snapshot
 	return rows.Err()
 }
 
-func (irisIntrospector) readIndexes(ctx context.Context, db *sql.DB, into *snapshotBuilder) error {
+func (irisIntrospector) readIndexes(ctx context.Context, db *sql.DB, filter schemaFilter, into *snapshotBuilder) error {
+	only, args := filter.clause("AND", "i.TABLE_SCHEMA")
 	rows, done, err := query(ctx, db, "indexes", `
 		SELECT i.TABLE_SCHEMA, i.TABLE_NAME, i.INDEX_NAME, i.COLUMN_NAME,
 		       i.NON_UNIQUE, i.PRIMARY_KEY, i.ORDINAL_POSITION
 		  FROM INFORMATION_SCHEMA.INDEXES i
 		  JOIN INFORMATION_SCHEMA.TABLES t
 		    ON t.TABLE_SCHEMA = i.TABLE_SCHEMA AND t.TABLE_NAME = i.TABLE_NAME
-		 WHERE t.TABLE_TYPE = 'BASE TABLE'
-		 ORDER BY i.TABLE_SCHEMA, i.TABLE_NAME, i.INDEX_NAME, i.ORDINAL_POSITION`)
+		 WHERE t.TABLE_TYPE = 'BASE TABLE'`+only+`
+		 ORDER BY i.TABLE_SCHEMA, i.TABLE_NAME, i.INDEX_NAME, i.ORDINAL_POSITION`, args...)
 	if err != nil {
 		return err
 	}
