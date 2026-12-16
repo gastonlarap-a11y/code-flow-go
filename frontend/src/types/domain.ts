@@ -1285,6 +1285,9 @@ export interface TerminalStatus {
   permission_mode: string;
   /** How full its conversation is (AGT-049); null until its agent reports it. */
   context: AgentContextUsage | null;
+  /** A menu the agent shows inside its turn — a permission, its question, an MCP form: a prompt
+   * typed now would land in it, so the composer queues instead (AGT-056). */
+  dialog: boolean;
 }
 
 /** One `git worktree list` entry, as the agents view shows it (GIT-051). */

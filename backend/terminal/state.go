@@ -1,6 +1,9 @@
 package terminal
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // State is what a session is doing: as far as its output tells (AGT-004), or as the agent in it
 // reports when it can (AGT-021).
@@ -63,6 +66,10 @@ type Status struct {
 	PermissionMode string `json:"permission_mode"`
 	// Context is how full its conversation is (AGT-049); null until its agent reports it.
 	Context *AgentContext `json:"context"`
+	// Dialog: what the agent asks is on its screen as a menu — a permission, its question tool, an
+	// MCP form — inside a turn still open, so a prompt typed now would land in it (AGT-056). False
+	// for a question asked through CoraFlow's tool, which ends the turn and leaves its box free.
+	Dialog bool `json:"dialog"`
 }
 
 // What an agent can be waiting on the person for (AGT-021).
@@ -228,6 +235,39 @@ func (t *tracker) hook(event hookEvent) bool {
 	return changed(before, t.status)
 }
 
+// pressedEsc reports whether a write holds the Esc key itself: an Esc that ends it or is followed by
+// another. The renderer joins keys typed while a write is in flight (AGT-014), so the key may come
+// after the terminal's own focus report (`ESC [ I`); an arrow key, Alt+key, a focus report or a
+// bracketed paste is a sequence that starts with Esc and never ends with one.
+func pressedEsc(data string) bool {
+	for i := strings.IndexByte(data, 0x1b); i >= 0; {
+		if i == len(data)-1 || data[i+1] == 0x1b {
+			return true
+		}
+		next := strings.IndexByte(data[i+1:], 0x1b)
+		if next < 0 {
+			return false
+		}
+		i += 1 + next
+	}
+	return false
+}
+
+// interrupted records that the person pressed Esc. For an agent that reports its turns, Esc during
+// one stops it — a menu open in it included — and Claude Code then sends no Stop (measured
+// 2026-12-15, 2.1.348), so the turn ends here; otherwise its console would read as working, and
+// its queue wait, until the next prompt (AGT-056).
+func (t *tracker) interrupted() bool {
+	if !t.status.Exact || !t.working {
+		return false
+	}
+	before := t.status
+	t.working = false
+	t.answered()
+	t.derive()
+	return changed(before, t.status)
+}
+
 // answered clears what the agent was asking the person for, and what it said when it asked.
 func (t *tracker) answered() {
 	t.asked = false
@@ -278,6 +318,7 @@ func (t *tracker) apply(s signal) {
 }
 
 func (t *tracker) derive() {
+	t.status.Dialog = t.status.Exact && t.working && t.status.Asking != ""
 	switch {
 	case t.exited:
 		t.status.State = StateExited
@@ -302,7 +343,7 @@ func changed(a, b Status) bool {
 	if a.State != b.State || a.Title != b.Title || a.Cwd != b.Cwd {
 		return true
 	}
-	if a.Exact != b.Exact || a.Asking != b.Asking || a.AskingTool != b.AskingTool || a.AgentSession != b.AgentSession {
+	if a.Exact != b.Exact || a.Asking != b.Asking || a.AskingTool != b.AskingTool || a.AgentSession != b.AgentSession || a.Dialog != b.Dialog {
 		return true
 	}
 	if a.Declared != b.Declared || a.Note != b.Note || a.PermissionMode != b.PermissionMode {

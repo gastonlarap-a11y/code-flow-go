@@ -168,6 +168,98 @@ func TestTheStatusCarriesTheModeAndTheContext(t *testing.T) {
 	assert.Nil(t, states.status.Context)
 }
 
+// AGT-056: a menu the agent shows inside its turn is a dialog a prompt must not land in; a question
+// asked through CoraFlow's tool ends the turn and is not.
+func TestTheStatusSaysWhenAMenuIsOpen(t *testing.T) {
+	cases := []struct {
+		name   string
+		events []hookEvent
+		dialog bool
+	}{
+		{"a permission inside the turn", []hookEvent{{Name: "UserPromptSubmit"}, {Name: "PermissionRequest", Tool: "Bash"}}, true},
+		{"the plan to approve", []hookEvent{{Name: "UserPromptSubmit"}, {Name: "PermissionRequest", Tool: "ExitPlanMode"}}, true},
+		{"its own question tool", []hookEvent{{Name: "UserPromptSubmit"}, {Name: "PermissionRequest", Tool: questionTool}}, true},
+		{"an MCP form", []hookEvent{{Name: "UserPromptSubmit"}, {Name: "Notification", Kind: "elicitation_dialog"}}, true},
+		{"CoraFlow's question, after the turn", []hookEvent{{Name: "UserPromptSubmit"}, {Name: eventAskUser, Note: "which?"}, {Name: "Stop"}}, false},
+		{"a turn under way", []hookEvent{{Name: "UserPromptSubmit"}}, false},
+		{"waiting for a prompt", []hookEvent{{Name: "UserPromptSubmit"}, {Name: "Stop"}}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			states := newTracker("t1", "/w", "claude", true, time.UnixMilli(1_000_000))
+			states.hook(hookEvent{Name: "SessionStart", Session: "s1"})
+			for _, event := range tc.events {
+				states.hook(event)
+			}
+			assert.Equal(t, tc.dialog, states.status.Dialog)
+		})
+	}
+
+	t.Run("answering it in the console closes it", func(t *testing.T) {
+		states := newTracker("t1", "/w", "claude", true, time.UnixMilli(1_000_000))
+		states.hook(hookEvent{Name: "SessionStart", Session: "s1"})
+		states.hook(hookEvent{Name: "UserPromptSubmit"})
+		require.True(t, states.hook(hookEvent{Name: "PermissionRequest", Tool: "Bash"}))
+		require.True(t, states.status.Dialog)
+		assert.True(t, states.input())
+		assert.False(t, states.status.Dialog)
+		assert.Equal(t, StateRunning, states.status.State)
+	})
+}
+
+// AGT-056: Esc stops an agent's turn, and Claude Code sends no Stop for it.
+func TestEscEndsTheTurn(t *testing.T) {
+	t.Run("in a turn, a menu open in it included", func(t *testing.T) {
+		states := newTracker("t1", "/w", "claude", true, time.UnixMilli(1_000_000))
+		states.hook(hookEvent{Name: "SessionStart", Session: "s1"})
+		states.hook(hookEvent{Name: "UserPromptSubmit"})
+		states.hook(hookEvent{Name: "PermissionRequest", Tool: "Bash"})
+		require.True(t, states.status.Dialog)
+
+		assert.True(t, states.interrupted())
+		assert.Equal(t, StateWaitingInput, states.status.State)
+		assert.False(t, states.status.Dialog)
+		assert.Empty(t, states.status.Asking)
+	})
+	t.Run("not in a turn, nothing changes", func(t *testing.T) {
+		states := newTracker("t1", "/w", "claude", true, time.UnixMilli(1_000_000))
+		states.hook(hookEvent{Name: "SessionStart", Session: "s1"})
+		states.hook(hookEvent{Name: "UserPromptSubmit"})
+		states.hook(hookEvent{Name: eventAskUser, Note: "which?"})
+		states.hook(hookEvent{Name: "Stop"})
+		assert.False(t, states.interrupted())
+		assert.Equal(t, askingInput, states.status.Asking, "CoraFlow's question still stands")
+	})
+	t.Run("an agent that reports nothing is left to its output", func(t *testing.T) {
+		states := newTracker("t1", "/w", "codex", true, time.UnixMilli(1_000_000))
+		assert.False(t, states.interrupted())
+	})
+}
+
+// AGT-056: the Esc key is recognised in a write the renderer joined, and not in a sequence.
+func TestPressedEsc(t *testing.T) {
+	cases := []struct {
+		data string
+		want bool
+	}{
+		{"\x1b", true},
+		{"\x1b[I\x1b", true},
+		{"\x1b\x1b[I", true},
+		{"ab\x1b", true},
+		{"\x1b[A", false},
+		{"\x1bb", false},
+		{"\x1b[I", false},
+		{"\x1b[200~text\x1b[201~", false},
+		{"plain", false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		t.Run(strings.ReplaceAll(tc.data, "\x1b", "ESC"), func(t *testing.T) {
+			assert.Equal(t, tc.want, pressedEsc(tc.data))
+		})
+	}
+}
+
 // AGT-050: a hook keeps the mode it was told.
 func TestRunHookKeepsThePermissionMode(t *testing.T) {
 	dir := t.TempDir()

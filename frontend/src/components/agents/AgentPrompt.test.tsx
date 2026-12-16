@@ -59,6 +59,7 @@ const status = (state: TerminalStatus["state"], extra: Partial<TerminalStatus> =
   note: "",
   permission_mode: "",
   context: null,
+  dialog: false,
   ...extra,
 });
 

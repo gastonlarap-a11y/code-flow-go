@@ -242,6 +242,9 @@ type session struct {
 	// typed is poked, without blocking, every time the user writes to the session; the emit loop
 	// reads it to clear an attention state.
 	typed chan struct{}
+	// escaped is poked when what the user wrote is a bare Esc: the key that stops an agent's turn,
+	// which Claude Code follows with no Stop hook (AGT-056).
+	escaped chan struct{}
 
 	// mu guards what is read from outside the emit loop.
 	mu         sync.Mutex
@@ -382,7 +385,7 @@ func (r *Registry) OpenWith(ctx context.Context, opts Options) (string, error) {
 	// The status keeps the command as it was asked for: the flag added for the hooks is plumbing.
 	states := newTracker(id, opts.Cwd, opts.Command, integrated, time.Now())
 	current := &session{
-		pty: pty, cmd: cmd, done: make(chan struct{}), typed: make(chan struct{}, 1), acks: make(chan struct{}, 1),
+		pty: pty, cmd: cmd, done: make(chan struct{}), typed: make(chan struct{}, 1), escaped: make(chan struct{}, 1), acks: make(chan struct{}, 1),
 		scrollback: newRing(scrollbackBytes), status: states.status, cols: cols, rows: rows,
 		sized: make(chan struct{}),
 	}
@@ -608,6 +611,10 @@ loop:
 			if states.input() {
 				publish()
 			}
+		case <-current.escaped:
+			if states.interrupted() {
+				publish()
+			}
 		case <-hookTick:
 			reported := false
 			for _, event := range drainHookEvents(hookDir) {
@@ -642,6 +649,12 @@ func (r *Registry) Write(id, data string) error {
 	select {
 	case current.typed <- struct{}{}:
 	default: // one pending poke is as good as many
+	}
+	if pressedEsc(data) {
+		select {
+		case current.escaped <- struct{}{}:
+		default:
+		}
 	}
 	_, err := current.pty.Write([]byte(data))
 	return err

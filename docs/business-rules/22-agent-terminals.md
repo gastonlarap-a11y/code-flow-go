@@ -479,6 +479,8 @@ event first, and removes what it read.
 | any other `Notification` | nothing |
 | `Stop` | not in a turn |
 | `SessionEnd` | `exact` off: the agent is gone and the output is all there is again |
+| a bare Esc written by the person, in a turn | not in a turn, nothing asked — Claude Code sends no `Stop` for it (AGT-056) |
+| (any) | `dialog` = `exact`, in a turn and something asked (AGT-056) |
 
 While `exact` is on, the state is decided in this order: `exited` · `attention` (a bell, or
 `asking` not empty) · `running` (in a turn) · `waiting_input`. The quiet timer and the printed
@@ -1840,13 +1842,27 @@ dialog opens on the active project with the text as its opening task (AGT-020).
 
 ### AGT-056 Prompts wait for the turn to end
 **Implementation**: `frontend/src/state/agentComposerStore.ts` (`submit`, `drain`, `followQueues`) ·
-`frontend/src/lib/agents/composer.ts` (`inTurn`, `readyForPrompt`)
+`frontend/src/lib/agents/composer.ts` (`inTurn`, `readyForPrompt`) · `backend/terminal/state.go` (`Status.Dialog`, `tracker.interrupted`, `pressedEsc`) · `backend/terminal/registry.go` (`Write`)
 **Behaviour**: a prompt sent while the console is `running`, or while others wait, joins the
 console's queue instead, shown above the composer, each with *Send now* and *Remove*. When a status
 arrives — subscribed at start-up, whichever view is open — a console whose agent is `waiting_input`
 or `idle` sends its oldest waiting prompt; the next waits for the turn that one starts. Not while it
 is in `attention`: a permission or a question is the person's to answer first. A console that stops
 drops its queue. The queue is not stored.
+**A menu inside the turn**: a permission, the plan to approve, `AskUserQuestion` or an MCP
+form stop the turn at a menu whose Enter picks the option it has marked. The status says so —
+`dialog`, set while `exact`, in a turn and asking — and a prompt sent then joins the queue instead
+of being typed into the menu; it goes once the person has answered in the console and the turn
+ended. A question put through CoraFlow's tool (AGT-022) comes after the turn ends, with the agent's
+box free: `dialog` stays false and a prompt then answers it at once.
+**Esc ends the turn**: Claude Code sends no `Stop` for a turn the person stops with Esc — a
+menu cancelled with it included (measured, 2.1.348) — which left the console `running`, and its
+queue waiting, until the next prompt. A write holding the Esc key — an Esc that ends it or is
+followed by another, since keys typed together are joined (AGT-014) and the key may come after the
+terminal's own focus report; an arrow key, Alt+key, a focus report or a paste is a sequence that
+starts with Esc and never ends with one — to a console whose agent reports its turns and is in one
+ends that turn there, and what it asked with it; the bar's *Stop the turn* writes the same key. The
+next queued prompt then goes.
 **Why ours and not the CLI's**: Claude Code takes text typed during a turn and may hand it to the
 agent mid-turn; a queue that waits for the turn's end means the same thing for every CLI.
 
