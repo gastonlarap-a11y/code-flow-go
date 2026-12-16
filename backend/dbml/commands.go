@@ -3,6 +3,7 @@ package dbml
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
@@ -148,8 +149,12 @@ func registerLayout(r *bridge.Registry, deps Deps) {
 
 func registerConnections(r *bridge.Registry, deps Deps) {
 	// Never carries a password: there is no column for one and no field on the type.
-	r.Add("dbml_list_connections", func(ctx context.Context, _ bridge.Params) (any, error) {
-		return deps.Store.ListConnections(ctx)
+	r.Add("dbml_list_connections", func(ctx context.Context, p bridge.Params) (any, error) {
+		workspaceID, err := bridge.Arg[string](p, "workspaceId")
+		if err != nil {
+			return nil, err
+		}
+		return deps.Store.ListConnections(ctx, workspaceID)
 	})
 
 	r.Add("dbml_save_connection", func(ctx context.Context, p bridge.Params) (any, error) {
@@ -208,6 +213,23 @@ func (d Deps) DeleteConnection(ctx context.Context, id string) error {
 		}
 	}
 	return d.Store.DeleteConnection(ctx, id)
+}
+
+// ForgetWorkspace deletes every connection of a workspace that is about to be deleted, each through
+// DeleteConnection, so its password leaves the credential store before its row goes (DBML-023). The
+// workspace's own delete would take the rows by cascade and leave the secrets behind, where nothing
+// would ever read or clean them up.
+func (d Deps) ForgetWorkspace(ctx context.Context, workspaceID string) error {
+	connections, err := d.Store.ListConnections(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	for _, connection := range connections {
+		if err := d.DeleteConnection(ctx, connection.ID); err != nil {
+			return fmt.Errorf("delete the connection %q: %w", connection.Name, err)
+		}
+	}
+	return nil
 }
 
 var errNoCredentialStore = errors.New("the credential store is unavailable, so the password was not saved") //nolint:staticcheck // ST1005: VERBATIM

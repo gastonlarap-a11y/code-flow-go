@@ -20,6 +20,11 @@ type Deps struct {
 	// The roles are the task engine's, which this package does not know: the composition root
 	// hands them over.
 	AgentSeeds []AgentSeed
+	// BeforeDeleteWorkspace runs before a workspace is deleted, and an error stops the delete. It is
+	// for what the database's cascade cannot reach: the passwords of the workspace's database
+	// connections live in the OS credential store, and the composition root hands over the feature
+	// that removes them (15-dbml.md DBML-023). Nil does nothing.
+	BeforeDeleteWorkspace func(ctx context.Context, workspaceID string) error
 }
 
 // Register adds the workspace, project, settings, prompt, context, agent and MCP commands.
@@ -102,6 +107,11 @@ func registerWorkspaces(r *bridge.Registry, deps Deps) {
 		id, err := bridge.Arg[string](p, "id")
 		if err != nil {
 			return nil, err
+		}
+		if deps.BeforeDeleteWorkspace != nil {
+			if err := deps.BeforeDeleteWorkspace(ctx, id); err != nil {
+				return nil, err
+			}
 		}
 		return nil, notFoundAsError("workspace", id, deps.Store.DeleteWorkspace(ctx, id))
 	})

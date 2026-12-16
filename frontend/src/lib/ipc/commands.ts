@@ -1535,8 +1535,9 @@ export const dbmlAssist = (mode: DbmlAssistMode, dbml: string, instruction: stri
 
 // ---------- reading a real database (DBML-023) ----------
 
-/** Every saved connection. Never carries a password — the sidecar has no way to return one. */
-export const dbmlListConnections = () => invoke<DbmlConnection[]>("dbml_list_connections");
+/** A workspace's saved connections. Never carries a password — Go has no way to return one. */
+export const dbmlListConnections = (workspaceId: string) =>
+  invoke<DbmlConnection[]>("dbml_list_connections", { workspaceId });
 
 /**
  * Creates or updates a connection.

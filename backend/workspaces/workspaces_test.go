@@ -1,7 +1,9 @@
 package workspaces_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -435,6 +437,47 @@ func TestActingOnSomethingAlreadyGoneSaysSo(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "workspace nope no longer exists")
+}
+
+// What the cascade cannot reach — a database connection's password in the credential store — is
+// removed by the hook first, and a hook that fails keeps the workspace (15-dbml.md DBML-023).
+func TestDeletingAWorkspaceRunsTheHookFirstAndStopsWhenItFails(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		hookErr error
+		kept    bool
+	}{
+		{name: "the hook succeeds", hookErr: nil, kept: false},
+		{name: "the hook fails", hookErr: errors.New("the credential store is locked"), kept: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newStore(t)
+			w := seedWorkspace(t, store)
+			var asked []string
+			r := bridge.NewRegistry()
+			workspaces.Register(r, workspaces.Deps{
+				Store: store, Paths: platform.NewPaths(t.TempDir()),
+				BeforeDeleteWorkspace: func(_ context.Context, id string) error {
+					asked = append(asked, id)
+					return tc.hookErr
+				},
+			})
+			r.Seal()
+			svc := bridge.NewService(r, nil)
+
+			_, err := svc.Invoke(t.Context(), "delete_workspace", json.RawMessage(`{"id":"`+w.ID+`"}`))
+			assert.Equal(t, []string{w.ID}, asked)
+			if tc.hookErr != nil {
+				require.ErrorContains(t, err, tc.hookErr.Error())
+			} else {
+				require.NoError(t, err)
+			}
+
+			listed, err := store.ListWorkspaces(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.kept, len(listed) == 1)
+		})
+	}
 }
 
 // get_project answers `Project | null`, so a missing one is null rather than an error: the

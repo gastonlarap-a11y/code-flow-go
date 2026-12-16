@@ -29,6 +29,7 @@ const t = translate;
 
 const shop: DbmlConnection = {
   id: "c1",
+  workspace_id: "w1",
   name: "Shop",
   driver: "postgres",
   host: "db",

@@ -463,16 +463,25 @@ owned by `15-dbml.md` (`DBML-005`).
 `db_connections` holds a database the schema designer can read a schema out of: driver, host, port,
 database, username, and `file_path` for SQLite, which has no server. **It has no password column**,
 and that is structural rather than an omission — the secret lives in the OS credential store under
-`db-password:{id}` and is never returned over IPC (`10-security.md`, `DBML-024`). It is scoped to
-neither a project nor a workspace: a connection is a thing on the developer's machine, and the same
-staging database is read from whichever folder happens to be open. No index: it is read whole, and a developer has a handful of connections
-rather than thousands.
+`db-password:{id}` and is never returned over IPC (`10-security.md`, `DBML-024`). It belongs to a
+workspace (`15-dbml.md` DBML-023). No index: a workspace's are read whole, and a developer has a
+handful of connections rather than thousands.
 
 - `read_only INTEGER NOT NULL DEFAULT 1` arrived with the table browser (`26-db-browser.md`
   DBB-002), through the guarded `db_connections read only` migration step (`addColumn`).
 - The default is what an existing database's rows get. A connection saved only for reading stays
   safe from writes until the person turns the mark off.
 - The form saves a new connection with the mark off.
+- `workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE` arrived in 4.4, when connections
+  stopped belonging to the machine (DBML-023), through the `db_connections workspace` step
+  (`addColumn`, then an `UPDATE`).
+  - **Nullable**, because SQLite adds a `REFERENCES` column to an existing table only with a NULL
+    default.
+  - **Existing rows** go to the oldest workspace (`sort_order, created_at`), as the API client's
+    did. With no workspace they stay null, listed by none, and the step, which runs on every
+    launch, gives them one once a workspace exists.
+  - **The cascade** takes the rows with their workspace, but not their passwords:
+    `delete_workspace` removes those first (DBML-023).
 
 Those are 20 tables (`workspaces`, `projects`, `review_contexts`, `workspace_prompts`,
 `review_runs`, `workspace_skills`, `workspace_agents`, `workspace_mcps`, `app_settings`,

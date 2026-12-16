@@ -6,14 +6,16 @@ import { dbmlListConnections } from "../../lib/ipc/commands";
 import { DRIVERS } from "../../lib/dbml/drivers";
 import { pushErrorToast } from "../../state/toastStore";
 import { useT } from "../../state/languageStore";
+import { useWorkspaceStore } from "../../state/workspaceStore";
 import type { DbmlConnection } from "../../types/domain";
 
 /**
  * Which saved database the schema importer reads from (DBML-023).
  *
- * Only *chooses*. Defining, testing and deleting connections is Tools → DB connections
- * (`DbConnectionsView`), because a connection belongs to the machine rather than to the repository
- * this importer writes into. `onManage` is the way there — the importer closes itself and opens it.
+ * Only *chooses*, among the connections of the workspace the repository is in. Defining, testing and
+ * deleting them is Tools → DB connections (`DbConnectionsView`), because a connection belongs to the
+ * workspace rather than to the repository this importer writes into. `onManage` is the way there —
+ * the importer closes itself and opens it.
  */
 export function DbConnectionPicker({
   onReady,
@@ -33,7 +35,9 @@ export function DbConnectionPicker({
   useEffect(() => {
     void (async () => {
       try {
-        const saved = await dbmlListConnections();
+        // The repository open is one of the active workspace's, so its connections are those.
+        const workspaceId = useWorkspaceStore.getState().activeWorkspaceId;
+        const saved = workspaceId === null ? [] : await dbmlListConnections(workspaceId);
         setConnections(saved);
         const first = saved[0]?.id ?? null;
         setSelected(first);

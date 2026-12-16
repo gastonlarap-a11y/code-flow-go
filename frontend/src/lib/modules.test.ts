@@ -36,9 +36,11 @@ describe("module registry", () => {
     expect(ids("tools")).toEqual(["agents", "api", "dbconnections"]);
   });
 
-  it("keeps the database connections reachable without a workspace or a project", () => {
-    // `app` is what App.tsx renders before either exists; a connection belongs to the machine.
-    expect(moduleById("dbconnections").scope).toBe("app");
+  it("keeps the database connections with the workspace, reachable without a project", () => {
+    // `workspace` is what App.tsx renders with a workspace and no repository; a connection belongs
+    // to the workspace, as the API client's collections do (15-dbml.md DBML-023).
+    expect(moduleById("dbconnections").scope).toBe("workspace");
+    expect(moduleById("dbconnections").scope).toBe(moduleById("api").scope);
   });
 
   it("drops the history views from a folder that is not a git repository", () => {

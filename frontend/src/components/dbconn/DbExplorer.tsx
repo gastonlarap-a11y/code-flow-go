@@ -27,7 +27,8 @@ export function DbExplorer({
   const schemas = useDbBrowserStore((s) => s.schemas);
   const { loadSchema, openTable, openConsole } = useDbBrowserStore.getState();
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [closedSchemas, setClosedSchemas] = useState<Set<string>>(new Set());
+  // Schemas start folded: a server's catalogue (IRIS lists dozens) is opened one schema at a time.
+  const [openSchemas, setOpenSchemas] = useState<Set<string>>(new Set());
 
   const toggle = (connection: DbmlConnection) => {
     const next = new Set(open);
@@ -40,10 +41,10 @@ export function DbExplorer({
   };
 
   const toggleSchema = (key: string) => {
-    const next = new Set(closedSchemas);
+    const next = new Set(openSchemas);
     if (next.has(key)) next.delete(key);
     else next.add(key);
-    setClosedSchemas(next);
+    setOpenSchemas(next);
   };
 
   return (
@@ -104,7 +105,7 @@ export function DbExplorer({
                 ) : (
                   groupBySchema(state.snapshot.tables).map(([schema, tables], _, groups) => {
                     const key = `${connection.id}/${schema}`;
-                    const schemaOpen = !closedSchemas.has(key);
+                    const schemaOpen = openSchemas.has(key);
                     const list = (
                       <ul role="group">
                         {tables.map((table) => (

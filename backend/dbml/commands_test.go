@@ -2,6 +2,7 @@ package dbml_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -107,7 +108,7 @@ func TestSavingWritesTheRowBeforeTheCredential(t *testing.T) {
 
 	saved, err := dbml.Deps{Store: store, Credentials: credentials}.SaveConnection(t.Context(),
 		dbml.NewConnection{
-			Name: "staging", Driver: dbml.DriverPostgres, Host: new("db.test"),
+			WorkspaceID: "w1", Name: "staging", Driver: dbml.DriverPostgres, Host: new("db.test"),
 			Password: new("la-clave"),
 		})
 	require.NoError(t, err)
@@ -123,7 +124,7 @@ func TestAFailedInsertFilesNoSecret(t *testing.T) {
 	credentials := newFakeCredentials()
 
 	_, err := dbml.Deps{Store: store, Credentials: credentials}.SaveConnection(t.Context(),
-		dbml.NewConnection{Name: "raro", Driver: "oracle", Password: new("la-clave")})
+		dbml.NewConnection{WorkspaceID: "w1", Name: "raro", Driver: "oracle", Password: new("la-clave")})
 	require.ErrorIs(t, err, dbml.ErrUnknownDriver)
 
 	assert.Empty(t, credentials.calls, "the credential store was never reached")
@@ -138,7 +139,7 @@ func TestABlankPasswordLeavesTheStoredOneAlone(t *testing.T) {
 	deps := dbml.Deps{Store: store, Credentials: credentials}
 
 	saved, err := deps.SaveConnection(t.Context(), dbml.NewConnection{
-		Name: "staging", Driver: dbml.DriverPostgres, Password: new("la-clave"),
+		WorkspaceID: "w1", Name: "staging", Driver: dbml.DriverPostgres, Password: new("la-clave"),
 	})
 	require.NoError(t, err)
 
@@ -146,7 +147,7 @@ func TestABlankPasswordLeavesTheStoredOneAlone(t *testing.T) {
 		credentials.calls = nil
 
 		_, err := deps.SaveConnection(t.Context(), dbml.NewConnection{
-			ID: &saved.ID, Name: "staging", Driver: dbml.DriverPostgres,
+			WorkspaceID: "w1", ID: &saved.ID, Name: "staging", Driver: dbml.DriverPostgres,
 			Port: new(int64(5433)), Password: password,
 		})
 		require.NoError(t, err)
@@ -162,12 +163,12 @@ func TestANewPasswordReplacesTheStoredOne(t *testing.T) {
 	deps := dbml.Deps{Store: store, Credentials: credentials}
 
 	saved, err := deps.SaveConnection(t.Context(), dbml.NewConnection{
-		Name: "staging", Driver: dbml.DriverPostgres, Password: new("vieja"),
+		WorkspaceID: "w1", Name: "staging", Driver: dbml.DriverPostgres, Password: new("vieja"),
 	})
 	require.NoError(t, err)
 
 	_, err = deps.SaveConnection(t.Context(), dbml.NewConnection{
-		ID: &saved.ID, Name: "staging", Driver: dbml.DriverPostgres, Password: new("nueva"),
+		WorkspaceID: "w1", ID: &saved.ID, Name: "staging", Driver: dbml.DriverPostgres, Password: new("nueva"),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "nueva", credentials.secrets[saved.ID])
@@ -181,7 +182,7 @@ func TestAFailureToStoreThePasswordIsReported(t *testing.T) {
 	credentials.setErr = errors.New("the keychain is locked")
 
 	saved, err := dbml.Deps{Store: store, Credentials: credentials}.SaveConnection(t.Context(),
-		dbml.NewConnection{Name: "staging", Driver: dbml.DriverPostgres, Password: new("x")})
+		dbml.NewConnection{WorkspaceID: "w1", Name: "staging", Driver: dbml.DriverPostgres, Password: new("x")})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "keychain is locked")
@@ -197,7 +198,7 @@ func TestDeletingRemovesTheCredentialBeforeTheRow(t *testing.T) {
 	deps := dbml.Deps{Store: store, Credentials: credentials}
 
 	saved, err := deps.SaveConnection(t.Context(), dbml.NewConnection{
-		Name: "staging", Driver: dbml.DriverPostgres, Password: new("la-clave"),
+		WorkspaceID: "w1", Name: "staging", Driver: dbml.DriverPostgres, Password: new("la-clave"),
 	})
 	require.NoError(t, err)
 
@@ -207,7 +208,51 @@ func TestDeletingRemovesTheCredentialBeforeTheRow(t *testing.T) {
 	require.Equal(t, []string{"delete:" + saved.ID}, credentials.calls)
 	assert.NotContains(t, credentials.secrets, saved.ID)
 
-	listed, err := store.ListConnections(t.Context())
+	listed, err := store.ListConnections(t.Context(), "w1")
+	require.NoError(t, err)
+	assert.Empty(t, listed)
+}
+
+// A workspace about to be deleted gives up its connections through DeleteConnection, so their
+// passwords leave the credential store; another workspace's are not touched (DBML-023).
+func TestForgettingAWorkspaceRemovesItsPasswordsAndRows(t *testing.T) {
+	store, db := newStore(t)
+	require.NoError(t, db.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO workspaces (id, name, created_at) VALUES ('w2', 'Other', 'now')`)
+		return err
+	}))
+	credentials := newFakeCredentials()
+	deps := dbml.Deps{Store: store, Credentials: credentials}
+
+	gone, err := deps.SaveConnection(t.Context(), dbml.NewConnection{
+		WorkspaceID: "w1", Name: "qa", Driver: dbml.DriverPostgres, Password: new("una"),
+	})
+	require.NoError(t, err)
+	kept, err := deps.SaveConnection(t.Context(), dbml.NewConnection{
+		WorkspaceID: "w2", Name: "prod", Driver: dbml.DriverPostgres, Password: new("otra"),
+	})
+	require.NoError(t, err)
+
+	credentials.calls = nil
+	require.NoError(t, deps.ForgetWorkspace(t.Context(), "w1"))
+
+	assert.Equal(t, []string{"delete:" + gone.ID}, credentials.calls)
+	assert.NotContains(t, credentials.secrets, gone.ID)
+	assert.Contains(t, credentials.secrets, kept.ID)
+	_, err = store.GetConnection(t.Context(), gone.ID)
+	require.ErrorIs(t, err, dbml.ErrNotFound)
+	_, err = store.GetConnection(t.Context(), kept.ID)
+	require.NoError(t, err)
+}
+
+func TestListingConnectionsNeedsAWorkspace(t *testing.T) {
+	store, _ := newStore(t)
+	registry := registryFor(t, dbml.Deps{Store: store})
+
+	_, err := invoke(t, registry, "dbml_list_connections", map[string]any{})
+	require.Error(t, err)
+
+	listed, err := invoke(t, registry, "dbml_list_connections", map[string]any{"workspaceId": "w1"})
 	require.NoError(t, err)
 	assert.Empty(t, listed)
 }
@@ -372,7 +417,7 @@ func TestSavingAConnectionThroughTheBridgeNeverEchoesThePassword(t *testing.T) {
 
 	answer, err := invoke(t, registry, "dbml_save_connection", map[string]any{
 		"connection": map[string]any{
-			"id": nil, "name": "staging", "driver": "postgres",
+			"id": nil, "workspace_id": "w1", "name": "staging", "driver": "postgres",
 			"host": "db.test", "port": 5432, "database": "app", "username": "readonly",
 			"file_path": nil, "use_tls": true, "password": "la-clave",
 		},
