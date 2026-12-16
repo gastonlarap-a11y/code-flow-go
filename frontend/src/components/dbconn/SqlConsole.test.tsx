@@ -104,10 +104,11 @@ const customersPage: DbPage = {
   has_more: false,
   key_columns: ["id"],
   read_only: false,
+  read_only_reason: null,
 };
 
-function renderConsole(connection: DbmlConnection = shop) {
-  useDbBrowserStore.setState({ tabs: [], activeId: null, schemas: { c1: { status: "ready", snapshot: schema } } });
+function renderConsole(connection: DbmlConnection = shop, snapshot: DbmlSchemaSnapshot = schema) {
+  useDbBrowserStore.setState({ tabs: [], activeId: null, schemas: { c1: { status: "ready", snapshot } } });
   useDbBrowserStore.getState().openConsole(connection.id, SQL);
   const tab = useDbBrowserStore.getState().tabs[0];
   if (tab?.kind !== "console") throw new Error("no console");
@@ -246,6 +247,20 @@ describe("a console result read from one table (DBB-006)", () => {
     await screen.findByRole("rowheader", { name: "1" });
 
     expect(screen.getByText(t("dbb.console.notEditable.keyMissing"))).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: t("dbb.grid.follow", { column: "customer_id" }) })).toHaveLength(1);
+  });
+
+  it("names what an IRIS foreign table reads, and follows its keys without editing", async () => {
+    api.dbRunSql.mockResolvedValue(
+      ordersResult({ key_columns: [], read_only_reason: "foreign_table", columns: ordersResult().columns.map((c) => ({ ...c, editable: false })) }),
+    );
+    const foreign = { server: "SQLUSER.MSSQL", table: "dbo.orders" };
+    renderConsole(shop, { ...schema, tables: [{ schema: "public", name: "orders", columns: [], indexes: [], foreign }] });
+    await userEvent.click(runButton());
+    await screen.findByRole("rowheader", { name: "1" });
+
+    expect(screen.getByText(t("dbb.grid.foreignTable", foreign))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t("dbb.grid.addRow") })).toBeNull();
     expect(screen.getAllByRole("button", { name: t("dbb.grid.follow", { column: "customer_id" }) })).toHaveLength(1);
   });
 });

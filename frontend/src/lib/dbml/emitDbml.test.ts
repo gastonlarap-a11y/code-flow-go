@@ -21,7 +21,7 @@ function column(name: string, type: string, extra: Partial<DbmlSnapshotColumn> =
 }
 
 function table(name: string, columns: DbmlSnapshotColumn[], extra: Partial<DbmlSnapshotTable> = {}): DbmlSnapshotTable {
-  return { schema: "public", name, columns, indexes: [], ...extra };
+  return { schema: "public", name, columns, indexes: [], foreign: null, ...extra };
 }
 
 function snapshot(partial: Partial<DbmlSchemaSnapshot>): DbmlSchemaSnapshot {

@@ -9,6 +9,7 @@ import { EditableRows } from "./EditableRows";
 import { TableBrowser } from "./TableGrid";
 import { attachCompletion } from "./sqlCompletion";
 import { dbRunSql } from "../../lib/ipc/commands";
+import { editBlockNote, foreignSourceOf } from "../../lib/dbbrowse/editBlock";
 import { failureText } from "../../lib/dbbrowse/failureText";
 import { type TableView } from "../../lib/dbbrowse/fkNav";
 import { back, canGoBack, canGoForward, current, forward, push, replace, startHistory, type History } from "../../lib/dbbrowse/history";
@@ -203,21 +204,6 @@ export function SqlConsole({ tab, connection }: { tab: ConsoleTab; connection: D
 
   const openInNewTab = (view: TableView) => useDbBrowserStore.getState().openTable(connection.id, view.table, view);
 
-  const notEditable = (reason: DbConsoleResult["read_only_reason"]): string | null => {
-    switch (reason) {
-      case "query":
-        return t("dbb.console.notEditable.query");
-      case "read_only":
-        return t("dbb.grid.readOnly");
-      case "no_key":
-        return t("dbb.grid.noKey");
-      case "key_missing":
-        return t("dbb.console.notEditable.keyMissing");
-      default:
-        return null;
-    }
-  };
-
   /** Forward from the result to the table a key led to, which drops the result's edits. */
   const forwardFromResult = async () => {
     if (!canGoForward(steps) || !(await keepsEdits())) return;
@@ -236,7 +222,7 @@ export function SqlConsole({ tab, connection }: { tab: ConsoleTab; connection: D
 
   // The result as a page of rows: all of it, read once, with no page after it.
   const resultPage: DbPage | null = answer
-    ? { columns: answer.columns, rows: answer.rows, has_more: false, key_columns: answer.key_columns, read_only: false }
+    ? { columns: answer.columns, rows: answer.rows, has_more: false, key_columns: answer.key_columns, read_only: false, read_only_reason: null }
     : null;
 
   const schemaStatus =
@@ -395,7 +381,7 @@ export function SqlConsole({ tab, connection }: { tab: ConsoleTab; connection: D
               pending={pending}
               onPendingChange={setPending}
               rowNumber={(row) => String(row + 1)}
-              readOnlyNote={notEditable(answer.read_only_reason)}
+              readOnlyNote={editBlockNote(t, answer.read_only_reason, foreignSourceOf(snapshot, answer.source))}
               sort={null}
               onGo={(view) => void go(view)}
               onOpenInNewTab={openInNewTab}

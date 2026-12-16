@@ -54,7 +54,26 @@ const (
 	ReasonNoKey = "no_key"
 	// ReasonKeyMissing: the result leaves out a key column, or shows a column twice.
 	ReasonKeyMissing = "key_missing"
+	// ReasonForeignTable: an IRIS foreign table, which IRIS reads but cannot write (DBB-007).
+	ReasonForeignTable = "foreign_table"
 )
+
+// editBlock is why no row of the table can be edited — the connection's mark, a foreign table, or
+// no key — or nil when rows can be. A page and a console result answer it the same way.
+func editBlock(readOnly bool, table dbml.SnapshotTable, keys []string) *string {
+	var reason string
+	switch {
+	case readOnly:
+		reason = ReasonReadOnly
+	case table.Foreign != nil:
+		reason = ReasonForeignTable
+	case len(keys) == 0:
+		reason = ReasonNoKey
+	default:
+		return nil
+	}
+	return &reason
+}
 
 // ErrEmptyScript refuses a script with no statement in it.
 var ErrEmptyScript = errors.New("there is no statement to run")
@@ -191,13 +210,11 @@ func (s *session) markSource(result *ConsoleResult, query sourceQuery, single bo
 	}
 
 	keys := keyColumns(table)
+	if blocked := editBlock(s.connection.ReadOnly, table, keys); blocked != nil {
+		result.ReadOnlyReason = blocked
+		return
+	}
 	switch {
-	case s.connection.ReadOnly:
-		reason(ReasonReadOnly)
-		return
-	case len(keys) == 0:
-		reason(ReasonNoKey)
-		return
 	case !unique:
 		reason(ReasonKeyMissing)
 		return

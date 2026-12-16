@@ -247,13 +247,22 @@ read from the database, or the command fails with `ErrUnknownName`.
   again, so the tree and completion see a table the script created or changed.
 
 ### DBB-007 A row can be edited only if it can be picked out
-**Implementation**: `browser.go` (`keyColumns`), `rows.go` (`Browse` marks `editable`) ·
-`pendingChanges.ts` · `TableGrid.tsx`
+**Implementation**: `browser.go` (`keyColumns`), `rows.go` (`Browse` marks `editable`),
+`console.go` (`editBlock`), `apply.go` · `pendingChanges.ts` · `editBlock.ts` · `TableGrid.tsx`
 **Behaviour**:
 - **Keys.** A row is picked out by the table's primary key, or by its one column that is unique
   and not null.
   - A table with neither is shown read-only, and says why.
   - Binary columns are never editable.
+- **Why not.** A page says why none of its rows can be edited (`read_only_reason`), as a console
+  result does: `read_only` (the connection's mark, DBB-002), `foreign_table`, or `no_key`; null when
+  they can be. The grid shows that line over the rows.
+- **An IRIS foreign table is never edited**, though it has a key. IRIS reads it but does not
+  compile an `UPDATE` or a `DELETE` of it (`<UNDEFINED> %ptrel`, measured on 2026.2 by preparing
+  each, not running it), and its documentation says nothing of writes.
+  - The line names the remote table and its server (`dbo.orders` on `SQLUSER.MSSQL`): the rows are
+    edited through a connection to that server.
+  - `db_apply_changes` refuses one (`ErrForeignTable`), even for the preview.
 - **Pending edits.** Edits are not written until Save, as in DBeaver:
   - double-click or Enter edits a cell; its menu sets it to NULL;
   - a changed cell is tinted;
@@ -406,9 +415,10 @@ read from the database, or the command fails with `ErrUnknownName`.
   - Back from the first table shows the same result again, as it was read: the query does not run
     again. Forward goes back to the table.
   - Another run starts the history over.
-- **A foreign table on IRIS** (a `CREATE FOREIGN TABLE` to another server) declares no key: IRIS
-  reports no constraint for it, measured on 2026.2. It has no links, and its rows cannot be
-  edited. Its keys live on the server behind it, which a connection to that server reads.
+- **A foreign table on IRIS** (a `CREATE FOREIGN TABLE` to another server) links like any other
+  table since 2026-12-16. IRIS declares no constraint for it, so its key and its references are
+  read from the server behind it (`15-dbml.md` DBML-030). A reference is a link when both ends are
+  foreign tables of the schemas read.
 
 ### DBB-011 The rows that point at this one
 **Implementation**: `fkNav.ts` (`incomingRefs`, `referencing`) · `EditableRows.tsx` (the row menu)
@@ -519,7 +529,11 @@ read from the database, or the command fails with `ErrUnknownName`.
   - the console's reads, confirmation, rollback and read-only refusal;
   - a console result of one table: its source, key and editable columns, saved through the table,
     and each reason a result stays read-only;
-  - the rows a page skips (`collect`).
+  - the rows a page skips (`collect`);
+  - an IRIS foreign table (marked in the cached schema): read, its key kept, never editable, its
+    save refused, and its console result read-only with the reason.
+- `frontend/src/lib/dbbrowse/editBlock.test.ts` and the grid and console tests: the line each
+  reason shows, a foreign table's naming its server, and its keys still followed.
 - `backend/dbbrowse/sourcetable_test.go`: the shapes of SELECT recognised per engine and with
   quotes, the ones refused, and how the table is found.
 - `backend/dbbrowse/integration_test.go`, behind `CORAFLOW_DB_IT=1`, against real servers:

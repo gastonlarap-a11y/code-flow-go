@@ -750,6 +750,9 @@ export const en = {
   "dbb.grid.noRows": "No rows",
   "dbb.grid.readOnly": "Read-only connection: nothing here can be changed",
   "dbb.grid.noKey": "This table has no primary key, so its rows cannot be edited",
+  "dbb.grid.foreignTable":
+    "IRIS foreign table: it reads {table} from the server {server}, and IRIS cannot write it. To edit it, connect to that server",
+  "dbb.grid.foreignTableUnnamed": "IRIS foreign table: IRIS reads it from another server and cannot write it",
   "dbb.grid.addRow": "Add row",
   "dbb.grid.deleteRow": "Delete row",
   "dbb.grid.undelete": "Keep row",

@@ -971,6 +971,27 @@ on it.
   - **The IDKEY echo.** A primary key that is also the row's identity is reported twice: as the key
     (`IDKEYField_As_PKey`) and as the unique `IDKEY`. A unique constraint over exactly a table's
     primary-key columns is dropped; a table with an `IDKEY` and no primary key keeps it.
+  - **Foreign tables** (`CREATE FOREIGN TABLE … SERVER s TABLE 'schema.table'`, since
+    2026-12-16; `engines_iris_foreign.go`). IRIS lists one as a base table but declares no
+    constraint for it, so read as above it has no key and no reference. Measured on IRIS 2026.2 with
+    a JDBC foreign server to SQL Server 2022:
+    - `INFORMATION_SCHEMA.FOREIGN_TABLES` names each one's server (`SERVER_SCHEMA.SERVER_NAME`) and
+      its remote table, in `PARAMETERS` as `TABLE="siniestro.Siniestro"`. One defined by a query,
+      or named without a schema, is left as IRIS declares it.
+    - Per server, two pass-through reads (`THROUGH SERVER s SELECT …`) of that server's standard
+      `INFORMATION_SCHEMA`: the primary and unique keys, then the references, each member with its
+      position. `THROUGH` takes no parameter, so the remote schemas are quoted literals.
+    - **Every name is cast to `VARCHAR(128)`.** SQL Server's catalogue answers in `NVARCHAR`,
+      which the pass-through hands the ODBC kit as a type it does not name: every name arrived
+      empty, the positions intact. A `VARCHAR` arrives whole. MySQL spells that cast `CHAR`, so a
+      MySQL server behind a foreign table leaves its tables without keys.
+    - Each remote key lands on the foreign table that projects it; a column is matched by name,
+      exactly, else without regard to case. A key with a member the table does not show is
+      dropped whole, and a reference whose target is not a foreign table read is dropped.
+    - The snapshot marks the table `foreign: {server, table}`; the browser reads it, never writes
+      it (`26-db-browser.md` DBB-007).
+    - **Nothing here fails the read.** An IRIS without `FOREIGN_TABLES`, a server that is down or
+      refuses the pass-through (it needs `%Gateway_Object:USE`) leaves its tables without keys.
 - **In the table browser** (`26-db-browser.md`): IRIS quotes with `"`, binds `?`, pages with
   `TOP` and drops the rows before the page (DBB-001: a foreign table hands `LIMIT` to the server
   behind it, which SQL Server refuses), and inserts `DEFAULT VALUES`. A read runs in a transaction
@@ -1017,6 +1038,8 @@ first-use note, and the TLS checkbox disabled.
 | `dbmlStore.test.ts` (18) | `frontend/src/state/dbmlStore.ts` | store, `lib/ipc/commands` mocked |
 | `backend/irisodbc/kit_internal_test.go` | `backend/irisodbc/` | scenario — a served archive: digest refused, only two names taken, no second download, one download for four callers, unsupported platform |
 | `backend/dbml/iris_internal_test.go` | `backend/dbml/engines_iris.go` | pure — the connection string, `;` refused, TLS refused, types, defaults, the IDKEY echo |
+| `backend/dbml/iris_foreign_internal_test.go` | `backend/dbml/engines_iris_foreign.go` | pure — a foreign table's `PARAMETERS`, the remote name split, the server's keys placed on the IRIS tables (a column's case, a partial key dropped, a reference to a table not read dropped), the snapshot's `foreign`, the pass-through statements' quoting and casts. `CORAFLOW_PRINT_THROUGH=1` prints the statements to run by hand |
+| `backend/dbml/iris_integration_test.go` (`TestIRISForeignTablesAgainstARealServer`) | `backend/dbml/engines_iris_foreign.go` | integration, read-only — an IRIS that already holds foreign tables, through the kit, named by `CORAFLOW_DB_IT_IRIS_FOREIGN=PORT/NAMESPACE/USER/SCHEMA`. Last run 2026-12-16: IRIS 2026.2 with a JDBC server to SQL Server 2022, 127 foreign tables, 127 with a key, 154 references |
 | `backend/dbml/store_test.go`, `commands_test.go` (workspace) | `backend/dbml/store.go`, `commands.go` | scenario — a workspace lists only its own, a save with another workspace's id moves it, none or an unknown one is refused, `ForgetWorkspace` deletes only that workspace's passwords and rows, the list needs `workspaceId` |
 | `backend/workspaces/workspaces_test.go` (`BeforeDeleteWorkspace`) | `backend/workspaces/commands.go` | seam — the hook runs before the delete, and a failing one keeps the workspace |
 | `backend/storage/storage_test.go` (`…OldestWorkspace…`) | `backend/storage/migrations.go` | scenario — a connection from before stays null with no workspace and goes to the oldest on the next launch |

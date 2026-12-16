@@ -29,6 +29,17 @@ type SnapshotTable struct {
 	Name    string           `json:"name"`
 	Columns []SnapshotColumn `json:"columns"`
 	Indexes []SnapshotIndex  `json:"indexes"`
+	// Foreign is where an IRIS foreign table reads its rows from; nil for every other table.
+	Foreign *ForeignSource `json:"foreign"`
+}
+
+// ForeignSource is the table of another server that an IRIS foreign table projects
+// (`CREATE FOREIGN TABLE … SERVER … TABLE '…'`). IRIS reads it but cannot write it.
+type ForeignSource struct {
+	// Server is the foreign server, as IRIS names it — `SQLUSER.MSSQL_SINIESTROSERVER`.
+	Server string `json:"server"`
+	// Table is the remote table as the definition spells it — `siniestro.Siniestro`.
+	Table string `json:"table"`
 }
 
 // SnapshotColumn is one column.
@@ -125,6 +136,8 @@ type snapshotBuilder struct {
 	refs        []refRow
 	indexes     []indexRow
 	enums       []enumRow
+	// foreign marks the tables that project another server's, by "schema.table".
+	foreign map[string]ForeignSource
 }
 
 // build turns the five row sets into the snapshot the renderer emits from.
@@ -184,6 +197,9 @@ func (b *snapshotBuilder) buildTables(primaryKeys, uniqueSingles map[string]bool
 				Schema: row.schema, Name: row.table,
 				Columns: make([]SnapshotColumn, 0, 8),
 				Indexes: make([]SnapshotIndex, 0, 2),
+			}
+			if source, found := b.foreign[key]; found {
+				table.Foreign = &source
 			}
 			byTable[key] = table
 			order = append(order, key)

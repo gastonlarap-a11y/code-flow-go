@@ -13,6 +13,7 @@ const page: DbPage = {
   has_more: false,
   key_columns: ["id"],
   read_only: false,
+  read_only_reason: null,
 };
 
 describe("pendingChanges", () => {
