@@ -5,12 +5,15 @@ import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { Bot, ChevronDown, ChevronUp, Copy, Wrench, X } from "lucide-react";
 import { resizeTerminal, terminalAck, terminalSnapshot } from "../../lib/ipc/commands";
 import { createAcker } from "../../lib/agents/ack";
 import { createRefitter } from "../../lib/agents/refit";
 import { onTerminalOutput, type TerminalOutputEvent } from "../../lib/ipc/events";
-import { attachBlocks, type Blocks } from "../../lib/agents/blocks";
+import { attachBlocks, type Blocks, type CommandBlock } from "../../lib/agents/blocks";
+import { composerCli, fenced, outputTail } from "../../lib/agents/composer";
+import { sendToAgent } from "../../state/agentComposerStore";
+import { ContextMenu, type MenuItem } from "../common/ContextMenu";
 import { terminalTheme } from "../../lib/agents/terminalTheme";
 import { useLatestRef } from "../../lib/ui/useLatestRef";
 import { copyText } from "../../lib/ui/useCopy";
@@ -208,17 +211,45 @@ export function AgentTerminal({
     termRef.current?.focus();
   };
 
-  /** Copies the output of the block under a viewport y coordinate, or of the last one. */
-  const copyBlockAt = (clientY: number) => {
+  /** The block under a viewport y coordinate, or the last one. */
+  const blockAt = (clientY: number): CommandBlock | undefined => {
     const term = termRef.current;
     const blocks = blocksRef.current;
     const container = containerRef.current;
-    if (!term || !blocks || !container) return;
+    if (!term || !blocks || !container) return undefined;
     const rect = container.getBoundingClientRect();
     const row = Math.floor(((clientY - rect.top) / Math.max(rect.height, 1)) * term.rows);
     const line = term.buffer.active.viewportY + Math.max(0, Math.min(term.rows - 1, row));
-    const block = blocks.at(line) ?? blocks.list().at(-1);
-    if (block) void copyText(blocks.outputOf(block));
+    return blocks.at(line) ?? blocks.list().at(-1);
+  };
+
+  // A command of a shell console can go to an agent (AGT-055): its output, or — when it failed —
+  // a request to fix it. Not from an agent's own console, where the block is the agent itself.
+  const command = useAgentsStore((s) => s.sessions.find((session) => session.key === agentKey)?.command ?? "");
+  const [menu, setMenu] = useState<{ x: number; y: number; block: CommandBlock; output: string } | null>(null);
+  const menuItems = (block: CommandBlock, output: string): MenuItem[] => {
+    const items: MenuItem[] = [{ label: t("agents.copyOutput"), icon: Copy, onClick: () => void copyText(output) }];
+    if (composerCli(command)) return items;
+    const shown = `$ ${block.command}\n${outputTail(output)}`;
+    if (block.exitCode !== null && block.exitCode !== 0) {
+      items.push({
+        label: t("agents.askToFix"),
+        icon: Wrench,
+        separated: true,
+        onClick: () => {
+          sendToAgent(`${t("agents.fixPrompt", { command: block.command, code: block.exitCode ?? 1 })}\n\n${fenced(shown)}`, { submit: true });
+        },
+      });
+    }
+    items.push({
+      label: t("agents.sendOutput"),
+      icon: Bot,
+      separated: block.exitCode === null || block.exitCode === 0,
+      onClick: () => {
+        sendToAgent(fenced(shown));
+      },
+    });
+    return items;
   };
 
   return (
@@ -245,13 +276,15 @@ export function AgentTerminal({
       <div
         ref={containerRef}
         onContextMenu={(e) => {
-          // Right-click copies the block under the pointer's line: the one Warp gesture that a
-          // plain terminal has no other way to offer.
+          // Right-click opens the block under the pointer's line: copy its output, or hand it to an
+          // agent — the Warp gestures a plain terminal has no other way to offer.
           e.preventDefault();
-          copyBlockAt(e.clientY);
+          const block = blockAt(e.clientY);
+          if (block) setMenu({ x: e.clientX, y: e.clientY, block, output: blocksRef.current?.outputOf(block) ?? "" });
         }}
         className="min-h-0 flex-1 overflow-hidden p-1.5"
       />
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.block, menu.output)} onClose={() => setMenu(null)} />}
     </div>
   );
 }

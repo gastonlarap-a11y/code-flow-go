@@ -80,6 +80,8 @@ const status = (id: string, state: TerminalStatus["state"]): TerminalStatus => (
   agent_session: "",
   declared: "",
   note: "",
+  permission_mode: "",
+  context: null,
 });
 
 beforeEach(async () => {
@@ -626,6 +628,38 @@ describe("agentsStore", () => {
 
       await useAgentsStore.getState().restartNow(key);
       expect(api.openAgentTerminal.mock.calls[1]![0]).toMatchObject({ command: "claude --continue", planMode: true });
+    });
+
+    it("starts at the permissions chosen, on every start, and only at a level its CLI is offered (AGT-048)", async () => {
+      api.openAgentTerminal.mockResolvedValue("go-1");
+      const claudePreset = { id: "claude", label: "Claude Code", command: "claude", resumeCommand: "claude --continue", worktree: false, builtin: true };
+
+      const key = await useAgentsStore.getState().launch({ preset: claudePreset, cwd: "/w", projectId: null, autonomy: "free" });
+      expect(api.openAgentTerminal.mock.calls[0]![0]).toMatchObject({ autonomy: "free" });
+      await useAgentsStore.getState().restartNow(key);
+      expect(api.openAgentTerminal.mock.calls[1]![0]).toMatchObject({ command: "claude --continue", autonomy: "free" });
+
+      const codexPreset = { id: "codex", label: "Codex", command: "codex", worktree: false, builtin: true };
+      const codex = await useAgentsStore.getState().launch({ preset: codexPreset, cwd: "/w", projectId: null, autonomy: "free" });
+      expect(api.openAgentTerminal.mock.calls[2]![0]).not.toHaveProperty("autonomy");
+      expect(useAgentsStore.getState().sessions.find((s) => s.key === codex)!.autonomy).toBeUndefined();
+    });
+
+    it("resumes another conversation of its folder by id, and keeps it as its own (AGT-051)", async () => {
+      api.openAgentTerminal.mockResolvedValue("go-1");
+      const preset = { id: "claude", label: "Claude Code", command: "claude", resumeCommand: "claude --continue", worktree: false, builtin: true };
+      const key = await useAgentsStore.getState().launch({ preset, cwd: "/w", projectId: null });
+
+      await useAgentsStore.getState().resumeIn(key, "abc12345-0000");
+      const call = api.openAgentTerminal.mock.calls.at(-1)![0];
+      expect(call).toMatchObject({ command: "claude --resume abc12345-0000" });
+      expect(call).not.toHaveProperty("resumeSession");
+      expect(useAgentsStore.getState().sessions.find((s) => s.key === key)!.agentSession).toBe("abc12345-0000");
+
+      const calls = api.openAgentTerminal.mock.calls.length;
+      await useAgentsStore.getState().resumeIn(key, "x'; rm -rf ~");
+      expect(api.openAgentTerminal.mock.calls).toHaveLength(calls);
+      expect(useAgentsStore.getState().sessions.find((s) => s.key === key)!.sessionId).toBe("go-1");
     });
 
     it("keeps no plan mode for a program that cannot start in it", async () => {

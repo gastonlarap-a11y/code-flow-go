@@ -58,6 +58,11 @@ type Status struct {
 	// Note is what it said along with a declaration: the summary of a finished task, the question
 	// it needs answered, the message it wants seen. Empty when it said nothing.
 	Note string `json:"note"`
+	// PermissionMode is the permission mode the agent last reported being in (AGT-050): `default`,
+	// `acceptEdits`, `plan`, `auto`, `bypassPermissions`…; empty for a CLI that reports none.
+	PermissionMode string `json:"permission_mode"`
+	// Context is how full its conversation is (AGT-049); null until its agent reports it.
+	Context *AgentContext `json:"context"`
 }
 
 // What an agent can be waiting on the person for (AGT-021).
@@ -151,6 +156,9 @@ func (t *tracker) hook(event hookEvent) bool {
 	if event.Session != "" {
 		t.status.AgentSession = event.Session
 	}
+	if event.PermissionMode != "" {
+		t.status.PermissionMode = event.PermissionMode
+	}
 
 	switch event.Name {
 	case "SessionStart":
@@ -195,6 +203,10 @@ func (t *tracker) hook(event hookEvent) bool {
 		t.status.Exact = false
 		t.working = false
 		t.answered()
+		t.status.PermissionMode, t.status.Context = "", nil
+
+	case eventStatus:
+		t.status.Context = event.Context
 
 	// What the agent declared through its tools (AGT-022). None of them makes the state exact:
 	// a CLI with no hooks can declare too, and the rest of its state is still inferred.
@@ -293,7 +305,10 @@ func changed(a, b Status) bool {
 	if a.Exact != b.Exact || a.Asking != b.Asking || a.AskingTool != b.AskingTool || a.AgentSession != b.AgentSession {
 		return true
 	}
-	if a.Declared != b.Declared || a.Note != b.Note {
+	if a.Declared != b.Declared || a.Note != b.Note || a.PermissionMode != b.PermissionMode {
+		return true
+	}
+	if (a.Context == nil) != (b.Context == nil) || (a.Context != nil && *a.Context != *b.Context) {
 		return true
 	}
 	if (a.ExitCode == nil) != (b.ExitCode == nil) {

@@ -30,6 +30,7 @@ import {
   type ConsoleFolder,
 } from "../lib/agents/persist";
 import { initialTaskFor, takesPlanMode, takesRepoContext } from "../lib/agents/context";
+import { autonomyLevels, type Autonomy } from "../lib/agents/autonomy";
 import { attentionKind, NOTIFY_SETTING, notifyEnabled, type AttentionKind } from "../lib/agents/attention";
 import { host } from "../lib/bridge/host";
 import type { AgentLayout } from "../lib/agents/layout";
@@ -78,6 +79,8 @@ export interface LaunchRequest {
   extraFolders?: readonly ConsoleFolder[] | undefined;
   /** Start its agent in plan mode, now and on every start, for a command that has a flag for it (AGT-046). */
   planMode?: boolean | undefined;
+  /** How much its agent may do without asking, now and on every start (AGT-048); absent for the person's own configuration. */
+  autonomy?: Autonomy | undefined;
 }
 
 interface AgentsState {
@@ -151,13 +154,21 @@ interface AgentsState {
   clearOpening: () => void;
   setNotify: (on: boolean) => Promise<void>;
   launch: (request: LaunchRequest) => Promise<string>;
-  /** Starts a stopped console again, with its preset's resume command. */
-  start: (key: string) => Promise<void>;
+  /**
+   * Starts a stopped console again, with its preset's resume command — or with `opening` in its
+   * place, for this start only.
+   */
+  start: (key: string, opening?: string) => Promise<void>;
   /**
    * Changes the workspace's agent a console works as, null for none (AGT-033). A running console
    * is stopped and started again, since its instructions are handed over at start.
    */
   setAgent: (key: string, agent: { id: string; name: string } | null) => Promise<void>;
+  /**
+   * Goes on in another of its folder's conversations (AGT-051): the console is stopped if running
+   * and started again in that one — the same resume a restart does (AGT-043), on the id chosen.
+   */
+  resumeIn: (key: string, conversation: string) => Promise<void>;
   /** Starts every stopped console of the workspace in view (AGT-047). */
   startAll: () => Promise<void>;
   stop: (key: string) => Promise<void>;
@@ -469,6 +480,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       openingCommand,
       extraFolders,
       planMode,
+      autonomy,
     }) => {
       let runIn = existingWorktree?.path ?? cwd;
       let worktreeRef: AgentSession["worktree"] = existingWorktree ?? null;
@@ -490,6 +502,8 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       const own = extraFolders?.length && takesRepoContext(preset.command) ? { extraFolders: [...extraFolders] } : {};
       // Kept with it too: a restart goes back to planning, as the person chose (AGT-046).
       const plan = planMode && takesPlanMode(preset.command) ? { planMode: true } : {};
+      // And how much it may do without asking (AGT-048), at a level its CLI is offered.
+      const permissions = autonomy && autonomyLevels(preset.command).includes(autonomy) ? { autonomy } : {};
       // The task rides on this launch only; the session below stores the preset's own command.
       // An opening command resumes a conversation: it is whole as it is, and takes no task.
       const task = openingCommand ? "" : initialTaskFor(preset.command, initialTask ?? "");
@@ -503,6 +517,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         ...engine,
         ...own,
         ...plan,
+        ...permissions,
       });
       opened(sessionId);
       const key = newKey();
@@ -520,6 +535,7 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         ...engine,
         ...own,
         ...plan,
+        ...permissions,
       };
       // A console maximized when another is launched gives the screen to the new one: focused but
       // hidden behind the old one would read as nothing having opened.
@@ -528,10 +544,10 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       return key;
     },
 
-    start: async (key) => {
+    start: async (key, opening) => {
       const session = get().sessions.find((s) => s.key === key);
       if (!session || session.sessionId) return;
-      const command = resumeCommandOf(presetById(session.presetId), session.command);
+      const command = opening ?? resumeCommandOf(presetById(session.presetId), session.command);
       // Go keeps the worktree up as the console opens, and leaves its agent a note (AGT-041); a look
       // either side is how the person hears of it too.
       const before = session.worktree ? await get().followBase(key, true) : null;
@@ -544,9 +560,10 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
         agentId: session.agentId,
         ...(session.model ? { model: session.model } : {}),
         ...(session.effort ? { effort: session.effort } : {}),
-        ...(session.agentSession ? { resumeSession: session.agentSession } : {}),
+        ...(session.agentSession && !opening ? { resumeSession: session.agentSession } : {}),
         ...(session.extraFolders ? { extraFolders: session.extraFolders } : {}),
         ...(session.planMode ? { planMode: true } : {}),
+        ...(session.autonomy ? { autonomy: session.autonomy } : {}),
       });
       opened(sessionId);
       update(key, { sessionId });
@@ -568,6 +585,16 @@ export const useAgentsStore = create<AgentsState>((set, get) => {
       set((s) => ({ sessions: s.sessions.map((held) => (held.key === key ? next : held)) }));
       persist();
       if (running) await get().start(key);
+    },
+
+    resumeIn: async (key, conversation) => {
+      const session = get().sessions.find((s) => s.key === key);
+      if (!session || !/^[A-Za-z0-9-]{8,64}$/.test(conversation)) return;
+      await get().stop(key);
+      update(key, { agentSession: conversation });
+      persist();
+      // By id, whatever the preset's resume command is; the id is letters, digits and dashes only.
+      await get().start(key, `${session.command} --resume ${conversation}`);
     },
 
     startAll: async () => {

@@ -1281,6 +1281,10 @@ export interface TerminalStatus {
   declared: "" | "done";
   /** What it said along with that, or with a question or a notice; "" when nothing. */
   note: string;
+  /** The permission mode the agent last reported (AGT-050): `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`…; "" when none. */
+  permission_mode: string;
+  /** How full its conversation is (AGT-049); null until its agent reports it. */
+  context: AgentContextUsage | null;
 }
 
 /** One `git worktree list` entry, as the agents view shows it (GIT-051). */
@@ -1669,4 +1673,27 @@ export interface TerminalSnapshot {
   /** The PTY's size, which the output was laid out for: replay at it, then fit (AGT-002). */
   cols: number;
   rows: number;
+}
+
+/** How full an agent console's conversation is, as its agent last reported it (AGT-049). */
+export interface AgentContextUsage {
+  /** The context window, in tokens. */
+  window: number;
+  /** What the last request put in it, in tokens. */
+  used: number;
+  /** `used` of `window`, 0–100. */
+  percent: number;
+  /** The model's display name, and the id `/model` takes. */
+  model: string;
+  model_id: string;
+}
+
+/** One past conversation of a folder (AGT-051). */
+export interface AgentConversation {
+  id: string;
+  title: string;
+  first_prompt: string;
+  prompts: number;
+  /** Unix milliseconds. */
+  updated_at: number;
 }

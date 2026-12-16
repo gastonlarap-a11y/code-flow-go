@@ -20,6 +20,8 @@ const status = (fields: Partial<TerminalStatus>): TerminalStatus => ({
   agent_session: "",
   declared: "",
   note: "",
+  permission_mode: "",
+  context: null,
   ...fields,
 });
 

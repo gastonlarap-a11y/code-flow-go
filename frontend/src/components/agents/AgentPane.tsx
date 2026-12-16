@@ -15,6 +15,7 @@ import { Button } from "../common/Button";
 import { Tooltip } from "../common/Tooltip";
 import { StateDot } from "./StateDot";
 import { WorktreeFollowBadge } from "./WorktreeFollowBadge";
+import { AgentPrompt } from "./AgentPrompt";
 
 // xterm, its addons and their CSS load with the first console, not with the app.
 const AgentTerminal = lazyRetry(() => import("./AgentTerminal").then((m) => ({ default: m.AgentTerminal })));
@@ -179,6 +180,7 @@ export function AgentPane({
           </div>
         )}
       </div>
+      {session.sessionId && <AgentPrompt session={session} status={status} />}
       {choosingAgent && <ConsoleAgentDialog session={session} onClose={() => setChoosingAgent(false)} />}
     </section>
   );

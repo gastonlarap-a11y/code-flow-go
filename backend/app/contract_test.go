@@ -261,6 +261,10 @@ var newSincePort = []string{
 	"db_count_rows",
 	"db_apply_changes",
 	"db_run_sql",
+	// A folder's past Claude conversations, to resume one (22-agent-terminals.md AGT-051), and an
+	// image pasted into a console's composer kept as a file (AGT-052).
+	"list_agent_conversations",
+	"save_agent_attachment",
 }
 
 // deferred are the eleven names the renderer calls on purpose and the backend deliberately does
