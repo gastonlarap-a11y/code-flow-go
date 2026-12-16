@@ -21,6 +21,8 @@
   `NewDbmlModal.tsx`, `ExportDbmlModal.tsx`, `ImportDbmlModal.tsx`, `DbmlAiModal.tsx`,
   `DbConnectionPicker.tsx`
 - `frontend/src/components/dbconn/DbConnectionsView.tsx` — Tools → DB connections (`DBML-023`)
+- `backend/dbml/engines_iris.go`, `backend/irisodbc/` — InterSystems IRIS, written here rather than
+  ported (`DBML-030`)
 - `frontend/src/components/editor/DbmlPreview.tsx` — the Editor's quick look, drawn by the same
   canvas
 
@@ -580,7 +582,8 @@ button is never disabled.
 **Implementation**: `Dbml/Introspectors/` · `backend/dbml/store.go` (`UpsertConnection`,
 `DeleteConnection`), `backend/dbml/commands.go` (`SaveConnection`, `DeleteConnection` — the
 ordering)
-**Behaviour**: Four engines can be read: PostgreSQL, SQL Server, MySQL/MariaDB and SQLite. A saved
+**Behaviour**: Five engines can be read: PostgreSQL, SQL Server, MySQL/MariaDB, SQLite and — added
+here, with no C# original — InterSystems IRIS (`DBML-030`). A saved
 connection carries what is needed to reach one — driver, host, port, database, username, TLS, and
 `file_path` for the engine that is a file rather than a server.
 
@@ -671,7 +674,8 @@ from a foreign key alone would be a guess the database did not make.
 ### DBML-026 Each engine's catalogue, and what it takes to read it correctly
 **Implementation**: `backend/dbml/engines.go` (PostgreSQL, SQL Server, MySQL),
 `backend/dbml/sqlite.go`, `backend/dbml/introspect.go` (the dialling and the pooling rule)
-**Behaviour**: Four query sets behind one interface. **PostgreSQL** reads columns from
+**Behaviour**: Four query sets behind one interface, plus IRIS's, which is not a port and has its
+own rule (`DBML-030`). **PostgreSQL** reads columns from
 `information_schema` and everything else from `pg_catalog`, because that is the only place member
 *order* survives — a composite foreign key read through `constraint_column_usage` comes back with its
 columns unordered, which pairs the wrong ones together and is silent about it. It is also the only
@@ -871,6 +875,88 @@ and never a bubble off the bottom of the canvas.
 **Frontend dependency**: none outward.
 **Markers**: none.
 
+### DBML-030 InterSystems IRIS is reached through InterSystems' own ODBC kit, fetched on first use
+**Implementation**: `backend/irisodbc/` (`Kit.Ensure`, `Kit.Open`) · `backend/dbml/engines_iris.go`
+· `backend/dbml/introspect.go` (`dialer`, `ready`) · `Deps.TestConnection`, `Deps.Introspect`,
+`Deps.OpenForBrowsing` · `DbConnectionsView.tsx`
+**Not a port.** There is no C# original, no `BUG-*` and no `AMBIGUOUS-*`. Every rule below was
+decided here and **measured** against IRIS Community 2026.1.0 (arm64) with the 2026.2 kit, on
+2026-12-15; InterSystems' online documentation could not be read by a tool, so nothing here rests
+on it.
+**Behaviour**:
+- **The driver.** InterSystems publishes no Go driver. The connection goes through its official
+  ODBC driver, loaded at run time by `github.com/slingdata-io/godbc` (MIT, pure Go over `purego`).
+  - No cgo and nothing linked at build time: a Mac without ODBC still starts CoraFlow.
+  - `alexbrainman/odbc` was rejected because it links `libodbc` through cgo, so CoraFlow would not
+    start on a Mac without unixODBC.
+- **The kit.** The first IRIS connection fetches `ODBC-2026.2.0.221.0-macos.tar.gz` from
+  `intersystems-community/iris-driver-distribution`.
+  - **Pinned.** The URL names a commit, not `main`: the repository deleted older kits once, and a
+    commit keeps what it held.
+  - **Checked.** The archive must hash to the SHA-256 written in `kit.go`, or nothing is kept. The
+    server's word is never asked.
+  - **Two files.** Only `bin/libodbc.2.dylib` (the unixODBC driver manager the kit ships) and
+    `bin/libirisodbcur6435.so` (InterSystems' driver) are taken out, by exact name. Both are arm64
+    and depend on system libraries only.
+  - **Where.** `{base}/drivers/iris-odbc/<version>/`, written through a staging folder renamed into
+    place, so an interrupted fetch leaves nothing that counts as a kit. Nothing outside CoraFlow's
+    folder is touched and no password is asked: this is the second named exception to "the app
+    never installs anything" (`21-requirements.md`).
+  - **Platforms.** macOS on Apple silicon only. Elsewhere IRIS is refused with
+    `ErrUnsupportedPlatform`; Windows still builds.
+- **Loading.** godbc chooses its driver manager from `GODBC_LIBRARY_PATH`, read once per process.
+  - `Kit.Open` sets the variable for the first `sql.Open` only and puts the previous value back.
+    A child process started in that instant would inherit a path; that is not a credential
+    (SEC-007).
+  - godbc keeps a failed load, and `purego` panics on a missing symbol. So the kit is on disk
+    before godbc looks, and such a panic is recovered and kept: IRIS then answers that CoraFlow
+    must restart.
+- **The connection string, as the driver reads it.**
+  - `DRIVER={<path>};HOST=…;PORT=…;DATABASE=<namespace>;UID=…;PWD=…`.
+  - `DATABASE`, not `NAMESPACE`, names the namespace. The kit's template says `Namespace`, which
+    only a DSN file reads; in a connection string it is ignored, and the login fails as `Access
+    Denied`.
+  - **No value is braced.** This driver does not implement ODBC's `{…}` quoting: it keeps the
+    braces as part of the value. Unbraced, every character arrives intact (`}`, `{`, `=`, spaces,
+    UTF-8) except `;`. So a `;` in the host, namespace, user or password is refused before
+    connecting, naming the field and not the value.
+  - The driver manager, not the driver, reads `DRIVER`, and it does honour braces.
+  - Defaults: port 1972 (the superserver) and namespace `USER`.
+- **TLS is refused** (`ErrTLSUnsupported`), and the form disables the checkbox for IRIS. The kit
+  encrypts only through a configuration file named by `ISC_SSLconfigurations`, an environment
+  variable every agent's terminal would inherit; it is an open question in the harness.
+- **The catalogue.** Everything comes from `INFORMATION_SCHEMA`.
+  - **Tables.** Only `TABLE_TYPE = 'BASE TABLE'`. IRIS's own (`%Library`, `%SYS`, …) are
+    `SYSTEM TABLE`. The `Ens_*` schemas of interoperability are base tables and are kept: in a
+    Health Connect namespace their message headers and logs are what a person opens the browser
+    to read.
+  - **Member order** comes from `KEY_COLUMN_USAGE.ORDINAL_POSITION`, which also carries the
+    referenced column on each row, and from `INDEXES.ORDINAL_POSITION`.
+  - **Identity.** `IS_IDENTITY` or `AUTO_INCREMENT` is `increment`. Its default, the generator
+    `$i(^…)`, is dropped.
+  - **Types.** `DATA_TYPE` comes without arguments, so length, precision and scale are added:
+    `varchar(120)`, `numeric(10,2)`.
+  - **Defaults** are stored as the class compiler wrote them: a string in ObjectScript's double
+    quotes (`"hola"`, with `""` for a quote), and `CURRENT_TIMESTAMP` as
+    `##class(%Library.PosixTime).CurrentTimeStamp(0)`. Both are read back.
+  - **The IDKEY echo.** A primary key that is also the row's identity is reported twice: as the key
+    (`IDKEYField_As_PKey`) and as the unique `IDKEY`. A unique constraint over exactly a table's
+    primary-key columns is dropped; a table with an `IDKEY` and no primary key keeps it.
+- **In the table browser** (`26-db-browser.md`): IRIS quotes with `"`, binds `?`, pages with
+  `LIMIT … OFFSET` (2025.1.3 or later: the clause came in 2025.1, and OFFSET returned wrong rows in
+  parallel queries before 2025.1.3), and inserts `DEFAULT VALUES`. A read runs in a transaction
+  that is always rolled back, as on SQL Server, and a `BIT` is shown as `1`/`0`, the only spelling
+  it accepts back.
+**Edge cases**:
+- A host that does not answer fails after the driver's own ten seconds.
+- A wrong password is `Access Denied (native error: 417)`, and an unreachable port is
+  `Communication link failure (native error: 461)`. Neither carries the connection string.
+- The driver runs inside CoraFlow's process: a crash in it ends CoraFlow, and `safego` cannot
+  recover a signal raised in C.
+**Frontend dependency**: `DbConnectionsView.tsx` — the namespace label, the default port, the
+first-use note, and the TLS checkbox disabled.
+**Markers**: none.
+
 ## Test coverage
 
 | Test | Source | Kind |
@@ -900,6 +986,9 @@ and never a bubble off the bottom of the canvas.
 | `viewport.test.ts` (9) | `frontend/src/lib/canvas/viewport.ts` | pure — pan, zoom, fit, and where a floating panel goes |
 | `documentPath.test.ts` (12) | `frontend/src/lib/documentPath.ts` | pure |
 | `dbmlStore.test.ts` (18) | `frontend/src/state/dbmlStore.ts` | store, `lib/ipc/commands` mocked |
+| `backend/irisodbc/kit_internal_test.go` | `backend/irisodbc/` | scenario — a served archive: digest refused, only two names taken, no second download, one download for four callers, unsupported platform |
+| `backend/dbml/iris_internal_test.go` | `backend/dbml/engines_iris.go` | pure — the connection string, `;` refused, TLS refused, types, defaults, the IDKEY echo |
+| `backend/dbml/iris_integration_test.go` | `backend/dbml/engines_iris.go` | integration — the real kit against IRIS, behind `CORAFLOW_DB_IT=1` and `CORAFLOW_DB_IT_IRIS_PORT`: composite keys and references in order, `CASCADE`, an identity, defaults, the IDKEY echo, a composite index |
 
 The view itself is not tested: the renderer's Vitest runs `environment: "node"` with no jsdom and no
 testing-library, so component behaviour is covered by extracting its logic — which is why

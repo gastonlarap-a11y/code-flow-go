@@ -673,6 +673,11 @@ export const es = {
   "dbml.db.sqlserver": "SQL Server",
   "dbml.db.mysql": "MySQL / MariaDB",
   "dbml.db.sqlite": "SQLite",
+  "dbml.db.iris": "InterSystems IRIS",
+  "dbml.db.irisKitHint":
+    "La primera conexión a IRIS descarga el driver ODBC oficial de InterSystems (unos 2 MB) en la carpeta de CoraFlow. No instala nada en el sistema.",
+  "dbml.db.namespace": "Namespace",
+  "dbml.db.tlsIrisUnsupported": "IRIS todavía no admite TLS en CoraFlow.",
   "dbml.db.host": "Host",
   "dbml.db.port": "Puerto",
   "dbml.db.database": "Base de datos",

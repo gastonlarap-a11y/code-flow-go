@@ -21,7 +21,8 @@ way DataGrip and DBeaver do it.
   - `apply.go` — the grid's save;
   - `console.go` — the SQL console;
   - `sqlsplit.go` — splitting a script and telling reads from writes;
-  - `dialect.go` — quoting, parameters, paging and the text of a value, per engine;
+  - `dialect.go` — quoting, parameters, paging and the text of a value, per engine (five since
+    InterSystems IRIS, `15-dbml.md` DBML-030);
   - `browser.go` — the link, the schema cache, the two transactions.
 - `backend/dbml/browsing.go` — what `dbbrowse` borrows from the importer: opening a connection,
   reading its schema, the error scrub.
@@ -123,18 +124,21 @@ whatever text the person typed into a filter or the console.
      `PRAGMA query_only = ON` for reads, `OFF` for a confirmed write.
    - SQL Server has neither, and ends a statement without a `;`. The rollback is what undoes a
      write there, and the classifier already counts `SELECT 1 DELETE FROM t` as a write.
+   - IRIS is read the same way as SQL Server: its ODBC driver is not asked for a read-only
+     transaction, and the rollback is the wall.
 **Edge cases**:
 - `browser_test.go` hands a `DELETE` to the read path directly, past the classifier.
   - SQLite refuses it.
   - `integration_test.go` does the same against real servers. PostgreSQL 17 and MySQL 8.4 refuse
-    it; on SQL Server 2022 it runs and is rolled back, and the table still has every row.
+    it; on SQL Server 2022 and IRIS 2026.1 it runs and is rolled back, and the table still has
+    every row.
 
 ### DBB-004 Only names the schema has
 **Implementation**: `browser.go` (`table`, `column`), `dialect.go` (`quote`, `table`)
 **Behaviour**: a table, a sort column, a filter column and an edited column must be in the schema
 read from the database, or the command fails with `ErrUnknownName`.
 - **Quoting.** A name the schema has is quoted per engine, doubling the closing character:
-  - `"x"` on PostgreSQL and SQLite;
+  - `"x"` on PostgreSQL, SQLite and IRIS;
   - `` `x` `` on MySQL;
   - `[x]` on SQL Server.
 - **Schema prefix.** SQLite tables are not qualified with their schema (`main`).
@@ -151,13 +155,15 @@ read from the database, or the command fails with `ErrUnknownName`.
     - a `TIME` is `10:30:00`;
     - a timestamp with a zone or offset keeps it.
   - A SQL Server `uniqueidentifier` is put back in its printed byte order.
+  - An IRIS boolean is `1` or `0`, not `true` or `false`: a `BIT` there refuses `'true'` on the
+    way back (`Field … failed validation`), so the grid shows what an edit can write.
 - **Writing.** Each value is a parameter:
   - PostgreSQL: `CAST($n AS <the column's type>)`, because pgx sends text that the server would not
     convert to an integer or a date on its own;
   - SQL Server: `@pN`;
-  - MySQL and SQLite: `?`.
-  - The other three convert from text on their own.
-  - Checked for PostgreSQL, MySQL and SQL Server in `integration_test.go`: integer, bigint, date,
+  - MySQL, SQLite and IRIS: `?`.
+  - The other four convert from text on their own.
+  - Checked for PostgreSQL, MySQL, SQL Server and IRIS in `integration_test.go`: integer, bigint, date,
     timestamp, boolean or bit, decimal and null. Checked for SQLite in `browser_test.go`.
 - **Preview.** The statements a save shows are the same ones with the values written in as
   literals, for reading only.
@@ -226,6 +232,9 @@ read from the database, or the command fails with `ErrUnknownName`.
   - go-mssqldb v1.12.0;
   - modernc.org/sqlite v1.64.0.
 
+  IRIS came after, through `github.com/slingdata-io/godbc` v0.0.11 and InterSystems' ODBC kit
+  2026.2.0.221.0 (`15-dbml.md` DBML-030).
+
   `@dbml/core` went from 13.1.0 to 13.1.1.
 
 ### DBB-010 A foreign key is a link
@@ -277,7 +286,7 @@ read from the database, or the command fails with `ErrUnknownName`.
   - classifying: `WITH … DELETE`, `SELECT INTO`, `EXPLAIN ANALYZE`, `PRAGMA x = 1`,
     `FOR UPDATE`;
   - the one-expression check;
-  - quoting, parameters and paging per engine;
+  - quoting, parameters and paging per engine, IRIS included, and IRIS's `1`/`0` booleans;
   - the text of every kind of value.
 - `backend/dbbrowse/browser_test.go`, on a SQLite file:
   - paging and `has_more`;
@@ -292,19 +301,26 @@ read from the database, or the command fails with `ErrUnknownName`.
   - **What it covers:**
     - the casts from text;
     - a save, and a refused delete of a referenced row;
-    - the engine's wall: PostgreSQL and MySQL refuse a write on the read path, and SQL Server rolls
-      it back;
+    - the engine's wall: PostgreSQL and MySQL refuse a write on the read path, and SQL Server and
+      IRIS roll it back;
     - the console.
   - **Last run:** 2026-12-15, in Docker, against:
     - PostgreSQL 17: `docker run -e POSTGRES_PASSWORD=… -e POSTGRES_DB=shop -p 55432:5432 postgres:17`;
     - MySQL 8.4: `docker run -e MYSQL_ROOT_PASSWORD=… -e MYSQL_DATABASE=shop -p 53306:3306 mysql:8.4`;
     - SQL Server 2022: `mcr.microsoft.com/mssql/server:2022-latest`, with `ACCEPT_EULA=Y`, accepted
       by the operator that day, and `CREATE DATABASE shop` through `sqlcmd`.
+    - InterSystems IRIS 2026.1.0, on 2026-12-15, in OrbStack:
+      `docker run -d -p 51972:1972 containers.intersystems.com/intersystems/iris-community:latest-em
+      --check-caps false` (the Community licence accepted by the operator that day), then
+      `_SYSTEM`'s password set with `ChangePassword` off through `iris session IRIS -U %SYS`. The
+      run fetched the real ODBC kit and checked its digest.
   - **What it found:** the SQL Server keys defect recorded in `15-dbml.md` DBML-026.
   - **Environment variables:**
     - `CORAFLOW_DB_IT_PASSWORD`, `CORAFLOW_DB_IT_PG_PORT`, `CORAFLOW_DB_IT_MYSQL_PORT`;
     - `CORAFLOW_DB_IT_MSSQL_PORT` and `CORAFLOW_DB_IT_MSSQL_PASSWORD`, since SQL Server demands a
-      complex password.
+      complex password;
+    - `CORAFLOW_DB_IT_IRIS_PORT` and `CORAFLOW_DB_IT_IRIS_PASSWORD`; the user is `_SYSTEM` and the
+      namespace `USER`, and the kit is kept between runs under the temporary directory.
 - `backend/storage/storage_test.go`: an existing connection becomes read-only when the column
   arrives.
 - `backend/dbml/store_test.go`: the read-only mark round-trips.
@@ -318,4 +334,5 @@ read from the database, or the command fails with `ErrUnknownName`.
   - the note on a keyless table.
 - `frontend/src/components/dbconn/DbConnectionsView.test.tsx`:
   - the tree reads a schema and opens a table in a tab;
+  - IRIS is offered on port 1972, by namespace, with TLS off and disabled;
   - the read-only mark survives an edit.

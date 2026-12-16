@@ -14,6 +14,8 @@ export const DRIVERS: Record<DbmlDriver, { label: TranslationKey; defaultPort: n
   sqlserver: { label: "dbml.db.sqlserver", defaultPort: 1433 },
   mysql: { label: "dbml.db.mysql", defaultPort: 3306 },
   sqlite: { label: "dbml.db.sqlite", defaultPort: null },
+  // InterSystems IRIS: 1972 is its superserver, the port ODBC connects to (DBML-030).
+  iris: { label: "dbml.db.iris", defaultPort: 1972 },
 };
 
 /** Where a saved connection points, in one line: the file for SQLite, host:port/database otherwise. */

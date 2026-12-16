@@ -16,6 +16,7 @@ require (
 	github.com/keybase/go-keychain v0.0.1
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/slingdata-io/godbc v0.0.11
 	github.com/stretchr/testify v1.12.1
 	github.com/syncthing/notify v0.0.0-20250528144937-c7027d4f7465
 	github.com/tree-sitter/go-tree-sitter v0.25.0

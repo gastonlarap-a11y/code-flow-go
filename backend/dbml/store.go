@@ -29,12 +29,14 @@ type TablePosition struct {
 	Y        float64 `json:"y"`
 }
 
-// The four engines a schema can be read out of (DBML-023).
+// The five engines a schema can be read out of (DBML-023).
 const (
 	DriverPostgres  = "postgres"
 	DriverSQLServer = "sqlserver"
 	DriverMySQL     = "mysql"
 	DriverSQLite    = "sqlite"
+	// DriverIRIS is InterSystems IRIS, reached through its own ODBC kit (DBML-030).
+	DriverIRIS = "iris"
 )
 
 // Connection is a saved database, as it crosses the boundary in both directions.
@@ -318,7 +320,7 @@ func (s *Store) DeleteConnection(ctx context.Context, id string) error {
 // KnownDriver reports whether an engine can be read at all.
 func KnownDriver(driver string) bool {
 	switch driver {
-	case DriverPostgres, DriverSQLServer, DriverMySQL, DriverSQLite:
+	case DriverPostgres, DriverSQLServer, DriverMySQL, DriverSQLite, DriverIRIS:
 		return true
 	default:
 		return false

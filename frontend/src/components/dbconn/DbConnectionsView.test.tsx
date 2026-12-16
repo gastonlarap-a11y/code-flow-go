@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { translate } from "../../state/languageStore";
+import { chooseOption } from "../common/selectTesting";
 import type { DbmlConnection } from "../../types/domain";
 
 // The one module that reaches Go; nothing here should.
@@ -71,6 +72,32 @@ describe("DbConnectionsView", () => {
     // The saved connection is listed and stays open for editing, now with its id.
     expect(await screen.findByRole("button", { name: /Staging/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: t("dbml.db.delete") })).toBeTruthy();
+  });
+
+  it("offers InterSystems IRIS on its superserver port, by namespace, and without TLS", async () => {
+    api.dbmlListConnections.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    api.dbmlSaveConnection.mockResolvedValue({ ...staging, driver: "iris", use_tls: false });
+    render(<DbConnectionsView />);
+
+    expect(await screen.findByText(t("dbconn.empty"))).toBeTruthy();
+    const tls = screen.getByRole("checkbox", { name: t("dbml.db.tls") });
+    await userEvent.click(tls);
+    expect(tls.getAttribute("aria-checked")).toBe("true");
+
+    await chooseOption(screen.getByRole("combobox", { name: t("dbml.db.engine") }), t("dbml.db.iris"));
+
+    expect(screen.getByDisplayValue("1972")).toBeTruthy();
+    expect(screen.getByText(t("dbml.db.namespace"))).toBeTruthy();
+    expect(screen.getByText(t("dbml.db.irisKitHint"))).toBeTruthy();
+    const irisTls = screen.getByRole("checkbox", { name: t("dbml.db.tls") });
+    expect(irisTls.getAttribute("aria-checked")).toBe("false");
+    expect(irisTls.hasAttribute("disabled") || irisTls.getAttribute("aria-disabled") === "true").toBe(true);
+
+    await userEvent.type(screen.getByPlaceholderText(t("dbml.db.namePlaceholder")), "Health Connect");
+    await userEvent.click(screen.getByRole("button", { name: t("dbml.db.save") }));
+    expect(api.dbmlSaveConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ driver: "iris", port: 1972, use_tls: false }),
+    );
   });
 
   it("deletes the open connection after asking", async () => {

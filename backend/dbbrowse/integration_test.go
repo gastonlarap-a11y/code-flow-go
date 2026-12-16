@@ -2,8 +2,11 @@ package dbbrowse
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -11,18 +14,24 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gastonlarap-a11y/coraflow/backend/dbml"
+	"github.com/gastonlarap-a11y/coraflow/backend/irisodbc"
+	"github.com/gastonlarap-a11y/coraflow/backend/platform"
 )
 
 // Against real servers, for what SQLite cannot show (DBB-005, DBB-003): PostgreSQL's casts from
-// text, the read-only transactions of PostgreSQL and MySQL, and SQL Server's always-rolled-back read.
+// text, the read-only transactions of PostgreSQL and MySQL, and the always-rolled-back read of SQL
+// Server and IRIS.
 //
 // Skipped unless CORAFLOW_DB_IT=1. Each engine is reached on localhost with the user `postgres` /
-// `root` / `sa` and the database `shop`, on the port in CORAFLOW_DB_IT_PG_PORT /
-// CORAFLOW_DB_IT_MYSQL_PORT / CORAFLOW_DB_IT_MSSQL_PORT; an engine whose port is unset is skipped.
-// The password is CORAFLOW_DB_IT_PASSWORD, except SQL Server's (CORAFLOW_DB_IT_MSSQL_PASSWORD), which
-// must meet its complexity rule. 26-db-browser.md says how they were started.
+// `root` / `sa` / `_SYSTEM` and the database `shop` (IRIS: the namespace `USER`), on the port in
+// CORAFLOW_DB_IT_PG_PORT / CORAFLOW_DB_IT_MYSQL_PORT / CORAFLOW_DB_IT_MSSQL_PORT /
+// CORAFLOW_DB_IT_IRIS_PORT; an engine whose port is unset is skipped. The password is
+// CORAFLOW_DB_IT_PASSWORD, except SQL Server's (CORAFLOW_DB_IT_MSSQL_PASSWORD), which must meet its
+// complexity rule, and IRIS's (CORAFLOW_DB_IT_IRIS_PASSWORD). IRIS fetches the real ODBC kit into a
+// folder under the temporary directory, kept between runs. 26-db-browser.md says how the servers
+// were started.
 
-func integrationConnection(t *testing.T, driver, portVariable, user, passwordVariable string) (dbml.Connection, string) {
+func integrationConnection(t *testing.T, driver, portVariable, user, database, passwordVariable string) (dbml.Connection, string) {
 	t.Helper()
 	if os.Getenv("CORAFLOW_DB_IT") != "1" {
 		t.Skip("set CORAFLOW_DB_IT=1 to run against real servers")
@@ -31,7 +40,7 @@ func integrationConnection(t *testing.T, driver, portVariable, user, passwordVar
 	if err != nil {
 		t.Skipf("%s is not set", portVariable)
 	}
-	host, database := "127.0.0.1", "shop"
+	host := "127.0.0.1"
 	return dbml.Connection{
 		ID: "it", Name: driver, Driver: driver, Host: &host, Port: &port,
 		Database: &database, Username: &user,
@@ -41,22 +50,28 @@ func integrationConnection(t *testing.T, driver, portVariable, user, passwordVar
 type passwordResolver struct {
 	connection dbml.Connection
 	password   string
+	deps       dbml.Deps
 }
 
 func (p passwordResolver) Resolve(_ context.Context, _ string) (dbml.Connection, string, error) {
 	return p.connection, p.password, nil
 }
 
+func (p passwordResolver) OpenForBrowsing(ctx context.Context, connection dbml.Connection, password string) (*sql.DB, error) {
+	return p.deps.OpenForBrowsing(ctx, connection, password)
+}
+
 func TestAgainstRealServers(t *testing.T) {
 	engines := map[string]struct {
-		driver, portVariable, user, passwordVariable string
-		schema                                       func(dbml.Connection) string
-		ddl                                          []string
+		driver, portVariable, user, database, passwordVariable string
+		schema                                                 func(dbml.Connection) string
+		ddl                                                    []string
+		vip                                                    string
 	}{
 		"postgres": {
 			driver: dbml.DriverPostgres, portVariable: "CORAFLOW_DB_IT_PG_PORT", user: "postgres",
-			passwordVariable: "CORAFLOW_DB_IT_PASSWORD",
-			schema:           func(dbml.Connection) string { return "public" },
+			database: "shop", passwordVariable: "CORAFLOW_DB_IT_PASSWORD", vip: "true",
+			schema: func(dbml.Connection) string { return "public" },
 			ddl: []string{
 				`DROP TABLE IF EXISTS orders`, `DROP TABLE IF EXISTS customers`,
 				`CREATE TABLE customers (id integer PRIMARY KEY, name varchar(40) NOT NULL,
@@ -66,8 +81,8 @@ func TestAgainstRealServers(t *testing.T) {
 		},
 		"mysql": {
 			driver: dbml.DriverMySQL, portVariable: "CORAFLOW_DB_IT_MYSQL_PORT", user: "root",
-			passwordVariable: "CORAFLOW_DB_IT_PASSWORD",
-			schema:           func(dbml.Connection) string { return "shop" },
+			database: "shop", passwordVariable: "CORAFLOW_DB_IT_PASSWORD", vip: "1",
+			schema: func(dbml.Connection) string { return "shop" },
 			ddl: []string{
 				`DROP TABLE IF EXISTS orders`, `DROP TABLE IF EXISTS customers`,
 				"CREATE TABLE customers (id int PRIMARY KEY, name varchar(40) NOT NULL, " +
@@ -77,8 +92,8 @@ func TestAgainstRealServers(t *testing.T) {
 		},
 		"sqlserver": {
 			driver: dbml.DriverSQLServer, portVariable: "CORAFLOW_DB_IT_MSSQL_PORT", user: "sa",
-			passwordVariable: "CORAFLOW_DB_IT_MSSQL_PASSWORD",
-			schema:           func(dbml.Connection) string { return "dbo" },
+			database: "shop", passwordVariable: "CORAFLOW_DB_IT_MSSQL_PASSWORD", vip: "1",
+			schema: func(dbml.Connection) string { return "dbo" },
 			ddl: []string{
 				`DROP TABLE IF EXISTS orders`, `DROP TABLE IF EXISTS customers`,
 				"CREATE TABLE customers (id int PRIMARY KEY, name varchar(40) NOT NULL, " +
@@ -86,14 +101,30 @@ func TestAgainstRealServers(t *testing.T) {
 				`CREATE TABLE orders (id bigint PRIMARY KEY, customer_id int REFERENCES customers(id))`,
 			},
 		},
+		// IRIS: a `BIT` takes only 1 and 0, and unqualified tables land in the schema `SQLUser`.
+		"iris": {
+			driver: dbml.DriverIRIS, portVariable: "CORAFLOW_DB_IT_IRIS_PORT", user: "_SYSTEM",
+			database: "USER", passwordVariable: "CORAFLOW_DB_IT_IRIS_PASSWORD", vip: "1",
+			schema: func(dbml.Connection) string { return "SQLUser" },
+			ddl: []string{
+				`DROP TABLE IF EXISTS orders`, `DROP TABLE IF EXISTS customers`,
+				"CREATE TABLE customers (id int PRIMARY KEY, name varchar(40) NOT NULL, " +
+					"born date, seen timestamp, vip bit, balance numeric(10,2))",
+				`CREATE TABLE orders (id bigint PRIMARY KEY, customer_id int REFERENCES customers(id))`,
+			},
+		},
 	}
+
+	// The real kit, fetched once into a folder kept between runs.
+	kit := irisodbc.New(platform.NewPaths(filepath.Join(os.TempDir(), "coraflow-db-it")), http.DefaultClient)
+	deps := dbml.Deps{ODBC: kit}
 
 	for name, engine := range engines {
 		t.Run(name, func(t *testing.T) {
-			connection, password := integrationConnection(t, engine.driver, engine.portVariable, engine.user, engine.passwordVariable)
+			connection, password := integrationConnection(t, engine.driver, engine.portVariable, engine.user, engine.database, engine.passwordVariable)
 			ctx := t.Context()
 
-			raw, err := dbml.OpenForBrowsing(ctx, connection, password)
+			raw, err := deps.OpenForBrowsing(ctx, connection, password)
 			require.NoError(t, err)
 			for _, statement := range engine.ddl {
 				_, err := raw.ExecContext(ctx, statement)
@@ -103,11 +134,13 @@ func TestAgainstRealServers(t *testing.T) {
 				_, err := raw.ExecContext(ctx, fmt.Sprintf(`INSERT INTO customers (id, name) VALUES (%d, 'c%d')`, i, i))
 				require.NoError(t, err)
 			}
-			_, err = raw.ExecContext(ctx, `INSERT INTO orders (id, customer_id) VALUES (10, 2), (11, 2), (12, 3)`)
-			require.NoError(t, err)
+			for _, order := range [][2]int{{10, 2}, {11, 2}, {12, 3}} {
+				_, err = raw.ExecContext(ctx, fmt.Sprintf(`INSERT INTO orders (id, customer_id) VALUES (%d, %d)`, order[0], order[1]))
+				require.NoError(t, err)
+			}
 			require.NoError(t, raw.Close())
 
-			b := NewBrowser(passwordResolver{connection: connection, password: password})
+			b := NewBrowser(passwordResolver{connection: connection, password: password, deps: deps})
 			customers := TableRef{Schema: engine.schema(connection), Name: "customers"}
 			orders := TableRef{Schema: engine.schema(connection), Name: "orders"}
 
@@ -122,7 +155,7 @@ func TestAgainstRealServers(t *testing.T) {
 			_, err = b.Apply(ctx, "it", customers, Changes{
 				Updates: []RowUpdate{{Key: map[string]*string{"id": new("1")}, Set: map[string]*string{
 					"name": new("Ana"), "born": new("1990-05-17"), "seen": new("2026-12-15 10:30:00"),
-					"vip":     new(map[string]string{"postgres": "true", "mysql": "1", "sqlserver": "1"}[name]),
+					"vip":     new(engine.vip),
 					"balance": new("12.50"),
 				}}},
 				Inserts: []map[string]*string{{"id": new("4"), "name": new("new"), "born": nil}},
@@ -133,7 +166,7 @@ func TestAgainstRealServers(t *testing.T) {
 			done, err := b.Apply(ctx, "it", customers, Changes{
 				Updates: []RowUpdate{{Key: map[string]*string{"id": new("1")}, Set: map[string]*string{
 					"name": new("Ana"), "born": new("1990-05-17"), "seen": new("2026-12-15 10:30:00"),
-					"vip":     new(map[string]string{"postgres": "true", "mysql": "1", "sqlserver": "1"}[name]),
+					"vip":     new(engine.vip),
 					"balance": new("12.50"),
 				}}},
 				Inserts: []map[string]*string{{"id": new("4"), "name": new("new"), "born": nil}},
@@ -153,18 +186,23 @@ func TestAgainstRealServers(t *testing.T) {
 			assert.Equal(t, "Ana", *row["name"])
 			assert.Equal(t, "1990-05-17", *row["born"])
 			assert.Equal(t, "12.50", *row["balance"])
+			// What the grid shows is what the column takes back (DBB-005); on IRIS a `BIT` accepts
+			// only 1 and 0, so that is what it shows.
+			if engine.driver == dbml.DriverIRIS {
+				assert.Equal(t, "1", *row["vip"])
+			}
 
 			count, err := b.Count(ctx, "it", BrowseRequest{Table: customers})
 			require.NoError(t, err)
 			assert.EqualValues(t, 4, count)
 
 			// The engine's wall: a write handed to the read path never lands. PostgreSQL and MySQL
-			// refuse it in a read-only transaction; SQL Server has none, and rolls it back.
+			// refuse it in a read-only transaction; SQL Server and IRIS have none, and roll it back.
 			s, err := b.open(ctx, "it", false)
 			require.NoError(t, err)
 			_, _, err = s.read(ctx, "DELETE FROM orders", nil, 10)
 			s.close()
-			if engine.driver != dbml.DriverSQLServer {
+			if engine.driver != dbml.DriverSQLServer && engine.driver != dbml.DriverIRIS {
 				require.Error(t, err, "a read-only transaction refuses a write")
 			}
 			left, err := b.Count(ctx, "it", BrowseRequest{Table: orders})

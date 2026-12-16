@@ -24,6 +24,7 @@ import (
 	"github.com/gastonlarap-a11y/coraflow/backend/diagram"
 	"github.com/gastonlarap-a11y/coraflow/backend/files"
 	"github.com/gastonlarap-a11y/coraflow/backend/git"
+	"github.com/gastonlarap-a11y/coraflow/backend/irisodbc"
 	"github.com/gastonlarap-a11y/coraflow/backend/platform"
 	"github.com/gastonlarap-a11y/coraflow/backend/providers"
 	"github.com/gastonlarap-a11y/coraflow/backend/repomap"
@@ -792,6 +793,9 @@ func BuildRegistry(deps Deps) (*bridge.Registry, func(method string, err error))
 			Store:       dbml.NewStore(deps.DB, clock),
 			Credentials: dbPasswords{store: credentials},
 			AI:          ai.NewOperations(aiRouter, runs, httpClient, credentials),
+			// InterSystems IRIS goes through its own ODBC kit, fetched into {base}/drivers the
+			// first time an IRIS connection is opened (15-dbml.md DBML-030).
+			ODBC: irisodbc.New(deps.Paths, httpClient),
 		}
 		dbml.Register(registry, dbmlDeps)
 

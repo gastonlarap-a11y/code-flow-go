@@ -288,13 +288,17 @@ function DraftForm({
               // `options` below is built from `DBML_DRIVERS`, so every value it can hand back is one.
               const driver = value as DbmlDriver;
               const port = DRIVERS[driver].defaultPort;
-              set({ driver, port: port === null ? "" : String(port) });
+              // IRIS has no TLS yet (DBML-030): switching to it clears a mark it would refuse.
+              set({ driver, port: port === null ? "" : String(port), ...(driver === "iris" ? { useTls: false } : {}) });
             }}
             ariaLabel={t("dbml.db.engine")}
             options={DBML_DRIVERS.map((driver) => ({ value: driver, label: t(DRIVERS[driver].label) }))}
           />
         </label>
       </div>
+      {draft.driver === "iris" && (
+        <p className="text-badge text-[var(--cf-text-muted)]">{t("dbml.db.irisKitHint")}</p>
+      )}
 
       {draft.driver === "sqlite" ? (
         <div className="flex items-end gap-2">
@@ -339,12 +343,15 @@ function DraftForm({
 
           <div className="flex gap-2">
             <label className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <span className="text-relaxed text-[var(--cf-text)]">{t("dbml.db.database")}</span>
+              <span className="text-relaxed text-[var(--cf-text)]">
+                {t(draft.driver === "iris" ? "dbml.db.namespace" : "dbml.db.database")}
+              </span>
               <TextField
                 look="card"
                 value={draft.database}
                 onChange={(e) => set({ database: e.target.value })}
                 disabled={disabled}
+                placeholder={draft.driver === "iris" ? "USER" : undefined}
               />
             </label>
             <label className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -377,11 +384,14 @@ function DraftForm({
               <Checkbox
                 checked={draft.useTls}
                 onChange={(checked) => set({ useTls: checked })}
-                disabled={disabled}
+                disabled={disabled || draft.driver === "iris"}
               />
               <span className="text-body text-[var(--cf-text)]">{t("dbml.db.tls")}</span>
             </label>
           </div>
+          {draft.driver === "iris" && (
+            <p className="text-badge text-[var(--cf-text-muted)]">{t("dbml.db.tlsIrisUnsupported")}</p>
+          )}
         </>
       )}
 

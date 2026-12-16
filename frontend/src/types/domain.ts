@@ -531,9 +531,9 @@ export interface DbmlTablePosition {
 export type DbmlAssistMode = "edit" | "review" | "explain";
 
 /** The engines the schema designer can read a schema out of (DBML-023). */
-export type DbmlDriver = "postgres" | "sqlserver" | "mysql" | "sqlite";
+export type DbmlDriver = "postgres" | "sqlserver" | "mysql" | "sqlite" | "iris";
 
-export const DBML_DRIVERS: readonly DbmlDriver[] = ["postgres", "sqlserver", "mysql", "sqlite"];
+export const DBML_DRIVERS: readonly DbmlDriver[] = ["postgres", "sqlserver", "mysql", "sqlite", "iris"];
 
 /**
  * A saved database connection.

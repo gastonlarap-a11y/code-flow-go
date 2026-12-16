@@ -11,7 +11,7 @@ import (
 	"github.com/gastonlarap-a11y/coraflow/backend/dbml"
 )
 
-// What differs between the four engines when the browser writes its own SQL (DBB-004): how a name
+// What differs between the five engines when the browser writes its own SQL (DBB-004): how a name
 // is quoted, how a parameter is spelled, how a page is cut, and how a value read back is shown.
 
 type dialect struct {
@@ -83,6 +83,21 @@ func literal(value *string) string {
 		return "NULL"
 	}
 	return "'" + strings.ReplaceAll(*value, "'", "''") + "'"
+}
+
+// cell is `cell` with the one engine rule it needs: IRIS refuses `'true'` and `'false'` for a `BIT`
+// and takes only `1` and `0`, so a boolean it returns is shown that way, and an edit of it writes
+// back what the column accepts (DBB-005).
+func (d dialect) cell(value any, databaseType string) *string {
+	if v, ok := value.(bool); ok && d.driver == dbml.DriverIRIS {
+		text := "0"
+		if v {
+			text = "1"
+		}
+		return &text
+	}
+	text, _ := cell(value, databaseType)
+	return text
 }
 
 // cell turns a value the driver scanned into what the grid shows: text, or null (DBB-005).

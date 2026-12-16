@@ -14,9 +14,20 @@ import (
 // read-write (`mode=rw`): the browser can edit rows, and whether it may is the connection's
 // `read_only` mark, enforced by the browser on every path. Like `mode=ro`, `rw` never creates a
 // file, so a mistyped path is still refused rather than left behind empty.
+//
+// It cannot open IRIS, which needs the ODBC kit; `Deps.OpenForBrowsing` can.
 func OpenForBrowsing(ctx context.Context, connection Connection, password string) (*sql.DB, error) {
+	return openForBrowsing(ctx, connection, password, nil)
+}
+
+// OpenForBrowsing dials a connection for the table browser, opening IRIS through the ODBC kit.
+func (d Deps) OpenForBrowsing(ctx context.Context, connection Connection, password string) (*sql.DB, error) {
+	return openForBrowsing(ctx, connection, password, d.ODBC)
+}
+
+func openForBrowsing(ctx context.Context, connection Connection, password string, odbc ODBC) (*sql.DB, error) {
 	if connection.Driver != DriverSQLite {
-		return open(ctx, connection, password)
+		return open(ctx, connection, password, odbc)
 	}
 	driverName, dsn, err := sqliteDSN(connection, "rw")
 	if err != nil {
@@ -28,7 +39,8 @@ func OpenForBrowsing(ctx context.Context, connection Connection, password string
 // IntrospectOpen reads the schema over a database the caller already dialled, so the browser can
 // read the catalogue and the rows through one connection.
 func IntrospectOpen(ctx context.Context, db *sql.DB, connection Connection) (SchemaSnapshot, error) {
-	engine, err := introspectorFor(connection.Driver)
+	// Reading needs no kit: the handle is already open.
+	engine, err := introspectorFor(connection.Driver, nil)
 	if err != nil {
 		return SchemaSnapshot{}, err
 	}
