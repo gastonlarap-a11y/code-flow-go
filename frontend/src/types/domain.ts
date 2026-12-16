@@ -716,6 +716,12 @@ export interface DbConsoleResult {
   affected: number;
   executed: number;
   elapsed_ms: number;
+  /** The table the result was read from, when the script is one SELECT of one table (DBB-006). */
+  source: DbTableRef | null;
+  /** What picks out a row of `source`; empty when the result cannot be edited. */
+  key_columns: string[];
+  /** Why a result with rows cannot be edited; null when it can, or when there is no result. */
+  read_only_reason: "query" | "read_only" | "no_key" | "key_missing" | null;
 }
 
 /**

@@ -33,8 +33,11 @@ interface DbBrowserState {
    * schemas the connection picked are read (DBB-015).
    */
   loadSchema: (connectionId: string, refresh?: boolean) => Promise<void>;
-  /** Opens a table in a new tab, or brings forward the tab already on it with no filter. */
-  openTable: (connectionId: string, table: DbTableRef) => void;
+  /**
+   * Opens a table in a new tab, or brings forward the tab already on it with no filter. With `view`,
+   * the tab starts there — a followed key's filter — and is always a new one (DBB-010).
+   */
+  openTable: (connectionId: string, table: DbTableRef, view?: TableView) => void;
   /** A new console, with `sql` in it, made the active tab. */
   openConsole: (connectionId: string, sql?: string) => void;
   /** Reopens the consoles saved for these connections — once per connection per session. */
@@ -131,8 +134,9 @@ export const useDbBrowserStore = create<DbBrowserState>((set, get) => ({
     }
   },
 
-  openTable: (connectionId, table) => {
-    const existing = get().tabs.find((tab) => {
+  openTable: (connectionId, table, view) => {
+    const filtered = view !== undefined && (view.filters.length > 0 || view.where !== "");
+    const existing = filtered ? undefined : get().tabs.find((tab) => {
       if (tab.kind !== "table" || tab.connectionId !== connectionId) return false;
       const view = tab.history.entries[tab.history.index];
       return view !== undefined && sameTable(view.table, table) && view.filters.length === 0 && view.where === "";
@@ -145,7 +149,7 @@ export const useDbBrowserStore = create<DbBrowserState>((set, get) => ({
       kind: "table",
       id: nextId("table"),
       connectionId,
-      history: startHistory<TableView>({ table, filters: [], where: "", orderBy: [] }),
+      history: startHistory<TableView>(view ?? { table, filters: [], where: "", orderBy: [] }),
     };
     set((s) => ({ tabs: [...s.tabs, tab], activeId: tab.id }));
   },

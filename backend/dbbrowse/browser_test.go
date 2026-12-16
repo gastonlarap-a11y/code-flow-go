@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gastonlarap-a11y/coraflow/backend/dbml"
+
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
 )
 
 // fakeResolver hands out one SQLite connection, read-only or not.
@@ -154,9 +156,9 @@ func TestReadsRefuseUnknownNamesAndCannotWrite(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotOneExpression)
 
 	// The engine's wall, below the classifier: a write handed to the read path is refused.
-	s, err := b.open(ctx, "c1", false, true)
+	s, err := b.open(ctx, "c1", false, needSchema)
 	require.NoError(t, err)
-	_, _, err = s.read(ctx, "DELETE FROM customers", nil, 10)
+	_, _, err = s.read(ctx, "DELETE FROM customers", nil, 0, 10)
 	b.release(ctx, s, nil)
 	require.Error(t, err)
 	assert.Equal(t, 25, countRows(t, path, "customers"), "nothing was deleted")
@@ -277,4 +279,97 @@ func columnValues(t *testing.T, path, query string) []string {
 	}
 	require.NoError(t, rows.Err())
 	return out
+}
+
+// DBB-001: an engine that pages with TOP reads the rows before the page and drops them, so the page
+// is the same one an OFFSET would have cut.
+func TestCollectSkipsTheRowsBeforeThePage(t *testing.T) {
+	_, path := fixture(t, false)
+	db, err := sql.Open("sqlite", "file:"+path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	read := func(skip, limit int) []string {
+		rows, err := db.QueryContext(t.Context(), "SELECT id FROM customers ORDER BY id")
+		require.NoError(t, err)
+		defer func() { _ = rows.Close() }()
+		_, out, err := collect(rows, skip, limit, dialect{dbml.DriverSQLite})
+		require.NoError(t, err)
+		return texts(out, 0)
+	}
+	assert.Equal(t, []string{"21", "22", "23"}, read(20, 3))
+	assert.Equal(t, []string{"24", "25"}, read(23, 10), "the last page is short")
+	assert.Empty(t, read(30, 10), "past the end")
+}
+
+// DBB-006: a read of one table names it, and its result is edited by the table's own rules; any
+// other result stays read-only and says why.
+func TestAConsoleResultOfOneTableCanBeEdited(t *testing.T) {
+	b, _ := fixture(t, false)
+	ctx := t.Context()
+	reasonOf := func(r ConsoleResult) string {
+		if r.ReadOnlyReason == nil {
+			return ""
+		}
+		return *r.ReadOnlyReason
+	}
+	editable := func(r ConsoleResult) map[string]bool {
+		out := map[string]bool{}
+		for _, c := range r.Columns {
+			out[c.Name] = c.Editable
+		}
+		return out
+	}
+
+	one, err := b.Run(ctx, "c1", "select c.id, c.NAME, c.photo from customers c where c.id <= 2", false)
+	require.NoError(t, err)
+	require.NotNil(t, one.Source)
+	assert.Equal(t, TableRef{Name: "customers"}, *one.Source)
+	assert.Equal(t, []string{"id"}, one.KeyColumns)
+	assert.Empty(t, reasonOf(one))
+	assert.Equal(t, map[string]bool{"id": true, "name": true, "photo": false}, editable(one),
+		"the result's names are the table's, and a binary column is never edited")
+	assert.Equal(t, "TEXT", one.Columns[1].Type, "the catalogue's type, as a page of the table has")
+
+	// The save goes through the table's own path.
+	_, err = b.Apply(ctx, "c1", *one.Source, Changes{Updates: []RowUpdate{{
+		Key: map[string]*string{"id": new("1")}, Set: map[string]*string{"name": new("Ana")}}}}, false)
+	require.NoError(t, err)
+	again, err := b.Run(ctx, "c1", "SELECT name FROM customers WHERE id = 1", false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Ana"}, texts(again.Rows, 0))
+	assert.Equal(t, ReasonKeyMissing, reasonOf(again), "without its key a row cannot be picked out")
+	require.NotNil(t, again.Source, "its keys can still be followed")
+
+	cases := map[string]struct{ script, reason string }{
+		"a join":           {"SELECT * FROM orders JOIN customers ON customers.id = orders.customer_id", ReasonQuery},
+		"an expression":    {"SELECT id, total * 2 FROM orders", ReasonQuery},
+		"two statements":   {"SELECT 1; SELECT * FROM orders", ReasonQuery},
+		"an unknown table": {"SELECT * FROM sqlite_master", ReasonQuery},
+		"no key":           {"SELECT * FROM log", ReasonNoKey},
+		"a column twice":   {"SELECT id, id FROM customers", ReasonKeyMissing},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			r, err := b.Run(ctx, "c1", c.script, false)
+			require.NoError(t, err)
+			assert.Equal(t, c.reason, reasonOf(r))
+			assert.Empty(t, r.KeyColumns)
+			for _, column := range r.Columns {
+				assert.False(t, column.Editable, column.Name)
+			}
+		})
+	}
+
+	readOnly, _ := fixture(t, true)
+	ro, err := readOnly.Run(ctx, "c1", "SELECT * FROM orders", false)
+	require.NoError(t, err)
+	assert.Equal(t, ReasonReadOnly, reasonOf(ro))
+	require.NotNil(t, ro.Source, "a read-only connection still follows keys")
+
+	empty, err := b.Run(ctx, "c1", "SELECT * FROM orders WHERE id < 0", false)
+	require.NoError(t, err)
+	assert.Empty(t, empty.Rows)
+	assert.Equal(t, []string{"id"}, empty.KeyColumns, "no rows, but a row can be added")
+	require.NoError(t, jsonwire.AssertNoNilSlices(empty))
 }

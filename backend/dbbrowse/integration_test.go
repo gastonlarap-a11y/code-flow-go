@@ -154,6 +154,19 @@ func TestAgainstRealServers(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, []string{"10", "11"}, texts(page.Rows, 0))
 
+			// Pages after the first, each engine cutting them its own way (IRIS: TOP, then skipping).
+			var walked []string
+			for offset := 0; ; offset += 2 {
+				step, err := b.Browse(ctx, "it", BrowseRequest{Table: customers, Limit: 2, Offset: offset,
+					OrderBy: []Order{{Column: "id", Desc: true}}}, false)
+				require.NoError(t, err)
+				walked = append(walked, texts(step.Rows, 0)...)
+				if !step.HasMore {
+					break
+				}
+			}
+			assert.Equal(t, []string{"3", "2", "1"}, walked)
+
 			// Every kind of value written from text, and a null.
 			_, err = b.Apply(ctx, "it", customers, Changes{
 				Updates: []RowUpdate{{Key: map[string]*string{"id": new("1")}, Set: map[string]*string{
@@ -199,11 +212,19 @@ func TestAgainstRealServers(t *testing.T) {
 			require.NoError(t, err)
 			assert.EqualValues(t, 4, count)
 
+			// A console read of one table, named without its schema, is that table's rows (DBB-006).
+			result, err := b.Run(ctx, "it", "SELECT * FROM customers WHERE id = 1", false)
+			require.NoError(t, err)
+			require.NotNil(t, result.Source)
+			assert.Equal(t, customers, *result.Source)
+			assert.Equal(t, []string{"id"}, result.KeyColumns)
+			assert.Nil(t, result.ReadOnlyReason)
+
 			// The engine's wall: a write handed to the read path never lands. PostgreSQL and MySQL
 			// refuse it in a read-only transaction; SQL Server and IRIS have none, and roll it back.
-			s, err := b.open(ctx, "it", false, true)
+			s, err := b.open(ctx, "it", false, needSchema)
 			require.NoError(t, err)
-			_, _, err = s.read(ctx, "DELETE FROM orders", nil, 10)
+			_, _, err = s.read(ctx, "DELETE FROM orders", nil, 0, 10)
 			b.release(ctx, s, nil)
 			if engine.driver != dbml.DriverSQLServer && engine.driver != dbml.DriverIRIS {
 				require.Error(t, err, "a read-only transaction refuses a write")

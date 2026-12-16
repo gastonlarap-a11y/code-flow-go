@@ -1,6 +1,7 @@
 package dbbrowse
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -86,14 +87,20 @@ func TestDialectQuotesParamsAndPages(t *testing.T) {
 	assert.Equal(t, "@p2", dialect{"sqlserver"}.param(2, "int"))
 	assert.Equal(t, "?", dialect{"mysql"}.param(2, "int"))
 
-	assert.Equal(t, " LIMIT 10 OFFSET 20", dialect{"sqlite"}.page("", 10, 20))
-	assert.Equal(t, " ORDER BY (SELECT NULL) OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY", dialect{"sqlserver"}.page("", 10, 20))
+	page := func(d dialect, orderBy string) string {
+		statement, skip := d.page(`"t" WHERE x = 1`, orderBy, 10, 20)
+		return fmt.Sprintf("%s | skip %d", statement, skip)
+	}
+	assert.Equal(t, `SELECT * FROM "t" WHERE x = 1 LIMIT 10 OFFSET 20 | skip 0`, page(dialect{"sqlite"}, ""))
+	assert.Equal(t, `SELECT * FROM "t" WHERE x = 1 ORDER BY (SELECT NULL) OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY | skip 0`, page(dialect{"sqlserver"}, ""))
 	assert.Equal(t, "INSERT INTO `t` () VALUES ()", dialect{"mysql"}.insertDefaults("`t`"))
 
-	// IRIS takes the defaults, measured against 2026.1: double quotes, `?`, LIMIT … OFFSET.
+	// IRIS takes the defaults, measured against 2026.1: double quotes and `?`. It pages with TOP and
+	// skips the rows before the page itself: IRIS hands a foreign table's LIMIT to the server behind it,
+	// and SQL Server refuses it (measured against 2026.2, DBB-001).
 	assert.Equal(t, `"SQLUser"."a""b"`, dialect{"iris"}.table("SQLUser", `a"b`))
 	assert.Equal(t, "?", dialect{"iris"}.param(2, "integer"))
-	assert.Equal(t, " ORDER BY x LIMIT 10 OFFSET 20", dialect{"iris"}.page(" ORDER BY x", 10, 20))
+	assert.Equal(t, `SELECT TOP 30 * FROM "t" WHERE x = 1 ORDER BY x | skip 20`, page(dialect{"iris"}, " ORDER BY x"))
 	assert.Equal(t, `INSERT INTO "t" DEFAULT VALUES`, dialect{"iris"}.insertDefaults(`"t"`))
 }
 

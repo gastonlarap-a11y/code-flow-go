@@ -60,7 +60,7 @@ type statement struct {
 // one row; one that touches none (the row changed under the grid) or several (the key was not one)
 // undoes the whole save (DBB-008).
 func (b *Browser) Apply(ctx context.Context, connectionID string, ref TableRef, changes Changes, dryRun bool) (_ ApplyResult, err error) {
-	s, err := b.open(ctx, connectionID, false, true)
+	s, err := b.open(ctx, connectionID, false, needSchema)
 	if err != nil {
 		return ApplyResult{}, err
 	}

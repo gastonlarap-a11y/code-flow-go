@@ -27,12 +27,16 @@ way DataGrip and DBeaver do it.
 - `backend/dbml/browsing.go` — what `dbbrowse` borrows from the importer: opening a connection,
   reading its schema, the error scrub.
 - `backend/dbml/schemas.go` — the schemas a connection reads, and listing them (DBB-015).
+- `backend/dbbrowse/sourcetable.go` — which table a console result was read from (DBB-006).
 - `backend/dbml/store.go`, `backend/storage/migrations.go` — the read-only mark (DBB-002).
 - `frontend/src/components/dbconn/`:
   - `DbConnectionsView.tsx` — the tree, the tabs and the empty panel (DBB-013);
   - `ConnectionModal.tsx` — the connection dialog;
   - `DbExplorer.tsx`;
-  - `TableGrid.tsx`;
+  - `TableGrid.tsx` — a table: `TableGrid` is a tab, `TableBrowser` the same table with its history
+    given by whoever shows it (a tab, or a console's result panel);
+  - `EditableRows.tsx` — rows edited and followed: a table's page, or a console result read from one
+    table (DBB-006, DBB-007, DBB-010, DBB-011, DBB-012);
   - `ResultTable.tsx`;
   - `SqlConsole.tsx` — the console (DBB-006, DBB-013);
   - `sqlCompletion.ts` — the console's completion, Monaco's side (DBB-014);
@@ -75,8 +79,8 @@ way DataGrip and DBeaver do it.
 ## Rules
 
 ### DBB-001 A page at a time, numbered by its place in the table
-**Implementation**: `backend/dbbrowse/rows.go` (`Browse`, `Count`) · `TableGrid.tsx` ·
-`ResultTable.tsx`
+**Implementation**: `backend/dbbrowse/rows.go` (`Browse`, `Count`), `dialect.go` (`page`) ·
+`TableGrid.tsx` · `ResultTable.tsx`
 **Behaviour**:
 - **Paging.** Rows come 200 to a page; a request may ask for up to 1 000.
   - `Browse` asks for one row more than the page and drops it. That says whether there is a next
@@ -91,6 +95,15 @@ way DataGrip and DBeaver do it.
 - **Sort.** A header click cycles ascending → descending → none.
 - **Unique order.** Without a sort the engine's own order is used. On SQL Server that is
   `ORDER BY (SELECT NULL)`, which `OFFSET … FETCH` requires.
+- **How each engine cuts a page.**
+  - PostgreSQL, MySQL and SQLite: `LIMIT … OFFSET`.
+  - SQL Server: `OFFSET … ROWS FETCH NEXT … ROWS ONLY`.
+  - IRIS: `SELECT TOP offset+limit`, and the rows before the page are dropped as they are read.
+    - **Why it changed on 2026-12-16.** IRIS hands a foreign table's `LIMIT` to the server behind
+      it. Against SQL Server that fails: «Gateway Exception … Incorrect syntax near 'LIMIT'»,
+      measured on IRIS 2026.2 with tables of a `CREATE FOREIGN SERVER` to SQL Server. `TOP` works
+      there, with `WHERE` and `ORDER BY`. It also opens an IRIS before 2025.1, which has no `LIMIT`.
+    - The cost: page *n* reads the *n − 1* pages before it, and drops them.
 **Edge cases**: while the next page loads, the last one stays on screen, dimmed.
 
 ### DBB-002 A connection can be marked read-only, and the mark is kept in Go
@@ -200,7 +213,33 @@ read from the database, or the command fails with `ErrUnknownName`.
   - The last statement that returned rows is shown, up to 1 000 rows; `truncated` says there were
     more.
   - Also shown: the rows affected, the statements run, and the time.
-  - A result cannot be edited, but «Copy as» works on it (DBB-012).
+  - «Copy as» works on any result (DBB-012).
+- **Editing a result** (since 2026-12-16), as in DataGrip and DBeaver. A result is a table's rows
+  when the script is **one** statement of this shape, recognised by `sourcetable.go`:
+
+  `SELECT [TOP n] * | t.* | col, t.col, … FROM [schema.]table [[AS] alias] [WHERE … | ORDER BY … | LIMIT … | OFFSET … | FETCH …]`
+
+  - Then `source` names the table and `key_columns` its key. The result is edited as a page of the
+    table is: pending edits, Save with its SQL first, one transaction, through `db_apply_changes`
+    (DBB-007, DBB-008). After a save the same query runs again.
+  - **The table** is found in the schema read: with its schema when written, else the one table of
+    that name, else the one in the engine's default schema (`public`, `dbo`, `SQLUser`). A bare
+    name compares in any case; a quoted one exactly.
+  - **The schema** is read only for such a script, before the link is pinned, and usually comes
+    from the cache the tree filled (DBB-009). If it cannot be read, the query still runs, read-only.
+  - **Why so narrow.** A join, a second table after a comma, a subquery in `FROM`, `UNION`,
+    `GROUP BY`, `HAVING`, `DISTINCT`, a column alias, an expression or a function would make a
+    result column stand for something other than the table's own column, and an edit of it would
+    write the wrong place. Any of them leaves the result read-only: not recognising a query is
+    safe, recognising a wrong one is not.
+  - **When it cannot be edited**, `read_only_reason` says why, and the panel shows it:
+    - `query`: not that shape, or a table the schema does not have;
+    - `read_only`: the connection is read-only;
+    - `no_key`: the table has nothing that picks out a row;
+    - `key_missing`: the result leaves out a key column, or shows a column twice.
+
+    With `source` set, its keys can still be followed (DBB-010).
+  - Pending edits are asked about before anything replaces them: another run, or following a key.
 - **Output.** Every run adds a line to the Output pane: the time, the statement on one line, and
   what came back (statements, rows, rows affected, ms) or the error, in red. A failure or a run
   with no rows shows Output; one with rows shows Result. An error no longer covers the last result.
@@ -340,14 +379,17 @@ read from the database, or the command fails with `ErrUnknownName`.
   | Next page | 212 ms | 81 ms |
 
 ### DBB-010 A foreign key is a link
-**Implementation**: `fkNav.ts` (`outgoingRefs`, `follow`), `history.ts` · `ResultTable.tsx` ·
-`dbBrowserStore.ts` (`navigate`, `goBack`, `goForward`)
+**Implementation**: `fkNav.ts` (`outgoingRefs`, `follow`), `history.ts` · `EditableRows.tsx` ·
+`ResultTable.tsx` · `dbBrowserStore.ts` (`navigate`, `goBack`, `goForward`, `openTable`) ·
+`SqlConsole.tsx` (the result's history)
 **Behaviour**:
 - **Where links come from.** The keys come from the `refs` of the schema the explorer read.
   - The header of a key column carries a link mark.
   - Each of its cells with a value carries a link icon.
 - **Following.** The icon, ⌘+click on the cell, or «Open the referenced row» in its menu opens the
-  referenced table in the same tab.
+  referenced table in place: in the same tab, or in a console's result panel.
+  - «… in a new tab», in the menu, opens it in a tab of its own instead — what DBeaver's ⌘+click on
+    the icon does.
   - It is filtered by `to_column = value`, all members for a composite key.
   - The filters are structured (`filters`), passed as parameters, and shown as chips that can be
     removed.
@@ -357,17 +399,28 @@ read from the database, or the command fails with `ErrUnknownName`.
   - a filter or a sort changes the current step;
   - Back and Forward (⌘[ ⌘]) walk it;
   - a new step after going back drops what lay ahead.
+- **In a console** (since 2026-12-16), as DBeaver does with a result: a key in a result read from
+  one table (DBB-006) leads to the referenced table **in the result panel**, paged, filtered and
+  editable as a tab is.
+  - The panel's history starts at the query's result; each followed key adds a step.
+  - Back from the first table shows the same result again, as it was read: the query does not run
+    again. Forward goes back to the table.
+  - Another run starts the history over.
+- **A foreign table on IRIS** (a `CREATE FOREIGN TABLE` to another server) declares no key: IRIS
+  reports no constraint for it, measured on 2026.2. It has no links, and its rows cannot be
+  edited. Its keys live on the server behind it, which a connection to that server reads.
 
 ### DBB-011 The rows that point at this one
-**Implementation**: `fkNav.ts` (`incomingRefs`, `referencing`) · `TableGrid.tsx` (the row menu)
+**Implementation**: `fkNav.ts` (`incomingRefs`, `referencing`) · `EditableRows.tsx` (the row menu)
 **Behaviour**:
 - **The menu.** A row's menu lists every key elsewhere that references this table: «Rows of
   `schema.table` that reference this one (columns)».
 - **What it opens.** Choosing one opens that table filtered by its key columns equal to this row's
-  referenced values. It is DBeaver's "references" panel, as a step in the tab's history.
+  referenced values. It is DBeaver's "references" panel, as a step in the tab's history — or, from a
+  console's result, in the panel's.
 
 ### DBB-012 Copy as
-**Implementation**: `copyAs.ts` · `TableGrid.tsx`, `SqlConsole.tsx`
+**Implementation**: `copyAs.ts` · `EditableRows.tsx`
 **Behaviour**:
 - **What is copied.** The selected rows, picked on the row numbers with ⇧/⌘ for ranges and
   additions, or else the row the menu was opened on.
@@ -452,7 +505,8 @@ read from the database, or the command fails with `ErrUnknownName`.
   - classifying: `WITH … DELETE`, `SELECT INTO`, `EXPLAIN ANALYZE`, `PRAGMA x = 1`,
     `FOR UPDATE`;
   - the one-expression check;
-  - quoting, parameters and paging per engine, IRIS included, and IRIS's `1`/`0` booleans;
+  - quoting, parameters and paging per engine, IRIS's `TOP` and the rows it skips included, and
+    IRIS's `1`/`0` booleans;
   - the text of every kind of value.
 - `backend/dbbrowse/browser_test.go`, on a SQLite file:
   - paging and `has_more`;
@@ -462,14 +516,20 @@ read from the database, or the command fails with `ErrUnknownName`.
   - a smuggled write refused by `query_only`;
   - the preview, the save, and the rollback when a row is gone;
   - the refusals;
-  - the console's reads, confirmation, rollback and read-only refusal.
+  - the console's reads, confirmation, rollback and read-only refusal;
+  - a console result of one table: its source, key and editable columns, saved through the table,
+    and each reason a result stays read-only;
+  - the rows a page skips (`collect`).
+- `backend/dbbrowse/sourcetable_test.go`: the shapes of SELECT recognised per engine and with
+  quotes, the ones refused, and how the table is found.
 - `backend/dbbrowse/integration_test.go`, behind `CORAFLOW_DB_IT=1`, against real servers:
   - **What it covers:**
     - the casts from text;
     - a save, and a refused delete of a referenced row;
     - the engine's wall: PostgreSQL and MySQL refuse a write on the read path, and SQL Server and
       IRIS roll it back;
-    - the console.
+    - the console, and its result of one table named without a schema;
+    - walking every page, which IRIS cuts with `TOP`.
   - **Last run:** 2026-12-15, in Docker, against:
     - PostgreSQL 17: `docker run -e POSTGRES_PASSWORD=… -e POSTGRES_DB=shop -p 55432:5432 postgres:17`;
     - MySQL 8.4: `docker run -e MYSQL_ROOT_PASSWORD=… -e MYSQL_DATABASE=shop -p 53306:3306 mysql:8.4`;
@@ -514,6 +574,14 @@ read from the database, or the command fails with `ErrUnknownName`.
   - an edit kept pending, previewed and saved;
   - no edit controls on a read-only connection;
   - the note on a keyless table.
+- `frontend/src/components/dbconn/SqlConsole.test.tsx` (DBB-006, DBB-010):
+  - a result of one table edited, previewed, saved through the table and read again without asking;
+  - a new run asks before dropping pending edits;
+  - ⌘+click follows a key in the panel, Back shows the result without running it again, Forward
+    returns;
+  - «… in a new tab» opens the key's row in a tab of its own;
+  - a result that is not one table's says why, with no edit and no link; one without its key still
+    links.
 - `frontend/src/components/dbconn/DbConnectionsView.test.tsx`:
   - the empty panel, and a new connection created in a dialog that closes on save;
   - a console opened right after a save shows its tab (the 4.3 defect, DBB-013);

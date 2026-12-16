@@ -64,7 +64,7 @@ type Page struct {
 
 // Browse reads one page.
 func (b *Browser) Browse(ctx context.Context, connectionID string, request BrowseRequest, refreshSchema bool) (_ Page, err error) {
-	s, err := b.open(ctx, connectionID, refreshSchema, true)
+	s, err := b.open(ctx, connectionID, refreshSchema, needSchema)
 	if err != nil {
 		return Page{}, err
 	}
@@ -91,10 +91,9 @@ func (b *Browser) Browse(ctx context.Context, connectionID string, request Brows
 	offset := max(request.Offset, 0)
 
 	// One row more than the page, to know whether there is a next one without counting the table.
-	statement := "SELECT * FROM " + s.dialect.table(table.Schema, table.Name) + where +
-		s.dialect.page(orderBy, limit+1, offset)
+	statement, skip := s.dialect.page(s.dialect.table(table.Schema, table.Name)+where, orderBy, limit+1, offset)
 
-	columns, rows, err := s.read(ctx, statement, args, limit+1)
+	columns, rows, err := s.read(ctx, statement, args, skip, limit+1)
 	if err != nil {
 		return Page{}, err
 	}
@@ -118,7 +117,7 @@ func (b *Browser) Browse(ctx context.Context, connectionID string, request Brows
 
 // Count counts the rows a filter leaves, which the grid asks for only when told to (DBB-001).
 func (b *Browser) Count(ctx context.Context, connectionID string, request BrowseRequest) (_ int64, err error) {
-	s, err := b.open(ctx, connectionID, false, true)
+	s, err := b.open(ctx, connectionID, false, needSchema)
 	if err != nil {
 		return 0, err
 	}
@@ -198,8 +197,9 @@ func (s *session) orderClause(table dbml.SnapshotTable, orders []Order) (string,
 	return " ORDER BY " + strings.Join(parts, ", "), nil
 }
 
-// read runs one SELECT in a read transaction and turns at most `limit` rows into text.
-func (s *session) read(ctx context.Context, statement string, args []any, limit int) ([]Column, [][]*string, error) {
+// read runs one SELECT in a read transaction, drops its first `skip` rows and turns at most `limit`
+// of the rest into text.
+func (s *session) read(ctx context.Context, statement string, args []any, skip, limit int) ([]Column, [][]*string, error) {
 	tx, err := s.readTx(ctx)
 	if err != nil {
 		return nil, nil, failure("begin", err)
@@ -213,11 +213,12 @@ func (s *session) read(ctx context.Context, statement string, args []any, limit 
 		return nil, nil, failure("read the rows", err)
 	}
 	defer func() { _ = rows.Close() }()
-	return collect(rows, limit, s.dialect)
+	return collect(rows, skip, limit, s.dialect)
 }
 
-// collect reads a result set into columns and text rows, stopping after `limit` rows.
-func collect(rows *sql.Rows, limit int, d dialect) ([]Column, [][]*string, error) {
+// collect reads a result set into columns and text rows: it drops the first `skip` rows unread, and
+// stops after `limit` more.
+func collect(rows *sql.Rows, skip, limit int, d dialect) ([]Column, [][]*string, error) {
 	types, err := rows.ColumnTypes()
 	if err != nil {
 		return nil, nil, failure("read the columns", err)
@@ -227,6 +228,11 @@ func collect(rows *sql.Rows, limit int, d dialect) ([]Column, [][]*string, error
 		columns = append(columns, Column{Name: t.Name(), Type: strings.ToLower(t.DatabaseTypeName())})
 	}
 
+	for range skip {
+		if !rows.Next() {
+			break
+		}
+	}
 	out := make([][]*string, 0, min(limit, defaultPageSize))
 	for len(out) < limit && rows.Next() {
 		values := make([]any, len(types))
