@@ -416,3 +416,35 @@ func TestAConnectionWithoutAnExistingWorkspaceIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// DBB-009: the saved SQL consoles go with their connection, and another connection's stay.
+func TestDeletingAConnectionDeletesItsSavedConsoles(t *testing.T) {
+	store, db := newStore(t)
+	gone, err := store.UpsertConnection(t.Context(), dbml.NewConnection{WorkspaceID: "w1", Name: "qa", Driver: dbml.DriverIRIS})
+	require.NoError(t, err)
+	kept, err := store.UpsertConnection(t.Context(), dbml.NewConnection{WorkspaceID: "w1", Name: "prod", Driver: dbml.DriverIRIS})
+	require.NoError(t, err)
+	require.NoError(t, db.Write(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO app_settings (key, value) VALUES (?, '["SELECT 1"]'), (?, '["SELECT 2"]')`,
+			dbml.ConsolesSettingKey(gone.ID), dbml.ConsolesSettingKey(kept.ID))
+		return err
+	}))
+
+	require.NoError(t, store.DeleteConnection(t.Context(), gone.ID))
+
+	require.NoError(t, db.Read(t.Context(), func(ctx context.Context, sqlDB *sql.DB) error {
+		var keys []string
+		rows, err := sqlDB.QueryContext(ctx, `SELECT key FROM app_settings WHERE key LIKE 'db-consoles:%'`)
+		require.NoError(t, err)
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var key string
+			require.NoError(t, rows.Scan(&key))
+			keys = append(keys, key)
+		}
+		require.NoError(t, rows.Err())
+		assert.Equal(t, []string{dbml.ConsolesSettingKey(kept.ID)}, keys)
+		return nil
+	}))
+	assert.Equal(t, "db-consoles:abc", dbml.ConsolesSettingKey("abc"), "the renderer's spelling (dbBrowserStore.consolesKey)")
+}
