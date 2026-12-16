@@ -91,7 +91,23 @@ type session struct {
 	conn    *sql.Conn
 	dialect dialect
 	schema  dbml.SchemaSnapshot
+	// hasSchema is false when the call asked for no schema, or for one it could do without and
+	// reading it failed.
+	hasSchema bool
 }
+
+// schemaUse is what a call needs of the schema.
+type schemaUse int
+
+const (
+	// noSchema: the call checks no name (the console's own statements).
+	noSchema schemaUse = iota
+	// needSchema: the call checks every name against it (DBB-004), and fails without it.
+	needSchema
+	// wantSchema: the call is better with it — a console result it can make editable — and runs
+	// without it if the catalogue cannot be read.
+	wantSchema
+)
 
 // release ends a call. A failed call on a kept handle pings the link it used: a link that does not
 // answer is what a dropped connection looks like, and the handle is thrown away so the next call
@@ -121,20 +137,20 @@ func (b *Browser) release(ctx context.Context, s *session, failed error) {
 //
 // A kept handle that fails here is thrown away and the connection dialled again, once: a link the
 // server dropped fails the same way, and the person should not see it (DBB-016).
-func (b *Browser) open(ctx context.Context, connectionID string, refreshSchema, withSchema bool) (*session, error) {
+func (b *Browser) open(ctx context.Context, connectionID string, refreshSchema bool, use schemaUse) (*session, error) {
 	connection, err := b.resolver.LookupConnection(ctx, connectionID)
 	if err != nil {
 		b.discardAll(connectionID)
 		return nil, err
 	}
-	s, reused, err := b.openOnce(ctx, connection, refreshSchema, withSchema)
+	s, reused, err := b.openOnce(ctx, connection, refreshSchema, use)
 	if err != nil && reused {
-		s, _, err = b.openOnce(ctx, connection, refreshSchema, withSchema)
+		s, _, err = b.openOnce(ctx, connection, refreshSchema, use)
 	}
 	return s, err
 }
 
-func (b *Browser) openOnce(ctx context.Context, connection dbml.Connection, refreshSchema, withSchema bool) (*session, bool, error) {
+func (b *Browser) openOnce(ctx context.Context, connection dbml.Connection, refreshSchema bool, use schemaUse) (*session, bool, error) {
 	s := &session{connection: connection, dialect: dialect{driver: connection.Driver}}
 	reused, err := b.attach(ctx, s)
 	if err != nil {
@@ -149,14 +165,16 @@ func (b *Browser) openOnce(ctx context.Context, connection dbml.Connection, refr
 		return nil, reused, err
 	}
 
-	if withSchema {
+	if use != noSchema {
 		// Read before the link is pinned: an engine that keeps no handle has a pool of one link
 		// (DBML-026), and the catalogue read would otherwise wait for the one this call holds.
 		schema, err := b.schemaFor(ctx, s, refreshSchema)
-		if err != nil {
+		switch {
+		case err == nil:
+			s.schema, s.hasSchema = schema, true
+		case use == needSchema:
 			return fail(err)
 		}
-		s.schema = schema
 	}
 
 	conn, err := s.db.Conn(ctx)
@@ -424,7 +442,7 @@ func orderedNames(table dbml.SnapshotTable, values map[string]*string) ([]string
 // It is the same schema the browser checks names against, so the first table opened does not read
 // the catalogue again.
 func (b *Browser) ReadSchema(ctx context.Context, connectionID string, refresh bool) (_ dbml.SchemaSnapshot, err error) {
-	s, err := b.open(ctx, connectionID, refresh, true)
+	s, err := b.open(ctx, connectionID, refresh, needSchema)
 	if err != nil {
 		return dbml.SchemaSnapshot{}, err
 	}
@@ -434,7 +452,7 @@ func (b *Browser) ReadSchema(ctx context.Context, connectionID string, refresh b
 
 // ListSchemas lists every schema holding a table, for choosing which to read (DBB-015).
 func (b *Browser) ListSchemas(ctx context.Context, connectionID string) (_ []dbml.SchemaInfo, err error) {
-	s, err := b.open(ctx, connectionID, false, false)
+	s, err := b.open(ctx, connectionID, false, noSchema)
 	if err != nil {
 		return nil, err
 	}

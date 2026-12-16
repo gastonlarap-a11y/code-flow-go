@@ -1,25 +1,27 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { Copy, Database, FastForward, Lock, Play } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ArrowLeft, ArrowRight, Database, FastForward, Lock, Play } from "lucide-react";
 import { Editor, monaco, OVERFLOW_SAFE_OPTIONS, type OnMount } from "../../lib/monacoEditor";
 import { Button } from "../common/Button";
-import { ContextMenu } from "../common/ContextMenu";
+import { IconButton } from "../common/IconButton";
 import { ResizeHandle } from "../common/ResizeHandle";
 import { ChangesPreviewModal } from "./ChangesPreviewModal";
-import { ResultTable } from "./ResultTable";
+import { EditableRows } from "./EditableRows";
+import { TableBrowser } from "./TableGrid";
 import { attachCompletion } from "./sqlCompletion";
 import { dbRunSql } from "../../lib/ipc/commands";
 import { failureText } from "../../lib/dbbrowse/failureText";
-import { COPY_FORMATS, copyAs, type CopyFormat } from "../../lib/dbbrowse/copyAs";
+import { type TableView } from "../../lib/dbbrowse/fkNav";
+import { back, canGoBack, canGoForward, current, forward, push, replace, startHistory, type History } from "../../lib/dbbrowse/history";
+import { NO_CHANGES, changeCount, isEmpty, type Pending } from "../../lib/dbbrowse/pendingChanges";
 import { statementAt } from "../../lib/dbbrowse/sqlLex";
 import { DRIVERS, whereOf } from "../../lib/dbml/drivers";
-import { chordLabel } from "../../lib/keys";
-import { copyText } from "../../lib/ui/useCopy";
+import { chordLabel, eventToChord } from "../../lib/keys";
 import { useLatestRef } from "../../lib/ui/useLatestRef";
+import { confirmAction } from "../../state/confirmStore";
 import { useDbBrowserStore, type DbTab } from "../../state/dbBrowserStore";
 import { useT } from "../../state/languageStore";
 import { useThemeStore } from "../../state/themeStore";
-import { pushErrorToast, useToastStore } from "../../state/toastStore";
-import type { DbConsoleResult, DbmlConnection } from "../../types/domain";
+import type { DbConsoleResult, DbPage, DbmlConnection } from "../../types/domain";
 
 type ConsoleTab = Extract<DbTab, { kind: "console" }>;
 
@@ -36,6 +38,14 @@ const RUN = "Mod+Enter";
 const RUN_ALL = "Mod+Shift+Enter";
 
 /**
+ * One step of the result panel's history, as DBeaver keeps one for a result (DBB-010): the result of
+ * the query, then each table a key led to. Going back to the first shows the result already read.
+ */
+type ResultStep = { kind: "result" } | { kind: "table"; view: TableView };
+
+const FIRST_STEP: History<ResultStep> = startHistory<ResultStep>({ kind: "result" });
+
+/**
  * A SQL console on one connection, laid out as DataGrip's query console (26-db-browser.md DBB-006,
  * DBB-013, DBB-014): the editor takes the room, the results sit in a panel below it that can be
  * resized, and an Output pane logs every run.
@@ -47,7 +57,6 @@ const RUN_ALL = "Mod+Shift+Enter";
  */
 export function SqlConsole({ tab, connection }: { tab: ConsoleTab; connection: DbmlConnection }) {
   const t = useT();
-  const pushToast = useToastStore((s) => s.pushToast);
   const monacoTheme = useThemeStore((s) => s.monacoTheme);
   const setSql = useDbBrowserStore((s) => s.setSql);
   const schema = useDbBrowserStore((s) => s.schemas[connection.id]);
@@ -56,13 +65,15 @@ export function SqlConsole({ tab, connection }: { tab: ConsoleTab; connection: D
 
   const [editor, setEditor] = useState<Parameters<OnMount>[0] | null>(null);
   const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<DbConsoleResult | null>(null);
+  // `run` numbers each result, so what belongs to one (its pending edits) is dropped with it.
+  const [result, setResult] = useState<{ answer: DbConsoleResult; sql: string; run: number } | null>(null);
+  const [steps, setSteps] = useState<History<ResultStep>>(FIRST_STEP);
+  const [pending, setPending] = useState<Pending>(NO_CHANGES);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [pane, setPane] = useState<"result" | "output">("result");
   const [asking, setAsking] = useState<{ sql: string; statements: string[] } | null>(null);
-  const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
-  const [menu, setMenu] = useState<{ x: number; y: number; row: number } | null>(null);
   const logIds = useRef(0);
+  const runs = useRef(0);
 
   // Completion reads the schema the explorer reads; a console opened before the tree was expanded
   // asks for it, once.
@@ -124,8 +135,18 @@ export function SqlConsole({ tab, connection }: { tab: ConsoleTab; connection: D
     setLog((previous) => [...previous, entry].slice(-200));
   };
 
+  /** Anything that would drop the result's pending edits asks first, as the table does (DBB-007). */
+  const keepsEdits = async () =>
+    isEmpty(pending) || (await confirmAction(t("dbb.grid.discardConfirm", { count: changeCount(pending) }), true, t("dbconn.discard")));
+
+  /** Runs what the person asked for; a new result replaces the one being edited, so that asks first. */
   const run = async (sql: string, confirmed: boolean) => {
     if (sql.trim() === "" || running) return;
+    if (!confirmed && !(await keepsEdits())) return;
+    await execute(sql, confirmed);
+  };
+
+  const execute = async (sql: string, confirmed: boolean) => {
     setRunning(true);
     try {
       const answer = await dbRunSql(connection.id, sql, confirmed);
@@ -136,8 +157,9 @@ export function SqlConsole({ tab, connection }: { tab: ConsoleTab; connection: D
         setAsking({ sql, statements: answer.statements.map((s) => s.text) });
       } else {
         setAsking(null);
-        setResult(answer);
-        setSelectedRows(new Set());
+        setResult({ answer, sql, run: ++runs.current });
+        setSteps(FIRST_STEP);
+        setPending(NO_CHANGES);
         const parts = [t("dbb.console.executed", { count: answer.executed })];
         if (answer.columns.length > 0) parts.push(t("dbb.console.rows", { count: answer.rows.length }));
         if (answer.affected > 0) parts.push(t("dbb.console.affected", { count: answer.affected }));
@@ -168,21 +190,54 @@ export function SqlConsole({ tab, connection }: { tab: ConsoleTab; connection: D
     instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter, () => runAll.current());
   };
 
-  const columns = result?.columns.map((c) => ({ name: c.name, type: c.type })) ?? [];
+  const snapshot = schema?.status === "ready" ? schema.snapshot : null;
+  const step = current(steps);
+  const answer = result?.answer ?? null;
 
-  const copy = (format: CopyFormat, row: number) => {
-    if (!result) return;
-    const rows = selectedRows.size > 0 ? [...selectedRows].sort((a, b) => a - b) : [row];
-    const text = copyAs(format, { schema: "", name: "result" }, columns.map((c) => c.name), rows.map((r) => result.rows[r] ?? []), connection.driver);
-    void copyText(text).then(() => pushToast(t("dbb.copied"), "success"), (e: unknown) => pushErrorToast(String(e)));
+  /** A key followed from the result, or a step of the table it led to: a new step. */
+  const go = async (view: TableView) => {
+    if (step.kind === "result" && !(await keepsEdits())) return;
+    if (step.kind === "result") setPending(NO_CHANGES);
+    setSteps((h) => push(h, { kind: "table", view }));
   };
 
-  const selectRow = (row: number, e: MouseEvent) => {
-    const next = new Set(e.metaKey || e.ctrlKey ? selectedRows : []);
-    if (next.has(row)) next.delete(row);
-    else next.add(row);
-    setSelectedRows(next);
+  const openInNewTab = (view: TableView) => useDbBrowserStore.getState().openTable(connection.id, view.table, view);
+
+  const notEditable = (reason: DbConsoleResult["read_only_reason"]): string | null => {
+    switch (reason) {
+      case "query":
+        return t("dbb.console.notEditable.query");
+      case "read_only":
+        return t("dbb.grid.readOnly");
+      case "no_key":
+        return t("dbb.grid.noKey");
+      case "key_missing":
+        return t("dbb.console.notEditable.keyMissing");
+      default:
+        return null;
+    }
   };
+
+  /** Forward from the result to the table a key led to, which drops the result's edits. */
+  const forwardFromResult = async () => {
+    if (!canGoForward(steps) || !(await keepsEdits())) return;
+    setPending(NO_CHANGES);
+    setSteps(forward);
+  };
+
+  /** ⌘] on the result walks forward, as in a table tab; there is nothing before the result. */
+  const onResultKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const chord = eventToChord(e.nativeEvent);
+    if (chord !== "Mod+[" && chord !== "Mod+]") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (chord === "Mod+]") void forwardFromResult();
+  };
+
+  // The result as a page of rows: all of it, read once, with no page after it.
+  const resultPage: DbPage | null = answer
+    ? { columns: answer.columns, rows: answer.rows, has_more: false, key_columns: answer.key_columns, read_only: false }
+    : null;
 
   const schemaStatus =
     schema === undefined || schema.status === "loading"
@@ -273,11 +328,11 @@ export function SqlConsole({ tab, connection }: { tab: ConsoleTab; connection: D
               {id === "output" && failures > 0 && <span className="ml-1 text-[var(--cf-danger)]">({failures})</span>}
             </button>
           ))}
-          {result && pane === "result" && (
+          {answer && pane === "result" && step.kind === "result" && (
             <span className="ml-auto flex items-center gap-3 text-badge text-[var(--cf-text-muted)]">
-              {result.columns.length > 0 && <span className="tabular-nums">{t("dbb.console.rows", { count: result.rows.length })}</span>}
-              {result.truncated && <span className="text-[var(--cf-warning)]">{t("dbb.console.truncated", { count: result.rows.length })}</span>}
-              <span className="tabular-nums">{result.elapsed_ms} ms</span>
+              {answer.columns.length > 0 && <span className="tabular-nums">{t("dbb.console.rows", { count: answer.rows.length })}</span>}
+              {answer.truncated && <span className="text-[var(--cf-warning)]">{t("dbb.console.truncated", { count: answer.rows.length })}</span>}
+              <span className="tabular-nums">{answer.elapsed_ms} ms</span>
             </span>
           )}
         </div>
@@ -300,34 +355,60 @@ export function SqlConsole({ tab, connection }: { tab: ConsoleTab; connection: D
               ))
             )}
           </ol>
-        ) : result && result.columns.length > 0 ? (
-          <ResultTable
-            label={t("dbb.console.result")}
-            columns={columns}
-            rowCount={result.rows.length}
-            rowNumber={(row) => String(row + 1)}
-            cell={(row, c) => ({ value: result.rows[row]?.[c] ?? null, state: "normal" })}
-            selectedRows={selectedRows}
-            selectedCell={null}
-            onSelectRow={selectRow}
-            onSelectCell={() => setSelectedRows(new Set())}
-            onContextMenu={(row, _column, x, y) => setMenu({ x, y, row })}
+        ) : step.kind === "table" ? (
+          <TableBrowser
+            connection={connection}
+            schema={snapshot}
+            view={step.view}
+            // The first step back from a table is the query's own result.
+            canGoBack={canGoBack(steps)}
+            canGoForward={canGoForward(steps)}
+            onNavigate={(view) => setSteps((h) => push(h, { kind: "table", view }))}
+            onUpdate={(view) => setSteps((h) => replace(h, { kind: "table", view }))}
+            onBack={() => setSteps(back)}
+            onForward={() => setSteps(forward)}
+            onOpenInNewTab={openInNewTab}
           />
+        ) : answer && resultPage && answer.columns.length > 0 ? (
+          <div className="flex min-h-0 flex-1 flex-col outline-none" tabIndex={-1} onKeyDown={onResultKeyDown}>
+            {canGoForward(steps) && (
+              <div className="flex items-center gap-1.5 border-b border-[var(--cf-border)] px-2 py-1">
+                <IconButton label="dbb.grid.back" icon={ArrowLeft} shortcutLabel={chordLabel("Mod+[")} disabled onClick={() => undefined} />
+                <IconButton
+                  label="dbb.grid.forward"
+                  icon={ArrowRight}
+                  shortcutLabel={chordLabel("Mod+]")}
+                  onClick={() => void forwardFromResult()}
+                />
+                <span className="text-ui font-medium text-[var(--cf-text)]">{t("dbb.console.queryStep")}</span>
+              </div>
+            )}
+            <EditableRows
+              connection={connection}
+              schema={snapshot}
+              table={answer.source}
+              label={t("dbb.console.result")}
+              shown={resultPage}
+              drawn={resultPage}
+              dimmed={running}
+              pageKey={`result-${result?.run ?? 0}`}
+              pending={pending}
+              onPendingChange={setPending}
+              rowNumber={(row) => String(row + 1)}
+              readOnlyNote={notEditable(answer.read_only_reason)}
+              sort={null}
+              onGo={(view) => void go(view)}
+              onOpenInNewTab={openInNewTab}
+              // The save already dropped the edits: read the same query again, without asking.
+              onSaved={() => result && void execute(result.sql, false)}
+            />
+          </div>
         ) : (
           <p className="p-3 text-body text-[var(--cf-text-muted)]">
             {result ? t("dbb.console.noRows") : t("dbb.console.empty", { run: chordLabel(RUN), all: chordLabel(RUN_ALL) })}
           </p>
         )}
       </section>
-
-      {menu && result && (
-        <ContextMenu
-          x={menu.x}
-          y={menu.y}
-          items={COPY_FORMATS.map((format) => ({ label: t(`dbb.copy.${format}`), icon: Copy, onClick: () => copy(format, menu.row) }))}
-          onClose={() => setMenu(null)}
-        />
-      )}
 
       {asking && (
         <ChangesPreviewModal

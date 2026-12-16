@@ -57,15 +57,26 @@ func (d dialect) param(n int, columnType string) string {
 	}
 }
 
-// page cuts one page. SQL Server cannot `OFFSET` without an `ORDER BY`, so it gets a neutral one.
-func (d dialect) page(orderBy string, limit, offset int) string {
-	if d.driver == dbml.DriverSQLServer {
+// page is the SELECT of one page of `from` (a table and its WHERE), and how many rows the reader
+// must drop before the page starts (DBB-001).
+//
+//   - SQL Server cannot `OFFSET` without an `ORDER BY`, so it gets a neutral one.
+//   - IRIS pages with `TOP` and the rows before the page are dropped as they are read. IRIS hands
+//     a foreign table's `LIMIT` to the server behind it, which SQL Server refuses ("Incorrect syntax
+//     near 'LIMIT'", measured against 2026.2), and an IRIS before 2025.1 has no `LIMIT` at all.
+//   - The rest take `LIMIT … OFFSET`.
+func (d dialect) page(from, orderBy string, limit, offset int) (string, int) {
+	switch d.driver {
+	case dbml.DriverSQLServer:
 		if orderBy == "" {
 			orderBy = " ORDER BY (SELECT NULL)"
 		}
-		return fmt.Sprintf("%s OFFSET %d ROWS FETCH NEXT %d ROWS ONLY", orderBy, offset, limit)
+		return fmt.Sprintf("SELECT * FROM %s%s OFFSET %d ROWS FETCH NEXT %d ROWS ONLY", from, orderBy, offset, limit), 0
+	case dbml.DriverIRIS:
+		return fmt.Sprintf("SELECT TOP %d * FROM %s%s", offset+limit, from, orderBy), offset
+	default:
+		return fmt.Sprintf("SELECT * FROM %s%s LIMIT %d OFFSET %d", from, orderBy, limit, offset), 0
 	}
-	return fmt.Sprintf("%s LIMIT %d OFFSET %d", orderBy, limit, offset)
 }
 
 // insertDefaults is an insert that names no column.

@@ -972,8 +972,8 @@ on it.
     (`IDKEYField_As_PKey`) and as the unique `IDKEY`. A unique constraint over exactly a table's
     primary-key columns is dropped; a table with an `IDKEY` and no primary key keeps it.
 - **In the table browser** (`26-db-browser.md`): IRIS quotes with `"`, binds `?`, pages with
-  `LIMIT … OFFSET` (2025.1.3 or later: the clause came in 2025.1, and OFFSET returned wrong rows in
-  parallel queries before 2025.1.3), and inserts `DEFAULT VALUES`. A read runs in a transaction
+  `TOP` and drops the rows before the page (DBB-001: a foreign table hands `LIMIT` to the server
+  behind it, which SQL Server refuses), and inserts `DEFAULT VALUES`. A read runs in a transaction
   that is always rolled back, as on SQL Server, and a `BIT` is shown as `1`/`0`, the only spelling
   it accepts back.
 **Edge cases**:
