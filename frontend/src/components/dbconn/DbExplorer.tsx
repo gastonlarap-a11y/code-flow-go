@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Copy,
   Database,
+  Layers,
   Lock,
   MoreHorizontal,
   Pencil,
@@ -25,6 +26,8 @@ import { useT } from "../../state/languageStore";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
 import type { DbmlConnection, DbmlSnapshotTable, Workspace } from "../../types/domain";
 import { deleteConnection, moveConnection } from "./connectionActions";
+import { SchemaPickerModal } from "./SchemaPickerModal";
+import { hasSchemas } from "./schemaPick";
 
 type Menu = { x: number; y: number; items: MenuItem[] };
 
@@ -35,7 +38,10 @@ type Menu = { x: number; y: number; items: MenuItem[] };
  * the tables whose name holds what is typed, in every expanded connection.
  *
  * A right-click — or the "…" button, for the keyboard — opens what can be done to a connection or a
- * table: consoles, moving to another workspace, deleting, copying names.
+ * table: consoles, choosing its schemas, moving to another workspace, deleting, copying names.
+ *
+ * Only the schemas the connection picked are read (DBB-015); a line under an expanded connection
+ * says which, and opens the picker.
  */
 export function DbExplorer({
   connections,
@@ -62,6 +68,7 @@ export function DbExplorer({
   const [openSchemas, setOpenSchemas] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
   const [menu, setMenu] = useState<Menu | null>(null);
+  const [picking, setPicking] = useState<DbmlConnection | null>(null);
   const needle = filter.trim().toLowerCase();
 
   const expand = (connection: DbmlConnection) => {
@@ -97,9 +104,12 @@ export function DbExplorer({
         icon: RefreshCw,
         onClick: () => {
           expand(connection);
-          void loadSchema(connection.id);
+          void loadSchema(connection.id, true);
         },
       },
+      ...(hasSchemas(connection.driver)
+        ? [{ label: t("dbb.schemas.choose"), icon: Layers, onClick: () => setPicking(connection) }]
+        : []),
       { label: t("dbb.explorer.edit"), icon: Pencil, onClick: () => onEdit(connection) },
       ...others.map((w, i) => ({
         label: t("dbb.explorer.moveTo", { workspace: w.name }),
@@ -182,7 +192,7 @@ export function DbExplorer({
                   pending={state?.status === "loading"}
                   onClick={() => {
                     expand(connection);
-                    void loadSchema(connection.id);
+                    void loadSchema(connection.id, true);
                   }}
                 />
                 <IconButton
@@ -197,6 +207,20 @@ export function DbExplorer({
 
               {expanded && (
                 <div role="group" className="ml-4 border-l border-[var(--cf-border)] pl-1">
+                  {hasSchemas(connection.driver) && (
+                    <button
+                      type="button"
+                      onClick={() => setPicking(connection)}
+                      className="cf-focusable flex w-full items-center gap-1 rounded-md px-2 py-1 text-left text-badge text-[var(--cf-text-muted)] hover:bg-overlay-hover"
+                    >
+                      <Layers size={12} className="shrink-0" aria-hidden />
+                      <span className="truncate">
+                        {connection.schemas.length === 0
+                          ? t("dbb.schemas.summaryAll")
+                          : t("dbb.schemas.summary", { count: connection.schemas.length })}
+                      </span>
+                    </button>
+                  )}
                   {state === undefined || state.status === "loading" ? (
                     <p className="px-2 py-1 text-badge text-[var(--cf-text-muted)]">{t("dbb.explorer.reading")}</p>
                   ) : state.status === "error" ? (
@@ -223,6 +247,7 @@ export function DbExplorer({
         })}
       </ul>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+      {picking && <SchemaPickerModal connection={picking} onSaved={onChanged} onClose={() => setPicking(null)} />}
     </div>
   );
 }

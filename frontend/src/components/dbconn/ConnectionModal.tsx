@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Cable, Plug, Trash2 } from "lucide-react";
+import { Cable, Layers, Plug, Trash2 } from "lucide-react";
 import { Button } from "../common/Button";
 import { Checkbox } from "../common/Checkbox";
 import { Modal } from "../common/Modal";
@@ -9,11 +9,14 @@ import { dbmlSaveConnection, dbmlTestConnection } from "../../lib/ipc/commands";
 import { apiPickFile } from "../../lib/ipc/apiCommands";
 import { connectionRefusal } from "../../lib/dbml/connectionError";
 import { DRIVERS } from "../../lib/dbml/drivers";
+import { useDbBrowserStore } from "../../state/dbBrowserStore";
 import { useT } from "../../state/languageStore";
 import { pushErrorToast, useToastStore } from "../../state/toastStore";
 import { DBML_DRIVERS, type DbmlConnection, type DbmlDriver, type Workspace } from "../../types/domain";
 import { deleteConnection } from "./connectionActions";
 import { draftOf, type Draft } from "./connectionDraft";
+import { SchemaPicker } from "./SchemaPicker";
+import { hasSchemas, pickOf, wireOf, type SchemaPick } from "./schemaPick";
 
 /**
  * Creating or editing one connection, as a dialog over the browser (DBML-023): DataGrip's "Data
@@ -26,6 +29,9 @@ import { draftOf, type Draft } from "./connectionDraft";
  *
  * The password field is write-only in both directions: never populated, and sent blank means "leave
  * what is stored", so editing a port does not require retyping the secret.
+ *
+ * A saved connection to an engine with schemas can choose which it reads (DBB-015), as DataGrip's
+ * "Schemas" tab does, listed from the database on demand. The pick is sent only once it is opened.
  */
 export function ConnectionModal({
   initial,
@@ -45,6 +51,9 @@ export function ConnectionModal({
   const pushToast = useToastStore((s) => s.pushToast);
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
+  // null until "Choose schemas…" opens the list: a save that never opened it keeps the stored pick.
+  const [pick, setPick] = useState<SchemaPick | null>(null);
+  const pickedWire = pick === null ? undefined : wireOf(pick);
 
   const save = async (): Promise<DbmlConnection | null> => {
     setBusy(true);
@@ -62,8 +71,13 @@ export function ConnectionModal({
         file_path: draft.filePath.trim() || null,
         use_tls: draft.useTls,
         read_only: draft.readOnly,
+        ...(pickedWire === undefined || pickedWire === null ? {} : { schemas: pickedWire }),
         password: draft.password.length > 0 ? draft.password : null,
       });
+      // A new pick changes what the tree shows: read it with the pick, if the tree had read it.
+      if (pickedWire && useDbBrowserStore.getState().schemas[saved.id] !== undefined) {
+        void useDbBrowserStore.getState().loadSchema(saved.id);
+      }
       onSaved(saved);
       return saved;
     } catch (e) {
@@ -82,6 +96,7 @@ export function ConnectionModal({
     const saved = await save();
     if (saved === null) return;
     setDraft(draftOf(saved));
+    if (pick !== null) setPick(pickOf(saved.schemas));
 
     setBusy(true);
     try {
@@ -126,10 +141,10 @@ export function ConnectionModal({
           <Button variant="secondary" disabled={busy} onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button variant="secondary" icon={Plug} pending={busy} disabled={busy} onClick={() => void test()}>
+          <Button variant="secondary" icon={Plug} pending={busy} disabled={busy || pickedWire === null} onClick={() => void test()}>
             {t("dbml.db.test")}
           </Button>
-          <Button variant="primary" disabled={busy} onClick={() => void saveAndClose()}>
+          <Button variant="primary" disabled={busy || pickedWire === null} onClick={() => void saveAndClose()}>
             {t("dbml.db.save")}
           </Button>
         </div>
@@ -138,6 +153,28 @@ export function ConnectionModal({
       <div className="flex flex-col gap-3">
         <DraftForm draft={draft} workspaces={workspaces} onChange={setDraft} disabled={busy} />
         <p className="text-badge text-[var(--cf-text-muted)]">{t("dbml.db.passwordHint")}</p>
+        {draft.id !== null && hasSchemas(draft.driver) && (
+          <section aria-label={t("dbb.schemas.title")} className="flex flex-col gap-2 border-t border-[var(--cf-border)] pt-3">
+            <div className="flex items-center gap-2">
+              <span className="text-relaxed text-[var(--cf-text)]">{t("dbb.schemas.title")}</span>
+              <span className="text-badge text-[var(--cf-text-muted)]">
+                {draft.schemas.length === 0 ? t("dbb.schemas.summaryAll") : t("dbb.schemas.summary", { count: draft.schemas.length })}
+              </span>
+              {pick === null && (
+                <Button size="sm" variant="secondary" icon={Layers} disabled={busy} className="ml-auto" onClick={() => setPick(pickOf(draft.schemas))}>
+                  {t("dbb.schemas.choose")}
+                </Button>
+              )}
+            </div>
+            {pick !== null && (
+              <>
+                <p className="text-badge text-[var(--cf-text-muted)]">{t("dbb.schemas.dialogHint")}</p>
+                <SchemaPicker connectionId={draft.id} pick={pick} onChange={setPick} disabled={busy} />
+                {pickedWire === null && <p className="text-badge text-[var(--cf-danger)]">{t("dbb.schemas.pickOne")}</p>}
+              </>
+            )}
+          </section>
+        )}
       </div>
     </Modal>
   );

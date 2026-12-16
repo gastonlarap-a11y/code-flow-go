@@ -77,7 +77,10 @@ func introspectorFor(driver string, odbc ODBC) (introspector, error) {
 // connection keeps the file open after it is closed, and an open file cannot be moved, replaced or
 // deleted, so reading a schema would leave the user's own database locked for as long as CoraFlow
 // ran.
-func open(ctx context.Context, connection Connection, password string, odbc ODBC) (*sql.DB, error) {
+//
+// The one exception is the table browser's handle to a server, `browsingPool` (26-db-browser.md
+// DBB-016).
+func open(ctx context.Context, connection Connection, password string, odbc ODBC, pool pooling) (*sql.DB, error) {
 	engine, err := introspectorFor(connection.Driver, odbc)
 	if err != nil {
 		return nil, err
@@ -88,32 +91,48 @@ func open(ctx context.Context, connection Connection, password string, odbc ODBC
 		if err != nil {
 			return nil, err
 		}
-		return ready(ctx, db)
+		return ready(ctx, db, pool)
 	}
 
 	driverName, dsn, err := engine.dsn(connection, password)
 	if err != nil {
 		return nil, err
 	}
-	return openDSN(ctx, driverName, dsn)
+	return openDSN(ctx, driverName, dsn, pool)
 }
 
-// openDSN dials one connection string with the pooling rule above, and pings it.
-func openDSN(ctx context.Context, driverName, dsn string) (*sql.DB, error) {
+// pooling is how many links a handle holds, and for how long.
+type pooling struct {
+	maxOpen, maxIdle   int
+	idleTime, lifetime time.Duration
+}
+
+// oneShot is the rule above: one link, closed as soon as it is idle.
+var oneShot = pooling{maxOpen: 1, maxIdle: 0, lifetime: time.Minute}
+
+// browsingPool is the table browser's handle to a server, kept while the person works with it: two
+// links, so a count and a page do not wait for each other, and one kept idle for five minutes, so
+// the next page does not log in again (26-db-browser.md DBB-016).
+var browsingPool = pooling{maxOpen: 2, maxIdle: 1, idleTime: 5 * time.Minute, lifetime: 30 * time.Minute}
+
+// openDSN dials one connection string with a pooling rule, and pings it.
+func openDSN(ctx context.Context, driverName, dsn string, pool pooling) (*sql.DB, error) {
 	db, err := sql.Open(driverName, dsn)
 	if err != nil {
 		// The driver's own sentence only: several of them put the whole connection string in their
 		// error, and that string holds the password.
 		return nil, refused(err)
 	}
-	return ready(ctx, db)
+	return ready(ctx, db, pool)
 }
 
-// ready applies the pooling rule to a handle and pings it, closing it if the ping fails.
-func ready(ctx context.Context, db *sql.DB) (*sql.DB, error) {
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(0)
-	db.SetConnMaxLifetime(time.Minute)
+// ready applies a pooling rule to a handle and pings it, closing it if the ping fails. The rule
+// goes on first, so the link the ping opens is the one the browser's next statement uses.
+func ready(ctx context.Context, db *sql.DB, pool pooling) (*sql.DB, error) {
+	db.SetMaxOpenConns(pool.maxOpen)
+	db.SetMaxIdleConns(pool.maxIdle)
+	db.SetConnMaxIdleTime(pool.idleTime)
+	db.SetConnMaxLifetime(pool.lifetime)
 
 	ping, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
@@ -168,7 +187,7 @@ func (d Deps) TestConnection(ctx context.Context, connection Connection, passwor
 }
 
 func testConnection(ctx context.Context, connection Connection, password string, odbc ODBC) error {
-	db, err := open(ctx, connection, password, odbc)
+	db, err := open(ctx, connection, password, odbc, oneShot)
 	if err != nil {
 		return err
 	}
@@ -192,7 +211,7 @@ func introspect(ctx context.Context, connection Connection, password string, odb
 		return SchemaSnapshot{}, err
 	}
 
-	db, err := open(ctx, connection, password, odbc)
+	db, err := open(ctx, connection, password, odbc, oneShot)
 	if err != nil {
 		return SchemaSnapshot{}, err
 	}

@@ -487,6 +487,9 @@ handful of connections rather than thousands.
     launch, gives them one once a workspace exists.
   - **The cascade** takes the rows with their workspace, but not their passwords:
     `delete_workspace` removes those first (DBML-023).
+- `schemas TEXT NOT NULL DEFAULT '[]'` arrived with the pick of schemas (`26-db-browser.md`
+  DBB-015), through the guarded `db_connections schemas` step (`addColumn`). A JSON list of
+  schema names; `[]`, what every existing row gets, reads every schema.
 
 Those are 20 tables (`workspaces`, `projects`, `review_contexts`, `workspace_prompts`,
 `review_runs`, `workspace_skills`, `workspace_agents`, `workspace_mcps`, `app_settings`,

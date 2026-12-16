@@ -59,12 +59,12 @@ type statement struct {
 // unique value has to be gone before the new one arrives. Every UPDATE and DELETE must touch exactly
 // one row; one that touches none (the row changed under the grid) or several (the key was not one)
 // undoes the whole save (DBB-008).
-func (b *Browser) Apply(ctx context.Context, connectionID string, ref TableRef, changes Changes, dryRun bool) (ApplyResult, error) {
-	s, err := b.open(ctx, connectionID, false)
+func (b *Browser) Apply(ctx context.Context, connectionID string, ref TableRef, changes Changes, dryRun bool) (_ ApplyResult, err error) {
+	s, err := b.open(ctx, connectionID, false, true)
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	defer s.close()
+	defer func() { b.release(ctx, s, err) }()
 
 	if s.connection.ReadOnly {
 		return ApplyResult{}, ErrReadOnly

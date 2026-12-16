@@ -23,9 +23,10 @@ way DataGrip and DBeaver do it.
   - `sqlsplit.go` — splitting a script and telling reads from writes;
   - `dialect.go` — quoting, parameters, paging and the text of a value, per engine (five since
     InterSystems IRIS, `15-dbml.md` DBML-030);
-  - `browser.go` — the link, the schema cache, the two transactions.
+  - `browser.go` — the kept handle, the schema cache, the two transactions (DBB-016).
 - `backend/dbml/browsing.go` — what `dbbrowse` borrows from the importer: opening a connection,
   reading its schema, the error scrub.
+- `backend/dbml/schemas.go` — the schemas a connection reads, and listing them (DBB-015).
 - `backend/dbml/store.go`, `backend/storage/migrations.go` — the read-only mark (DBB-002).
 - `frontend/src/components/dbconn/`:
   - `DbConnectionsView.tsx` — the tree, the tabs and the empty panel (DBB-013);
@@ -35,7 +36,10 @@ way DataGrip and DBeaver do it.
   - `ResultTable.tsx`;
   - `SqlConsole.tsx` — the console (DBB-006, DBB-013);
   - `sqlCompletion.ts` — the console's completion, Monaco's side (DBB-014);
-  - `connectionActions.ts` — moving and deleting, shared by the dialog and the tree's menu;
+  - `connectionActions.ts` — moving, deleting and picking schemas, shared by the dialog and the
+    tree's menu;
+  - `SchemaPicker.tsx`, `SchemaPickerModal.tsx`, `schemaPick.ts` — choosing the schemas
+    (DBB-015);
   - `ChangesPreviewModal.tsx`.
 - `frontend/src/lib/dbbrowse/`:
   - `fkNav.ts`, `history.ts` — following keys;
@@ -54,14 +58,17 @@ way DataGrip and DBeaver do it.
 | `db_count_rows` | `connectionId`, `request: DbBrowseRequest` | `number` — DBB-001 |
 | `db_apply_changes` | `connectionId`, `table: DbTableRef`, `changes: DbChanges`, `dryRun: bool` | `DbApplyResult` — DBB-008 |
 | `db_run_sql` | `connectionId`, `sql`, `confirmed: bool` | `DbConsoleResult` — DBB-006 |
+| `db_read_schema` | `connectionId`, `refresh: bool` | `DbmlSchemaSnapshot` — DBB-009 |
+| `db_list_schemas` | `connectionId` | `DbSchemaInfo[]` — DBB-015 |
 
 - Every error goes through `dbml.CommandError`:
   - a connection that cannot be reached is `DB_CONNECTION_REFUSED: ` followed by the driver's
     words, scrubbed of the password (DBML-024);
   - anything else is the plain message.
-- Each command opens the connection, does its work and closes it, with the importer's settings:
-  - no pooling: one open link, none idle;
-  - 30 s per query.
+- A server's connection stays open between commands, and closes after five minutes unused
+  (DBB-016). SQLite is opened and closed by each command, with the importer's settings (one link,
+  none idle), so its file is never left open.
+- 30 s per query.
 
 ---
 
@@ -232,14 +239,20 @@ read from the database, or the command fails with `ErrUnknownName`.
 **Edge cases**: a key member that is null cannot pick out a row, and is refused.
 
 ### DBB-009 Fresh schemas, and the consoles' text kept
-**Implementation**: `browser.go` (`schemaFor`, `forget`) · `dbBrowserStore.ts` · `DbExplorer.tsx` ·
-`store.go` (`DeleteConnection`)
+**Implementation**: `browser.go` (`schemaFor`, `forget`, `ReadSchema`) · `dbBrowserStore.ts` ·
+`DbExplorer.tsx` · `store.go` (`DeleteConnection`)
 **Behaviour**:
-- **Explorer.** Expanding a connection reads its schema from the database the first time in a
-  session, and ↻ reads it again.
+- **Explorer.** Expanding a connection reads its schema the first time in a session, through
+  `db_read_schema`; ↻ reads it again from the database. Only the schemas the connection picked are
+  read (DBB-015).
 - **Rows.** Rows are read on every page, and Reload (F5) reads them again.
-- **Name checks.** Go keeps the schema it checks names against (DBB-004) for at most two minutes,
-  so a page turn does not re-read the catalogue. Reload, ↻ and a confirmed console write drop it.
+- **One schema, kept.** The explorer's schema and the one Go checks names against (DBB-004) are
+  the same read, kept in Go with the connection's handle (DBB-016): the first table opened after
+  the tree does not read the catalogue again, and neither does any page after.
+  - It is kept until ↻, Reload, a confirmed console write, or a save of the connection drops it.
+  - **Why it changed on 2026-12-16.** Until then the tree read the schema through the importer's
+    `dbml_introspect_database`, and the browser read it again for its name checks, for two minutes
+    at a time; with IRIS's dozens of schemas that was most of the wait for the first page.
 - **Consoles.** Opening a console reads its connection's schema if the session has not, for
   completion (DBB-014).
 - **What survives a restart.** The consoles' text, and nothing else: not the schemas, not the
@@ -264,6 +277,67 @@ read from the database, or the command fails with `ErrUnknownName`.
   2026.2.0.221.0 (`15-dbml.md` DBML-030).
 
   `@dbml/core` went from 13.1.0 to 13.1.1.
+
+### DBB-015 A connection reads only the schemas it picked
+**Implementation**: `dbml/schemas.go` (`schemaFilter`, `ListSchemasOpen`) · `engines.go`,
+`engines_iris.go` · `store.go` · `SchemaPicker.tsx`, `SchemaPickerModal.tsx`, `schemaPick.ts` ·
+`DbExplorer.tsx` · `ConnectionModal.tsx`
+**Behaviour**: DataGrip's "Schemas" tab: a server such as IRIS holds dozens of schemas nobody opens
+(`Ens*`, `EnsLib_*`, …), and reading them all is what made a connection slow.
+- **Which engines.** PostgreSQL, SQL Server and IRIS. MySQL reads the database it names and SQLite
+  has no schemas, so they offer no pick and a pick saved on them is ignored.
+- **Kept on the connection.** `db_connections.schemas`, a JSON list (`03-storage.md`); `[]` reads
+  every schema, which is what every connection does until the person picks.
+  - `dbml_save_connection` takes `schemas`; **null or absent keeps what is stored**, as a blank
+    password does, so the dialog's save never forgets a pick it did not open. Blanks and repeats
+    are dropped.
+- **What is read.** Every catalogue query gets `schema IN (…)`, with the names as parameters:
+  columns, keys and indexes. A foreign key is kept only when both ends are in picked schemas: one
+  towards a table that was not read would point at nothing. PostgreSQL's enums are read from every
+  schema, since a picked table may use a type declared elsewhere.
+- **The same pick for the schema designer.** Its import from a database reads the same schemas
+  (`15-dbml.md` DBML-023).
+- **Listing them.** `db_list_schemas` answers each schema that holds a base table, with how many,
+  from `INFORMATION_SCHEMA.TABLES`. On IRIS the name goes through `%EXACT`: grouping by its default
+  collation upper-cases it (`cfpick_a` came back `CFPICK_A`, measured on IRIS Community 2026.1.0).
+- **Choosing.** Three ways in:
+  - a line under an expanded connection, «Schemas: all» or «Schemas: 3 chosen», opens the picker;
+  - the connection's menu, «Choose schemas…»;
+  - in the connection's dialog, for a saved connection, «Choose schemas…» lists them inside it.
+  - The picker shows each schema with its tables, a filter, All and None, and how many of how many
+    are read. A picked schema that is no longer listed stays shown, to be unchecked.
+  - Every schema checked saves `[]`, so schemas created later are read too. Nothing checked cannot
+    be saved.
+  - After a save the tree reads the schema again with the new pick.
+
+### DBB-016 A server's connection stays open while it is used
+**Implementation**: `browser.go` (`open`, `attach`, `release`, `entryLocked`) · `dbml/introspect.go`
+(`browsingPool`) · `dbml/browsing.go`
+**Behaviour**: as DataGrip keeps a data source connected.
+- **Kept.** The first command on a server connection dials it; the next ones reuse the handle: at
+  most two links, one kept idle for five minutes, none older than thirty. The password is read from
+  the credential store only to dial.
+- **Started over** when the connection is saved — a new address, password or pick of schemas: the
+  saved row's `updated_at` changes, the old handle is closed and its schema dropped. A deleted
+  connection's handle is closed by the next command that names it.
+- **A link that died.** The ODBC driver only notices a dropped link when a statement fails, so:
+  - a handle unused for 30 s is pinged before it is used, and dialled again if it does not answer;
+  - a kept handle that fails while a command opens is thrown away and dialled again, once;
+  - after any failed command, the link it used is pinged, and a handle that does not answer is
+    thrown away, so the next command dials instead of failing the same way.
+- **SQLite** is opened and closed by every command (DBML-026): an open file would stay locked.
+- **The walls are unchanged** (DBB-003): every read still runs in its own transaction on its pinned
+  link, rolled back at the end.
+- **Accepted cost.** An IRIS connection kept open holds a licence slot for up to five minutes.
+- **Measured** on 2026-12-16, IRIS Community 2026.1.0 in OrbStack with 1 516 tables, through a proxy
+  holding each packet 15 ms each way:
+
+  | | Before | After |
+  |---|---|---|
+  | Tree, every schema | 1 240 ms | 909 ms |
+  | Tree, one schema picked | — | 422 ms |
+  | First table opened | 969 ms | 97 ms |
+  | Next page | 212 ms | 81 ms |
 
 ### DBB-010 A foreign key is a link
 **Implementation**: `fkNav.ts` (`outgoingRefs`, `follow`), `history.ts` · `ResultTable.tsx` ·
@@ -329,7 +403,7 @@ read from the database, or the command fails with `ErrUnknownName`.
   was saved and stayed open after a save. A console opened from the tree while it showed was
   created but hidden behind it, so «Open a SQL console» looked as if it did nothing.
 - **Menus** (4.5). A right-click on a connection, or its «…» button for the keyboard, offers: open a
-  console, read the schema again, edit, «Move to X» for each other workspace, and delete (asking
+  console, read the schema again, choose its schemas (DBB-015), edit, «Move to X» for each other workspace, and delete (asking
   first). A move is the dialog's save with the other workspace and the password left blank.
   A right-click on a table offers: open it, a new console with `SELECT * FROM schema.table;`, and
   copying its qualified name or that `SELECT`, both quoted as the engine needs.
@@ -415,8 +489,19 @@ read from the database, or the command fails with `ErrUnknownName`.
       namespace `USER`, and the kit is kept between runs under the temporary directory.
 - `backend/storage/storage_test.go`: an existing connection becomes read-only when the column
   arrives.
-- `backend/dbml/store_test.go`: the read-only mark round-trips; deleting a connection deletes its
-  saved consoles, and only its.
+- `backend/dbbrowse/keep_test.go` (DBB-016): one dial for many commands and one password read;
+  SQLite dialled every time and closed; the schema kept past two minutes until ↻; a save dials
+  again; a dead handle dialled again, idle or not; a failed statement keeps the handle; a deleted
+  connection's handle closed; the explorer's schema is the browser's.
+- `backend/dbml/schemas_internal_test.go`: the schema condition per engine, and none for MySQL.
+- `backend/dbbrowse/integration_test.go` `TestSchemaPickAgainstRealServers` (DBB-015): the listing
+  with its counts, a pick that reads one schema and drops the key towards the other, and both.
+  Run on 2026-12-16 against PostgreSQL 17 and IRIS Community 2026.1.0; SQL Server was not run.
+- `backend/dbml/store_test.go`: the read-only mark round-trips; the pick of schemas round-trips,
+  is kept by a save that does not name it, and empties back to every schema; deleting a
+  connection deletes its saved consoles, and only its.
+- `backend/storage/storage_test.go`: an existing connection reads every schema when the column
+  arrives.
 - `frontend/src/lib/dbbrowse/*.test.ts`: history, following keys both ways, pending edits, copy
   formats, error text; the console's statements per engine (`sqlLex.test.ts`); completion's
   contexts, aliases, quoting, cap and speed (`sqlComplete.test.ts`).
@@ -440,4 +525,9 @@ read from the database, or the command fails with `ErrUnknownName`.
   - the read-only mark survives an edit;
   - the tree's menus: moving, deleting, a new console with a `SELECT`; the filter;
   - saved consoles come back, the second numbered; a failed run lands in Output; the console reads
-    the schema for completion.
+    the schema for completion;
+  - choosing schemas from the tree: listed with their tables, saved, read again; nothing checked
+    cannot be saved; a listing that failed says why; ↻ reads the database again; from the dialog, a
+    save that never opened the list keeps the pick, and one made there is saved.
+- `frontend/src/components/dbconn/schemaPick.test.ts`: `[]` as every schema, toggling, a picked
+  schema no longer listed, the engines that offer a pick.

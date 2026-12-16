@@ -43,12 +43,13 @@ var ErrEmptyScript = errors.New("there is no statement to run")
 //   - Confirmed: all of it runs in one transaction, committed at the end and rolled back whole on
 //     the first error. MySQL commits a DDL statement on its own, which no transaction can undo
 //     (documented in DBB-006).
-func (b *Browser) Run(ctx context.Context, connectionID, script string, confirmed bool) (ConsoleResult, error) {
-	s, err := b.open(ctx, connectionID, false)
+func (b *Browser) Run(ctx context.Context, connectionID, script string, confirmed bool) (_ ConsoleResult, err error) {
+	// The console checks no name against the schema, so it does not read one.
+	s, err := b.open(ctx, connectionID, false, false)
 	if err != nil {
 		return ConsoleResult{}, err
 	}
-	defer s.close()
+	defer func() { b.release(ctx, s, err) }()
 
 	statements := Classify(script, s.connection.Driver)
 	if len(statements) == 0 {

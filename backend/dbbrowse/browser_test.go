@@ -18,12 +18,14 @@ type fakeResolver struct {
 	connection dbml.Connection
 }
 
-func (f fakeResolver) Resolve(_ context.Context, id string) (dbml.Connection, string, error) {
+func (f fakeResolver) LookupConnection(_ context.Context, id string) (dbml.Connection, error) {
 	if id != f.connection.ID {
-		return dbml.Connection{}, "", dbml.ErrNotFound
+		return dbml.Connection{}, dbml.ErrNotFound
 	}
-	return f.connection, "", nil
+	return f.connection, nil
 }
+
+func (fakeResolver) LookupPassword(string) (string, error) { return "", nil }
 
 func (fakeResolver) OpenForBrowsing(ctx context.Context, connection dbml.Connection, password string) (*sql.DB, error) {
 	return dbml.OpenForBrowsing(ctx, connection, password)
@@ -152,10 +154,10 @@ func TestReadsRefuseUnknownNamesAndCannotWrite(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotOneExpression)
 
 	// The engine's wall, below the classifier: a write handed to the read path is refused.
-	s, err := b.open(ctx, "c1", false)
+	s, err := b.open(ctx, "c1", false, true)
 	require.NoError(t, err)
 	_, _, err = s.read(ctx, "DELETE FROM customers", nil, 10)
-	s.close()
+	b.release(ctx, s, nil)
 	require.Error(t, err)
 	assert.Equal(t, 25, countRows(t, path, "customers"), "nothing was deleted")
 }

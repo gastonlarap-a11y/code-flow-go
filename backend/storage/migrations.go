@@ -102,6 +102,8 @@ func Migrate(ctx context.Context, db *DB) error {
 		{"db_connections read only", addReadOnlyToDBConnections},
 		// New since the port: a connection belongs to a workspace (15-dbml.md DBML-023).
 		{"db_connections workspace", addWorkspaceToDBConnections},
+		// New since the port: the schemas a connection reads (26-db-browser.md DBB-015).
+		{"db_connections schemas", addSchemasToDBConnections},
 	}
 
 	for _, step := range steps {
@@ -587,6 +589,12 @@ func addMessageToAgentRuns(ctx context.Context, tx *sql.Tx) error {
 // the person turns the mark off for the ones they mean to edit.
 func addReadOnlyToDBConnections(ctx context.Context, tx *sql.Tx) error {
 	return addColumn(ctx, tx, "db_connections", "read_only", "INTEGER NOT NULL DEFAULT 1")
+}
+
+// addSchemasToDBConnections adds the schemas a connection reads (DBB-015). '[]' on every existing
+// row: a connection read every schema until the person picks some.
+func addSchemasToDBConnections(ctx context.Context, tx *sql.Tx) error {
+	return addColumn(ctx, tx, "db_connections", "schemas", "TEXT NOT NULL DEFAULT '[]'")
 }
 
 // addWorkspaceToDBConnections gives every connection a workspace (DBML-023).

@@ -10,10 +10,13 @@ import (
 // a saved connection is dialled, its schema read and its password found. Exported here rather than
 // copied there, so the password rule (DBML-024) and the pooling rule (DBML-026) stay in one place.
 
-// OpenForBrowsing dials a connection the way the importer does, except that a SQLite file is opened
-// read-write (`mode=rw`): the browser can edit rows, and whether it may is the connection's
-// `read_only` mark, enforced by the browser on every path. Like `mode=ro`, `rw` never creates a
-// file, so a mistyped path is still refused rather than left behind empty.
+// OpenForBrowsing dials a connection the way the importer does, with two differences:
+//
+//   - A SQLite file is opened read-write (`mode=rw`): the browser can edit rows, and whether it may
+//     is the connection's `read_only` mark, enforced by the browser on every path. Like `mode=ro`,
+//     `rw` never creates a file, so a mistyped path is still refused rather than left behind empty.
+//     It keeps the importer's pooling: the file must not stay open.
+//   - A server's handle keeps a link idle for the browser to reuse (`browsingPool`, DBB-016).
 //
 // It cannot open IRIS, which needs the ODBC kit; `Deps.OpenForBrowsing` can.
 func OpenForBrowsing(ctx context.Context, connection Connection, password string) (*sql.DB, error) {
@@ -27,13 +30,13 @@ func (d Deps) OpenForBrowsing(ctx context.Context, connection Connection, passwo
 
 func openForBrowsing(ctx context.Context, connection Connection, password string, odbc ODBC) (*sql.DB, error) {
 	if connection.Driver != DriverSQLite {
-		return open(ctx, connection, password, odbc)
+		return open(ctx, connection, password, odbc, browsingPool)
 	}
 	driverName, dsn, err := sqliteDSN(connection, "rw")
 	if err != nil {
 		return nil, err
 	}
-	return openDSN(ctx, driverName, dsn)
+	return openDSN(ctx, driverName, dsn, oneShot)
 }
 
 // IntrospectOpen reads the schema over a database the caller already dialled, so the browser can
@@ -62,18 +65,29 @@ func IntrospectOpen(ctx context.Context, db *sql.DB, connection Connection) (Sch
 
 // Resolve reads a saved connection and its password, which never leaves this process.
 func (d Deps) Resolve(ctx context.Context, connectionID string) (Connection, string, error) {
-	connection, err := d.Store.GetConnection(ctx, connectionID)
+	connection, err := d.LookupConnection(ctx, connectionID)
 	if err != nil {
 		return Connection{}, "", err
 	}
-	if d.Credentials == nil {
-		return connection, "", nil
-	}
-	password, err := d.Credentials.DBPassword(connectionID)
+	password, err := d.LookupPassword(connectionID)
 	if err != nil {
 		return Connection{}, "", err
 	}
 	return connection, password, nil
+}
+
+// LookupConnection reads a saved connection without its password.
+func (d Deps) LookupConnection(ctx context.Context, connectionID string) (Connection, error) {
+	return d.Store.GetConnection(ctx, connectionID)
+}
+
+// LookupPassword reads a connection's password from the credential store. None stored, or no store,
+// is an empty password: a database that takes none still opens.
+func (d Deps) LookupPassword(connectionID string) (string, error) {
+	if d.Credentials == nil {
+		return "", nil
+	}
+	return d.Credentials.DBPassword(connectionID)
 }
 
 // CommandError puts the refused-database sentinel on a failure to reach the database, as this

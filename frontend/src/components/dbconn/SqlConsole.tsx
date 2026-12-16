@@ -144,7 +144,7 @@ export function SqlConsole({ tab, connection }: { tab: ConsoleTab; connection: D
         addLog(sql, true, `${parts.join(" · ")} · ${answer.elapsed_ms} ms`);
         setPane(answer.columns.length > 0 ? "result" : "output");
         // A confirmed script may have created or altered a table: the tree and completion read again.
-        if (confirmed) void useDbBrowserStore.getState().loadSchema(connection.id);
+        if (confirmed) void useDbBrowserStore.getState().loadSchema(connection.id, true);
       }
     } catch (e) {
       setAsking(null);

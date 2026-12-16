@@ -53,9 +53,11 @@ type passwordResolver struct {
 	deps       dbml.Deps
 }
 
-func (p passwordResolver) Resolve(_ context.Context, _ string) (dbml.Connection, string, error) {
-	return p.connection, p.password, nil
+func (p passwordResolver) LookupConnection(context.Context, string) (dbml.Connection, error) {
+	return p.connection, nil
 }
+
+func (p passwordResolver) LookupPassword(string) (string, error) { return p.password, nil }
 
 func (p passwordResolver) OpenForBrowsing(ctx context.Context, connection dbml.Connection, password string) (*sql.DB, error) {
 	return p.deps.OpenForBrowsing(ctx, connection, password)
@@ -141,6 +143,7 @@ func TestAgainstRealServers(t *testing.T) {
 			require.NoError(t, raw.Close())
 
 			b := NewBrowser(passwordResolver{connection: connection, password: password, deps: deps})
+			t.Cleanup(b.Close)
 			customers := TableRef{Schema: engine.schema(connection), Name: "customers"}
 			orders := TableRef{Schema: engine.schema(connection), Name: "orders"}
 
@@ -198,10 +201,10 @@ func TestAgainstRealServers(t *testing.T) {
 
 			// The engine's wall: a write handed to the read path never lands. PostgreSQL and MySQL
 			// refuse it in a read-only transaction; SQL Server and IRIS have none, and roll it back.
-			s, err := b.open(ctx, "it", false)
+			s, err := b.open(ctx, "it", false, true)
 			require.NoError(t, err)
 			_, _, err = s.read(ctx, "DELETE FROM orders", nil, 10)
-			s.close()
+			b.release(ctx, s, nil)
 			if engine.driver != dbml.DriverSQLServer && engine.driver != dbml.DriverIRIS {
 				require.Error(t, err, "a read-only transaction refuses a write")
 			}
@@ -217,6 +220,88 @@ func TestAgainstRealServers(t *testing.T) {
 			require.NoError(t, err)
 			assert.EqualValues(t, 1, ran.Affected)
 			assert.Equal(t, []string{"1"}, texts(ran.Rows, 0))
+		})
+	}
+}
+
+// DBB-015 against real servers: the schemas listed with their tables, and a pick that reads only
+// those, dropping a key towards a schema left out. SQL Server's spelling is covered by the unit
+// test of the filter; the run on 2026-12-16 had no disposable SQL Server.
+func TestSchemaPickAgainstRealServers(t *testing.T) {
+	engines := map[string]struct {
+		driver, portVariable, user, database, passwordVariable string
+		ddl                                                    []string
+	}{
+		"postgres": {
+			driver: dbml.DriverPostgres, portVariable: "CORAFLOW_DB_IT_PG_PORT", user: "postgres",
+			database: "shop", passwordVariable: "CORAFLOW_DB_IT_PASSWORD",
+			ddl: []string{
+				`DROP SCHEMA IF EXISTS cfpick_a CASCADE`, `DROP SCHEMA IF EXISTS cfpick_b CASCADE`,
+				`CREATE SCHEMA cfpick_a`, `CREATE SCHEMA cfpick_b`,
+				`CREATE TABLE cfpick_b.owners (id integer PRIMARY KEY)`,
+				`CREATE TABLE cfpick_a.pets (id integer PRIMARY KEY, owner_id integer REFERENCES cfpick_b.owners(id))`,
+				`CREATE TABLE cfpick_a.toys (id integer PRIMARY KEY, pet_id integer REFERENCES cfpick_a.pets(id))`,
+			},
+		},
+		"iris": {
+			driver: dbml.DriverIRIS, portVariable: "CORAFLOW_DB_IT_IRIS_PORT", user: "_SYSTEM",
+			database: "USER", passwordVariable: "CORAFLOW_DB_IT_IRIS_PASSWORD",
+			ddl: []string{
+				`DROP TABLE IF EXISTS cfpick_a.toys`, `DROP TABLE IF EXISTS cfpick_a.pets`, `DROP TABLE IF EXISTS cfpick_b.owners`,
+				`CREATE TABLE cfpick_b.owners (id INTEGER PRIMARY KEY)`,
+				`CREATE TABLE cfpick_a.pets (id INTEGER PRIMARY KEY, owner_id INTEGER REFERENCES cfpick_b.owners(id))`,
+				`CREATE TABLE cfpick_a.toys (id INTEGER PRIMARY KEY, pet_id INTEGER REFERENCES cfpick_a.pets(id))`,
+			},
+		},
+	}
+
+	kit := irisodbc.New(platform.NewPaths(filepath.Join(os.TempDir(), "coraflow-db-it")), http.DefaultClient)
+	deps := dbml.Deps{ODBC: kit}
+
+	for name, engine := range engines {
+		t.Run(name, func(t *testing.T) {
+			connection, password := integrationConnection(t, engine.driver, engine.portVariable, engine.user, engine.database, engine.passwordVariable)
+			ctx := t.Context()
+
+			raw, err := deps.OpenForBrowsing(ctx, connection, password)
+			require.NoError(t, err)
+			for _, statement := range engine.ddl {
+				_, err := raw.ExecContext(ctx, statement)
+				require.NoError(t, err, statement)
+			}
+			require.NoError(t, raw.Close())
+
+			b := NewBrowser(passwordResolver{connection: connection, password: password, deps: deps})
+			t.Cleanup(b.Close)
+			listed, err := b.ListSchemas(ctx, "it")
+			require.NoError(t, err)
+			counts := map[string]int64{}
+			for _, schema := range listed {
+				counts[schema.Name] = schema.Tables
+			}
+			assert.Equal(t, int64(2), counts["cfpick_a"])
+			assert.Equal(t, int64(1), counts["cfpick_b"])
+
+			tablesOf := func(snapshot dbml.SchemaSnapshot) []string {
+				names := make([]string, 0, len(snapshot.Tables))
+				for _, table := range snapshot.Tables {
+					names = append(names, table.Schema+"."+table.Name)
+				}
+				return names
+			}
+
+			connection.Schemas = []string{"cfpick_a"}
+			onlyA, err := deps.Introspect(ctx, connection, password)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, []string{"cfpick_a.pets", "cfpick_a.toys"}, tablesOf(onlyA))
+			require.Len(t, onlyA.Refs, 1, "the key towards cfpick_b, which was not read, is dropped")
+			assert.Equal(t, "toys", onlyA.Refs[0].FromTable)
+
+			connection.Schemas = []string{"cfpick_a", "cfpick_b"}
+			both, err := deps.Introspect(ctx, connection, password)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, []string{"cfpick_a.pets", "cfpick_a.toys", "cfpick_b.owners"}, tablesOf(both))
+			assert.Len(t, both.Refs, 2)
 		})
 	}
 }

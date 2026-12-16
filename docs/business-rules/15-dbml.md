@@ -593,6 +593,11 @@ connection carries what is needed to reach one — driver, host, port, database,
 **Read-only, structurally.** No introspector issues DDL or DML; a schema designer that could write
 to the database a person pointed it at is a different and much more dangerous tool.
 
+**The schemas it reads** (`db_connections.schemas`, added here with no C# original): on
+PostgreSQL, SQL Server and IRIS a connection can name the schemas it reads, and the import reads
+only those; `[]`, the default, reads every one. The table browser's explorer reads the same pick
+(`26-db-browser.md` DBB-015).
+
 **A connection belongs to a workspace** (`db_connections.workspace_id`), as the API client's
 collections do: the repositories of one workspace talk to the same databases, and one client's
 connections stay out of another's list. Until 4.4 they belonged to the machine.
@@ -712,6 +717,9 @@ socket open to a database the user reads once; for SQLite it is a correctness ru
 open file cannot be moved, replaced or deleted — reading a schema left the user's own database locked
 for as long as CoraFlow ran. Found by running the tests on a real Windows machine, where they could
 not remove their own temp file.
+The one exception, with no C# original, is the table browser's handle to a server, which keeps a
+link idle while the person works (`browsingPool`, `26-db-browser.md` DBB-016); the import and the
+connection test still open, read and close.
 **Inputs / outputs**: a connection and its password → a `DbmlSchemaSnapshot`.
 **Edge cases**: each engine reports defaults in its own wrapping and each is unwrapped — PostgreSQL's
 `::cast`, SQL Server's doubled parentheses, SQLite's quotes; a PostgreSQL `nextval(…)` is dropped

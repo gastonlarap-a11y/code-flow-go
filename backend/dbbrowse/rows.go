@@ -63,12 +63,12 @@ type Page struct {
 }
 
 // Browse reads one page.
-func (b *Browser) Browse(ctx context.Context, connectionID string, request BrowseRequest, refreshSchema bool) (Page, error) {
-	s, err := b.open(ctx, connectionID, refreshSchema)
+func (b *Browser) Browse(ctx context.Context, connectionID string, request BrowseRequest, refreshSchema bool) (_ Page, err error) {
+	s, err := b.open(ctx, connectionID, refreshSchema, true)
 	if err != nil {
 		return Page{}, err
 	}
-	defer s.close()
+	defer func() { b.release(ctx, s, err) }()
 
 	table, err := s.table(request.Table)
 	if err != nil {
@@ -117,12 +117,12 @@ func (b *Browser) Browse(ctx context.Context, connectionID string, request Brows
 }
 
 // Count counts the rows a filter leaves, which the grid asks for only when told to (DBB-001).
-func (b *Browser) Count(ctx context.Context, connectionID string, request BrowseRequest) (int64, error) {
-	s, err := b.open(ctx, connectionID, false)
+func (b *Browser) Count(ctx context.Context, connectionID string, request BrowseRequest) (_ int64, err error) {
+	s, err := b.open(ctx, connectionID, false, true)
 	if err != nil {
 		return 0, err
 	}
-	defer s.close()
+	defer func() { b.release(ctx, s, err) }()
 
 	table, err := s.table(request.Table)
 	if err != nil {

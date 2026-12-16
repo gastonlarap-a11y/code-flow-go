@@ -363,7 +363,10 @@ CREATE TABLE IF NOT EXISTS db_connections (
     -- New since the port: the workspace a connection belongs to (15-dbml.md DBML-023). Nullable
     -- because SQLite adds a REFERENCES column to an existing table only with a NULL default; the
     -- `db_connections workspace` step gives every row one as soon as a workspace exists.
-    workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE
+    workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+    -- New since the port: the schemas the explorer and the importer read, as a JSON list of names
+    -- (26-db-browser.md DBB-015). '[]' reads every schema.
+    schemas      TEXT NOT NULL DEFAULT '[]'
 );
 
 -- The AI usage ceilings this app has watched the user reach (USAGE-006).
