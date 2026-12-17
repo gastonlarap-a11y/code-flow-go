@@ -196,6 +196,55 @@ describe("a project that is not a git repository", () => {
   });
 });
 
+describe("a folder the system will not open (XLANG-021)", () => {
+  const refusal = (path: string) => new Error(`FOLDER_ACCESS_DENIED: ${path}`);
+
+  test("keeps the git views listed, reads nothing more and raises no toast", async () => {
+    // What macOS does to ~/Documents for an app whose privacy permission is missing or dropped.
+    // Answering "not a repository" hid Changes and Graph from a repository that was fine.
+    api.isGitRepo.mockRejectedValue(refusal("/Users/me/Documents/repo"));
+
+    await useRepoStore.getState().setRepoPath("/Users/me/Documents/repo");
+
+    const state = useRepoStore.getState();
+    expect(state.accessDeniedPath).toBe("/Users/me/Documents/repo");
+    expect(state.isGitRepo).toBeNull();
+    expect(state.projectLoading).toBe(false);
+    expect(api.getStatus).not.toHaveBeenCalled();
+    expect(toasts).toEqual([]);
+  });
+
+  test("a refusal that starts mid-session is noted instead of toasted on every fetch", async () => {
+    await useRepoStore.getState().setRepoPath("/repo/a");
+    api.gitFetch.mockRejectedValue(refusal("/repo/a"));
+
+    await useRepoStore.getState().fetch();
+
+    expect(useRepoStore.getState().accessDeniedPath).toBe("/repo/a");
+    expect(toasts).toEqual([]);
+  });
+
+  test("opening the project again clears it", async () => {
+    api.isGitRepo.mockRejectedValueOnce(refusal("/repo/a"));
+    await useRepoStore.getState().setRepoPath("/repo/a");
+    expect(useRepoStore.getState().accessDeniedPath).toBe("/repo/a");
+
+    api.isGitRepo.mockResolvedValue(true);
+    await useRepoStore.getState().setRepoPath("/repo/a");
+
+    expect(useRepoStore.getState().accessDeniedPath).toBeNull();
+    expect(useRepoStore.getState().isGitRepo).toBe(true);
+  });
+
+  test("a refusal about another project is dropped, not pinned on this one", () => {
+    useRepoStore.setState({ repoPath: "/repo/b" });
+
+    expect(useRepoStore.getState().noteDeniedFolder(refusal("/repo/a"))).toBe(true);
+    expect(useRepoStore.getState().accessDeniedPath).toBeNull();
+    expect(useRepoStore.getState().noteDeniedFolder(new Error("something else"))).toBe(false);
+  });
+});
+
 describe("a refresh that fails", () => {
   test("reports the failure and clears the loading flag", async () => {
     // The shape of the real bug: one broken remote, one rejected command, and the sidebar

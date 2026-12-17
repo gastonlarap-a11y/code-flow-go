@@ -5,6 +5,7 @@ import (
 
 	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/folderaccess"
 )
 
 // Deps is what this feature needs from the composition root.
@@ -23,6 +24,11 @@ func Register(r *bridge.Registry, deps Deps) {
 		r.Add(name, func(ctx context.Context, p bridge.Params) (any, error) {
 			repo, err := bridge.Arg[string](p, "repoPath")
 			if err != nil {
+				return nil, err
+			}
+			// Before the command, so a folder the operating system will not open is reported as
+			// that, not as whatever the command makes of an EPERM (XLANG-021). Not wrapped.
+			if err := folderaccess.Check(repo); err != nil {
 				return nil, err
 			}
 			return run(ctx, repo, p)

@@ -131,6 +131,11 @@ Lists a directory: `sub_path: None` lists the repo root, `Some(p)` lists `p` res
 `/`. Sort order: directories before files, then case-insensitive (`to_lowercase()`) name
 comparison within each group.
 
+Written here, after 4.8.0: this command and every other one in this file that takes `repoPath`
+first open the repository folder, and a folder the system will not open is answered with
+`FOLDER_ACCESS_DENIED: <path>` instead of the OS's "open …: operation not permitted" (XLANG-021).
+The file tree hands that to `FolderAccessNotice` rather than raising a toast.
+
 ### `read_file_text` / `write_file_text`
 
 - `read_file_text`: resolves via `resolve_within_repo`; if the target is a directory, returns
