@@ -334,7 +334,9 @@ export function FileTree({
         // Reported rather than dropped. A rejected first listing left the tree on its skeleton for
         // as long as the panel stayed open, with nothing anywhere saying the repository could not
         // be read — and the most likely reason is a permission the user has not granted yet.
-        if (!cancelled) pushErrorToast(String(error));
+        // A folder the system will not open is said once, by `FolderAccessNotice` (XLANG-021).
+        if (cancelled || useRepoStore.getState().noteDeniedFolder(error)) return;
+        pushErrorToast(String(error));
       },
     );
     return () => {

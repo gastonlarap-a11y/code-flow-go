@@ -94,7 +94,7 @@ does not include.
   `newSincePort` in `backend/app/contract_test.go`. The two rules above govern ported behaviour only.
 - **`VERBATIM` is byte-level**: sentinel prefixes, prompts, regexes, keychain key formats, and the
   Spanish field names in review findings (`tipo`, `categoria`, `archivo`…). Never translate them.
-- **Never wrap a sentinel-bearing error.** The renderer matches six of them with `startsWith`.
+- **Never wrap a sentinel-bearing error.** The renderer matches seven of them with `startsWith`.
 - **No credential ever reaches a child process's environment** (SEC-007). `proc.Environment` is the
   only way to build one and cannot add a variable.
 - **Goroutines start through `shared/safego.Go` only.** An unrecovered panic anywhere ends the whole

@@ -18,6 +18,7 @@ import { ShortcutsModal } from "./components/layout/ShortcutsModal";
 import { OpenPrLinkModal } from "./components/layout/OpenPrLinkModal";
 import { UpdateNotesModal } from "./components/layout/UpdateNotesModal";
 import { UpdateAlert } from "./components/layout/UpdateAlert";
+import { FolderAccessNotice } from "./components/layout/FolderAccessNotice";
 import { EmptyState } from "./components/common/EmptyState";
 import { Button } from "./components/common/Button";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
@@ -219,6 +220,7 @@ export default function App() {
   const setRepoPath = useRepoStore((s) => s.setRepoPath);
   const isGitRepo = useRepoStore((s) => s.isGitRepo);
   const hasOriginRemote = useRepoStore((s) => hasOrigin(s.remotes));
+  const folderDenied = useRepoStore((s) => s.accessDeniedPath !== null);
   const autoFetchSeconds = usePreferencesStore((s) => s.autoFetchSeconds);
   const resolvedTheme = useThemeStore((s) => s.resolved);
   const accentId = useAccentStore((s) => s.accentId);
@@ -421,8 +423,9 @@ export default function App() {
     // `isGitRepo === false` gates it for the same reason `refreshAll` is gated: fetching a folder
     // with no remote — with no repository at all — is an error on a timer (GIT-039). A repository
     // without `origin` (a fresh `git init`) is the same error on the same timer, so it is gated too,
-    // as the fetch on opening is (GIT-056); the countdown starts once the remotes list one.
-    if (!autoFetchSeconds || !project?.local_path || isGitRepo === false || !hasOriginRemote) {
+    // as the fetch on opening is (GIT-056); the countdown starts once the remotes list one. A folder
+    // the system will not open stops it too (XLANG-021): every tick would only be refused again.
+    if (!autoFetchSeconds || !project?.local_path || isGitRepo === false || !hasOriginRemote || folderDenied) {
       useFetchTimerStore.getState().setRemaining(null);
       return;
     }
@@ -438,7 +441,7 @@ export default function App() {
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [autoFetchSeconds, project?.local_path, isGitRepo, hasOriginRemote]);
+  }, [autoFetchSeconds, project?.local_path, isGitRepo, hasOriginRemote, folderDenied]);
 
   return (
     // "user": with the system's Reduce Motion on, every motion component skips what moves or
@@ -468,6 +471,7 @@ export default function App() {
                 Settings open, like the two things under it. */}
             <div className={settingsOpen ? "hidden" : "contents"}>
               <ModuleTabs />
+              <FolderAccessNotice />
             </div>
             <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden">
               {/* One boundary per column, keyed on the active module: a view that throws takes its

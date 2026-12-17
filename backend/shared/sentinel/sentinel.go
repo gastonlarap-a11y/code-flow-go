@@ -22,7 +22,7 @@
 package sentinel
 
 // The startsWith family. Each is matched at position 0 of the error message by the renderer, so
-// the whole "never wrap" rule above exists to protect these six strings.
+// the whole "never wrap" rule above exists to protect these seven strings.
 const (
 	// CheckoutConflict prefixes a checkout blocked by local changes (XLANG-002).
 	// renderer: src/state/repoStore.ts
@@ -48,6 +48,10 @@ const (
 
 	// NothingToAnalyze prefixes a refusal to analyse an empty working tree (XLANG-015).
 	NothingToAnalyze = "NOTHING_TO_ANALYZE: "
+	// FolderAccessDenied prefixes a folder that exists but the operating system will not let
+	// CoraFlow open — on macOS, a missing privacy permission for ~/Documents and its kin
+	// (XLANG-021). The remainder is the folder's path. Composed by `shared/folderaccess`.
+	FolderAccessDenied = "FOLDER_ACCESS_DENIED: "
 )
 
 // The AI run markers (XLANG-003). The renderer matches these with `includes`, not `startsWith`,

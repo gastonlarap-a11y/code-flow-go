@@ -623,6 +623,41 @@ already dropped, the tool call showing its name alone — so the Go test reads `
 eight keys). Pinned by `TestTheKeptArgumentKeysAreTheRenderersOwn` and
 `TestTheLogKeepsWhatItShowsOfAnEvent`.
 
+### XLANG-021 The refused-folder error prefix
+**Implementation**: `backend/shared/folderaccess` (`Check`) · `backend/shared/sentinel`
+(`FolderAccessDenied`) · `backend/git/commands.go` and `backend/files/commands.go` (`withRepo`, and
+`is_git_repo`) · `frontend/src/lib/folderAccess.ts` (`deniedFolder`) ·
+`frontend/src/state/repoStore.ts` (`accessDeniedPath`, `noteDeniedFolder`) ·
+`frontend/src/components/layout/FolderAccessNotice.tsx`
+**Behaviour**: written here, after 4.8.0. Before any command that takes `repoPath` in the git and
+file domains, and before `is_git_repo` answers, the folder is opened; when the open fails with a
+permission error the command returns, unwrapped,
+
+`
+FOLDER_ACCESS_DENIED:
+`
+
+(with a trailing space — `"FOLDER_ACCESS_DENIED: "`) followed by the folder's path. Any other
+failure of that open — a path that does not exist yet — is left to the command, which reports it as
+before. The renderer finds the prefix by index (an invoke rejection arrives as an `Error`), and
+then: `isGitRepo` stays `null`, so Changes and Graph stay listed (GIT-039 hides them only on
+`false`); nothing else is read; the auto-fetch timer stands still; no toast is raised — by a
+refresh, a fetch, the fetch on opening, a checkout or the file tree's first listing — and
+`FolderAccessNotice`, under the section tabs, names the folder, says where the permission lives
+and offers "Try again", which opens the project afresh. A refusal about a folder that is no longer
+the open project is dropped.
+**Why**: on macOS ~/Documents, ~/Desktop and ~/Downloads are guarded by the privacy system, and
+each release is signed ad hoc, so an update is a new code identity that macOS may ask about again
+or stop honouring. Measured on 2026-12-16: after a grant at 16:43 the kernel refused every folder
+under ~/Documents to the running app and its children from 19:06 on — `git rev-parse` failed, so
+`is_git_repo` answered `false` and the git views vanished, and the two-minute auto-fetch logged
+"Unable to read current working directory: Operation not permitted" until the app was closed.
+**Markers**: `VERBATIM` (the prefix, trailing space included). Pinned by
+`TestPrefixesAreByteExact`, `TestCheck`, `TestIsGitRepoTellsADeniedFolderFromAPlainOne`,
+`TestRepoCommandsReportADeniedFolder`, `TestListDirReportsADeniedFolder`, `folderAccess.test.ts`,
+`repoStore.test.ts` (`describe("a folder the system will not open (XLANG-021)")`) and
+`FolderAccessNotice.test.tsx`.
+
 ---
 
 ## Where the review contract comes from

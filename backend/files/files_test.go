@@ -1,13 +1,18 @@
 package files_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
 	"github.com/gastonlarap-a11y/coraflow/backend/bridge/jsonwire"
 	"github.com/gastonlarap-a11y/coraflow/backend/files"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/sentinel"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -397,4 +402,28 @@ func TestOpeningWithNoDesktop(t *testing.T) {
 
 	assert.Error(t, files.OpenInDefaultApp(nil, repo, "doc.pdf"))
 	assert.Error(t, files.RevealInFileManager(nil, repo))
+}
+
+// A tree the system will not open is reported with the folder-access prefix (XLANG-021), not as
+// the raw "open …: operation not permitted" the file panel used to show.
+func TestListDirReportsADeniedFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a mode of 000 does not lock a folder on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root opens a folder whatever its mode")
+	}
+	locked := filepath.Join(t.TempDir(), "locked")
+	require.NoError(t, os.Mkdir(locked, 0o700))
+	require.NoError(t, os.Chmod(locked, 0))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // G302: a test folder, given back to its owner
+
+	r := bridge.NewRegistry()
+	files.Register(r, files.Deps{})
+	r.Seal()
+	svc := bridge.NewService(r, nil)
+
+	_, err := svc.Invoke(t.Context(), "list_dir", json.RawMessage(fmt.Sprintf(`{"repoPath":%q}`, locked)))
+	require.Error(t, err)
+	assert.Equal(t, sentinel.FolderAccessDenied+locked, err.Error())
 }

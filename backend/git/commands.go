@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/gastonlarap-a11y/coraflow/backend/bridge"
+	"github.com/gastonlarap-a11y/coraflow/backend/shared/folderaccess"
 )
 
 // IdentityResolver answers the commit identity a repository on disk should use (WS-008).
@@ -41,6 +42,11 @@ func Register(r *bridge.Registry, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
+		// A folder that cannot be opened is not "not a repository": answering false would hide the
+		// git views of a repository that is perfectly fine once the permission is back (XLANG-021).
+		if err := folderaccess.Check(path); err != nil {
+			return nil, err
+		}
 		return IsRepo(ctx, path), nil
 	})
 
@@ -48,6 +54,11 @@ func Register(r *bridge.Registry, deps Deps) {
 		r.Add(name, func(ctx context.Context, p bridge.Params) (any, error) {
 			repo, err := bridge.Arg[string](p, "repoPath")
 			if err != nil {
+				return nil, err
+			}
+			// Before the command, so a folder the operating system will not open is reported as
+			// that, not as whatever the command makes of an EPERM (XLANG-021). Not wrapped.
+			if err := folderaccess.Check(repo); err != nil {
 				return nil, err
 			}
 			return run(ctx, repo, p)

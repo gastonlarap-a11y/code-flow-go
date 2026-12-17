@@ -6,6 +6,7 @@ import { useLanguageStore } from "./languageStore";
 import { translations, type TranslationKey } from "../lib/i18n/translations";
 import { uncommittedCount } from "../lib/fileStatus";
 import { withCredentialHint } from "../lib/gitAuth";
+import { deniedFolder } from "../lib/folderAccess";
 import { fetchOnOpenAllowed, hasOrigin, wantsFetchOnOpen } from "../lib/lastFetch";
 import { usePreferencesStore } from "./preferencesStore";
 import { useWorkspaceStore } from "./workspaceStore";
@@ -34,6 +35,22 @@ interface RepoState {
    * stuck on its skeleton. The views that need git read this to stay out of the way instead.
    */
   isGitRepo: boolean | null;
+  /**
+   * The project folder the operating system refused to open, or null (XLANG-021).
+   *
+   * On macOS that is the privacy permission for ~/Documents and its kin, missing or dropped. Kept
+   * apart from `isGitRepo === false` on purpose: answering "not a repository" hid Changes and Graph
+   * from a repository that is fine once the permission is back. While set, the git views stay
+   * listed, the auto-fetch timer stands still, and `FolderAccessNotice` says what to do instead of
+   * a toast on every read.
+   */
+  accessDeniedPath: string | null;
+  /**
+   * Takes note of a folder-access refusal in `error`, if that is what it is, and answers whether it
+   * was — so a caller drops its own toast. Only for the open repository: a refusal that lands after
+   * a switch to another project is not that project's.
+   */
+  noteDeniedFolder: (error: unknown) => boolean;
   status: RepoStatusInfo | null;
   branches: BranchInfo[];
   commits: CommitInfo[];
@@ -138,6 +155,14 @@ interface RepoState {
   push: (setUpstream?: boolean) => Promise<void>;
 }
 
+/**
+ * `noteDeniedFolder`, for the helpers below that run outside the store's own closure. Read at call
+ * time, so the store exists by then.
+ */
+function denied(error: unknown): boolean {
+  return useRepoStore.getState().noteDeniedFolder(error);
+}
+
 async function guarded(
   set: (partial: Partial<RepoState>) => void,
   fn: () => Promise<void>,
@@ -147,6 +172,7 @@ async function guarded(
   try {
     await (refreshLabel ? withOneRetry(fn) : fn());
   } catch (e) {
+    if (denied(e)) return;
     const failure = withCredentialHint(String(e));
     const message = refreshLabel ? `${translate(refreshLabel)}: ${failure}` : failure;
     set({ error: message });
@@ -225,6 +251,7 @@ async function refreshing<T>(
     if (!isCurrent(get, repoPath, seq)) return;
     set(apply(value));
   } catch (e) {
+    if (denied(e)) return;
     const message = refreshLabel ? `${translate(refreshLabel)}: ${String(e)}` : String(e);
     set({ error: message });
     pushErrorToast(message);
@@ -315,6 +342,7 @@ async function checkoutGuarded(
     }
     await get().refreshAll();
   } catch (e) {
+    if (denied(e)) return;
     const message = String(e).replace(CHECKOUT_CONFLICT_PREFIX, "");
     set({ error: message });
     pushErrorToast(message);
@@ -420,6 +448,7 @@ async function fetchOnOpen(
     await api.gitFetchUnattended(path);
     if (get().repoPath === path) await afterFetch(get);
   } catch (e) {
+    if (denied(e)) return;
     if (get().repoPath === path) set({ fetchOnOpenError: withCredentialHint(String(e)) });
   } finally {
     // `remoteOp` is the store's, not the repository's: it is cleared even if the person has
@@ -457,11 +486,20 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   projectLoading: false,
   refreshSeq: 0,
   isGitRepo: null,
+  accessDeniedPath: null,
+
+  noteDeniedFolder: (error) => {
+    const folder = deniedFolder(error);
+    if (folder === null) return false;
+    if (folder === get().repoPath) set({ accessDeniedPath: folder });
+    return true;
+  },
 
   setRepoPath: async (path) => {
     set({
       repoPath: path,
       isGitRepo: null,
+      accessDeniedPath: null,
       projectLoading: Boolean(path),
       status: null,
       branches: [],
@@ -490,10 +528,22 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     // carry on — a sidecar that cannot answer this cannot serve `refreshAll` either, and that
     // failure is already reported where it happens; treating it as "not a repo" would instead
     // hide the git views from someone whose repository is perfectly fine.
-    const isGit = await api.isGitRepo(path).catch(() => true);
+    let isGit = true;
+    let refused = false;
+    try {
+      isGit = await api.isGitRepo(path);
+    } catch (e) {
+      refused = deniedFolder(e) !== null;
+    }
 
     // The user may have switched projects while that was in flight; the newer call owns the state.
     if (get().repoPath !== path) return;
+    // A folder the system will not open (XLANG-021): `isGitRepo` stays null, which keeps the git
+    // views listed, and nothing else is read — each read would only be refused the same way.
+    if (refused) {
+      set({ accessDeniedPath: path, projectLoading: false });
+      return;
+    }
     set({ isGitRepo: isGit });
 
     if (!isGit) {
@@ -920,6 +970,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       await api.gitFetch(repoPath);
       await afterFetch(get);
     } catch (e) {
+      if (get().noteDeniedFolder(e)) return;
       const message = withCredentialHint(String(e));
       set({ error: message });
       pushErrorToast(message);

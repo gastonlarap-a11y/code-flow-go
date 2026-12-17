@@ -20,6 +20,7 @@ func TestPrefixesAreByteExact(t *testing.T) {
 		"self approval":         {sentinel.SelfApproval, "SELF_APPROVAL: "},
 		"stale review":          {sentinel.StaleReview, "STALE_REVIEW: "},
 		"nothing to analyze":    {sentinel.NothingToAnalyze, "NOTHING_TO_ANALYZE: "},
+		"folder access denied":  {sentinel.FolderAccessDenied, "FOLDER_ACCESS_DENIED: "},
 		"quota exceeded":        {sentinel.QuotaExceeded, "QUOTA_EXCEEDED::"},
 		"auth expired":          {sentinel.AuthExpired, "AUTH_EXPIRED::"},
 		"run cancelled":         {sentinel.RunCancelled, "RUN_CANCELLED::"},
@@ -42,6 +43,7 @@ func TestStartsWithFamilyKeepsItsTrailingSpace(t *testing.T) {
 		sentinel.SelfApproval,
 		sentinel.StaleReview,
 		sentinel.NothingToAnalyze,
+		sentinel.FolderAccessDenied,
 	} {
 		require.True(t, strings.HasSuffix(s, ": "), "%q must end with a colon and a space", s)
 		require.NotContains(t, strings.TrimSuffix(s, ": "), " ", "%q must not contain other spaces", s)
