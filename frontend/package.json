@@ -2,7 +2,7 @@
   "name": "coraflow-renderer",
   "private": true,
   "license": "MIT",
-  "version": "4.8.0",
+  "version": "4.8.1",
   "type": "module",
   "packageManager": "pnpm@12.25.1",
   "scripts": {
